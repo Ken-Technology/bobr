@@ -7,7 +7,8 @@
 // page.css (.ts-*).
 import { type ReactElement, useId, useState } from 'react';
 import { NumberField } from '../../ui/form';
-import { Button, Pill } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { Button } from '../../ui/kit';
 
 const SMALL_HINT = '10% to each new variant, so a mistake reaches few users';
 // COLORS is how many segment colors page.css has (.ts-c0 to .ts-c3); more variants take them again.
@@ -76,7 +77,7 @@ export function TrafficShares(p: { variants: string[]; control: string; value: R
               <span className="ts-n">
                 <span className={`ts-sw ts-c${i % COLORS}`} aria-hidden="true" />
                 <span className="mono ts-name">{v}</span>
-                {v === p.control && <Pill tone="violet">Control</Pill>}
+                {v === p.control && <Chip outline>Control</Chip>}
                 {n === 0 && <span className="ts-none">no traffic</span>}
               </span>
               <input type="range" className="ts-range" min={0} max={100} step={1} value={Math.min(100, Math.max(0, n))}

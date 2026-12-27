@@ -227,10 +227,14 @@ describe('experiment form', () => {
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-problems');
     await waitFor(() => expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Cost per call'));
+    // Review and create waits for the operation, so "Pick an operation." is never the first problem said.
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
     await pick(user, drawer, 'Primary measure', 'nope');
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^Pick an operation\. 2 more problems to fix\./);
+    expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^nope is not a measure: .* 1 more problem to fix\.$/);
     // The primary measure's problem sits under its own field, which carries its full path.
     const primary = drawer.querySelector('[data-field="primary.metric"]') as HTMLElement;
     expect(within(primary).getByText('nope is not a measure: pick one from the list, or type outcome:, outcome_value: or score: and a name.')).toBeTruthy();
@@ -238,7 +242,7 @@ describe('experiment form', () => {
     expect(within(units).getByText('Once at a set size needs the units per variant.')).toBeTruthy();
     expect(drawer.querySelector('[data-field="primary.better"]')).toBeTruthy();
     // The focus goes to the first one.
-    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
+    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Primary measure' }));
     expect(puts(calls)).toHaveLength(0);
   });
 

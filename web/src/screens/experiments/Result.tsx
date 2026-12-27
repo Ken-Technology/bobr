@@ -9,8 +9,9 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { components } from '../../api/schema';
 import { count, delta, sig4 } from '../../lib/format';
+import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
-import { Card, CardHeader, Icon, type IconName, Pill } from '../../ui/kit';
+import { Card, CardHeader, Icon, type IconName } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { places } from './places';
 import { change } from './units';
@@ -163,7 +164,7 @@ function PromptSent({ s }: { s: Sent }) {
   const v = s.prompt_version ? `v${s.prompt_version}` : 'draft';
   return (
     <>
-      <EntityLink kind="prompt" name={s.prompt} />
+      <EntityLink kind="prompt" name={s.prompt} variant="tag" />
       <span className="muted">{` ${v}`}</span>
     </>
   );
@@ -188,7 +189,7 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
           <tbody>
             {sent.map((s, i) => (
               <tr key={i}>
-                <td data-label="Model"><EntityLink kind="model" name={s.model} /></td>
+                <td data-label="Model"><EntityLink kind="model" name={s.model} variant="tag" /></td>
                 <td data-label="Thinking">{s.thinking ? (LEVEL_WORDS[s.thinking] ?? s.thinking) : <span className="muted">Not sent</span>}</td>
                 <td data-label="Prompt"><PromptSent s={s} /></td>
                 <td className="r" data-label="Share">
@@ -206,7 +207,7 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
     <section className="xr-arm" aria-label={`Variant ${arm.variant}`}>
       <div className="xr-ah">
         <span className="mono xr-an">{arm.variant}</span>
-        {control && <Pill tone="outline">control</Pill>}
+        {control && <Chip outline>control</Chip>}
         <span className="sp" />
         <span className="muted">{callsWords(arm.calls)}</span>
       </div>

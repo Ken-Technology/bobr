@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { evenShares, smallStart, TrafficShares } from './TrafficShares';
@@ -47,6 +47,8 @@ describe('traffic shares', () => {
     const rows = [...document.querySelectorAll('.ts-row')];
     expect(rows.map((r) => r.querySelector('.ts-name')!.textContent)).toEqual(['default', 'b', 'c']);
     expect(rows[0].textContent).toContain('Control');
+    // The mark is the kit's outlined chip: violet is for selection.
+    expect(within(rows[0] as HTMLElement).getByText('Control').className).toBe('chip ol');
     expect(rows[1].textContent).not.toContain('Control');
     expect(slider('default').min).toBe('0');
     expect(slider('default').max).toBe('100');

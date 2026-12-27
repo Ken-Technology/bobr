@@ -1,21 +1,28 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
-// and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
-// guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
-// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), replay a phase on an
-// eval suite (Replay.tsx), and ramp, stop or conclude it, each time with a reason.
+// One experiment: its header (the name, the state as a status mark with its word, the Results and History tabs,
+// the actions), its result in one sentence and what each variant ran (Result.tsx), and a phase picker. Results
+// reads the report of one phase (the split check, the metrics with their intervals, the guardrails and the newest
+// replay); History is History.tsx. A person with the change role can edit a draft or a running experiment in the
+// experiment form (ExperimentForm.tsx), start a draft (Start.tsx) and replay a phase on an eval suite (Replay.tsx),
+// each on a sheet, and ramp, stop or conclude it in a small dialog, each time with a reason. Each write ends in a
+// toast.
 import './page.css';
-import { type HTMLAttributes, useState } from 'react';
+import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { ago, count, dateShort, delta } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
+import { Dialog } from '../../ui/form';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Segmented, Tabs } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { headerProblem } from '../registry/registry';
 import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
@@ -30,7 +37,8 @@ type Detail = S['ExperimentDetail'];
 type Metric = S['MetricResult'];
 type Comparison = S['Comparison'];
 type Guard = S['GuardrailResult'];
-type Tone = 'outline' | 'violet' | 'amber' | 'green' | 'neutral' | 'red';
+// A chip's tone is the kit's: neutral unless the word passes (ok), warns (warn) or is the row's problem (fail).
+type Tone = 'neutral' | 'ok' | 'warn' | 'fail';
 
 // Replay is the newest replay as the page reads it. The API leaves summary and gate as free
 // objects, filled by the evals workstream: summary.diffs names the arm in variant (or candidate).
@@ -46,17 +54,11 @@ type Report = Omit<S['Report'], 'replay'> & { replay?: Replay };
 const cx = (...n: (string | false | undefined)[]) => n.filter(Boolean).join(' ');
 const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
-// Chip is a Pill; red is the page's own tone, since the kit has none.
-function Chip({ tone, className, ...rest }: { tone: Tone } & HTMLAttributes<HTMLSpanElement>) {
-  return <Pill {...rest} tone={tone === 'red' ? 'neutral' : tone} className={cx(tone === 'red' && 'exp-red', className)} />;
-}
-
-// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
-// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
-const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mismatch: 'red', leak: 'red' };
-const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
-const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
+// What the split check, a verdict and the replay gate say on their chips. The experiment's own state is not here:
+// the status mark in the header draws it, from ui/status.ts.
+const SPLIT_TONE: Record<string, Tone> = { ok: 'ok', too_few: 'neutral', mismatch: 'fail', leak: 'fail' };
+const VERDICT_TONE: Record<string, Tone> = { better: 'ok', worse: 'fail' };
+const GATE_TONE: Record<string, Tone> = { pass: 'ok', regression: 'fail' };
 // SPLIT_WORDS say the split check's status on its chip, with a title that says what it means (internal/ab/stats/srm.go).
 const SPLIT_WORDS: Record<string, { word: string; title: string }> = {
   ok: { word: 'Split as planned', title: 'Units per arm match the weights' },
@@ -125,7 +127,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const offered = changer ? (ALLOWED[state] ?? []) : [];
   const buttons = [
     ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
-    // The action form and the replay panel sit in the same place: opening one closes the other.
+    // The action dialog and the replay sheet are both modal: opening one closes the other.
     ...offered.map((a) => <Button key={a} size="sm" onClick={() => {
       setReplaying(null);
       setAction(a);
@@ -133,11 +135,23 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
     ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
   ];
   const actions = buttons.length ? buttons : null;
+  const keep = asked ? `?phase=${asked}` : '';
+  const at = (t: string) => (t === 'history' ? href('experiments', name, 'history') : href('experiments', name));
+  // A running experiment's mark is the spinner: the words say since when, so it does not read as "loading".
+  const since = state === 'running' && d?.spec.started_at ? `Running since ${dateShort(d.spec.started_at)}` : undefined;
   const header = (
     <PageHeader
       icon="flask"
       crumbs={[{ label: 'Experiments', href: href('experiments') }]}
-      title={<span className="mono">{name}</span>}
+      title={name}
+      status={d && <StatusMark value={state} word label={since} />}
+      // A draft has no report and no history: its header has no tabs.
+      tabs={d && !draft ? (
+        <Tabs value={tab} tabs={[
+          { value: 'results', label: 'Results', href: at('results') + keep },
+          { value: 'history', label: 'History', href: at('history') + keep },
+        ]} />
+      ) : undefined}
       actions={actions}
     />
   );
@@ -146,8 +160,6 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
 
   const newest = d.phases.reduce((n, p) => Math.max(n, p.number), 0);
   const shown = asked ?? newest;
-  const keep = asked ? `?phase=${asked}` : '';
-  const at = (t: string) => (t === 'history' ? href('experiments', name, 'history') : href('experiments', name));
   const r = report.data;
   return (
     <div className="exp-page">
@@ -156,7 +168,8 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
         <div className="content">
           <Info d={d} />
           {draft ? (
-            <EmptyState title="Not started yet">
+            <EmptyState icon="flask" title="Not started yet"
+              action={changer ? <Button onClick={() => setStarting(true)}>Start</Button> : undefined}>
               {changer ? (
                 <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
               ) : (
@@ -173,14 +186,6 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
               {r && <ArmsSentCard r={r} />}
               {r && <StateLines r={r} />}
               <div className="exp-nav">
-                <Tabs
-                  value={tab}
-                  tabs={[
-                    { value: 'results', label: 'Results', href: at('results') + keep },
-                    { value: 'history', label: 'History', href: at('history') + keep },
-                  ]}
-                />
-                <span className="sp" />
                 <Segmented
                   label="Phase"
                   className="exp-phases"
@@ -236,19 +241,18 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   );
 }
 
-// Info is the line under the header: the operation, control, what the split randomizes on, state, and how it
-// ended. The end's reason is left out when it only repeats the state: a running experiment's conclude says
-// "concluded".
+// Info is the line under the header: the operation as a tag, the control, what the split randomizes on, and how it
+// ended; the state is in the header. The end's reason is left out when it only repeats the state: a running
+// experiment's conclude says "concluded".
 function Info({ d }: { d: Detail }) {
   const s = d.spec;
   const state = s.state ?? 'draft';
   const why = s.end_reason && s.end_reason !== state ? `, ${s.end_reason}` : '';
   return (
     <div className="exp-info">
-      <span className="mono">{s.operation}</span>
+      <EntityLink kind="operation" name={s.operation} variant="tag" />
       <span>Control {s.control ?? 'default'}</span>
       <span>Split by {s.unit ?? 'unit'}</span>
-      <Chip tone={STATE_TONE[state] ?? 'neutral'}>{state}</Chip>
       {s.ended_at && <span>{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
       {s.shipped && <span>{`shipped ${s.shipped}`}</span>}
     </div>
@@ -392,7 +396,7 @@ function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: nu
         <div className="exp-chg">
           <IntervalBar m={m} c={c} scale={scale} gray={advisory} dp={dp} />
           {advisory ? (
-            <Chip tone="outline" className="exp-verdict exp-muted" title="Shown only: a judge below gate does not decide">{c.verdict}</Chip>
+            <Chip outline className="exp-verdict" title="Shown only: a judge below gate does not decide">{c.verdict}</Chip>
           ) : (
             <Chip tone={VERDICT_TONE[c.verdict] ?? 'neutral'} className="exp-verdict">{c.verdict}</Chip>
           )}
@@ -432,8 +436,8 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
                     <th scope="row">
                       <span className="mono">{m.metric}</span>
                       <span className="exp-tags">
-                        {i === 0 && <Chip tone="violet">primary</Chip>}
-                        {m.role !== 'decides' && <Chip tone="outline">{m.role}</Chip>}
+                        {i === 0 && <Chip>primary</Chip>}
+                        {m.role !== 'decides' && <Chip outline>{m.role}</Chip>}
                       </span>
                     </th>
                     {arms.map((a) => {
@@ -486,7 +490,7 @@ function GuardrailsCard({ r }: { r: Report }) {
                     <span>{n(g.change)}</span>{' '}
                     {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
                   </td>
-                  <td data-label="Status">{g.broken ? <Chip tone="red">broken</Chip> : <Chip tone="green">holding</Chip>}</td>
+                  <td data-label="Status">{g.broken ? <Chip tone="fail">broken</Chip> : <Chip tone="ok">holding</Chip>}</td>
                 </tr>
               );
             })}
@@ -500,7 +504,7 @@ function GuardrailsCard({ r }: { r: Report }) {
 }
 
 // ReplayCard is the phase's newest replay, its gate's answer in words; onReplay, for the change role, opens the
-// replay panel from Replay in its header.
+// replay sheet from Replay in its header.
 function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   const button = onReplay && <Button size="xs" onClick={onReplay}>Replay</Button>;
   const p = r.replay;
@@ -560,10 +564,15 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   );
 }
 
-// ActionForm ramps, stops or concludes the experiment, with an optional note in X-Bobr-Reason. A refusal
-// stays in the form; success closes it and the page reads the experiment and the report again. A write
-// an advisory eval gate let through answers its failed checks: the panel shows them in place of the form
-// until Done, or its close, which also reads the page again, since the write was applied.
+// DONE is what the toast says once the server applied each action, before "the experiment" and its name.
+const DONE: Record<Action, string> = { ramp: 'Ramped', stop: 'Stopped', conclude: 'Concluded' };
+
+// ActionForm ramps, stops or concludes the experiment in the kit's small dialog, with an optional note in
+// X-Bobr-Reason: Stop is a confirm with a note, Ramp and Conclude are short forms. A refusal stays in the dialog
+// and says no toast; a write the server applied says one, closes the dialog and the page reads the experiment
+// and the report again. A write an advisory eval gate let through answers its failed checks: the dialog shows
+// them in place of the form until Done, or its close, which also reads the page again, since the write was
+// applied. Inside it an arm and an operation are plain text: a tag's hover card would take the dialog's Escape.
 function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
   const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
   // The weights in the phase's variant order, control first; the server's map comes sorted by name.
@@ -577,7 +586,8 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [warnings, setWarnings] = useState<S['CheckResult'][]>();
-  const arms =[...new Set(d.phases.flatMap((p) => p.arms))];
+  const formId = useId();
+  const arms = [...new Set(d.phases.flatMap((p) => p.arms))];
 
   const go = async () => {
     let payload: unknown;
@@ -601,6 +611,8 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
     setError(undefined);
     try {
       const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() || undefined });
+      // The write is applied, with or without warnings.
+      toast(`${DONE[action]} the experiment ${d.name}.`);
       if (res.warnings?.length) return setWarnings(res.warnings);
       onDone();
     } catch (e) {
@@ -610,18 +622,18 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   };
 
   return (
-    <Panel title={`${VERB[action]} ${d.name}`} onClose={warnings ? onDone : onClose} className="exp-panel">
-      {warnings ? (
-        <div className="exp-form">
-          {warnings.map((w, i) => (
-            <p key={i} className="exp-warn-t exp-warned" role="status">{`Warning: ${w.message ?? w.name}`}</p>
-          ))}
-          <div className="exp-acts">
-            <Button variant="primary" onClick={onDone}>Done</Button>
-          </div>
-        </div>
-      ) : (
+    <Dialog title={`${VERB[action]} ${d.name}`} size={action === 'stop' ? 'sm' : 'md'} className="exp-act" onClose={warnings ? onDone : onClose}
+      actions={warnings ? <Button variant="primary" onClick={onDone}>Done</Button> : (
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={formId} variant="primary" disabled={busy}>{VERB[action]}</Button>
+        </>
+      )}>
+      {warnings ? warnings.map((w, i) => (
+        <p key={i} className="exp-warned" role="status">{`Warning: ${w.message ?? w.name}`}</p>
+      )) : (
         <form
+          id={formId}
           className="exp-form"
           onSubmit={(e) => {
             e.preventDefault();
@@ -653,13 +665,9 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
             </Field>
           )}
           <NoteField value={reason} onChange={setReason} autoFocus />
-          <div className="exp-acts">
-            <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          </div>
-          {error && <p className="exp-err" role="alert">{error}</p>}
+          {error && <div className="dlg-err" role="alert">{error}</div>}
         </form>
       )}
-    </Panel>
+    </Dialog>
   );
 }

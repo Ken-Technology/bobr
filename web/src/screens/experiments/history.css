@@ -13,11 +13,11 @@
 .exh .exh-legend li{display:inline-flex;align-items:center;gap:6px}
 .exh .exh-sw{display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--exh-c);box-shadow:inset 0 0 0 1px var(--exh-c);opacity:.8}
 
-/* arm colors: the first treatment violet, the second amber, the third green, then gray */
-.exh .exh-c0{--exh-c:var(--violet)}
-.exh .exh-c1{--exh-c:var(--amber)}
-.exh .exh-c2{--exh-c:var(--green)}
-.exh .exh-c3{--exh-c:var(--faint)}
+/* arm colors: the chart's series, in the treatments' order, then gray. Violet, amber and green mean other things. */
+.exh .exh-c0{--exh-c:var(--series-1)}
+.exh .exh-c1{--exh-c:var(--series-2)}
+.exh .exh-c2{--exh-c:var(--series-3)}
+.exh .exh-c3{--exh-c:var(--series-other)}
 
 /* chart */
 /* The chart is drawn at its box's width, one viewBox unit a pixel, so its text is 12px at every width. */

@@ -30,6 +30,6 @@
   .exp-page .xr-sent .exp-table :is(th,td):first-child{padding-left:16px}
   .exp-page .xr-sent .exp-table :is(th,td):last-child{padding-right:16px}
 }
-.exp-page .xr-sent .ent,.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
+.exp-page .xr-share,.exp-page .xr-calls{white-space:nowrap}
 .exp-page .xr-share{font-variant-numeric:tabular-nums}
 @media (max-width:767px){.exp-page .xr-nums{margin-left:0}.exp-page .xr-arms{grid-template-columns:1fr}.exp-page .xr-sent .r{text-align:left}}
