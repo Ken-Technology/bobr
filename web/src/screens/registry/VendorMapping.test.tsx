@@ -98,7 +98,7 @@ async function open(answer?: unknown, put?: FixtureRoute['reply'], vendors = VEN
 
 async function review(user: UserEvent, drawer: HTMLElement) {
   await user.click(button(drawer, 'Review changes'));
-  await within(drawer).findByRole('heading', { name: /^What (changes|it creates)$/ });
+  await within(drawer).findByRole('heading', { name: 'What changes' });
 }
 
 describe('vendors: the Mapping drawer', () => {
@@ -134,7 +134,7 @@ describe('vendors: the Mapping drawer', () => {
   it('runs every sample in the test pane against the form, unsaved', async () => {
     const { user, pane, tests } = await open();
     await user.click(button(pane(), 'Run samples'));
-    expect(await within(pane()).findByText('Passed')).toBeTruthy();
+    expect((await within(pane()).findByText('Passed')).getAttribute('data-tone')).toBe('ok');
     expect(tests).toHaveLength(1);
     expect(JSON.parse(tests[0].body!)).toEqual({ spec: FAKE_J });
     expect(tests[0].headers['X-Bobr-Reason']).toBeUndefined();
@@ -152,8 +152,10 @@ describe('vendors: the Mapping drawer', () => {
   it("shows a failing sample's problem", async () => {
     const { user, pane } = await open(FAILED);
     await user.click(button(pane(), 'Run samples'));
-    expect(await within(pane()).findByText('Failed')).toBeTruthy();
-    expect(within(pane()).getByText(PROBLEM)).toBeTruthy();
+    // A failed sample is red, in the kit's status mark: amber is for a warning.
+    const failed = await within(pane()).findByText('Failed');
+    expect([failed.classList.contains('si-w'), failed.getAttribute('data-tone'), failed.classList.contains('pill')]).toEqual([true, 'fail', false]);
+    expect(within(pane()).getByText(PROBLEM).classList.contains('field-err')).toBe(true);
     expect(within(pane()).queryByText("bobr's answer")).toBeNull();
   });
 

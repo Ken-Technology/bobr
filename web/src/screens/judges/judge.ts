@@ -92,6 +92,15 @@ export function judgeProblem(spec: JudgeSpec): Problem[] | undefined {
   return out.length ? out : undefined;
 }
 
+// judgeMissing names what a new judge still needs before it can be reviewed, in the form's order: "a rubric", then
+// "a model" or "the panel's models". A runner judge needs no model. The form says them while Review and create is held.
+export function judgeMissing(spec: JudgeSpec): string[] {
+  const out: string[] = [];
+  if (!spec.rubric) out.push('a rubric');
+  if (!spec.runner && !spec.model && !spec.panel?.length) out.push(spec.panel !== undefined ? "the panel's models" : 'a model');
+  return out;
+}
+
 // ---- the models that can grade ----
 
 // canGrade says a model can be a judge's: a judge asks its model in a chat (internal/eval/score_judge.go),
