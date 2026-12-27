@@ -794,9 +794,12 @@ describe('spend', () => {
 
   it('keeps the last answer on screen while the read without the filter is on its way, and never says a project has no spend meanwhile', async () => {
     const waiting: (() => void)[] = [];
+    // The overview's reads are by day. The read for the count on the Tenants tab, which has no interval, answers at once.
     const slow: FixtureRoute = {
       ...spend,
-      reply: (req) => (req.query.has('group') ? { body: { rows: [] } } : new Promise((answer) => { waiting.push(() => answer(spend.reply(req, null))); })),
+      reply: (req) => (req.query.has('group') || !req.query.has('interval')
+        ? { body: { rows: [] } }
+        : new Promise((answer) => { waiting.push(() => answer(spend.reply(req, null))); })),
     };
     const { user } = renderWithApp({ routes: [slow], hash: '#/spend?group=nope' });
     await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
