@@ -3,8 +3,8 @@
 
 // NearLimit is the card on Spend > Overview under the month's figures: the budgets that block, are spent or are past
 // an alert mark, worst first, at most three, each with its state (the Budgets list's mark, with its words) and its bar
-// as that list draws them, then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list makes. It draws nothing while that
-// loads, when it fails, or when every budget is under its first alert mark.
+// as that list draws them, then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list
+// makes. It draws nothing while that loads, when it fails, or when every budget is under its first alert mark.
 import type { ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';

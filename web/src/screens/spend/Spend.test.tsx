@@ -789,6 +789,23 @@ describe('spend', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
+  it('keeps the last answer on screen while the read without the filter is on its way, and never says a project has no spend meanwhile', async () => {
+    const waiting: (() => void)[] = [];
+    const slow: FixtureRoute = {
+      ...spend,
+      reply: (req) => (req.query.has('group') ? { body: { rows: [] } } : new Promise((answer) => { waiting.push(() => answer(spend.reply(req, null))); })),
+    };
+    const { user } = renderWithApp({ routes: [slow], hash: '#/spend?group=nope' });
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/spend');
+    await waitFor(() => expect(waiting).toHaveLength(2)); // both months are asked again, without the filter
+    expect(screen.queryByText('No spend yet')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Breakdown' })).toBeTruthy();
+    for (const answer of waiting) answer();
+    expect(await screen.findByText('$500.00')).toBeTruthy();
+    expect(screen.queryByText('No groups match')).toBeNull();
+  });
+
   it('keeps the month, the dimension and the chosen key when the filter is cleared', async () => {
     const none: FixtureRoute = { ...spend, reply: (req) => ({ body: { rows: req.query.has('group') ? [] : ROWS.operation['2026-11'] } }) };
     const { user } = renderWithApp({ routes: [none], hash: '#/spend?by=operation&month=2026-10&key=support.reply&group=nope&operation=x' });

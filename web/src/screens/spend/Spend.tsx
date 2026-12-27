@@ -76,8 +76,10 @@ function change(cur: number, prev: number): string {
 // none, and the screen then sums the rows.
 type Total = SpendReport['total'] | undefined;
 
-// Shown is the last answer the screen drew, kept while the next one loads so the page does not blank.
-interface Shown { by: By; month: string; cur: Row[]; curTotal: Total; prev: Row[] }
+// Shown is the last answer the screen drew, kept while the next one loads so the page does not blank. filtered says
+// whether that answer was asked with a filter: an answer with no rows is "nothing matches" or "no spend" by it, not
+// by the filter the address has by now.
+interface Shown { by: By; month: string; filtered: boolean; cur: Row[]; curTotal: Total; prev: Row[] }
 
 // emptyOf is what a month with no spend says, and the one way on. With nothing in the month before either, the
 // current month is a project that has made no call yet: it is sent to the quickstart.
@@ -104,14 +106,15 @@ export function Spend({ query }: { query: URLSearchParams }) {
   const by: By = BY.some((b) => b.value === byParam) ? (byParam as By) : 'group';
   const key = query.get('key') || undefined;
   const filters = filtersFrom(query, FIELDS);
-  const filtered = Object.keys(filters).length > 0;
 
   const ask = (m: Month) => ({ by, interval: 'day', since: isoMidnight(m.start), until: isoMidnight(m.end), ...filters });
   const cur = useApi<SpendReport>('/admin/v1/spend', ask(month));
   const prev = useApi<SpendReport>('/admin/v1/spend', ask(prevMonth));
 
   const last = useRef<Shown | null>(null);
-  if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
+  if (cur.data && prev.data) {
+    last.current = { by, month: month.key, filtered: Object.keys(filters).length > 0, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
+  }
   const shown = last.current?.month === month.key ? last.current : null;
 
   // at is this screen's address with changes to the hash query; undefined removes a parameter.
@@ -148,7 +151,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
   let body: ReactNode;
   if (error || !shown) {
     body = <ListBody label="Spend" loading={!error} error={error} onRetry={() => { cur.reload(); prev.reload(); }} count={0} />;
-  } else if (!shown.cur.length && !shown.prev.length && !filtered) {
+  } else if (!shown.cur.length && !shown.prev.length && !shown.filtered) {
     body = <ListBody label="Spend" count={0} empty={empty} />;
   } else {
     state = false;
@@ -165,7 +168,7 @@ export function Spend({ query }: { query: URLSearchParams }) {
         curTotal={shown.curTotal}
         prev={shown.prev}
         empty={empty}
-        filtered={filtered}
+        filtered={shown.filtered}
         onClear={clearFilter}
         onBy={(b) => go({ by: b === 'group' ? undefined : b, key: undefined })}
         onKey={(k) => go({ key: k === key ? undefined : k })}
@@ -207,7 +210,7 @@ interface ViewProps {
   curTotal: Total;
   prev: Row[];
   empty: ListEmpty; // what the breakdown says when the month has no spend
-  filtered: boolean; // a filter is set
+  filtered: boolean; // the rows were asked with a filter
   onClear(): void; // takes the filter away
   onBy(b: By): void;
   onKey(k: string): void;
@@ -343,6 +346,10 @@ function failed(n: number): string {
   return n === 1 ? '1 failed attempt' : `${count(n)} failed attempts`;
 }
 
+// The others row and a row with no key (calls refused before they had one) have nothing to select, and the calls
+// list cannot filter for an empty value, so they have no link either.
+const plain = (t: KeyTotal) => t.others || t.key === '';
+
 // Breakdown is the card under the chart: the month's keys of one dimension, the costliest first, in the kit's table.
 // Its header holds what the table is split by (picker), then which columns show and how tall the rows are. The table
 // is in the server's order and has no sort. The row of the key on the chart is marked with a class of this screen
@@ -411,7 +418,3 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
     </Card>
   );
 }
-
-// The others row and a row with no key (calls refused before they had one) have nothing to select, and the calls
-// list cannot filter for an empty value, so they have no link either.
-const plain = (t: KeyTotal) => t.others || t.key === '';

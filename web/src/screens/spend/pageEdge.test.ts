@@ -29,9 +29,8 @@ describe('page edge', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '');
-    // The column is the kit's wide one: no width of its own, and the kit's gutters at its sides.
-    const tsx = fs.readFileSync(`${dir}/Spend.tsx`, 'utf8');
-    expect(tsx).toMatch(/className=\{state \? 'content wide sp-col sp-state' : 'content wide sp-col'\}/);
+    // The column is the kit's wide one (Spend.test.tsx finds it in the page): no width of its own, and the kit's
+    // gutters at its sides.
     const kit = strip(fs.readFileSync(`${dir}/../../styles/kit.css`, 'utf8'));
     const bar = strip(fs.readFileSync(`${dir}/../../styles/toolbar.css`, 'utf8'));
     expect(kit).toMatch(/\.content\.wide\{max-width:none\}/);
