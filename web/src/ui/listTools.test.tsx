@@ -8,7 +8,7 @@ import { count } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
 import { FilterBuilder } from './FilterBuilder';
 import { ListBody } from './ListBody';
-import { countText, filterRows, fromAddress, type ListField, readListText, toAddress, useListTools } from './listTools';
+import { countText, filterRows, fromAddress, type ListField, type ListSearchIn, readListText, SEARCH_IN, toAddress, useListTools } from './listTools';
 import { SearchField } from './SearchField';
 import { Toolbar } from './Toolbar';
 import { kit } from './toolbar.kit';
@@ -189,8 +189,8 @@ const COLS: Column<Op>[] = [
 
 // Page is a list page's body as the hook is meant to be used: the toolbar, the list in its body, and what the
 // hook says beside them.
-function Page({ loading, keep }: { loading?: boolean; keep?: string[] }) {
-  const tools = useListTools({ path: 'operations', rows: loading ? undefined : OPS, fields: FIELDS, text: TEXT, noun: ['operation', 'operations'], keep });
+function Page({ loading, keep, searchIn }: { loading?: boolean; keep?: string[]; searchIn?: ListSearchIn<Op>[] }) {
+  const tools = useListTools({ path: 'operations', rows: loading ? undefined : OPS, fields: FIELDS, text: TEXT, noun: ['operation', 'operations'], keep, searchIn });
   return (
     <>
       <Toolbar label="Operations">
@@ -409,6 +409,110 @@ describe('useListTools', () => {
     await user.keyboard('{Enter}');
     await user.click(screen.getByRole('button', { name: 'Remove filter: Group is docs' }));
     await waitFor(() => expect(hash()).toBe('#/operations?sort=calls&q=embed'));
+  });
+
+  describe('with a picker of what the search looks in', () => {
+    // A constant, as a list's fields are: the name first, then the other things a row is looked up by.
+    const IN: ListSearchIn<Op>[] = [
+      { value: 'name', label: 'Name', text: (o) => o.name },
+      { value: 'model', label: 'Model', text: (o) => o.models },
+      { value: 'group', label: 'Group', text: (o) => o.group },
+    ];
+    const picker = () => screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement;
+
+    it('draws no picker for a list that names no fields to search in', async () => {
+      render(<Page />);
+      await waitFor(() => expect(shown()).toHaveLength(12));
+      expect(screen.queryByRole('combobox', { name: 'Search in' })).toBeNull();
+    });
+
+    it('offers the fields a list passes, the first one picked, and searches only the one picked', async () => {
+      render(<Page searchIn={IN} />);
+      await waitFor(() => expect(shown()).toHaveLength(12));
+      expect(picker().value).toBe('name');
+      expect([...picker().options].map((o) => o.textContent)).toEqual(['Name', 'Model', 'Group']);
+      const user = userEvent.setup();
+      // "small" is in no name: only a model holds it.
+      await user.type(box(), 'small');
+      expect(hash()).toBe('#/operations?q=small');
+      expect(screen.getByText('No operations match')).toBeTruthy();
+      await user.selectOptions(picker(), 'model');
+      await waitFor(() => expect(shown()).toEqual(['support.reply', 'support.classify', 'support.summarize', 'search.rerank', 'docs.answer']));
+      // The pick is in the address, so a link and a reload keep it; the text stays in the field.
+      expect(hash()).toBe(`#/operations?${SEARCH_IN}=model&q=small`);
+      expect(picker().value).toBe('model');
+      expect(box().value).toBe('small');
+      expect(counts()).toBe('5 of 12 operations');
+      // The first field is the address with no pick.
+      await user.selectOptions(picker(), 'name');
+      await waitFor(() => expect(hash()).toBe('#/operations?q=small'));
+      expect(picker().value).toBe('name');
+    });
+
+    it('opens on the pick an address holds, and takes one it does not know as the first field', async () => {
+      window.location.hash = '#/operations?in=group&q=agents';
+      const view = render(<Page searchIn={IN} />);
+      await waitFor(() => expect(shown()).toEqual(['agents.review', 'agents.plan']));
+      expect(picker().value).toBe('group');
+      view.unmount();
+      window.location.hash = '#/operations?in=nope&q=rerank';
+      render(<Page searchIn={IN} />);
+      await waitFor(() => expect(shown()).toEqual(['search.rerank']));
+      expect(picker().value).toBe('name');
+    });
+
+    it('keeps the pick through every change of the filter, and through Clear filters', async () => {
+      window.location.hash = '#/operations?in=model&group=support';
+      render(<Page searchIn={IN} />);
+      await waitFor(() => expect(chips()).toEqual(['Group is support']));
+      const user = userEvent.setup();
+      await user.type(box(), 'embed');
+      expect(hash()).toBe('#/operations?in=model&group=support&q=embed');
+      expect(shown()).toEqual(['support.embed']);
+      await user.keyboard('{Enter}');
+      await user.click(screen.getByRole('button', { name: 'Remove filter: Group is support' }));
+      await waitFor(() => expect(hash()).toBe('#/operations?in=model&q=embed'));
+      await user.clear(box());
+      await user.type(box(), 'no-such-model{Enter}');
+      await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(hash()).toBe('#/operations?in=model'));
+      expect(picker().value).toBe('model');
+      expect(shown()).toHaveLength(12);
+    });
+
+    it('makes a pick with text typed one step of the history, and a pick with none no step', async () => {
+      render(<Page searchIn={IN} />);
+      await waitFor(() => expect(shown()).toHaveLength(12));
+      const user = userEvent.setup();
+      const before = window.history.length;
+      // Nothing typed: the rows do not change, and Back has nothing to go back to.
+      await user.selectOptions(picker(), 'group');
+      await waitFor(() => expect(hash()).toBe('#/operations?in=group'));
+      expect(window.history.length).toBe(before);
+      await user.type(box(), 'docs{Enter}');
+      await waitFor(() => expect(window.history.length).toBe(before + 1));
+      expect(shown()).toEqual(['docs.answer', 'docs.embed']);
+      // Back from the search is the list with the pick still made: the pick was settled, not half typed.
+      window.history.back();
+      await waitFor(() => expect(hash()).toBe('#/operations?in=group'));
+      window.history.forward();
+      await waitFor(() => expect(hash()).toBe('#/operations?in=group&q=docs'));
+      await waitFor(() => expect(box().value).toBe('docs'));
+      await user.selectOptions(picker(), 'name');
+      await waitFor(() => expect(window.history.length).toBe(before + 2));
+      expect(hash()).toBe('#/operations?q=docs');
+      window.history.back();
+      await waitFor(() => expect(hash()).toBe('#/operations?in=group&q=docs'));
+      await waitFor(() => expect(picker().value).toBe('group'));
+    });
+
+    it('starts the ticks over when the pick changes what the rows are', async () => {
+      window.location.hash = '#/operations?q=embed';
+      render(<Page searchIn={IN} />);
+      await waitFor(() => expect(screen.getByTestId('scope').textContent).toBe('embed'));
+      await userEvent.selectOptions(picker(), 'model');
+      await waitFor(() => expect(screen.getByTestId('scope').textContent).toBe('in:model embed'));
+    });
   });
 
   it('counts nothing while the rows load, and is not filtered by an address with no filter', () => {

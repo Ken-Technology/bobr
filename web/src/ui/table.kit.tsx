@@ -106,7 +106,7 @@ function Docked() {
         { key: 'dataset', label: 'Add to a dataset', icon: 'plus', run: () => undefined },
         { key: 'tag', label: 'Add tag', run: () => undefined },
         { key: 'export', label: 'Export', run: () => undefined },
-        { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => undefined },
+        { key: 'delete', label: 'Delete', icon: 'trash', danger: true, disabled: 'Pick only traces older than a day to delete them.', run: () => undefined },
       ]} />
     </>
   );
@@ -316,7 +316,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'BulkBar docked at the foot of its list',
     render: () => (
       <div className="kit-row">
-        <Tall height={320} note={'dock="foot": the bar is drawn after the list and sticks to the bottom, its border on top. It is one line, 48px high: more actions than fit scroll sideways. A toast that waits is lifted over it, so the two never overlap. Without dock the bar is above the table, as before.'}>
+        <Tall height={320} note={'dock="foot": the bar is drawn after the list and sticks to the bottom, its border on top. Actions that do not fit go to a second line, so Clear and every action stay on the screen of a phone. An action that is off says why in words under the buttons, not only in its tooltip. A toast that waits is lifted over the bar however tall it is, so the two never overlap. Without dock the bar is above the table, as before.'}>
           <Docked />
         </Tall>
       </div>
@@ -383,7 +383,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </div>
         </div>
         <div className="kit-row">
-          <It note="no rows, used without a ListBody: the default says No and the label">
+          <It note="no rows and no empty of its own: a small whole empty state from the label, and a warning in the developer's console that names the component">
             <DataTable rows={[]} columns={BRIEF} rowKey={id} label="Traces" />
           </It>
           <It note="no rows: the caller's own line">
