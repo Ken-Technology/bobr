@@ -956,7 +956,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
         )}
       </div>
       {confirm === 'close' && (
-        <ConfirmDialog title="Discard your changes?" confirmLabel="Discard changes" danger onClose={() => setConfirm(null)}
+        <ConfirmDialog title="Discard your changes?" confirmLabel="Discard changes" onClose={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
             closing.current = true;
@@ -966,7 +966,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
         </ConfirmDialog>
       )}
       {confirm === 'leave' && (
-        <ConfirmDialog title="Leave without saving?" confirmLabel="Leave the page" danger onClose={() => setConfirm(null)}
+        <ConfirmDialog title="Leave without saving?" confirmLabel="Leave the page" onClose={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
             if (!away) return;

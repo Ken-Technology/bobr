@@ -761,6 +761,8 @@ describe('ObjectEditor', () => {
 
     await user.keyboard('{Escape}');
     const again = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    // Dropping edits nobody saved deletes nothing that is stored: the dialog's filled button, not a red one.
+    expect(within(again).getByRole('button', { name: 'Discard changes' }).className).toBe('btn pri');
     await user.click(within(again).getByRole('button', { name: 'Discard changes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -1210,6 +1212,8 @@ describe('ObjectEditor', () => {
     await waitFor(() => expect(location.hash).toBe('#/budgets?edit=support-cap'));
     expect(screen.queryByText('The list')).toBeNull();
     expect(limit().value).toBe('150');
+    // As Discard changes: nothing stored is lost, so the button is the dialog's filled one, not a red one.
+    expect(within(dialog).getByRole('button', { name: 'Leave the page' }).className).toBe('btn pri');
     await user.click(within(dialog).getByRole('button', { name: 'Leave the page' }));
     expect(await screen.findByText('The list')).toBeTruthy();
     expect(location.hash).toBe('#/spend');
@@ -1767,6 +1771,17 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
 });
 
 describe('object-editor.css', () => {
+  it("starts a stored object's title with a capital, the kind's first letter, on a wide screen and a phone", async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The title's text stays "operation support.reply" (the dialog's name, a link's words): the capital is drawn.
+    expect(css).toContain('.oe-kind::first-letter{text-transform:uppercase}');
+    // On a phone the title is inline text, where a first letter is styled only in a box of its own.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}');
+  });
+
   it('clips the drawer box and the editor\'s body, so only the form scrolls, whatever asks to scroll them', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's types
     // leave Node's out, hence the module name in a variable and the one function named.
