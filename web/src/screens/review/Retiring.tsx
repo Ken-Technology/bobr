@@ -22,6 +22,7 @@ import { RangeChip } from '../../ui/RangeChip';
 import { SearchField, type SearchForm } from '../../ui/SearchField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { localNoon } from '../catalog/catalog';
 import { useOrder } from '../families/order';
 import { cut, daysTone, objectHref, signedMoney, soonWords, sortRetiring, WITHIN, withinOf } from './review';
 import type { NamedBy, RetiringList, RetiringRow } from './types';
@@ -90,14 +91,14 @@ function Successor({ s }: { s: NonNullable<RetiringRow['successor']> }) {
 }
 
 // DaysLeft is the measure of the row: a chip, amber inside a month, then the day it retires. The catalog gives the
-// day as a date (2026-12-14); noon keeps it on its day in every zone.
+// day as a date (2026-12-14), read at noon where the browser is (catalog.ts localNoon).
 function DaysLeft({ r }: { r: RetiringRow }) {
   const tone = daysTone(r.days_left);
   const day = r.retires_at.slice(0, 10);
   return (
     <span className="rv-days">
       <Chip icon="clock" tone={tone === 'none' ? 'neutral' : tone}>{`${count(r.days_left)} ${r.days_left === 1 ? 'day' : 'days'}`}</Chip>
-      <time className="muted rv-date" dateTime={day}>{dateShort(`${day}T12:00:00`)}</time>
+      <time className="muted rv-date" dateTime={day}>{dateShort(localNoon(day))}</time>
     </span>
   );
 }

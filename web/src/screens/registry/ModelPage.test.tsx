@@ -13,6 +13,9 @@ import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
 import { releaseDay } from './Models';
 
+// The tests run in Node; the app's types leave Node's out, so name the one global they set.
+declare const process: { env: Record<string, string | undefined> };
+
 const all = [...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 // facts is the header's line of facts, the kit's PageHeader facts; the Catalog facts card has a Released of its own.
@@ -58,6 +61,22 @@ describe('model page', () => {
     expect(releaseDay('2026-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20');
     expect(releaseDay('2025-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20, 2025');
     expect(releaseDay('2026-11-20', new Date('2027-06-01T10:00:00Z'))).toBe('Nov 20, 2026');
+  });
+
+  // Twelve and fourteen hours east of UTC, where noon UTC is the next day, and eleven west.
+  it.each(['Pacific/Auckland', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])('writes the stored release day, and its year, wherever the browser is: %s', (zone) => {
+    const tz = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const now = new Date('2026-12-27T10:00:00Z');
+      expect(releaseDay('2026-11-20', now)).toBe('Nov 20');
+      // The last day of a year stays in its year: it is no Jan 1 of the next.
+      expect(releaseDay('2025-12-31', now)).toBe('Dec 31, 2025');
+      expect(releaseDay('2026-01-01', now)).toBe('Jan 1');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('shows the catalog facts and a week of use as chips in its header, with no strip of its own under it', async () => {
