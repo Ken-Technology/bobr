@@ -80,21 +80,31 @@ function PeekBesideList({ size }: { size: 'md' | 'wide' }) {
   );
 }
 
-function PeekAlone() {
+// tight is the header with more than it has room for: a long title, a long position and an action.
+function PeekAlone({ tight }: { tight?: boolean }) {
   const [open, setOpen] = useState(true);
+  const more = tight
+    ? { position: '1,204 of 12,930', expandHref: '#/kit/panels', onPrev: () => undefined, onNext: () => undefined }
+    : {};
   return (
-    <div className="kit-frame pad" style={{ position: 'relative', height: 300 }}>
+    <div className="kit-frame pad" style={{ position: 'relative', height: tight ? 180 : 300 }}>
       <Button onClick={() => setOpen(true)}>Open the peek</Button>
       {open && (
-        <Peek title="A cached answer" onClose={() => setOpen(false)} actions={<Button size="sm">Purge</Button>}>
-          <p className="muted">No previous, no next and no full page: only its own action and close.</p>
+        <Peek {...more} title={tight ? 'support.reply for a returned order' : 'A cached answer'} onClose={() => setOpen(false)}
+          actions={<Button size="sm">{tight ? 'Add to dataset' : 'Purge'}</Button>}>
+          <p className="muted">
+            {tight
+              ? 'The title keeps 120px: the position is gone, the keys go next, and then the label of the action is cut.'
+              : 'No previous, no next and no full page: only its own action and close.'}
+          </p>
         </Peek>
       )}
     </div>
   );
 }
 
-function Fields() {
+// long gives the folding section a title that wraps in the sheet's 200px column.
+function Fields({ long }: { long?: boolean }) {
   return (
     <>
       <Section title="Name" hint="Letters, digits, dots and dashes. It shows in every list.">
@@ -104,7 +114,7 @@ function Fields() {
         <Field label="Measure"><input className="input" defaultValue="Error rate" /></Field>
         <Field label="Is over" hint="A share of the calls in the window."><input className="input" defaultValue="5%" /></Field>
       </Section>
-      <Section fold title="Advanced" defaultOpen={false} hint="Most alerts leave these alone.">
+      <Section fold title={long ? 'Advanced options with a long folding title' : 'Advanced'} defaultOpen={false} hint="Most alerts leave these alone.">
         <Field label="For at least"><input className="input" defaultValue="5 minutes" /></Field>
       </Section>
     </>
@@ -130,21 +140,32 @@ function SheetDemo({ split }: { split?: boolean }) {
             </>
           ) : undefined}
         >
-          <Fields />
+          <Fields long={split} />
         </Sheet>
       )}
     </>
   );
 }
 
-// Two peeks beside a list are on this page at once, so J and K move both; a screen has one.
+// Four peeks are on this page at once, and J and K move only the one opened last, the one Escape would close:
+// the wide one, drawn last, until another is closed and opened again. A screen has one.
 export const kit: { title: string; render(): ReactNode }[] = [
-  { title: 'Peek beside its list (md): press J and K', render: () => <PeekBesideList size="md" /> },
-  { title: 'Peek beside its list (wide): the list keeps its kept columns', render: () => <PeekBesideList size="wide" /> },
   { title: 'Peek that stands alone', render: () => <PeekAlone /> },
+  { title: 'Peek with a header too full: the title keeps 120px, the position gives way, then the keys', render: () => <PeekAlone tight /> },
+  { title: 'Peek beside its list (md)', render: () => <PeekBesideList size="md" /> },
+  { title: 'Peek beside its list (wide): the list keeps its kept columns. J and K move this one, the peek opened last', render: () => <PeekBesideList size="wide" /> },
   {
-    title: 'Section that folds, with a slot at the right of its title',
-    render: () => <div className="kit-frame pad" style={{ paddingTop: 4, paddingBottom: 4 }}><Detail /></div>,
+    title: 'Section that folds, with a slot at the right of its title; a long title wraps',
+    render: () => (
+      <div className="kit-frame pad" style={{ paddingTop: 4, paddingBottom: 4 }}>
+        <Detail />
+        <div style={{ maxWidth: 260 }}>
+          <Section fold defaultOpen={false} title="Attributes the step carried, under a long folding title" hint="The hint stays under the title.">
+            <p className="muted">Closed at first.</p>
+          </Section>
+        </div>
+      </div>
+    ),
   },
   {
     title: 'MessageCard: text, code, JSON, no text',
@@ -154,6 +175,15 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <MessageCard role="assistant" format="code" text={'if order.shipped:\n    reply("It is on its way.")'} />
         <MessageCard role="tool" name="lookup_order" format="json" text={'{"id":7,"state":"shipped"}'} />
         <MessageCard role="assistant" text="" />
+      </div>
+    ),
+  },
+  {
+    title: 'MessageCard with a long role, name and meta: each is cut, the copy button stays',
+    render: () => (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 380 }}>
+        <MessageCard role="tool" name="lookup_order_in_the_returns_warehouse_by_its_tracking_code" meta={<span>42 tokens</span>} text="shipped" />
+        <MessageCard role="tool_result_from_the_returns_warehouse_service" name="lookup_order" meta={<span>1,204 tokens</span>} text="shipped" />
       </div>
     ),
   },

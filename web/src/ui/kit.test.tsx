@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
+import { Section } from './form';
 import { EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
@@ -149,6 +150,64 @@ describe('kit', () => {
     expect(document.activeElement?.textContent).toBe('budget fake-a');
     fireEvent.mouseDown(document.querySelector('.panel-scrim')!);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the focus to the first field a person can see: not one in a closed fold, hidden, not drawn or off', () => {
+    const { unmount } = render(
+      <Panel title="New alert" modal onClose={() => undefined}>
+        <Section fold defaultOpen={false} title="Advanced"><input aria-label="In a closed fold" /></Section>
+        <div hidden><input aria-label="Hidden" /></div>
+        <div style={{ display: 'none' }}><p><input aria-label="Not drawn" /></p></div>
+        <fieldset disabled><input aria-label="Off" /></fieldset>
+        <Section title="Rule"><input aria-label="Measure" /><input aria-label="Is over" /></Section>
+      </Panel>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('Measure'));
+    unmount();
+    // With no field to see, the title takes it, so the focus is never left on the page behind.
+    render(
+      <Panel title="New alert" modal onClose={() => undefined}>
+        <Section fold defaultOpen={false} title="Advanced"><input aria-label="In a closed fold" /></Section>
+      </Panel>,
+    );
+    expect(document.activeElement?.textContent).toBe('New alert');
+  });
+
+  it('leaves what is marked data-stays-live usable beside a modal panel: never inert, never hidden from a screen reader', async () => {
+    const user = userEvent.setup();
+    const pressed = vi.fn();
+    function Page() {
+      const [late, setLate] = useState(false);
+      return (
+        <div className="app">
+          <nav aria-label="Sections"><a href="#/spend">Spend</a></nav>
+          <main>
+            <Panel title="New budget" modal onClose={() => undefined}>
+              <input aria-label="Name" />
+              <button type="button" onClick={() => setLate(true)}>Save</button>
+            </Panel>
+          </main>
+          <div data-stays-live="" data-testid="toasts"><button type="button" onClick={pressed}>Dismiss</button></div>
+          <div data-testid="wrap"><p>The page</p><div data-stays-live="" data-testid="inner">Saved</div></div>
+          {late && <div data-stays-live="" data-testid="late">Could not save</div>}
+        </div>
+      );
+    }
+    render(<Page />);
+    const alive = (id: string) => screen.getByTestId(id).closest('[inert], [aria-hidden="true"]');
+    expect(screen.getByRole('navigation', { name: 'Sections' }).hasAttribute('inert')).toBe(true);
+    expect(alive('toasts')).toBeNull();
+    // One inside a part of the page stays live too: what is beside it there is made inert in its place.
+    expect(alive('inner')).toBeNull();
+    expect(screen.getByText('The page').hasAttribute('inert')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // One the page draws while the panel is open stays live as well.
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(alive('late')).toBeNull();
   });
 
   it('keeps a side panel as it was: a plain aside that takes no focus and leaves the page usable', async () => {

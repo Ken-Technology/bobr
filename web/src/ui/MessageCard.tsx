@@ -24,8 +24,9 @@ export function roleLabel(role: string): string {
   return words ? words[0].toUpperCase() + words.slice(1) : 'Message';
 }
 
-// messageJson is the message as indented JSON: its role, its name when it has one, and its content, which
-// is the parsed value when the text is a JSON object or array and the text itself otherwise.
+// messageJson is the message as indented JSON: its role, its name when it has one (an empty name is none),
+// and its content, which is the parsed value when the text is a JSON object or array and the text itself
+// otherwise.
 export function messageJson(role: string, name: string | undefined, text: string): string {
   let content: unknown = text;
   try {
@@ -34,13 +35,15 @@ export function messageJson(role: string, name: string | undefined, text: string
   } catch {
     // Plain text stays text.
   }
-  return JSON.stringify({ role, name, content }, null, 2);
+  return JSON.stringify({ role, name: name || undefined, content }, null, 2);
 }
 
 // role is the message's role as the call sent it (system, user, assistant, tool); name is who sent it,
-// such as a tool's name; meta sits beside them (a token count, a time). format text (default) draws the
-// text with its line breaks, code draws it in a code block, json draws messageJson. The copy button copies
-// what is shown and is left out where the browser gives the page no clipboard.
+// such as a tool's name; meta sits beside them (a token count, a time), and a meta of 0, false or '' is no
+// meta, so a caller may write count && <span>…</span>. format text (default) draws the text with its line
+// breaks, or "No text" for one that is empty or only spaces; code draws it in a code block, json draws
+// messageJson. The copy button copies what is shown, says "Copied" to a screen reader too, and is left out
+// where the browser gives the page no clipboard.
 export function MessageCard({ role, name, text, format = 'text', meta, className, ...rest }: {
   role: string;
   name?: string;
@@ -67,14 +70,17 @@ export function MessageCard({ role, name, text, format = 'text', meta, className
         <span className="msg-kind"><Icon name={ROLE_ICON[role.toLowerCase()] ?? 'prompt'} size={12} /></span>
         <b>{label}</b>
         {name && <small className="mono">{name}</small>}
-        {meta && <span className="msg-meta">{meta}</span>}
+        {meta && meta !== true ? <span className="msg-meta">{meta}</span> : null}
         <span className="msg-sp" />
         {clipboard?.writeText && (
-          <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy message'} className="msg-copy" onClick={copy} />
+          <>
+            <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy message'} className="msg-copy" onClick={copy} />
+            <span className="msg-said" aria-live="polite">{copied ? 'Copied' : ''}</span>
+          </>
         )}
       </header>
       {format === 'text'
-        ? <div className="msg-b">{text || <span className="muted">No text</span>}</div>
+        ? <div className="msg-b">{text.trim() ? text : <span className="muted">No text</span>}</div>
         : <pre className="msg-b msg-code">{shown}</pre>}
     </article>
   );
