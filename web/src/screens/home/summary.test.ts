@@ -1,0 +1,142 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import type { APIKey, SpendReport } from '../../api/types';
+import { NONE } from '../../lib/format';
+import { parseHash } from '../../shell/route';
+import { statusOf } from '../../ui/status';
+import { type QueryResult, viewFrom } from '../analytics/analytics';
+import type { BudgetList } from '../budgets/budgets';
+import { DASHBOARDS, tracePeek } from './links';
+import { agentRows, budgetRows, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
+
+const NOW = new Date('2026-03-10T12:20:00Z');
+const MEASURES = ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'];
+const answer = (values: (number | null)[], previous?: (number | null)[]): QueryResult => ({
+  columns: MEASURES.map((name) => ({ name, kind: 'measure' })), rows: [],
+  totals: { keys: [], values, previous, delta: previous && values.map((v, i) => (v ?? 0) - (previous[i] ?? 0)) },
+}) as unknown as QueryResult;
+const OPS = ['cost_usd', 'calls', 'error_rate', 'fallback_rate'];
+// byOperation is the operations query's answer: one row per operation, [name, cost, calls, error rate, fallback rate].
+const byOperation = (rows: [string, number, number, number, number][]): QueryResult => ({
+  columns: [{ name: 'operation', kind: 'key' }, ...OPS.map((name) => ({ name, kind: 'measure' }))],
+  rows: rows.map(([name, ...values]) => ({ keys: [name], values })), totals: { keys: [], values: [] },
+}) as unknown as QueryResult;
+const key = (name: string, over: Partial<APIKey> = {}) =>
+  ({ id: name, project: 'demo', name, role: 'call', prefix: 'bobr_x', created_at: '2026-03-01T00:00:00Z', ...over }) as APIKey;
+const spend = (rows: [string, number, number][]): SpendReport =>
+  ({ rows: rows.map(([k, calls, cost_usd]) => ({ key: k, calls, cost_usd })), total: {} }) as unknown as SpendReport;
+// A spent hard quota on one caller, as the budgets list holds it.
+const spentQuota = (caller: string) => ({ name: `quota.caller.${caller}`, used: 1, state: 'exhausted', spec: { hard: true, limit: 5, match: { caller: [caller] } } });
+
+describe("the tiles' query", () => {
+  it('asks the four measures over 24 hours to the end of this hour, against the window before', () => {
+    expect(tileSpec(NOW)).toEqual({ grain: 'calls', measures: MEASURES, since: '2026-03-09T13:00:00Z', until: '2026-03-10T13:00:00Z', compare: 'previous' });
+  });
+});
+
+describe('the tiles', () => {
+  it('write each value, what it changed by and the value before: a share for spend and calls, points for a rate, seconds for a time', () => {
+    const t = tilesOf(answer([512.4, 3902, 0.018, 4200], [533.75, 3678, 0.012, 4500]));
+    expect(t.map((x) => [x.label, x.value, x.delta?.text, x.delta?.tone, x.hint])).toEqual([
+      ['Spend', '$512.40', '\u22124.0%', 'neutral', 'vs $533.75'],
+      ['Calls', '3,902', '+6.1%', 'neutral', 'vs 3,678'],
+      ['Error rate', '1.8%', '+0.6 pts', 'fail', 'vs 1.2%'],
+      ['p95 latency', '4.2 s', '\u22120.3 s', 'ok', 'vs 4.5 s'],
+    ]);
+    expect(t.map((x) => x.href)).toEqual(MEASURES.map((m) => DASHBOARDS[m]));
+  });
+
+  it('color a rate or a time only when what is written moved', () => {
+    const t = tilesOf(answer([10, 100, 0.0121, 4520], [10, 100, 0.012, 4500]));
+    expect(t.map((x) => [x.delta?.text, x.delta?.tone])).toEqual([['0.0%', 'neutral'], ['0.0%', 'neutral'], ['0.0 pts', 'neutral'], ['0.0 s', 'neutral']]);
+  });
+
+  it('compare a rate with a window that had calls and none failed, and spend with nothing when nothing was spent', () => {
+    const t = tilesOf(answer([1, 10, 0.1, 800], [0, 20, 0, 900]));
+    expect(t.map((x) => [x.delta?.text, x.delta?.tone, x.hint])).toEqual([
+      [undefined, undefined, undefined], ['\u221250.0%', 'neutral', 'vs 20'], ['+10.0 pts', 'fail', 'vs 0%'], ['\u22120.1 s', 'ok', 'vs 900 ms'],
+    ]);
+  });
+
+  it('show no change when the window before had no call', () => {
+    const t = tilesOf(answer([1, 10, 0, 800], [0, 0, null, null]));
+    expect(t.map((x) => [x.delta, x.hint])).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+    expect(tilesOf(answer([1, 10, 0, 800], [0, 0, 0, 0])).map((x) => x.delta)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(tilesOf(answer([1, 10, 0, 800])).map((x) => [x.value, x.delta])).toEqual([['$1.00', undefined], ['10', undefined], ['0%', undefined], ['800 ms', undefined]]);
+  });
+
+  it('are blank, with no link, when the window has no call or the answer is not here yet', () => {
+    expect(tilesOf(answer([0, 0, null, null], [0, 0, null, null])).map((x) => [x.value, x.hint, x.href])).toEqual(
+      Array.from({ length: 4 }, () => [NONE, 'No calls in 24 hours', undefined]));
+    expect(tilesOf(undefined).map((x) => [x.label, x.value, x.hint])).toEqual([
+      ['Spend', NONE, undefined], ['Calls', NONE, undefined], ['Error rate', NONE, undefined], ['p95 latency', NONE, undefined]]);
+  });
+
+  it('link each measure to a chart the chart page opens on that measure', () => {
+    for (const m of MEASURES) {
+      const v = viewFrom(parseHash(DASHBOARDS[m]).query);
+      expect([parseHash(DASHBOARDS[m]).path, v.measure, v.compare, v.range]).toEqual(['analytics', m, 'previous', '24h']);
+    }
+  });
+});
+
+describe('the agents table', () => {
+  const keys = [
+    key('support-bot', { client: 'claude-code', last_used_at: '2026-03-10T12:10:00Z' }),
+    key('ci-deploy', { role: 'change', client: 'codex' }),
+    key('dashboard-reader', { role: 'read', last_used_at: '2026-03-10T09:20:00Z' }),
+    key('billing-bot', { client: 'codex', last_used_at: '2026-03-10T12:19:00Z' }),
+    key('night-batch', { client: 'cursor', last_used_at: '2026-02-20T12:00:00Z' }),
+    key('checkout-web', { last_used_at: '2026-03-10T12:19:00Z' }),
+    key('triage-agent', { client: 'cursor', revoked_at: '2026-03-02T00:00:00Z' }),
+  ];
+  const week = spend([['support-bot', 40, 2.5], ['checkout-web', 900, 30], ['dashboard-reader', 4, 7], ['billing-bot', 12, 1]]);
+  const budgets = { budgets: [spentQuota('billing-bot'), { name: 'ci-deploy', used: 1, state: 'exhausted', spec: { hard: true, limit: 50, match: { operation: ['ci.deploy'] } } }] } as unknown as BudgetList;
+
+  it('lists live agents by their week, highest spend first, each with its status and why it is not green', () => {
+    // The mark's tone is the kit's for that status word.
+    expect(agentRows(keys, week, budgets, NOW).map((a) => [a.name, a.client, a.calls, a.cost, a.status, statusOf(a.status).tone, a.label, a.why])).toEqual([
+      ['dashboard-reader', undefined, 4, 7, 'idle', 'none', 'Idle: last used 3 h ago', undefined],
+      ['support-bot', 'claude-code', 40, 2.5, 'active', 'ok', 'Active: used 10 min ago', undefined],
+      ['billing-bot', 'codex', 12, 1, 'blocked', 'fail', 'Blocked: its quota is used up', { text: 'quota blocked', tone: 'fail' }],
+      ['ci-deploy', 'codex', 0, 0, 'unused', 'none', 'Not used yet', undefined],
+      ['night-batch', 'cursor', 0, 0, 'stale', 'warn', 'Stale: last used Feb 20', { text: 'stale', tone: 'warn' }],
+    ]);
+  });
+
+  it('is empty before the keys are here, and blocks nobody without the budgets', () => {
+    expect(agentRows(undefined, undefined, undefined, NOW)).toEqual([]);
+    expect(agentRows(keys, week, undefined, NOW).find((a) => a.name === 'billing-bot')!.status).toBe('active');
+  });
+});
+
+describe('the operations table', () => {
+  it("asks the week's five operations by spend, with what their status needs", () => {
+    expect(opsSpec(NOW)).toEqual({ grain: 'calls', measures: OPS, by: ['operation'], since: '2026-03-04T00:00:00Z', until: '2026-03-10T13:00:00Z', order: '-cost_usd', limit: 5 });
+  });
+
+  it('lists operations by spend without the folded row, each with its status and why it is not green', () => {
+    const rows = operationRows(byOperation([
+      ['support.classify', 1, 10, 0.004, 0.01], ['support.reply', 9, 5, 0.062, 0.2], ['search.embed', 3, 7, 0.01, 0.12], ['_other', 99, 1, 0.5, 0.5],
+    ]));
+    expect(rows.map((o) => [o.name, o.calls, o.cost, o.tone, o.label, o.why])).toEqual([
+      ['support.reply', 5, 9, 'fail', 'Failing: 6.2% of its calls failed this week', { text: '6.2% errors', tone: 'fail' }],
+      ['search.embed', 7, 3, 'warn', 'Falling back: 12% of its calls took more than one attempt', { text: 'fallback', tone: 'warn' }],
+      ['support.classify', 10, 1, 'ok', 'Healthy', undefined],
+    ]);
+    expect(operationRows(undefined)).toEqual([]);
+  });
+});
+
+describe('the budgets table and the trace link', () => {
+  it('lists at most five budgets, the most used first', () => {
+    const list = { budgets: ['a', 'b', 'c', 'd', 'e', 'f'].map((name, i) => ({ name, used: i === 3 ? 1.2 : i / 10 })) } as unknown as BudgetList;
+    expect(budgetRows(list).map((b) => b.name)).toEqual(['d', 'f', 'e', 'c', 'b']);
+  });
+
+  it('opens a trace beside the trace list', () => {
+    expect(tracePeek('4bf92f35')).toBe('#/traces?peek=4bf92f35');
+  });
+});

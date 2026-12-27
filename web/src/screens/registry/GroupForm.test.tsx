@@ -112,8 +112,12 @@ const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const deletes = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'DELETE');
 const bodyOf = (req: ApiRequest) => JSON.parse(req.body!) as { spec: unknown; expected_version: number };
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent ?? '');
-// cardOf is a group's card on the Operations page, found by its heading, the group's name.
-const cardOf = (group: string) => (screen.queryByRole('heading', { name: group })?.closest('.card') as HTMLElement | null) ?? null;
+// openGroup shows one group from the toolbar's Groups menu and returns its line, where its tools are.
+async function openGroup(user: UserEvent, group: string): Promise<HTMLElement> {
+  await user.click(await screen.findByRole('button', { name: 'Groups' }));
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${group}, `) }));
+  return screen.findByRole('group', { name: `Group ${group}` });
+}
 const sourceOf = (drawer: HTMLElement, key: string) => drawer.querySelector(`[data-field="settings.${key}"] .sf-src`)?.textContent;
 const errorOf = (drawer: HTMLElement, key: string) => drawer.querySelector(`[data-field="settings.${key}"] .field-err`)?.textContent;
 const footerAlert = (drawer: HTMLElement) => within(drawer.querySelector('.oe-foot') as HTMLElement).getByRole('alert').textContent;
@@ -124,9 +128,8 @@ const expectWords = (lines: string[]) => {
 };
 
 async function editGroup(user: UserEvent, group: string): Promise<HTMLElement> {
-  await screen.findByRole('link', { name: 'support.reply' });
-  await user.click(within(cardOf(group)!).getByRole('button', { name: `More for group ${group}` }));
-  await user.click(within(cardOf(group)!).getByRole('menuitem', { name: 'Edit group' }));
+  const line = await openGroup(user, group);
+  await user.click(within(line).getByRole('button', { name: 'Edit group' }));
   return screen.findByRole('dialog', { name: `group ${group}` });
 }
 
@@ -179,17 +182,16 @@ describe('group form', () => {
     expect(real.query.has('dry_run')).toBe(false);
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
     expect(bodyOf(real)).toEqual({ spec, expected_version: 0 });
-    await waitFor(() => expect(cardOf('demo2')).not.toBeNull());
-    expect(within(cardOf('demo2')!).getByText('No operations in this group yet.')).toBeTruthy();
+    // The page shows the new group's line itself.
+    expect(await screen.findByRole('group', { name: 'Group demo2' })).toBeTruthy();
+    expect(await screen.findByText('No operations in this group yet')).toBeTruthy();
   });
 
-  it('opens the gear of a card with no group object on a new group of that name, with no Delete', async () => {
+  it('opens Edit group on the line of a group with no group object on a new group of that name, with no Delete', async () => {
     const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations' });
-    await screen.findByRole('link', { name: 'search.embed' });
-    const card = cardOf('search')!;
-    expect(within(card).getByText('No group object')).toBeTruthy();
-    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
-    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
+    const line = await openGroup(user, 'search');
+    expect(within(line).getByText('No group object')).toBeTruthy();
+    await user.click(within(line).getByRole('button', { name: 'Edit group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group search' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
@@ -251,7 +253,7 @@ describe('group form', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete group support?' })).toBeNull());
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'group support' })).toBeNull());
-    expect(cardOf('support')).not.toBeNull();
+    expect(screen.getByRole('group', { name: 'Group support' })).toBeTruthy();
 
     drawer = await editGroup(user, 'spare');
     await deleteFrom(user, drawer, 'spare');
@@ -260,15 +262,17 @@ describe('group form', () => {
     expect(done.path).toBe('/admin/v1/objects/group/spare');
     expect(done.query.get('expected_version')).toBe('3');
     expect(done.headers['X-Bobr-Reason']).toBeUndefined();
-    await waitFor(() => expect(cardOf('spare')).toBeNull());
+    // The list showed the group that is gone: it goes back to every group.
+    await waitFor(() => expect(location.hash).toBe('#/operations'));
+    expect(screen.queryByRole('group', { name: 'Group spare' })).toBeNull();
   });
 
-  it('gives a change user New group, New operation and the gear, and creates a group as them', async () => {
+  it('gives a change user New group, New operation and Edit group, and creates a group as them', async () => {
     const store = objects();
     const { user, calls } = renderWithApp({ routes: [signedInAs('change'), ...serve(store)], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.getByRole('button', { name: 'New operation' })).toBeTruthy();
-    expect(within(cardOf('support')!).getByRole('button', { name: 'More for group support' })).toBeTruthy();
+    expect(within(await openGroup(user, 'support')).getByRole('button', { name: 'Edit group' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group' });
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
@@ -276,7 +280,7 @@ describe('group form', () => {
     const review = await screen.findByRole('dialog', { name: /^Review (changes|and create)$/ });
     await within(review).findByText(/dry run/);
     await user.click(within(review).getByRole('button', { name: 'Create group' }));
-    await waitFor(() => expect(cardOf('billing')).not.toBeNull());
+    expect(await screen.findByRole('group', { name: 'Group billing' })).toBeTruthy();
     const real = puts(calls).at(-1)!;
     expect(real.path).toBe('/admin/v1/objects/group/billing');
     expect(bodyOf(real)).toEqual({ spec: {}, expected_version: 0 });
@@ -307,11 +311,11 @@ describe('group form', () => {
     expect(puts(calls)).toHaveLength(0);
   });
 
-  it('shows a reader no New group button and no gear', async () => {
-    renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations' });
+  it('shows a reader no New group button and no group tools', async () => {
+    const { user } = renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('button', { name: 'New group' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^More for group/ })).toBeNull();
+    expect(within(await openGroup(user, 'support')).queryByRole('button')).toBeNull();
     expect(screen.queryByRole('button', { name: 'New operation' })).toBeNull();
   });
 });

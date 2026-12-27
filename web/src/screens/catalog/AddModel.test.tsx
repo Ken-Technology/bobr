@@ -34,6 +34,8 @@ describe('add a catalog model to the project', () => {
     expect((within(dialog).getByRole('combobox', { name: 'Use of fake-a' }) as HTMLSelectElement).value).toBe('first');
     await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
     await waitFor(() => expect(window.location.hash).toBe('#/models/swift-4'));
+    // The toast is said on the model's page, after the address changed.
+    expect(await screen.findByText('Added the model swift-4.')).toBeTruthy();
     const [sent] = imports(calls);
     expect(sent.path).toBe('/admin/v1/catalog/models/acme/swift-4/import');
     expect(sentBody(sent)).toEqual({ name: 'swift-4', tiers: [['fake-a']] });
@@ -43,6 +45,53 @@ describe('add a catalog model to the project', () => {
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatch(/fake-a.*Tier 0/); // the model page names a tier by its number
+  });
+
+  it('is the one filled button of the page, in the header', async () => {
+    await renderSettled({ routes: all, hash: '#/catalog/acme/swift-3' });
+    const button = screen.getByRole('button', { name: 'Add to project' });
+    expect(button.closest('header')).toBeTruthy();
+    expect(button.className).toBe('btn pri sm');
+    expect(button.querySelector('svg')).toBeNull();
+    expect(screen.getByRole('main').querySelectorAll('.btn.pri')).toHaveLength(1);
+  });
+
+  it('is a sheet with three sections and one filled button', async () => {
+    const { dialog } = await open('#/catalog/acme/swift-3');
+    expect(dialog.classList.contains('sht')).toBe(true);
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Model', 'Route', 'Note']);
+    expect(dialog.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(within(dialog).getByRole('group', { name: 'Vendors' })).toBeTruthy();
+  });
+
+  it('waits for a name before the filled button can be pressed', async () => {
+    const { user, dialog } = await open('#/catalog/acme/swift-4');
+    const add = within(dialog).getByRole('button', { name: 'Add model' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    await user.clear(within(dialog).getByLabelText('Name'));
+    expect(add.disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText('Name'), 'swift-4b');
+    expect(add.disabled).toBe(false);
+  });
+
+  it('stays open while the request runs: Cancel, the chevron and Escape do nothing', async () => {
+    let answer!: () => void;
+    const slow: FixtureRoute = {
+      method: 'POST', path: IMPORT,
+      reply: () => new Promise((done) => { answer = () => done({ status: 400, body: { error: { code: 'invalid', message: 'not now' } } }); }),
+    };
+    const { user, dialog } = await open('#/catalog/acme/swift-4', [slow, ...all]);
+    await user.click(within(dialog).getByRole('button', { name: 'Add model' }));
+    await waitFor(() => expect(dialog.getAttribute('aria-busy')).toBe('true'));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Add acme/swift-4 to the project' })).toBeTruthy();
+    answer();
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('not now');
+    // Once it answered, Cancel closes the sheet again.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('puts the fallbacks in the second tier, leaves out a vendor not used and sends the note', async () => {

@@ -17,9 +17,11 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Dialog, Select } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { SetApplied } from '../../ui/SetApplied';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
 import { priceText } from './price';
 import { type Registry, specOf } from './registry';
 
@@ -29,17 +31,9 @@ type Added = S['AddVendorModelsResult'];
 
 export const vendorModelsPath = (vendor: string) => `/admin/v1/upstream/vendors/${encodeURIComponent(vendor)}/models`;
 
-const STATUS: Record<Listed['status'], { text: string; tone?: 'violet' | 'amber'; faint?: boolean }> = {
-  new: { text: 'New', tone: 'violet' },
-  in_use: { text: 'In use' },
-  available: { text: 'Available' },
-  price_changed: { text: 'Price changed', tone: 'amber' },
-  retiring: { text: 'Retiring', tone: 'amber' },
-  gone: { text: 'Gone', faint: true },
-};
-
-// statusText is a status in words; one this page does not know yet reads as the server wrote it.
-export const statusText = (s: Listed['status']): string => STATUS[s]?.text ?? s;
+// statusText is a listed id's state in the kit's words (ui/status.ts); one the kit does not know yet reads as the
+// server wrote it.
+export const statusText = (s: Listed['status']): string => statusOf(s).word;
 
 // addable is an id a model can be made of: listed now, and no model sends it.
 export const addable = (l: Listed): boolean => !l.model && l.status !== 'gone';
@@ -72,19 +66,13 @@ function fromChoices(r: Registry | undefined, vendor: string): string[] {
     .sort();
 }
 
-function StatusCell({ s }: { s: Listed['status'] }) {
-  const st = STATUS[s];
-  if (st?.tone) return <Pill tone={st.tone}>{st.text}</Pill>;
-  return <span className={st?.faint ? 'faint' : undefined}>{statusText(s)}</span>;
-}
-
 const columns: Column<Listed>[] = [
   { key: 'id', header: 'Vendor id', mono: true, cell: (l) => l.id },
   { key: 'model', header: 'In this project', cell: (l) => (l.model ? <a className="ent mono" href={href('models', l.model)}>{l.model}</a> : '-') },
   { key: 'price', header: 'Price at the vendor', cell: (l) => (l.price ? priceText([l.price]) : <span className="muted">Not known</span>) },
   { key: 'context', header: 'Context', align: 'right', hidePhone: true, cell: (l) => (l.context_window ? tokens(l.context_window) : '-') },
   { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },
-  { key: 'state', header: 'State', cell: (l) => <StatusCell s={l.status} /> },
+  { key: 'state', header: 'State', cell: (l) => <StatusMark value={l.status} word /> },
 ];
 
 // notListedText says why bobr does not list a vendor's models. Where the server's reason names catalog.list, it
@@ -136,7 +124,13 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
         )}
         {all.length > 0 && (
           <DataTable label={`Models ${vendor} lists`} rows={rows} rowKey={(l) => l.id} columns={columns}
-            selected={canAdd ? picked : undefined} onSelect={canAdd ? setPicked : undefined} empty="No listed model matches this filter." />
+            selected={canAdd ? picked : undefined} onSelect={canAdd ? setPicked : undefined}
+            empty={(
+              <EmptyState className="sm" icon="search" title="No listed model matches this filter."
+                action={<Button size="sm" onClick={() => setFilter('all')}>Show all</Button>}>
+                The rest of this vendor's list is under All.
+              </EmptyState>
+            )} />
         )}
         {canAdd && left > 0 && (
           <p className="rg-note rg-left">
@@ -150,7 +144,7 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
     <Card className="rg-gap">
       <CardHeader className="rg-lh" title={<>Models <span className="mono">{vendor}</span> lists</>}>
         {canAdd && toAdd.length > 0 && (
-          <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(toAdd)}>Add {count(toAdd.length)} to project</Button>
+          <Button size="sm" icon="plus" onClick={() => setAdding(toAdd)}>Add {count(toAdd.length)} to project</Button>
         )}
         {all.length > 0 && <Segmented<Filter> label="Show" value={filter} options={FILTERS} onChange={setFilter} />}
       </CardHeader>

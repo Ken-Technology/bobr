@@ -1,13 +1,15 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The Models list's toolbar and price line (under .rg), and the fields the registry's bulk drawers share. A
-   drawer is a modal outside .rg, so its rules are not scoped to it. */
+/* The Models list's own rules (under .rg): the scope switch's counts, the route's tags, the price line. Then the
+   fields the registry's bulk drawers share: a drawer is a modal outside .rg, so its rules are not scoped to it.
+   The toolbar, the list body, the table and the docked bar of ticked rows are the kit's. */
 
-/* The toolbar: the filter field, then the type chips, the kit's Segmented row. */
-.rg .mb-tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.rg .mb-tb .filter{flex:0 1 320px}
+/* A count after each type in the scope switch, the kit's Segmented row. */
 .rg .mb-types .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
+/* A model's route: each vendor a tag, tier by tier, with an arrow between the tiers. It wraps inside its column. */
+.rg .mb-route,.rg .mb-tier{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.rg .mb-then{color:var(--faint)}
 
 /* A model's types keep one line ("chat, evaluation"): the Route column, which has no width, gives up the room. */
 .rg .rg-types{white-space:nowrap}
@@ -41,12 +43,3 @@
 /* A muted line in a drawer, and an amber box. */
 .mb-hint{margin:0;font-size:12.5px;color:var(--muted)}
 .mb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px}
-
-@media (max-width:767px){
-  /* In a column the field's width basis would be its height. The field and the chip row end inside the page; the
-     chips scroll sideways with the kit's edge fade. */
-  .rg .mb-tb{flex-direction:column;align-items:stretch;min-width:0}
-  .rg .mb-tb > *{min-width:0;max-width:100%}
-  .rg .mb-tb .filter{flex:none;width:100%}
-  .rg .mb-tb .mb-types{align-self:flex-start}
-}

@@ -7,12 +7,15 @@
 import { ApiError } from '../../api/client';
 import { count, dateShort, money, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { usePhone } from '../../lib/usePhone';
 import { href } from '../../shell/route';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { StatTile } from '../../ui/StatTile';
+import { StatusMark } from '../../ui/StatusIcon';
 import { doneOf, etaOf, eventWords, type Explain, type Job, type JobEvent, shortId, timelineOf, when } from './batch';
-import { DoneBar, JobState, Lanes } from './BatchJobs';
+import { DoneBar, Lanes } from './BatchJobs';
 import { Timeline } from './Timeline';
 
 // notBuilt is the 404 a server answers for a part it has not built: "... is not built yet".
@@ -25,24 +28,15 @@ function missing(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && !notBuilt(e);
 }
 
-function Figure({ label, value, title }: { label: string; value: string; title?: string }) {
-  return (
-    <div className="bj-fig" title={title}>
-      <div className="bj-fig-l">{label}</div>
-      <div className="bj-fig-v">{value}</div>
-    </div>
-  );
-}
-
-// MoneyLine is the four figures; when the hedge tax pushed savings below zero, a line says why.
+// MoneyLine is the four figures as tiles; when the hedge tax pushed savings below zero, a line says why.
 function MoneyLine({ job }: { job: Job }) {
   return (
     <>
-      <div className="bj-money" data-testid="money-line">
-        <Figure label="Cost" value={money(job.cost_usd)} />
-        <Figure label="Sync equivalent" value={money(job.sync_equivalent_usd)} title="What every row would have cost on sync" />
-        <Figure label="Savings" value={money(job.savings_usd)} />
-        <Figure label="Hedge tax" value={money(job.superseded_usd)} title="Paid for late answers that lost to a faster lane" />
+      <div className="tiles bj-money" data-testid="money-line">
+        <StatTile label="Cost" value={money(job.cost_usd)} />
+        <StatTile label="Sync equivalent" value={money(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
+        <StatTile label="Savings" value={money(job.savings_usd)} />
+        <StatTile label="Hedge tax" value={money(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (
         <p className="bj-note bj-why">Escalated to sync, so the hedge tax was paid with no batch discount.</p>
@@ -66,7 +60,7 @@ function Counts({ job }: { job: Job }) {
         <div className="bj-states">
           {STATES.map((s) => (
             <span key={s} className={`bj-state bj-s-${s}`}>
-              <b>{count(job.counts[s] ?? 0)}</b> {s}
+              <b className="num">{count(job.counts[s] ?? 0)}</b> {s}
             </span>
           ))}
         </div>
@@ -80,61 +74,28 @@ function at(iso: string, now: Date): string {
   return new Date(iso).toDateString() === now.toDateString() ? timeOfDay(iso) : `${dateShort(iso)}, ${timeOfDay(iso)}`;
 }
 
-// Event is one event on a phone: its time and kind (with its chunk and rows) on one line, its detail
-// under them.
-function Event({ e, now }: { e: JobEvent; now: Date }) {
-  const words = eventWords(e, now);
-  return (
-    <li className="bj-ev">
-      <div className="bj-ev1">
-        <span className="bj-nowrap">{at(e.at, now)}</span>
-        <span className="mono bj-strong">{e.kind}</span>
-        {e.chunk_id && <span className="mono muted">{shortId(e.chunk_id)}</span>}
-        {e.rows ? <span className="muted">{`${count(e.rows)} ${e.rows === 1 ? 'row' : 'rows'}`}</span> : null}
-      </div>
-      {words && <div className="bj-ev2">{words}</div>}
-    </li>
-  );
-}
-
-function Events({ events, now }: { events: JobEvent[]; now: Date }) {
+// Events are the job's events, oldest first, on the kit's table: a phone gets each as a two-line row, the time
+// and the kind, then the chunk, the rows and the detail.
+function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onRefresh(): void }) {
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
-  const phone = usePhone();
+  const columns: Column<JobEvent>[] = [
+    { key: 'time', header: 'Time', cell: (e) => at(e.at, now) },
+    { key: 'kind', header: 'Kind', mono: true, phone: 'end', phoneLabel: false, cell: (e) => e.kind },
+    { key: 'chunk', header: 'Chunk', mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
+    { key: 'rows', header: 'Rows', align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    { key: 'detail', header: 'Detail', phoneLabel: false, cell: (e) => eventWords(e, now) || null },
+  ];
   return (
     <Card className="bj-card">
       <CardHeader title="Events" />
-      {sorted.length === 0 ? (
-        <p className="bj-note">No events yet.</p>
-      ) : phone ? (
-        <ul className="bj-list" aria-label="Events">
-          {sorted.map((e) => <Event key={e.id} e={e} now={now} />)}
-        </ul>
-      ) : (
-        <div className="bj-wrap">
-          <table className="bj-table bj-events" aria-label="Events">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Kind</th>
-                <th>Chunk</th>
-                <th className="r">Rows</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((e) => (
-                <tr key={e.id}>
-                  <td className="bj-nowrap">{at(e.at, now)}</td>
-                  <td className="mono">{e.kind}</td>
-                  <td className="mono">{e.chunk_id ? shortId(e.chunk_id) : ''}</td>
-                  <td className="r">{e.rows ? count(e.rows) : ''}</td>
-                  <td className="bj-detail">{eventWords(e, now)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        label="Events" rows={sorted} columns={columns} rowKey={(e) => String(e.id)}
+        empty={(
+          <EmptyState className="sm" icon="hist" title="No events yet" action={<Button size="sm" onClick={onRefresh}>Refresh</Button>}>
+            The job writes one as it plans, submits and finishes its chunks.
+          </EmptyState>
+        )}
+      />
     </Card>
   );
 }
@@ -159,7 +120,7 @@ function Explained({ job, explain, now }: { job: Job; explain: { data?: Explain;
           </div>
         )}
       </Card>
-      <Events events={explain.data.events ?? []} now={now} />
+      <Events events={explain.data.events ?? []} now={now} onRefresh={explain.reload} />
     </>
   );
 }
@@ -170,22 +131,27 @@ export function BatchJob({ id }: { id: string }) {
   const explain = useApi<Explain>(`${path}/explain`);
   const now = new Date();
   const j = job.data;
+  const gone = missing(job.error);
   const reload = () => {
     job.reload();
     explain.reload();
   };
 
   let body;
-  if (missing(job.error)) body = <EmptyState title="No batch job with this id" action={<a className="link" href={href('batch')}>All jobs</a>} />;
-  else if (job.error) body = <ErrorState error={job.error} onRetry={job.reload} />;
+  if (gone) {
+    body = (
+      <EmptyState icon="stack" title="No batch job with this id" action={<Button href={href('batch')}>All jobs</Button>}>
+        The id in the address matches no job on this server.
+      </EmptyState>
+    );
+  } else if (job.error) body = <ErrorState error={job.error} onRetry={job.reload} />;
   else if (!j) body = null;
   else {
     const eta = etaOf(j, now);
     body = (
-      <div className="content bj-content">
+      <div className="content">
         <div className="bj-info">
-          <span className="mono bj-strong">{j.operation}</span>
-          <JobState state={j.state} />
+          <EntityLink kind="operation" name={j.operation} variant="tag" />
           <Lanes job={j} />
           {j.deadline_at && <span>Deadline {when(j.deadline_at, now)}</span>}
           {eta && <span>Done in {eta}</span>}
@@ -193,9 +159,7 @@ export function BatchJob({ id }: { id: string }) {
           <span>By {j.created_by}</span>
           <a className="link" href={filterHref('calls', { job_id: id })}>Calls of this job</a>
         </div>
-        <Card className="bj-card">
-          <MoneyLine job={j} />
-        </Card>
+        <MoneyLine job={j} />
         <Counts job={j} />
         <Explained job={j} explain={explain} now={now} />
       </div>
@@ -206,7 +170,10 @@ export function BatchJob({ id }: { id: string }) {
     <div className="bj">
       <PageHeader
         icon="stack"
-        title={missing(job.error) ? 'Batch job' : shortId(id)}
+        title={gone ? 'Batch job' : shortId(id)}
+        label={gone ? 'Batch job' : shortId(id)}
+        idChip={gone ? undefined : id}
+        status={j && <StatusMark value={j.state} word />}
         crumbs={[{ label: 'Batch', href: href('batch') }]}
         actions={<Button size="sm" onClick={reload}>Refresh</Button>}
       />
