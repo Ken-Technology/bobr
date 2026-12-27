@@ -19,11 +19,11 @@
 .qs-wait.qs-done{background:var(--green-bg);box-shadow:none}
 .qs-wait.qs-done .qs-wait-t b{color:var(--green)}
 
-/* the call that arrived: a head row (its status, the operation, its id, when it started), then its tags and
-   measures and the link to it. The operation is a name: the text font, never bold. */
+/* the call that arrived: a head row (its status, "Call", its id, when it arrived), then what it ran on as tags,
+   its measures and, where the caller has no button for it, the link to it. */
 .qs-call{display:flex;flex-direction:column;min-width:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card)}
 .qs-call-h{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 12px 12px 14px}
-.qs-call-op{min-width:0;font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
+.qs-call-n{font-size:13.5px;font-weight:600}
 .qs-call-h small{font-size:12.5px;color:var(--muted);white-space:nowrap}
 .qs-call-m{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 14px 14px 40px}
 .qs-sp{flex:1}
@@ -53,6 +53,15 @@
 .qs-picks .qs-agent{height:32px}
 .qs-picks .qs-agent svg{color:var(--muted)}
 
-/* the line under the snippet. Its link is the kit's link in a sentence (.link), at the line's size. */
-.qs-hint{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
-.qs-hint .link{font-size:inherit}
+/* the warning over the snippet of a project with no chat model: the kit's warning note (.note.warn), with the
+   sheet's filled button at its right end. The sentence takes the room and wraps; the button keeps its width, and
+   on a phone goes under the sentence. */
+.qs-nomodel{align-items:center;margin-bottom:10px}
+.qs-nomodel > svg{align-self:flex-start}
+.qs-nomodel > span{flex:1 1 0;min-width:0}
+.qs-nomodel > .btn{flex:none}
+@media (max-width:767px){
+  .qs-nomodel{flex-wrap:wrap}
+  .qs-nomodel > span{flex-basis:calc(100% - 22px)}
+  .qs-nomodel > .btn{margin-left:22px}
+}
