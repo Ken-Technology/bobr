@@ -291,6 +291,50 @@ describe('Sheet', () => {
     expect(seen).toEqual(['Name', 'More', 'Done', 'Close']);
   });
 
+  it('has one button named Close when its outline button says Close: the chevron is then for the pointer only', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    // A sheet that only says something: its one action is Close.
+    const { rerender } = render(<Sheet title="Replay on a suite" cancelLabel="Close" onClose={onClose} initialFocus="title"><p>No suite fits.</p></Sheet>);
+    const dialog = screen.getByRole('dialog', { name: 'Replay on a suite' });
+    const named = within(dialog).getAllByRole('button', { name: 'Close' });
+    expect(named.map((b) => b.className)).toEqual(['btn out']);
+    // The chevron stays where a pointer looks for it. It is out of the tab order and unnamed for a screen reader.
+    const chevron = dialog.querySelector<HTMLElement>('.ph-x')!;
+    expect([chevron.getAttribute('aria-hidden'), chevron.tabIndex, chevron.hasAttribute('aria-label'), chevron.title]).toEqual(['true', -1, false, 'Close']);
+    await user.tab();
+    expect(document.activeElement).toBe(named[0]);
+    await user.tab();
+    expect(document.activeElement).not.toBe(chevron);
+    await user.click(chevron);
+    await user.click(named[0]);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    // Beside a filled button too (a key's sheet: Close and Done).
+    rerender(<Sheet title="Replay on a suite" cancelLabel="Close" onClose={onClose} primary={<Button variant="primary">Done</Button>}>x</Sheet>);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    // A button named anything else, or one named Close that does something else, leaves the chevron its name.
+    rerender(<Sheet title="Replay on a suite" onClose={onClose}>x</Sheet>);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBe(dialog.querySelector('.ph-x'));
+    expect(dialog.querySelector<HTMLElement>('.ph-x')!.tabIndex).toBe(0);
+    rerender(<Sheet title="Replay on a suite" cancelLabel="Close" onCancel={() => undefined} onClose={onClose}>x</Sheet>);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+    // And done's one filled button named Close is the same case as the outline one.
+    rerender(<Sheet title="Replay on a suite" done="Close" onClose={onClose}>x</Sheet>);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' }).map((b) => b.className)).toEqual(['btn pri']);
+  });
+
+  it('starts its text over: it does not take the size, weight or alignment of where its button sits', async () => {
+    const css = await sheet('sheet.css');
+    // A sheet is drawn in place, inside the table cell or the header that holds its button, and would inherit
+    // that cell's right alignment, its nowrap and its tabular figures, a header's weight, a small label's size
+    // and color. The values are the page's own (tokens.css, body); font also puts the figures back to proportional.
+    expect(css).toContain('.panel.sht{font:400 14px/1.5 var(--sans);font-feature-settings:"cv11" 1;letter-spacing:normal;text-align:left;text-transform:none;white-space:normal;color:var(--text)}');
+    // Before the sheet's own rules for its parts, so the title's size and weight still win.
+    expect(css.indexOf('.panel.sht{font:')).toBeLessThan(css.indexOf('.sht-t{'));
+    render(<table><tbody><tr><td style={{ textAlign: 'right' }}><Sheet title="New suite" onClose={nothing}>x</Sheet></td></tr></tbody></table>);
+    expect(screen.getByRole('dialog', { name: 'New suite' }).className).toBe('panel modal sht');
+  });
+
   it('draws Cancel and the filled button as before when done is not set, or is empty', () => {
     render(<Sheet title="New alert" done="" onClose={nothing} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
     expect([...document.querySelectorAll('.ph-acts > .btn')].map((b) => b.textContent)).toEqual(['Cancel', 'Create alert']);
@@ -307,7 +351,7 @@ describe('Sheet', () => {
     // The form is at least as tall as the body, so its padding ends where the sheet does.
     expect(wide).toContain('.sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}');
     // The preview stays in view while the form scrolls, as tall as the body, and scrolls by itself when taller.
-    expect(wide).toMatch(/\.sht-aside\{position:sticky;top:0;flex:0 0 min\(400px,40%\);height:100%;overflow:auto;/);
+    expect(wide).toMatch(/\.sht-aside\{position:sticky;top:0;flex:0 0 min\(360px,40%\);height:100%;overflow:auto;/);
     // Nothing in the sheet's own rules gives a layer a new box to be cut by.
     expect(wide).not.toMatch(/\.sht-(scroll|body)[^{}]*\{[^}]*(overflow:hidden|overflow:clip|contain:)/);
   });
@@ -321,11 +365,13 @@ describe('Sheet', () => {
     }
   });
 
-  it('beside a preview keeps the mock\'s slimmer label column, and gives the preview 400px', async () => {
+  it('beside a preview keeps the mock\'s slimmer label column, and gives the preview 360px', async () => {
     const css = await sheet('sheet.css');
-    // 400px in the 1040px sheet; in a sheet a narrow window makes narrower, two fifths, so the form keeps the rest.
-    expect(css).toMatch(/\.sht-aside\{[^}]*flex:0 0 min\(400px,40%\);/);
-    expect(css).not.toContain('360px');
+    // 360px in the 1040px sheet, as the design draws it, so the form has 680px: at 400px a switch of five and a
+    // sentence of fields each took two lines. In a sheet a narrow window makes narrower, two fifths, so the form
+    // keeps the rest.
+    expect(css).toMatch(/\.sht-aside\{[^}]*flex:0 0 min\(360px,40%\);/);
+    expect(css).not.toContain('400px');
     expect(css).toContain('.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
     expect(css).toContain('.panel.sht.split .sht-scroll{padding:4px 24px 40px}');
   });

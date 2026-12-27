@@ -176,7 +176,7 @@ describe('alert form', () => {
     const panel = within(await screen.findByRole('complementary', { name: 'demo-errors' }));
     expect(await panel.findByText('Error rate is over 5.0% in the last 10 minutes')).toBeTruthy();
     expect(await panel.findByLabelText('Threshold 5.0%')).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: /New alert|Review changes/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /New alert|Review (changes|the alert)/ })).toBeNull();
     const put = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
     expect(put).toHaveLength(1);
     expect(put[0].path).toBe('/admin/v1/objects/alert/demo-errors');
