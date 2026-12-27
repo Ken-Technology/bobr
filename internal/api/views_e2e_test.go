@@ -204,8 +204,8 @@ func TestViewsChecks(t *testing.T) {
 		{reader, "PUT", "/admin/v1/views/Errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
 		{reader, "PUT", "/admin/v1/views/-errs", query(`{"measures":["calls"]}`), 400, "invalid", nameRule},
 		{reader, "GET", "/admin/v1/views/" + strings.Repeat("a", 129), "", 400, "invalid", nameRule},
-		{reader, "PUT", "/admin/v1/views/errs", `{"page":"charts","query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls or traces"},
-		{reader, "PUT", "/admin/v1/views/errs", `{"query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls or traces"},
+		{reader, "PUT", "/admin/v1/views/errs", `{"page":"charts","query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls, traces or dashboard"},
+		{reader, "PUT", "/admin/v1/views/errs", `{"query":{"measures":["calls"]}}`, 400, "invalid", "page must be analytics, calls, traces or dashboard"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{}`), 400, "invalid", "query.measures needs at least one measure"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls","nope"]}`), 400, "invalid", "unknown measure nope"},
 		{reader, "PUT", "/admin/v1/views/errs", query(`{"measures":["calls"],"by":["vendor","model","operation"]}`), 400, "invalid",
@@ -263,6 +263,101 @@ func TestViewsChecks(t *testing.T) {
 	if got, want := viewsList(t, srv, reader), append(presetNames(), "reader/big", "reader/slow-traces", "reader/two"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the checks the list is %q, want %q", got, want)
 	}
+}
+
+// A dashboard is a view of page dashboard: it keeps its charts in the order sent, has no query of its own, and is
+// not a query to run.
+func TestViewsDashboard(t *testing.T) {
+	srv := servertest.Start(t)
+	ana, changer := viewsKey(t, srv, "ana", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
+	const cost = `{"title":"Cost by model","type":"line","query":{"measures":["cost_usd"],"by":["model"],"window":"7d"},"span":2}`
+	const errs = `{"title":"Error rate","type":"number","query":{"measures":["error_rate"]},"span":1}`
+	board := func(charts ...string) string {
+		return `{"page":"dashboard","charts":[` + strings.Join(charts, ",") + `]}`
+	}
+
+	v := viewDo(t, srv, ana, "PUT", "/admin/v1/views/board", board(cost, errs))
+	want := []core.DashboardChart{
+		{Title: "Cost by model", Type: "line", Query: core.QuerySpec{Measures: []string{"cost_usd"}, By: []string{"model"}, Window: "7d"}, Span: 2},
+		{Title: "Error rate", Type: "number", Query: core.QuerySpec{Measures: []string{"error_rate"}}, Span: 1},
+	}
+	if v.Page != "dashboard" || v.Owner != "ana" || !reflect.DeepEqual(v.Charts, want) || !reflect.DeepEqual(v.Query, core.QuerySpec{}) {
+		t.Fatalf("PUT board answered %+v", v)
+	}
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/board", ""); !reflect.DeepEqual(got, v) {
+		t.Fatalf("GET board: %+v, want %+v", got, v)
+	}
+	if got, want := viewsList(t, srv, ana), append(presetNames(), "ana/board"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ana's list %q, want %q", got, want)
+	}
+	// A dashboard answers an empty query, never none.
+	_, raw := viewsAs(t, srv, ana, "GET", "/admin/v1/views/board", "")
+	if !sameJSON(t, decode(t, raw)["query"], `{}`) {
+		t.Fatalf("a dashboard's query: %s", raw)
+	}
+
+	// A PUT replaces the list, so a reorder is one PUT. The most a dashboard holds is 24.
+	if v = viewDo(t, srv, ana, "PUT", "/admin/v1/views/board", board(errs, cost)); len(v.Charts) != 2 || v.Charts[0].Title != "Error rate" {
+		t.Fatalf("after the reorder: %+v", v.Charts)
+	}
+	many := make([]string, core.MaxDashboardCharts)
+	for i := range many {
+		many[i] = errs
+	}
+	if v = viewDo(t, srv, ana, "PUT", "/admin/v1/views/board", board(many...)); len(v.Charts) != core.MaxDashboardCharts {
+		t.Fatalf("24 charts: kept %d", len(v.Charts))
+	}
+
+	// A dashboard may hold no chart, with charts absent or empty, and then answers no charts key. A shared one needs
+	// change, as any shared view.
+	for _, body := range []string{`{"page":"dashboard"}`, `{"page":"dashboard","query":{},"charts":[]}`} {
+		_, raw = viewsAs(t, srv, ana, "PUT", "/admin/v1/views/empty", body)
+		if got := decode(t, raw); got["page"] != "dashboard" || got["charts"] != nil {
+			t.Fatalf("PUT %s answered %s", body, raw)
+		}
+	}
+	resp, body := viewsAs(t, srv, ana, "PUT", "/admin/v1/views/team-board?shared=true", board(cost))
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "a shared view needs the change role; the caller has read")
+	if v = viewDo(t, srv, changer, "PUT", "/admin/v1/views/team-board?shared=true", board(cost)); v.Owner != "" || len(v.Charts) != 1 {
+		t.Fatalf("the shared dashboard: %+v", v)
+	}
+
+	// A view of one query answers no charts key, and takes no chart.
+	_, raw = viewsAs(t, srv, ana, "PUT", "/admin/v1/views/plain", `{"page":"analytics","query":{"measures":["calls"]},"charts":[]}`)
+	if got := decode(t, raw); got["page"] != "analytics" || got["charts"] != nil {
+		t.Fatalf("a plain view: %s", raw)
+	}
+
+	chart := func(fields string) string { return board(errs, `{`+fields+`}`) }
+	for _, c := range []struct{ body, msg string }{
+		{`{"page":"dashboard","query":{"measures":["calls"]},"charts":[` + cost + `]}`, "a dashboard holds charts, not a query"},
+		{`{"page":"analytics","query":{"measures":["calls"]},"charts":[` + cost + `]}`, "only a dashboard holds charts (page dashboard)"},
+		{board(append(many, errs)...), "a dashboard holds at most 24 charts"},
+		{chart(`"title":"","type":"line","query":{"measures":["calls"]},"span":1`), "charts[1].title is empty"},
+		{chart(`"title":"  ","type":"line","query":{"measures":["calls"]},"span":1`), "charts[1].title is empty"},
+		{chart(`"title":"T","type":"pie","query":{"measures":["calls"]},"span":1`), "charts[1].type must be line, bar, number or table"},
+		{chart(`"title":"T","query":{"measures":["calls"]},"span":1`), "charts[1].type must be line, bar, number or table"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"]},"span":3`), "charts[1].span must be 1 or 2"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"]}`), "charts[1].span must be 1 or 2"},
+		{chart(`"title":"T","type":"bar","span":1`), "charts[1]: query.measures needs at least one measure"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["nope"]},"span":1`), "charts[1]: unknown measure nope"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"],"by":["nope"]},"span":1`), "charts[1]: unknown dimension nope"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"],"saved":"errs"},"span":1`),
+			"charts[1]: a view cannot name another view (query.saved)"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"],"window":"1w"},"span":1`),
+			"charts[1]: query.window takes a duration like 1h or 7d"},
+		{chart(`"title":"T","type":"bar","query":{"measures":["calls"]},"span":1,"nope":1`),
+			`the body is not the JSON this route takes: json: unknown field "nope"`},
+	} {
+		resp, body := viewsAs(t, srv, ana, "PUT", "/admin/v1/views/bad", c.body)
+		wantError(t, resp, body, http.StatusBadRequest, "invalid", c.msg)
+	}
+	resp, body = viewsAs(t, srv, ana, "GET", "/admin/v1/views/bad", "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view bad not found")
+
+	// A dashboard is not one query, so the query route refuses to run it.
+	resp, body = viewsAs(t, srv, ana, "POST", "/admin/v1/query", `{"saved":"board"}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "view board is a dashboard: it holds charts, not one query")
 }
 
 // A view may hold a trace measure, broken down by a dimension of its grain; its query runs on that grain.
