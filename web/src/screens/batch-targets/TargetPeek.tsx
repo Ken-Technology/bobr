@@ -10,7 +10,6 @@ import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
-import { toast } from '../../ui/Toast';
 import { KeyValues } from '../../ui/ValueRows';
 import { Lane } from '../batch-jobs/BatchJobs';
 import { busyRate, cancelMs, failRate, inFlight, num, sourceOf, span, type Target, targetName, times } from './targets';
@@ -31,14 +30,9 @@ export function InFlight({ t }: { t: Target }) {
   );
 }
 
-// copyLink puts the page's address, which holds the open target, on the clipboard and says so, or says it could not.
-function copyLink() {
-  const done = () => toast('Copied the link to this target.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
-}
+// copyLink puts the page's address, which holds the open target, on the clipboard and answers the clipboard's
+// promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
+const copyLink = () => navigator.clipboard.writeText(location.href);
 
 // lines are the target's facts, each a name and its value; a number the answer or the lane does not have is
 // left out, so no line reads as a dash.

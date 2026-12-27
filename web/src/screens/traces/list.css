@@ -37,10 +37,9 @@
 .tl .tl-m{flex:0 1 auto;min-width:0;max-width:100%}
 .tl .tl-m-n{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .tl .tl-m-s{flex:none}
-/* the trace list's table, by its name, so no other table of these pages is reached. Its cells stay on one line,
-   as the sessions' and users' do; a table wider than its list scrolls sideways inside it */
+/* the trace list's table, by its name, so no other table of these pages is reached. Its cells stay on one line
+   because its columns say nowrap (the kit's dtbl-nw); a table wider than its list scrolls sideways inside it */
 @media (min-width:768px){
-  .tl .dtbl[aria-label="Traces"] :is(th,td){white-space:nowrap}
   /* thirteen columns: 3px at each side of a cell, not the table's 10px, so they fit a 1280px window. The columns
      that sit side by side as text are chips or ids, which keep their own room */
   .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:3px}

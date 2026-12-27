@@ -313,7 +313,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // In the order of time the rows sit under their day, so Started is the time alone; in another order (cost,
   // duration) the days are mixed, and every row has its date.
   const byDay = sortOf(p.order).key === 'started';
-  const columns: Column<TraceSummary>[] = [
+  const cells: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (t) => <StatusMark value={summaryStatus(t)} /> },
@@ -348,6 +348,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g} size="sm" outline>{g}</Chip>)}</span> : null) },
     { key: 'environment', header: 'Environment', phone: 'hide', cell: (t) => <span className="tl-muted">{t.environment || 'default'}</span> },
   ];
+  // Every cell stays on one line on a wide screen, as the sessions' and users' do: the column says so (the
+  // kit's nowrap), and a list wider than its box scrolls sideways.
+  const columns = cells.map((c) => ({ ...c, nowrap: true }));
   const cols = useColumns('traces', columns);
 
   // Load more by keyboard: while pages are left the button keeps the focus; when the last page takes the

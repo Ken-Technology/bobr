@@ -437,7 +437,9 @@ describe('cache: responses', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this operation.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it("says nothing of bypasses before the window's stats answer", async () => {

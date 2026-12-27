@@ -255,7 +255,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle }));
+  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true }));
 
   // The search. The field it searches follows the filter: the one whose term q holds, else the person's pick.
   const [picked, setPicked] = useState('operation');

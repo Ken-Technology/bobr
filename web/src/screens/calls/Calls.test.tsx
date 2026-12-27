@@ -217,10 +217,16 @@ describe('calls', () => {
     renderWithApp({ routes: [only([Z1, C1, F2, F1, R1])], hash: '#/calls' });
 
     const zdr = await rowOf(/support\.zdr/);
-    // The lock carries its words, and its tooltip says why.
-    expect(within(zdr).getByTitle('Text not stored: the call required zero retention').textContent).toBe('Not stored');
+    // The lock is the kit's flag: its word is text in the row, which a phone draws beside the icon and a screen
+    // reader reads, and its sentence, said on hover, focus and a press, is the word's description.
+    const lock = (r: HTMLElement) => within(r).getByText('Not stored', { selector: '.flag-w' }).closest<HTMLElement>('.term')!;
+    const why = (mark: HTMLElement) => document.getElementById(mark.getAttribute('aria-describedby')!)!.textContent;
+    expect(lock(zdr).closest('.flag')!.className).toBe('term-w flag calls-lk');
+    expect(lock(zdr).querySelector('svg')).toBeTruthy();
+    expect(why(lock(zdr))).toBe('Text not stored: the call required zero retention');
+    expect(zdr.querySelector('.chip.calls-lk, [title^="Text not stored"]')).toBeNull();
     const plan = await rowOf(/agents\.plan/);
-    expect(within(plan).getByTitle('Text not stored: its operation is sensitive').textContent).toBe('Not stored');
+    expect(why(lock(plan))).toBe('Text not stored: its operation is sensitive');
 
     // One status everywhere: the mark says Error, the chip beside the vendor says which.
     const failed = await rowOf(/support\.failed/);
@@ -758,6 +764,14 @@ describe('calls: the toolbar', () => {
     await user.keyboard('{Enter}');
     expect(window.location.hash).toBe('#/calls?q=status%3Aerror');
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
+  });
+
+  it('keeps every cell of a row on one line with the columns\' own nowrap', async () => {
+    renderWithApp({ routes, hash: '#/calls' });
+    const r = await rowOf(/support\.reply/);
+    // The kit's class for a nowrap column, on every cell: no rule of the screen finds the table by its name.
+    expect([...r.children].every((cell) => cell.classList.contains('dtbl-nw'))).toBe(true);
+    expect(r.children.length).toBeGreaterThan(8);
   });
 
   it('has the key menu in the search field: a pick writes a filter key and its colon, and Enter makes the chip', async () => {
@@ -1664,7 +1678,9 @@ describe('call peek', () => {
     await screen.findByText('Where is my order 1042?');
     await user.click(within(peek()).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this call.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it('says it could not copy the link when the browser refuses', async () => {
@@ -1675,7 +1691,7 @@ describe('call peek', () => {
       await user.click(within(peek()).getByRole('button', { name: 'Copy link' }));
       const said = await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Could not copy the link. Copy it from the address bar.');
       expect(said.closest('[role="alert"]')).toBeTruthy();           // a failure: it stays until it is read
-      expect(screen.queryByText('Copied the link to this call.')).toBeNull();
+      expect(screen.queryByText('Copied the link.')).toBeNull();
     } finally {
       refuse.mockRestore();
     }

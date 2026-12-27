@@ -87,9 +87,13 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     expect(wide).toContain(':has(.tl-at){padding-left:2px');
   });
 
-  it('keeps no look of its own for what the kit draws: the empty state, the toolbar beside a peek', async () => {
+  it('keeps no look of its own for what the kit draws: the empty state, the toolbar beside a peek, a column on one line', async () => {
     const css = await sheet();
     expect(css).not.toMatch(/\.empty \.link|tl-peeking/);
+    // The list's cells stay on one line because its columns say nowrap (the kit's dtbl-nw), not because a rule
+    // here finds the table by its name.
+    expect(css).not.toMatch(/\[aria-label="Traces"\] :is\(th,td\)\{white-space:nowrap\}/);
+    expect(css).not.toMatch(/\[aria-label="Traces"\][^{]*\{white-space:nowrap/);
   });
 
   it('pulls nothing past the content column, and keeps no rule of the old table, cards, totals or text', async () => {

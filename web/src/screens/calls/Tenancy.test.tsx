@@ -41,6 +41,9 @@ const KEY_LIST = {
 // meta is the panel's line of facts under its title.
 const meta = () => document.querySelector('.pmeta') as HTMLElement;
 
+// why is the sentence a flag says on hover, focus and a press: the description of the mark its word sits in.
+const why = (word: HTMLElement) => document.getElementById(word.closest('.term')!.getAttribute('aria-describedby')!)!.textContent;
+
 describe('calls: tenancy', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -75,10 +78,11 @@ describe('calls: tenancy', () => {
     expect(within(p).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
     expect(within(p).queryByText('Stale pick')).toBeNull();
     const s = screen.getByRole('link', { name: /support\.stale/ }).closest('tr')!;
-    // The mark carries its words, and is the kit's amber chip.
+    // The mark is the kit's flag, amber: its word is text in the row, and its sentence says which model ran.
     const mark = within(s).getByText('Stale pick');
-    expect(mark.getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    expect(mark.className).toBe('chip warn sm');
+    expect(mark.className).toBe('flag-w');
+    expect(mark.closest('.flag')!.className).toBe('term-w flag warn');
+    expect(why(mark)).toBe('Picked alt-1; small-1 ran');
     expect(within(s).queryByText('tenant key')).toBeNull();
     const f = screen.getByRole('link', { name: /support\.fresh/ }).closest('tr')!;
     expect(within(f).queryByText('Stale pick')).toBeNull();
@@ -89,7 +93,7 @@ describe('calls: tenancy', () => {
     const stale = row({ id: B, call_id: B, operation: 'support.stale', picked: 'alt-1', model: 'small-1' });
     renderWithApp({ routes: [list([stale])], hash: '#/calls' });
     const s = (await screen.findByRole('link', { name: /support\.stale/ })).closest('tr')!;
-    expect(within(s).getByText('Stale pick').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
+    expect(why(within(s).getByText('Stale pick'))).toBe('Picked alt-1; small-1 ran');
     expect(document.querySelector('.calls-note')).toBeNull();
   });
 
@@ -113,13 +117,16 @@ describe('calls: tenancy', () => {
   it('shows a stale pick in the detail', async () => {
     const r = row({ id: A, call_id: A, picked: 'alt-1', model: 'small-1' });
     renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
-    // The same chip as the list's row, with the list's tooltip, and what it means in words beside it: no tooltip
-    // alone says it.
-    const chip = await screen.findByText('Stale pick', { selector: '.pmeta .chip' });
-    expect(chip.className).toBe('chip warn sm');
-    expect(chip.getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    expect(meta().querySelector('.pill')).toBeNull();
-    expect(within(meta()).getByText('alt-1').parentElement?.textContent).toBe('Picked alt-1 Stale pick small-1 ran: the pick is no longer allowed');
+    // The same flag as the list's row, with the list's sentence, and what it means in words beside it: no
+    // tooltip alone says it.
+    const flag = await screen.findByText('Stale pick', { selector: '.pmeta .flag-w' });
+    expect(flag.closest('.flag')!.className).toBe('term-w flag warn');
+    expect(why(flag)).toBe('Picked alt-1; small-1 ran');
+    expect(meta().querySelector('.pill, .chip')).toBeNull();
+    // The line as read: the flag's word, then the sentence (the flag's own tip is not part of the line).
+    const line = within(meta()).getByText('alt-1').parentElement!.cloneNode(true) as HTMLElement;
+    line.querySelector('[role="tooltip"]')!.remove();
+    expect(line.textContent).toBe('Picked alt-1 Stale pick small-1 ran: the pick is no longer allowed');
     expect(meta().textContent).toContain('Paid by operator'); // the store writes operator for a row with no payer
     expect(meta().textContent).not.toContain('Privacy');
   });
@@ -129,9 +136,9 @@ describe('calls: tenancy', () => {
       id: A, call_id: A, operation: 'support.private', tenant: 't1', payer: 'operator', privacy: 'zdr', privacy_met: true, sensitive: true, vendor: 'fake-z',
     });
     const { calls } = renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
-    // The list's row says "Not stored" too, on its lock chip: this is the note that leads the open call.
+    // The list's row says "Not stored" too, on its lock flag: this is the note that leads the open call.
     expect(await screen.findByText('Not stored', { selector: '.note b' })).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored').getAttribute('title')).toBe('Text not stored: the call required zero retention');
+    expect(why(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored'))).toBe('Text not stored: the call required zero retention');
     const m = meta();
     expect(m.textContent).toContain('Paid by operator');
     expect(within(m).getByText('zdr').parentElement?.textContent).toBe('Privacy zdr met');

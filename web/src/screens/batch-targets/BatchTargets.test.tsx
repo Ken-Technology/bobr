@@ -362,7 +362,9 @@ describe('a batch target beside the list', () => {
     const peek = await screen.findByRole('complementary', { name: 'fake-a@batch' });
     await user.click(within(peek).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this target.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it('an address that names no target says so, with the way back', async () => {

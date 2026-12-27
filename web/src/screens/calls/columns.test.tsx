@@ -87,8 +87,12 @@ describe('the call columns, for any page that lists calls', () => {
     // A call that failed and also fell back has two chips after its vendor: in a narrow card the second goes under
     // the first, so the table does not scroll sideways for it.
     expect(css).toContain('\n.dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}');
-    // The call list's own table has the room, and scrolls: a row there is one line.
-    expect(css).toContain('.calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap}');
+    // The call list's own table has the room, and scrolls: a row there is one line. The list asks for it with
+    // the columns' own nowrap, and a cell's chips follow their column; no rule finds the table by its name.
+    expect(css).toContain('  .dtbl .dtbl-nw .calls-cell{flex-wrap:nowrap}');
+    expect(css).not.toMatch(/\[aria-label="Calls"\][^{]*\{[^}]*(white-space|flex-wrap):nowrap/);
+    expect(callColumns({ now: NOW, href: () => '', nowrap: true }).every((c) => c.nowrap === true)).toBe(true);
+    expect(callColumns({ now: NOW, href: () => '' }).some((c) => c.nowrap)).toBe(false);
     const failed = row({ status: 'error', error_kind: 'timeout', attempt: 2 });
     render(<DataTable label="Calls" rows={groupCalls([failed])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
     const cell = within(screen.getByRole('table', { name: 'Calls' })).getByText('Timeout').closest('.calls-cell')!;

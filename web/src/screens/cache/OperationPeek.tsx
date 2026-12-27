@@ -21,13 +21,11 @@ import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from '
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
 
-// copyLink puts the address of the page on the clipboard and says so, or says it could not. Both cache peeks use it.
-export function copyLink() {
-  const done = () => toast('Copied the link to this operation.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
+// copyLink puts the address of the page, which holds the open operation, on the clipboard and answers the
+// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink). Both
+// cache peeks use it.
+export function copyLink(): Promise<void> {
+  return navigator.clipboard.writeText(location.href);
 }
 
 export function OperationPeek({ operation, range, row, loaded, position, onPrev, onNext, onClose, onPurged, actions }: {

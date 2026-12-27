@@ -67,7 +67,9 @@ describe('trace peek', () => {
     expect(within(meta).getByRole('link', { name: t.session_id! }).getAttribute('href')).toBe(`#/traces/sessions/${t.session_id}`);
     await user.click(within(bar).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this trace.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it('says under its bar when the trace is cut or its summary is not built yet, as its page does', async () => {

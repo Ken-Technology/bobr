@@ -576,6 +576,15 @@ describe('trace list', () => {
     expect(hashQuery().get('q')).toBe('status:error -tag:beta meta.plan:pro');
   });
 
+  it('keeps every cell of a row on one line with the columns\' own nowrap', async () => {
+    atEnd();
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    const row = (await screen.findByText('invoke_agent shop-search')).closest('tr')!;
+    // The kit's class for a nowrap column, on every cell: no rule of the screen finds the table by its name.
+    expect([...row.children].every((cell) => cell.classList.contains('dtbl-nw'))).toBe(true);
+    expect(row.children.length).toBeGreaterThan(8);
+  });
+
   it('has the key menu in the search field: a pick writes a filter key and its colon, and Enter makes the chip', async () => {
     atEnd();
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
