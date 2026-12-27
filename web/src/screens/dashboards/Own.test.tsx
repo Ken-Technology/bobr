@@ -294,7 +294,7 @@ describe("the project's own dashboards", () => {
     // The preview is the chart as it is stored: both measures.
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     expect(queries(calls).at(-1)!.measures).toEqual(['calls', 'error_rate', 'fallback_rate']);
-    expect(within(await preview.findByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0])).toEqual(['Error rate', 'Fallback rate']);
+    expect(within(await preview.findByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0])).toEqual(['Error rate', 'Fallback rate', 'Today so far']);
     // Another metric is another chart, and the sheet says what goes; back on the stored one, nothing does.
     await pick(user, sheet, 'Metric', 'Cost');
     expect(sheet.getByText('Saving makes this a chart of Cost alone: it no longer draws Fallback rate.')).toBeTruthy();

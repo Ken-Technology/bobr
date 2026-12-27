@@ -40,7 +40,7 @@ import '../styles/toolbar.css';
 // on the page, in a row of its own over the search, and is not in the Filters sheet. It is no filter: a page
 // does not count it in filters.
 //
-// Beside an open peek, which is under any ancestor marked data-peek, only the search stays: the end box and
+// Beside an open peek, which is under any ancestor marked data-peek, the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
 // help, Add filter and its chips mark themselves; a screen marks its scope switch), and summary, a muted line
 // under the search, says what the hidden parts are set to: "All traces · Last 24 hours". With onSummary the
