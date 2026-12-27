@@ -1,0 +1,96 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import type { SpendRow } from '../../api/types';
+import type { QueryResult } from '../analytics/analytics';
+import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+
+const NOW = new Date('2026-12-27T12:00:00Z');
+const SINCE = '2026-12-21T00:00:00Z';
+
+describe('the reads', () => {
+  it('names the caller as a filter term, quoted when it must be', () => {
+    expect(callerTerm('support-bot')).toBe('caller:support-bot');
+    expect(callerTerm('ana lee')).toBe('caller:"ana lee"');
+  });
+
+  it('asks for the four tiles in one query, against the window before', () => {
+    expect(tileSpec('support-bot', SINCE)).toEqual({
+      grain: 'calls', measures: ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'], where: 'caller:support-bot', since: SINCE, compare: 'previous',
+    });
+  });
+
+  it('asks for the failed attempts by vendor', () => {
+    expect(errorsSpec('support-bot', SINCE)).toEqual({ measures: ['errors'], by: ['vendor'], where: 'caller:support-bot -status:ok', since: SINCE });
+  });
+
+  it('starts the daily read 13 days before today', () => {
+    expect(twoWeeksStart(NOW)).toBe('2026-12-14T00:00:00.000Z');
+  });
+});
+
+describe('tilesOf', () => {
+  const answer = (values: (number | null)[], previous?: (number | null)[]): QueryResult => ({
+    columns: ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'].map((name) => ({ name, kind: 'measure' as const })),
+    rows: [], totals: { keys: [], values, previous }, filters: [], source: 'raw', approximate: false,
+  } as QueryResult);
+
+  it('words the four totals, their change and what they are compared with', () => {
+    const tiles = tilesOf(answer([120, 1500, 0.04, 2400], [100, 1500, 0.02, 3000]));
+    expect(tiles.map((t) => [t.label, t.value])).toEqual([
+      ['Spend, 7 days', '$120.00'], ['Calls, 7 days', '1,500'], ['Error rate, 7 days', '4.0%'], ['p95 latency, 7 days', '2.4 s'],
+    ]);
+    expect(tiles.map((t) => t.hint)).toEqual(['vs $100.00', 'vs 1,500', 'vs 2.0%', 'vs 3.0 s']);
+    // Spend and calls change by a share of the value before, and a change is neither good nor bad.
+    expect(tiles[0].delta).toEqual({ text: '+20.0%', tone: 'neutral' });
+    expect(tiles[1].delta).toEqual({ text: '0.0%', tone: 'neutral' });
+    // A rate changes in points and a time in seconds. More errors is worse, a faster agent is better.
+    expect(tiles[2].delta).toEqual({ text: '+2.0 pts', tone: 'fail' });
+    expect(tiles[3].delta).toEqual({ text: '\u22120.6 s', tone: 'ok' });
+  });
+
+  it('has no color for a change that rounds to nothing', () => {
+    expect(tilesOf(answer([1, 10, 0.02001, 3004], [1, 10, 0.02, 3000])).map((t) => t.delta)).toEqual([
+      { text: '0.0%', tone: 'neutral' }, { text: '0.0%', tone: 'neutral' }, { text: '0.0 pts', tone: 'neutral' }, { text: '0.0 s', tone: 'neutral' },
+    ]);
+  });
+
+  it('measures a rate against a week that had calls and no failure', () => {
+    const tiles = tilesOf(answer([5, 10, 0.1, 900], [0, 10, 0, 800]));
+    // No spend before: nothing to take a share of.
+    expect([tiles[0].delta, tiles[0].hint]).toEqual([undefined, undefined]);
+    expect([tiles[2].delta?.text, tiles[2].hint]).toEqual(['+10.0 pts', 'vs 0%']);
+  });
+
+  it('leaves the change out with nothing to compare, and draws a dash for no value', () => {
+    const tiles = tilesOf(answer([0, 0, null, null], [0, 0, null, null]));
+    expect(tiles.map((t) => t.value)).toEqual(['$0.00', '0', '–', '–']);
+    expect(tiles.every((t) => t.delta === undefined && t.hint === undefined)).toBe(true);
+    expect(tilesOf(answer([3, 2, 0.5, 100])).every((t) => t.delta === undefined)).toBe(true);
+    expect(tilesOf(undefined).map((t) => t.value)).toEqual(['–', '–', '–', '–']);
+  });
+});
+
+describe('dailySpend', () => {
+  const row = (day: string, cost_usd: number) => ({ key: 'support-bot', day, cost_usd, calls: 1 } as SpendRow);
+
+  it('lays the last 7 days beside the 7 before, a missing day as 0', () => {
+    const d = dailySpend([row('2026-12-27', 5), row('2026-12-21', 2), row('2026-12-20', 7), row('2026-12-14', 1)], NOW);
+    expect(d.buckets).toEqual(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']);
+    expect(d.week).toEqual([2, 0, 0, 0, 0, 0, 5]);
+    expect(d.before).toEqual([1, 0, 0, 0, 0, 0, 7]);
+  });
+
+  it('sums two rows of one day: a renamed key spends under two names', () => {
+    expect(dailySpend([row('2026-12-27', 5), row('2026-12-27', 1.5)], NOW).week[6]).toBe(6.5);
+  });
+});
+
+describe('recentTraceIds', () => {
+  it('takes the first five distinct trace ids, in the order the calls come', () => {
+    const calls = ['a', 'a', '', 'b', undefined, 'c', 'b', 'd', 'e', 'f'].map((trace_id) => ({ trace_id }));
+    expect(recentTraceIds(calls)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(recentTraceIds([])).toEqual([]);
+  });
+});

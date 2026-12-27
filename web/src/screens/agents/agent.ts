@@ -1,0 +1,84 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// What an agent's page asks the server, and how it reads the answers.
+import type { SpendRow } from '../../api/types';
+import { count, delta, duration, money, NONE, percent } from '../../lib/format';
+import { termOf } from '../../ui/filter';
+import type { QueryResult, QuerySpec } from '../analytics/analytics';
+
+const DAY = 86_400_000;
+
+// callerTerm is the filter term of one caller's calls: "caller:support-bot".
+export const callerTerm = (name: string): string => termOf({ key: 'caller', op: 'eq', values: [name] });
+
+// The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
+// or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
+// more of it is bad news, so a rise is red and a fall green. Spend and calls are neither.
+const TILES: { measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; worseUp: boolean }[] = [
+  { measure: 'cost_usd', label: 'Spend, 7 days', write: money, worseUp: false },
+  { measure: 'calls', label: 'Calls, 7 days', write: count, worseUp: false },
+  { measure: 'error_rate', label: 'Error rate, 7 days', write: percent, change: 'pts', worseUp: true },
+  { measure: 'call_latency_p95_ms', label: 'p95 latency, 7 days', write: duration, change: 's', worseUp: true },
+];
+
+// tileSpec is the four tiles in one query. error_rate and call_latency_p95_ms read calls, so the grain is calls.
+export function tileSpec(name: string, since: string): QuerySpec {
+  return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name), since, compare: 'previous' };
+}
+
+// errorsSpec is the caller's failed attempts by vendor.
+export function errorsSpec(name: string, since: string): QuerySpec {
+  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name)} -status:ok`, since };
+}
+
+export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }
+
+// tilesOf reads the query's totals into the four tiles. A measure with no value is a dash. The change, and the
+// earlier value it is measured against, show for spend and calls when there was some of it to take a share of,
+// and for a rate or a time when the window before had a call.
+export function tilesOf(r: QueryResult | undefined): Tile[] {
+  const measures = r?.columns.filter((c) => c.kind === 'measure').map((c) => c.name) ?? [];
+  const at = (list: (number | null)[] | undefined, measure: string) => list?.[measures.indexOf(measure)] ?? null;
+  const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
+  return TILES.map((t): Tile => {
+    const v = at(r?.totals.values, t.measure);
+    const before = at(r?.totals.previous, t.measure);
+    if (v === null) return { label: t.label, value: NONE };
+    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v) };
+    const text = t.change ? delta(v - before, t.change) : delta((v - before) / before);
+    // A change that rounds to nothing is written without a sign, and has no color either.
+    const moved = /^\d/.test(text) ? 0 : v - before;
+    const tone = !t.worseUp || moved === 0 ? 'neutral' : moved > 0 ? 'fail' : 'ok';
+    return { label: t.label, value: t.write(v), delta: { text, tone }, hint: `vs ${t.write(before)}` };
+  });
+}
+
+const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+const today = (now: Date) => Math.floor(now.getTime() / DAY) * DAY;
+
+// twoWeeksStart is 00:00 UTC 13 days before now's day: this week and the week before it, to the day.
+export const twoWeeksStart = (now: Date): string => new Date(today(now) - 13 * DAY).toISOString();
+
+// dailySpend lays a caller's spend of the last 7 days beside the 7 days before, day for day. A day with no
+// row is 0, and two rows of one day (a key renamed in the window) are summed.
+export function dailySpend(rows: SpendRow[], now: Date): { buckets: string[]; week: number[]; before: number[] } {
+  const cost = new Map<string, number>();
+  for (const r of rows) if (r.day) cost.set(r.day, (cost.get(r.day) ?? 0) + r.cost_usd);
+  const days = Array.from({ length: 7 }, (_, i) => today(now) - (6 - i) * DAY);
+  return {
+    buckets: days.map(dayOf),
+    week: days.map((t) => cost.get(dayOf(t)) ?? 0),
+    before: days.map((t) => cost.get(dayOf(t - 7 * DAY)) ?? 0),
+  };
+}
+
+// recentTraceIds is the first n distinct trace ids of a caller's calls, newest first as the calls come.
+export function recentTraceIds(calls: { trace_id?: string }[], n = 5): string[] {
+  const out: string[] = [];
+  for (const c of calls) {
+    if (c.trace_id && !out.includes(c.trace_id)) out.push(c.trace_id);
+    if (out.length === n) break;
+  }
+  return out;
+}
