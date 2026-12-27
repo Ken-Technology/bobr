@@ -5,23 +5,35 @@
    kit.css's). It is fixed to the window, 8px in, so it may be wider than the page beside the sidebar. */
 .panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}
 .panel.sht.wide,.panel.sht.split{width:min(1120px,calc(100vw - 96px))}
-/* the title bar: close at the left, the title, then Cancel and the filled button */
-.sht .ph{height:56px;gap:8px;padding:0 14px 0 10px}
-.sht .ph-t{margin-left:4px;font-size:16px;font-weight:600;letter-spacing:-.01em}
-.sht .ph > .ibtn:last-child{order:-1}
+/* The title bar is the first row of a grid: Close at the left, the title, then Cancel and the filled button. Close
+   and the buttons come after the form in the page (Panel actionsLast), so Tab goes through the fields first; the
+   grid draws them in the bar. The line under the bar is the body's top border, so the row is 55px. */
+.panel.sht{display:grid;grid-template-columns:auto minmax(auto,1fr) minmax(0,auto);grid-template-rows:55px minmax(0,1fr)}
+.sht > .ph-x{grid-column:1;grid-row:1;align-self:center;margin-left:10px}
+.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;height:auto;margin-left:8px;padding:0;border:0}
+.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;min-width:0;margin:0 14px 0 8px}
+/* The title keeps 120px, or its own width when that is less: its box (.sht-t) fills the title's column but is
+   counted as at most 120px wide, which is the least that column gets. The labels of the buttons give way to it,
+   with an ellipsis. */
+.sht .ph-t{min-width:auto;margin-left:4px;overflow:visible;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.sht-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sht > .ph-acts > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}
+.sht > .ph-acts > .btn > svg{margin-right:6px;vertical-align:-2px}
 /* the body never scrolls as a box: the form does, and the preview beside it */
-.sht .pbody{display:flex;flex-direction:column;min-height:0;padding:0;overflow:clip}
+.sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}
 .sht-body{display:flex;flex:1;min-height:0}
 .sht-scroll{flex:1;min-width:0;min-height:0;overflow:auto;padding:4px 28px 40px}
 .sht-aside{flex:0 0 400px;min-height:0;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line);background:var(--well)}
 .sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
-/* a form section in a sheet: its title and its hint in a left column, its fields in the right one */
+/* a form section in a sheet: its title and its hint in a left column, its fields in the right one. The fields end
+   where the dividers end; beside a preview they keep to 560px. */
 .panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
 .panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;min-height:0}
 .panel.sht .fsec-h h3{line-height:1.4}
 .panel.sht .fsec-d{grid-column:1;grid-row:2;margin-top:0}
-.panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:560px;margin-top:0;padding-bottom:0;gap:14px}
-/* one that folds keeps its title on the line of the others */
+.panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:none;margin-top:0;padding-bottom:0;gap:14px}
+.panel.sht.split .fsec .fsec-body{max-width:560px}
+/* one that folds keeps its title on the line of the others; a long title wraps and pushes the hint down */
 .panel.sht .fsec-tg{margin-top:-4px;font-size:14px}
 /* a section inside a section's fields has the right column only: it stacks as it does in a drawer */
 .panel.sht .fsec .fsec{display:flex;padding:16px 0}
@@ -31,7 +43,8 @@
 /* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
 @media (max-width:767px){
   .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
-  .sht .ph{padding:0 10px 0 6px}
+  .sht > .ph-x{margin-left:6px}
+  .sht > .ph-acts{margin-right:10px}
   .sht-body{flex-direction:column;overflow:auto}
   .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
   .sht-aside{flex:none;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}

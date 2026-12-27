@@ -320,6 +320,26 @@ describe('Section', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('lets a folding title wrap: its button has a least height, not a fixed one, so a long title pushes its hint down', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const read = (name: string) => fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const decls = (css: string, selector: string) => [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector)).flatMap((m) => m[2].split(';'));
+    const toggle = decls(read('form.css'), '.fsec-tg');
+    expect(toggle).toContain('min-height:28px');
+    // One line is as tall as it was: 4px, a 20px line, 4px.
+    expect(toggle).toEqual(expect.arrayContaining(['padding:4px 8px 4px 4px', 'line-height:20px', 'align-items:flex-start', 'overflow-wrap:anywhere']));
+    expect(toggle.filter((d) => /^(height|max-height|white-space):/.test(d))).toEqual([]);
+    // The arrow stays on the first line.
+    expect(decls(read('form.css'), '.fsec-tg svg')).toEqual(expect.arrayContaining(['flex:none', 'margin-top:3px']));
+    // In a sheet the title's row takes the height its text needs, and nothing gives the button a height there.
+    const inSheet = read('sheet.css');
+    expect(inSheet).toContain('grid-template-rows:auto 1fr');
+    expect(decls(inSheet, '.panel.sht .fsec-tg').filter((d) => /^(height|max-height|white-space):/.test(d))).toEqual([]);
+  });
+
   it('has no button and no fold classes without fold', () => {
     render(<Section title="Limits"><p>fields</p></Section>);
     const region = screen.getByRole('region', { name: 'Limits' });
