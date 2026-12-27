@@ -62,8 +62,12 @@
 .ch-legend i.ch-thr-k.warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 5px,transparent 5px 9px)}
 /* the dashed step of a chart told by its colors: the swatch is no series' color, as every line has the step */
 .ch-legend i.ch-any{--c:var(--muted)}
-/* what explains the lines, under a legend of one row: a line of its own, as far under as two rows of names are apart */
-.ch-legend.ch-keys{margin-top:4px}
+/* A legend of one row and what explains its lines (the dashed step, a threshold): the keys follow the names on
+   their line where they fit whole, and take the next line where they do not. The names give way to the plot's
+   width only, never to the keys, which are not cut. */
+.ch-legends{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:12px}
+.ch-legends > .ch-legend{margin-top:0;min-width:0}
+.ch-legends > .ch-legend.ch-keys{flex:none}
 .ch-legend i.ch-rib-k{width:12px;height:8px;border-radius:2px;background:var(--series-other);opacity:.4}
 /* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
 .ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}

@@ -46,8 +46,9 @@
 // that are times say how long one is, so the reading names it: "Today so far, Nov 24", or an hour by its own time,
 // "Nov 24, 10:00, so far". A chart told by its strokes (one series, or one beside its comparison) names the dashed
 // step in its legend too: "Today so far", "This hour so far". So does a chart told by its colors, with a dashed
-// swatch in no series' color: every line's last step is dashed. Under a one-row legend what explains the lines (the
-// dashed step, the bands, a threshold) is a second line, the list "How to read the lines".
+// swatch in no series' color: every line's last step is dashed. Beside a one-row legend what explains the lines (the
+// dashed step, the bands, a threshold) is a list of its own, "How to read the lines": after the names where it fits
+// whole, on the next line where it does not.
 //
 // A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
 // with tone warn: for a limit that warns and stops nothing. With legend the label leaves the plot and is the
@@ -420,7 +421,7 @@ export function Plot({
   const stepped = !bars && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
   // What the legend says after its names: how to read a dashed step, the bands and a threshold. The dashed step's
   // swatch is the one line's own color in a chart told by its strokes, and no series' color (ch-any) where every
-  // color has a dashed step. Under a one-row legend they are a line of their own, so no name is cut for them.
+  // color has a dashed step. Beside a one-row legend they are a list of their own, so no name is cut for them.
   const how = (stepped || (banded && bandsLabel) || threshold?.legend) && (
     <>
       {stepped && <li className="ch-key"><i className={`${strokes ? stepped.cls : 'ch-any'} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
@@ -675,20 +676,24 @@ export function Plot({
         {!pinned && reading}
       </div>
       {pinned && <div className="ch-pin">{reading}</div>}
-      {legend && (
-        <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
-          {named.map((r) => (
-            <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
-              <i className={swatch(r)} />
-              <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link} title={r.s.linkTitle}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
-            </li>
-          ))}
-          {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
-          {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
-          {!row && how}
-        </ul>
-      )}
-      {legend && row && how && <ul className="ch-legend ch-keys" aria-label="How to read the lines">{how}</ul>}
+      {legend && (() => {
+        const list = (
+          <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
+            {named.map((r) => (
+              <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
+                <i className={swatch(r)} />
+                <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link} title={r.s.linkTitle}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+              </li>
+            ))}
+            {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
+            {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
+            {!row && how}
+          </ul>
+        );
+        // Under a one-row legend what explains the lines follows the names where it fits whole, and takes the
+        // next line where it does not: the names are never cut for it (charts.css).
+        return row && how ? <div className="ch-legends">{list}<ul className="ch-legend ch-keys" aria-label="How to read the lines">{how}</ul></div> : list;
+      })()}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
       <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}${notes.map((t) => `. ${t}`).join('')}` : ''}</span>
       {table !== false && (
