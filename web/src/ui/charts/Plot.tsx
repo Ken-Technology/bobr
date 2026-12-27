@@ -482,23 +482,23 @@ export function Plot({
       <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}` : ''}</span>
       {(table ?? framed) && (
         <div className="ch-sr">
-        <table>
-          <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Time</th>
-              {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {buckets.map((b, i) => (
-              <tr key={i}>
-                <th scope="row">{when(b)}{open && i === n - 1 ? ', so far' : ''}</th>
-                {pts.map((p, k) => <td key={series[k].key}>{p[i] === null ? '' : format(p[i]!)}</td>)}
+          <table>
+            <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {buckets.map((b, i) => (
+                <tr key={i}>
+                  <th scope="row">{when(b)}{open && i === n - 1 ? ', so far' : ''}</th>
+                  {pts.map((p, k) => <td key={series[k].key}>{p[i] === null ? '' : format(p[i]!)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
