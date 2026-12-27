@@ -50,9 +50,47 @@ describe('trace view', () => {
     expect(document.querySelector('main')!.textContent).not.toMatch(/\bspans?\b/i);
   });
 
-  it('shows the 404 of a trace that is not stored', async () => {
-    renderWithApp({ routes: fixtures, hash: '#/traces/t/1af7651916cd43dd8448eb211c80319c' });
-    expect(await screen.findByText('trace 1af7651916cd43dd8448eb211c80319c is not stored')).toBeTruthy();
+  it('an unknown trace id is a not-found page: the id in its chip, why, and the way back, with no retry and no server sentence', async () => {
+    const id = 'ffffffffffffffffffffffffffffffff';
+    const { user } = renderWithApp({ routes: fixtures, hash: `#/traces/t/${id}` });
+    // The title says what happened; the id is the chip that copies it, not the title.
+    const header = (await screen.findByRole('heading', { name: 'Trace not found', level: 1 })).closest('header')!;
+    await user.click(within(header).getByRole('button', { name: `Copy the id ${id}` }));
+    expect(await navigator.clipboard.readText()).toBe(id);
+    expect(screen.queryByRole('heading', { name: id })).toBeNull();
+    const main = document.querySelector('main')!;
+    expect(within(main).getByText('This trace is not stored.')).toBeTruthy();
+    expect(within(main).getByText('It is older than the kept period, or the id is wrong.')).toBeTruthy();
+    // Asking again would answer the same, and the server's own sentence is not for a person.
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(main.textContent).not.toContain(`trace ${id}`);
+    // A trace that is not there has no status, no totals, no link to copy and nothing to add to a dataset.
+    expect(header.querySelector('.si, .si-w')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Trace totals' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    const back = within(main).getAllByRole('link', { name: 'Back to traces' });
+    expect(back).toHaveLength(1);
+    await user.click(back[0]);
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+    expect(await screen.findByRole('table', { name: 'Traces' })).toBeTruthy();
+  });
+
+  it('any other error keeps the error state: what the server said, and Try again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => (fail ? { status: 503, body: { error: { code: 'unavailable', message: 'The trace store is not reachable.' } } } : { body: AGENT_DETAIL }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...fixtures], hash: `#/traces/t/${AGENT_TRACE}` });
+    expect(await screen.findByText('The trace store is not reachable.')).toBeTruthy();
+    // The id stays the page's name until the trace answers, and nothing says it is not stored.
+    expect(screen.getByRole('heading', { name: AGENT_TRACE, level: 1 })).toBeTruthy();
+    expect(screen.queryByText('This trace is not stored.')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Back to traces' })).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).toBeTruthy();
   });
 
   it('opens a trace from the list: beside it first, then as its full page', async () => {
