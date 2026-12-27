@@ -1,109 +1,153 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Exporters tab: each exporter with its health merged across processes, Send test, the sheet
-// that adds and edits one, and the trace link. The page above it holds which form is open: its header has
-// "New exporter", and its tab says Exporters, so the card repeats no title. With no exporter the card is the empty
-// state, whose New exporter is then the page's filled button.
+// The Exporters tab: each exporter as a row of the kit's table, with its health merged across processes and one
+// menu of its actions (Edit, Send test, Delete), the sheet that adds and edits one, and the trace link. The page
+// above it holds which form is open, in the address: its header has "New exporter", and its tab says Exporters, so
+// the card repeats no title. With no exporter the card is the empty state, whose New exporter is then the page's
+// filled button.
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, EmptyState, Field } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { NOT_SET, Select, Switch, Term } from '../../ui/form';
+import { Button, Card, EmptyState, Field, Icon } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { NoteField } from '../../ui/NoteField';
 import { SecretField } from '../../ui/pickers';
+import { RadioCards } from '../../ui/RadioCards';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
 } from './observability';
-import { DeletePanel, FormSheet, TestLine, useSendTest, useWrite } from './parts';
+import { DeletePanel, FormSheet, type Open, Refused, TestLine, useSendTests, useWrite } from './parts';
 
-const CONTENT: [string, string][] = [['ref', 'a link to the stored text'], ['none', 'no text'], ['full', 'the text itself']];
-const CONTENT_LINE: Record<string, string> = Object.fromEntries(CONTENT);
+// CONTENT is what text an exporter's spans carry: the stored value, its words in the list and on its card, and the
+// card's one sentence.
+const CONTENT: { value: string; title: string; hint: string }[] = [
+  { value: 'ref', title: 'Link', hint: 'Spans carry a link to the text bobr stored, not the text.' },
+  { value: 'none', title: 'No text', hint: 'Spans carry no text and no link.' },
+  { value: 'full', title: 'Full text', hint: 'Spans carry the prompt and the answer.' },
+];
+const CONTENT_WORD: Record<string, string> = Object.fromEntries(CONTENT.map((c) => [c.value, c.title]));
+const PROTOCOLS = [{ value: 'http/protobuf', label: 'http/protobuf' }, { value: 'http/json', label: 'http/json' }];
 
-export function Exporters({ o, edit, onEdit }: { o: Obs; edit: { name?: string } | null; onEdit(edit: { name?: string } | null): void }) {
+// Row is one exporter as the table draws it: its settings, and its health when a process reported one today.
+interface Row { name: string; spec: ExporterSpec; health?: MergedHealth }
+
+// off draws a row that is turned off in the kit's muted row.
+const off = (r: Row) => (r.spec.disabled ? 'dtbl-dim' : undefined);
+
+// stateOf is a row's state as its mark and the chip beside its name say it: Off for one turned off, else its health.
+function stateOf(r: Row): { tone: 'ok' | 'fail' | 'warn' | 'none' | 'off'; word: string } {
+  if (r.spec.disabled) return { tone: 'off', word: 'Off' };
+  const tone = healthTone(r.health);
+  return { tone, word: TONE_LABEL[tone] };
+}
+
+// stateChip writes the state beside the name when it is not healthy, so the row says why its mark is not green
+// without a pointer over it. It is for the eye: the mark in the first cell already names the state.
+function stateChip(r: Row) {
+  const s = stateOf(r);
+  return s.tone === 'ok' ? null : <Chip size="sm" tone={s.tone} aria-hidden="true">{s.word}</Chip>;
+}
+
+// A count of today is drawn only for an exporter a process reported: an empty cell is the table's dash.
+const today = (n: (h: MergedHealth) => number) => (r: Row) => (r.health ? count(n(r.health)) : '');
+
+export function Exporters({ o, edit, onEdit, editHref }: {
+  o: Obs;
+  edit: Open;
+  onEdit(edit: Open): void;
+  // editHref is the address of a row's edit sheet: with it the row's name is a link there.
+  editHref?(name: string): string;
+}) {
   const admin = can(useSession(), 'admin');
   const [remove, setRemove] = useState<string | null>(null);
   const health = useMemo(() => mergeHealth(o.status?.exporters ?? []), [o.status]);
   const exporters = o.obs.exporters ?? {};
   const names = Object.keys(exporters).sort();
+  const rows: Row[] = names.map((name) => ({ name, spec: exporters[name], health: health[name] }));
+  const tests = useSendTests((n) => `/admin/v1/otel/exporters/${encodeURIComponent(n)}/test`, (n) => `Sent a test to the exporter ${n}.`);
+
+  const columns: Column<Row>[] = [
+    // The icon column is as narrow as its icon, so its header is for a screen reader.
+    { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true,
+      cell: (r) => {
+        const s = stateOf(r);
+        return <StatusIcon tone={s.tone} label={s.word} />;
+      } },
+    { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name, after: stateChip },
+    { key: 'endpoint', header: 'Endpoint', mono: true, cut: true, maxWidth: '300px', phone: 'line', phoneLabel: false, cell: (r) => r.spec.endpoint },
+    { key: 'protocol', header: 'Protocol', phone: 'line', cell: (r) => r.spec.protocol ?? 'http/protobuf' },
+    { key: 'content', header: 'Content', phone: 'line', cell: (r) => CONTENT_WORD[r.spec.content ?? 'ref'] ?? r.spec.content },
+    { key: 'sample', header: <Term help="The share of clean calls kept.">Sample</Term>, label: 'Sample', align: 'right', phone: 'line',
+      cell: (r) => percent(r.spec.sample || 1) },
+    { key: 'sent', header: 'Sent', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.sent) },
+    { key: 'dropped', header: 'Dropped', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.dropped) },
+    { key: 'failed', header: 'Failed', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.failed) },
+    { key: 'success', header: 'Last success', phone: 'line', cell: (r) => (r.health ? (r.health.last_success_at ? ago(r.health.last_success_at) : 'Never') : '') },
+  ];
+  if (admin) {
+    // One menu a row, at the right, under an empty header. On a phone it ends the row's first line.
+    columns.push({
+      key: 'more', header: '', label: 'Actions', width: '56px', align: 'right', phone: 'end',
+      cell: (r) => (
+        <MoreMenu label={`More for exporter ${r.name}`} items={[
+          { key: 'edit', label: 'Edit', run: () => onEdit({ name: r.name }) },
+          { key: 'test', label: 'Send test', disabled: tests.of(r.name).busy, reason: 'A test is on its way.', run: () => void tests.run(r.name) },
+          { key: 'delete', label: 'Delete', danger: true, run: () => setRemove(r.name) },
+        ]} />
+      ),
+    });
+  }
+
+  // under is what a row says under itself, across the table: that no process reported it, its last error with when
+  // it was (in the failing red only while it is failing), and a test that failed.
+  const under = (r: Row) => {
+    const test = tests.of(r.name);
+    const failing = stateOf(r).tone === 'fail';
+    const h = r.health;
+    const last = h?.last_error_at ? `Last error ${ago(h.last_error_at)}${h.last_error ? `: ${h.last_error}` : ''}` : h?.last_error ? `Last error: ${h.last_error}` : undefined;
+    if (h && !last && !test.text) return undefined;
+    return (
+      <div className="obs-under">
+        {!h && <p className="obs-quiet">No process reported this exporter today.</p>}
+        {last && <p className={failing ? 'obs-last fail' : 'obs-last'}>{last}</p>}
+        <TestLine ok={test.ok} text={test.text} />
+      </div>
+    );
+  };
+
   return (
     <>
       <div className="scroll">
         <div className="content obs-stack">
           <Card>
             {names.length > 0 && <p className="obs-note obs-lead">Each call goes out as OpenTelemetry spans to every exporter. Counts are for today, in UTC.</p>}
-            {names.length > 0 && o.statusError !== undefined && <p className="obs-note obs-err">Health did not load: {messageOf(o.statusError)}</p>}
-            {names.length ? (
-              <div className="obs-rows">
-                {names.map((n) => (
-                  <ExporterRow
-                    key={n} name={n} spec={exporters[n]} health={health[n]} admin={admin}
-                    onEdit={() => onEdit({ name: n })} onDelete={() => setRemove(n)}
-                  />
-                ))}
+            {names.length > 0 && o.statusError !== undefined && (
+              <div className="obs-in">
+                <p className="note warn"><Icon name="warn" size={14} /><span>Health did not load: {messageOf(o.statusError)}</span></p>
               </div>
+            )}
+            {names.length ? (
+              <DataTable label="Exporters" rows={rows} columns={columns} rowKey={(r) => r.name} subRows={under} rowClass={off}
+                rowHref={admin && editHref ? (r) => editHref(r.name) : undefined} />
             ) : (
               <EmptyState icon="ext" title="No exporters yet" action={admin && <Button variant="primary" onClick={() => onEdit({})}>New exporter</Button>}>
-                Add one to send each call as spans to your trace tool.
+                {admin ? 'Add one to send each call as spans to your trace tool.' : 'An exporter sends each call as spans to a trace tool. An admin adds one here.'}
               </EmptyState>
             )}
           </Card>
           <TraceLink o={o} admin={admin} />
         </div>
       </div>
-      {edit && <ExporterPanel o={o} name={edit.name} onClose={() => onEdit(null)} />}
+      {edit && <ExporterPanel key={edit.name ?? ''} o={o} name={edit.name} onClose={() => onEdit(null)} />}
       {remove && <DeletePanel o={o} what="exporter" name={remove} field="exporters" onClose={() => setRemove(null)} />}
     </>
-  );
-}
-
-function ExporterRow({ name, spec, health, admin, onEdit, onDelete }: {
-  name: string;
-  spec: ExporterSpec;
-  health?: MergedHealth;
-  admin: boolean;
-  onEdit(): void;
-  onDelete(): void;
-}) {
-  const test = useSendTest(`/admin/v1/otel/exporters/${encodeURIComponent(name)}/test`, `Sent a test to the exporter ${name}.`);
-  const tone = healthTone(health);
-  return (
-    <article className="obs-row" aria-label={name}>
-      <div className="obs-line">
-        <StatusIcon tone={spec.disabled ? 'off' : tone} label={spec.disabled ? 'Off' : TONE_LABEL[tone]} />
-        <span className="obs-name">{name}</span>
-        <span className="obs-url mono" title={spec.endpoint}>{spec.endpoint}</span>
-        <span className="obs-meta">
-          <span title="Protocol">{spec.protocol ?? 'http/protobuf'}</span>
-          <span title={`Content: ${CONTENT_LINE[spec.content ?? 'ref'] ?? spec.content}`}>Content {spec.content ?? 'ref'}</span>
-          <span title="The share of clean calls kept">Sample {percent(spec.sample || 1)}</span>
-        </span>
-        {admin && (
-          <span className="obs-acts">
-            <Button size="xs" disabled={test.busy} onClick={() => void test.run()}>Send test</Button>
-            <Button size="xs" variant="ghost" onClick={onEdit}>Edit</Button>
-            <Button size="xs" variant="ghost" onClick={onDelete}>Delete</Button>
-          </span>
-        )}
-      </div>
-      <div className="obs-sub">
-        {health ? (
-          <>
-            <span>{count(health.sent)} sent</span>
-            <span>{count(health.dropped)} dropped</span>
-            <span>{count(health.failed)} failed today</span>
-            <span>Last success {health.last_success_at ? ago(health.last_success_at) : 'never'}</span>
-            {health.last_error_at && <span>Last error {ago(health.last_error_at)}</span>}
-          </>
-        ) : (
-          <span>No process reported this exporter today</span>
-        )}
-      </div>
-      {health?.last_error && <div className={tone === 'fail' ? 'obs-error' : 'obs-error old'}>{health.last_error}</div>}
-      <TestLine ok={test.ok} text={test.text} />
-    </article>
   );
 }
 
@@ -154,26 +198,20 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
         />
       </Field>
       <Field label="Protocol">
-        <select className="input sel-in" value={f.protocol} onChange={(e) => up('protocol', e.target.value)}>
-          <option value="http/protobuf">http/protobuf</option>
-          <option value="http/json">http/json</option>
-        </select>
+        <Select value={f.protocol} options={PROTOCOLS} onChange={(v) => up('protocol', v)} />
       </Field>
-      <fieldset className="obs-choice">
-        <legend>Content</legend>
-        {CONTENT.map(([v, line]) => (
-          <label key={v} className="check">
-            <input type="radio" name="content" value={v} checked={f.content === v} onChange={() => up('content', v)} />
-            <span className="mono">{v}</span>
-            <span className="muted">{line}</span>
-          </label>
-        ))}
-        {f.content === 'full' && (
-          <p className="obs-warn">
-            With full, call text leaves bobr: each span carries the prompt and the answer. A sensitive operation's text is never sent.
-          </p>
-        )}
-      </fieldset>
+      <div className="field">
+        <span className="obs-label" aria-hidden="true">Content</span>
+        <RadioCards label="Content" value={f.content} onChange={(v) => up('content', v)} options={CONTENT.map((c) => ({
+          ...c,
+          body: c.value === 'full' ? (
+            <p className="note warn">
+              <Icon name="warn" size={14} />
+              <span>With full text, call text leaves bobr: each span carries the prompt and the answer. A sensitive operation's text is never sent.</span>
+            </p>
+          ) : undefined,
+        }))} />
+      </div>
       <Field label="Sample" error={errors.sample} hint="The share of clean calls kept, more than 0 and at most 1. Empty keeps every call.">
         <input className="input mono" value={f.sample} inputMode="decimal" placeholder="1" autoComplete="off" onChange={(e) => up('sample', e.target.value)} />
       </Field>
@@ -189,14 +227,8 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
       <Field label="Service name">
         <input className="input mono" value={f.service_name} placeholder="bobr" autoComplete="off" spellCheck={false} onChange={(e) => up('service_name', e.target.value)} />
       </Field>
-      <label className="check">
-        <input type="checkbox" checked={f.legacy} onChange={(e) => up('legacy', e.target.checked)} />
-        Legacy attributes: also write gen_ai.system and the older usage names
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={f.disabled} onChange={(e) => up('disabled', e.target.checked)} />
-        Disabled
-      </label>
+      <Switch label="Legacy attributes" hint="Also write gen_ai.system and the older usage names." checked={f.legacy} onChange={(v) => up('legacy', v)} />
+      <Switch label="On" hint="While off, nothing is sent to this exporter." checked={!f.disabled} onChange={(v) => up('disabled', !v)} />
     </FormSheet>
   );
 }
@@ -234,12 +266,14 @@ function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
           <div className="obs-acts">
             <Button type="submit" disabled={w.busy}>Save link</Button>
           </div>
-          {w.error && <p className="obs-err" role="alert">{w.error}</p>}
+          <Refused text={w.error} />
         </form>
       ) : (
         <div className="obs-cb obs-top">
-          <div className="obs-label">Trace link</div>
-          {current ? <div className="mono obs-wrap">{current}</div> : <div className="muted">Not set</div>}
+          <dl className="kv plain">
+            <dt>Trace link</dt>
+            <dd className={current ? 'mono' : 'muted'}>{current || NOT_SET}</dd>
+          </dl>
           <p className="obs-hint">{hint}</p>
         </div>
       )}
