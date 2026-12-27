@@ -22,10 +22,11 @@ describe('StatTile', () => {
     render(<StatTile label="Spend" value="$512.40" href="#/dashboards/cost" />);
     const go = screen.getByRole('link').querySelector('.tile-l svg')!;
     expect(go.classList.contains('go')).toBe(true);
-    expect(go.innerHTML).toBe(ICONS.chevr);
+    const drawn = `d="${go.querySelector('path')!.getAttribute('d')}"`;
+    expect(go.querySelectorAll('path')).toHaveLength(1);
+    expect(ICONS.chevr).toContain(drawn);
     // The arrow that leaves the app is one of the icons, and a tile does not take it.
-    expect('ext' in ICONS).toBe(true);
-    expect(go.innerHTML).not.toBe((ICONS as Record<string, string>).ext);
+    expect(ICONS.ext).not.toContain(drawn);
   });
 
   it('carries its whole number in a tooltip, and tells the sheet how long it is so a long one is drawn smaller', () => {

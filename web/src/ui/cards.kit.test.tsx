@@ -22,7 +22,7 @@ describe('the kit page\'s cards', () => {
     render(<>{entry('StatTile: long numbers').render()}</>);
     expect(screen.getByTitle(count(12345678901))).toBeTruthy();
     expect(screen.getByTitle(money(1234567.89))).toBeTruthy();
-    expect(screen.getByRole('group', { name: new RegExp(`vs \\${money(1098312.07).slice(1)}$`) })).toBeTruthy();
+    expect(screen.getByRole('group', { name: (name) => name.endsWith(`vs ${money(1098312.07)}`) })).toBeTruthy();
   });
 
   it('shows a radio card and a template card with a word longer than the card', () => {

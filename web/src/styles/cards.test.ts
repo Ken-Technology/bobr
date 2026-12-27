@@ -49,6 +49,7 @@ describe('cards.css', () => {
     expect(value).toContain('overflow:hidden;text-overflow:ellipsis');
     expect(value).not.toContain('nowrap');
     // 22px, then 18px, then 15px: the first that holds --ch digits in the tile's width.
+    expect(value).toContain('--top:22px;--fit:calc(100cqi / var(--ch,1) / .65);font-size:var(--top);');
     expect(css).toContain('@supports (width:1cqi){\n  .tile-v{font-size:calc(15px + clamp(0px,(var(--fit) - 18px)*999,3px) + clamp(0px,(var(--fit) - var(--top))*999,var(--top) - 18px))}\n}');
     // The line under the value wraps: the change, then what it is against.
     const under = /\.tile-d\{([^}]*)\}/.exec(css)![1];
@@ -83,6 +84,7 @@ describe('cards.css', () => {
     // The header wraps, and the copy button is held at its corner so only the file name moves down.
     expect(phone).toContain('.snip-h{position:relative;flex-wrap:wrap;gap:0 14px;height:auto;min-height:38px;padding-right:40px}');
     expect(phone).toContain('.snip-h .tabs.btabs,.snip-file{max-width:100%}');
+    expect(phone).toContain('.snip-h .tabs.btabs{margin-bottom:-1px}');
     expect(phone).toContain('.snip-h .ibtn{position:absolute;top:6px;right:6px}');
     expect(phone).toContain('.snip-sp{display:none}');
   });
