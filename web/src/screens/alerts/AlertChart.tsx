@@ -95,7 +95,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         links={links}
       />
       {spec.compare && (
-        <p className="note">
+        <p className="note al-note">
           <Icon name="info" size={14} />
           <span>
             The threshold is a percent change against {spec.compare === 'week' ? 'the same window last week' : 'the previous window'}, so the
@@ -104,7 +104,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         </p>
       )}
       {!spec.compare && !hourly && minutes !== undefined && (
-        <p className="note">
+        <p className="note al-note">
           <Icon name="info" size={14} />
           <span>Each point is an hour of {measureWords(spec.measure)} and the rule counts {lastWords(spec.window)}, so the chart has no threshold line.</span>
         </p>
@@ -121,7 +121,7 @@ export function Preview({ spec, where }: { spec: AlertSpec; where?: string }): R
     <>
       <h3>Preview</h3>
       <p>The last 24 hours against this rule. A filter applies once you stop typing.</p>
-      <ChartCard className="al-prev" title={spec.measure ? `${measureTitle(spec.measure)} by hour` : 'No metric yet'} subtitle={where || 'Every call'}>
+      <ChartCard title={spec.measure ? `${measureTitle(spec.measure)} by hour` : 'No metric yet'} subtitle={where || 'Every call'}>
         {spec.measure ? (
           <Chart name="" links={false} spec={{ ...spec, where, condition: spec.condition ?? ({ op: '>' } as AlertSpec['condition']) }}
             errorText={(m) => `The filter could not run: ${m}`} />

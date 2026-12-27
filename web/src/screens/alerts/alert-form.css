@@ -37,9 +37,6 @@
 .al .al-test-l{flex:1 1 100%;margin:0;padding:0;list-style:none;font-size:13px}
 .al .al-test-bad{color:var(--red)}
 
-/* the preview's card: the chart ends the card, with no space of its own under it */
-.al .al-prev .al-chart{margin-bottom:0}
-
 /* the template page's heading and the line under it, over the cards */
 .al .al-tpl-t{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
 .al .al-tpl-s{margin:2px 0 22px;font-size:13.5px;color:var(--muted)}

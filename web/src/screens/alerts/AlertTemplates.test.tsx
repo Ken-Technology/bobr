@@ -186,6 +186,17 @@ describe('a new alert from a template', () => {
     expect(screen.queryByRole('group', { name: 'Start from a template' })).toBeNull();
   });
 
+  it('Escape in the command palette closes the palette and leaves the page open', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?new' });
+    await screen.findByRole('group', { name: 'Start from a template' });
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(palette.isConnected).toBe(false));
+    expect(window.location.hash).toBe('#/alerts?new');
+    expect(screen.getByRole('group', { name: 'Start from a template' })).toBeTruthy();
+  });
+
   it('an Escape something on the page already used leaves the page open', async () => {
     renderWithApp({ routes: routes(), hash: '#/alerts?new' });
     const group = await screen.findByRole('group', { name: 'Start from a template' });

@@ -141,6 +141,8 @@ describe('alerts table', () => {
     // The value and how many series there are share one line.
     expect(within(row).getByText('62%').closest('.al-value')!.textContent).toBe('62%2 series');
     expect(row.querySelector('.al-when')!.textContent).toBe('12 min ago');
+    // The channels stay on the row's one line: the kit's chips that do not wrap.
+    expect(within(row).getByText('ops-hook').closest('.chips')!.className).toBe('chips one');
     // Each channel is a link to Settings > Notifications.
     for (const channel of ['ops-hook', 'pager']) {
       const chip = within(row).getByText(channel).closest('a')!;

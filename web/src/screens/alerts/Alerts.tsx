@@ -19,6 +19,7 @@ import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -82,11 +83,12 @@ function valueCell(a: AlertStatus, now: Date): ReactNode {
 }
 
 // channelsCell is who hears of the alert: Muted first while it is muted, then each channel as a link to
-// Settings > Notifications (a channel has no page of its own), or the Inbox alone.
-function channelsCell(a: AlertStatus, now: Date): ReactNode {
+// Settings > Notifications (a channel has no page of its own), or the Inbox alone. On a wide screen the chips
+// stay on the row's one line (the kit's chips one); on a phone they wrap inside the row's second line.
+function channelsCell(a: AlertStatus, now: Date, phone: boolean): ReactNode {
   const channels = a.spec.notify ?? [];
   return (
-    <span className="chips">
+    <span className={phone ? 'chips' : 'chips one'}>
       {isMuted(a.spec, now) && <Chip tone="warn">Muted</Chip>}
       {channels.length
         ? channels.map((c) => <Chip key={c} href={href('channels')} title="Open Notifications">{c}</Chip>)
@@ -98,6 +100,7 @@ function channelsCell(a: AlertStatus, now: Date): ReactNode {
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
+  const phone = usePhone();
   // new on the list's address is the template page, and new=<key> the sheet from that template ("custom" from
   // the starting rule), for the role that may edit alerts. A key with no rule behind it is the template page: the
   // budget card's as it is, and one no template has (a mistyped one) with a line that says so.
@@ -157,7 +160,7 @@ export function Alerts({ openName }: { openName?: string }) {
     { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cut: true, maxWidth: '340px', cell: (a) => sentence(a.spec) },
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: scopeCell },
     { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => valueCell(a, now) },
-    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now) },
+    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now, phone) },
     {
       key: 'last', header: 'Last change', align: 'right', keep: true, phone: 'end', phoneLabel: false,
       cell: (a) => {

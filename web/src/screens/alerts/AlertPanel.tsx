@@ -117,7 +117,7 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
             {unread && <p className="field-err al-err" role="alert">{unread}</p>}
             {changer && <Actions a={alert} onDone={reload} />}
             {/* The chart sits in the kit's chart card, as the sheet's preview does. */}
-            <ChartCard className="al-card" title={`${measureTitle(alert.spec.measure)} by hour`} subtitle="The last 24 hours">
+            <ChartCard title={`${measureTitle(alert.spec.measure)} by hour`} subtitle="The last 24 hours">
               <Chart name={alert.name} spec={alert.spec} />
             </ChartCard>
             <Section className="al-sec" title="Events">

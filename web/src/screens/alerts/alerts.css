@@ -13,10 +13,6 @@
 .al .al-value{white-space:nowrap}
 .al .al-sub{margin-left:6px;font-size:12px;font-weight:400;color:var(--muted)}
 .al .al-when{color:var(--muted);white-space:nowrap}
-@media (min-width:768px){
-  /* the channels stay on the row's one line too; on a phone they wrap inside the row's second line */
-  .al .dtbl .chips{flex-wrap:nowrap}
-}
 /* a filter that is more than one record, as written: cut inside its chip, whole in its tooltip */
 .al .al-where{display:block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the bulk drawers */
@@ -39,7 +35,7 @@
    states, and the line under it that says why it has no threshold */
 .al .al-chart.al-wait{height:160px}
 .al .al-chart.al-msg{margin:0;padding:24px 0;text-align:center}
-.al .al-chart .note{margin-top:10px}
+.al .al-chart .al-note{margin-top:10px}
 /* the events under the peek's card: the card's own edge divides them, so the section draws no rule of its own */
 .al .al-sec{padding:18px 0 0;border-top:0}
 .al .al-sec .fsec-body{gap:0;margin-top:6px}
