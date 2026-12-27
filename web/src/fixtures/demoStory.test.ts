@@ -14,7 +14,7 @@ import type { BudgetStatus } from '../screens/budgets/budgets';
 import { tileSpec as homeTiles } from '../screens/home/summary';
 import { kindOf, monthStart, OWN_CALLERS, weekStart } from '../screens/keys/spenders';
 import type { SessionDetail, SessionSummary, TraceSummary, UserSummary } from '../screens/traces/list';
-import { demoRoutes } from './install';
+import { demoParts, demoRoutes } from './install';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -147,7 +147,9 @@ describe('the demo is one project on every page', () => {
     expect(own.length).toBeGreaterThanOrEqual(5);
     const MEASURES: Record<string, string[]> = { usd: ['cost_usd'], calls: ['calls'], tokens: ['input_tokens', 'output_tokens'] };
     for (const b of own) {
+      // A budget counts the calls bobr made itself, not the rows ingest took in.
       const terms = [
+        'trusted:true',
         ...Object.entries(b.spec.match ?? {}).filter(([, v]) => v?.length).map(([k, v]) => `${k}:${v!.join(',')}`),
         ...Object.entries(b.spec.exclude ?? {}).filter(([, v]) => v?.length).map(([k, v]) => `-${k}:${v!.join(',')}`),
       ];
@@ -253,7 +255,10 @@ describe('the demo is one project on every page', () => {
       expect(keys.includes(caller) || OWN_CALLERS.includes(caller) || /^[a-z]+@example\.com$/.test(caller), caller).toBe(true);
     }
     const models = (await api.get<ApiObject[]>('/admin/v1/objects/model')).map((m) => m.name);
-    for (const model of await names('model')) expect(models, model).toContain(model);
+    // A call through the gateway runs a model of the registry; an app that calls its vendor itself may run another.
+    const byModel = await query({ measures: ['calls'], by: ['model'], where: 'source:gateway', since: since, limit: 50 });
+    expect(byModel.rows.length).toBeGreaterThan(2);
+    for (const row of byModel.rows) expect(models, row.keys[0]).toContain(row.keys[0]);
     const vendors = (await api.get<ApiObject[]>('/admin/v1/objects/vendor')).map((v) => v.name);
     for (const vendor of await names('vendor')) expect(vendors, vendor).toContain(vendor);
     // A call through the gateway runs an operation of the registry, or a batch job's.
@@ -270,11 +275,14 @@ describe('a route of the demo has one owner', () => {
   const GROUP = /\((?:[^()]|\([^()]*\))*\)/g;
   function sample(path: string | RegExp): string {
     if (typeof path === 'string') return path;
-    const plain = path.source.replace(/^\^|\$$/g, '').replace(/\\\//g, '/').replace(/\\\?/g, '?');
+    // An optional group (a query a path may end with) is left out; every other group takes a fill it accepts.
+    // A lookahead (the kinds a pattern leaves to another fixture) takes no part of the path.
+    const plain = path.source.replace(/^\^|\$$/g, '').replace(/\(\?!(?:[^()]|\([^()]*\))*\)/g, '').replace(/\((?:[^()]|\([^()]*\))*\)\?/g, '')
+      .replace(/\\\//g, '/');
     return plain.replace(GROUP, (group) => {
       const whole = new RegExp(`^${group}$`);
       return [...FILLS, group.slice(1, -1).split('|')[0]].find((fill) => whole.test(fill)) ?? group;
-    }).replace(/\(\?[^)]*\)\??/g, '');
+    }).replace(/\\([.?-])/g, '$1');
   }
   const answers = (path: string | RegExp, at: string) => (typeof path === 'string' ? path === at : path.test(at));
 
@@ -284,17 +292,27 @@ describe('a route of the demo has one owner', () => {
     expect(sample(/^\/admin\/v1\/changes\/(\d+)\/revert$/)).toBe('/admin/v1/changes/1/revert');
   });
 
-  it('answers each route from one fixture, whatever order the folders load in', () => {
-    const routes = demoRoutes;
-    expect(routes.length).toBeGreaterThan(150);
+  // A folder's own routes answer in the order its file lists them: two of them may answer one path. Two folders
+  // may not: which one answered would be the order the folders load in.
+  it('answers each path from one owner, whatever order the folders load in', () => {
+    expect(demoRoutes.length).toBeGreaterThan(150);
+    expect(Object.keys(demoParts)).toEqual(expect.arrayContaining(['alerts', 'analytics', 'calls', 'keys', 'registry', 'base']));
     const twice: string[] = [];
-    for (const r of routes) {
-      const at = sample(r.path);
-      expect(answers(r.path, at), `${r.method} ${String(r.path)} answers its own sample ${at}`).toBe(true);
-      const owners = routes.filter((x) => x.method === r.method && answers(x.path, at));
-      if (owners.length > 1) twice.push(`${r.method} ${at}: ${owners.map((x) => String(x.path)).join(' and ')}`);
+    for (const [owner, routes] of Object.entries(demoParts)) {
+      for (const r of routes) {
+        const at = sample(r.path);
+        expect(answers(r.path, at), `${r.method} ${String(r.path)} answers its own sample ${at}`).toBe(true);
+        const owners = Object.entries(demoParts).filter(([, other]) => other.some((x) => x.method === r.method && answers(x.path, at))).map(([name]) => name);
+        if (owners.length > 1) twice.push(`${r.method} ${at}: ${owners.join(' and ')} (${owner}: ${String(r.path)})`);
+      }
     }
     expect([...new Set(twice)]).toEqual([]);
+  });
+
+  it('fails when a second folder answers a path', () => {
+    const second = [{ method: 'POST', path: '/admin/v1/query', reply: () => ({ body: {} }) }];
+    const owners = Object.entries({ ...demoParts, other: second }).filter(([, routes]) => routes.some((x) => x.method === 'POST' && answers(x.path, '/admin/v1/query')));
+    expect(owners.map(([name]) => name)).toEqual(['alerts', 'other']);
   });
 });
 

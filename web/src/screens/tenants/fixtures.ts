@@ -107,3 +107,7 @@ export const fixtures: FixtureRoute[] = [
     },
   },
 ];
+
+// The demo's routes of this screen. The registry fixture owns the list of overrides there, from the store its
+// writes go to.
+export const demo: FixtureRoute[] = fixtures.filter((r) => r.path !== '/admin/v1/objects/override');

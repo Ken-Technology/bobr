@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented analytics for `pnpm demo`: POST /admin/v1/query over the whole catalog of measures and
-// dimensions, and the saved views of GET, PUT and DELETE /admin/v1/views. Each operation's hour is a
-// few slices of calls (first tries that hit or miss the cache, cut at the length limit, errors, and
-// fallbacks to another vendor), each with every dimension and the sums the measures are made from.
-// The numbers come from the hour and the operation alone, so every range and dimension add up to the
-// same totals. Under ?fixture=empty the query is answered over no calls: the transport empties GET
-// lists, and this read is a POST. Fixtures are for the demo only: the parser here is a small copy of
+// dimensions, and the saved views of GET, PUT and DELETE /admin/v1/views. The query adds up the rows of the
+// demo's ledger (src/fixtures/ledger.ts), the same rows the call list lists and the spend report sums, so a
+// chart, its total and the calls it opens are one count. Each row is an attempt with every dimension, and gives
+// the sums the measures are made from. Under ?fixture=empty the query is answered over no calls: the transport
+// empties GET lists, and this read is a POST. Fixtures are for the demo only: the parser here is a small copy of
 // the grammar, and the server's (internal/analytics/where.go) is the one the app trusts.
 // A trace or span measure is answered over the demo's own traces (../traces/fixtures_list.ts), each with the
 // steps its page shows, so a chart of traces counts what the Traces list lists.
 import type { components } from '../../api/schema';
 import { emptyDemo } from '../../fixtures/empty';
+import { type Entry, fieldOf, ledgerNow, scan } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { AGENT_SPANS } from '../traces/fixtures';
 import { matcher, TRACES } from '../traces/fixtures_list';
@@ -27,51 +27,8 @@ type Filter = components['schemas']['Filter'];
 type SavedView = components['schemas']['View'];
 type DashboardChart = components['schemas']['DashboardChart'];
 
-interface Op {
-  operation: string;
-  group: string;
-  model: string;
-  vendor: string;
-  base: number; // dollars a day on a weekday
-  latency: number; // mean ms of an ok attempt
-  input: number; // tokens an attempt sends
-  output: number;
-  reasoning?: number;
-  stream?: boolean;
-  cacheable?: boolean;
-  unpriced?: boolean;
-  prompt?: string;
-}
-
-const SMALL = ['lookup', 'translate', 'summarize', 'extract', 'tag', 'detect-lang', 'spellcheck', 'title', 'redact', 'score',
-  'route', 'format'];
-const MODELS = ['small-1', 'small-2', 'embed-1'];
-const VENDORS = ['fake-a', 'fake-b', 'fake-c'];
-const OPS: Op[] = [
-  { operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', base: 310, latency: 1900, input: 1800, output: 320,
-    stream: true, cacheable: true, prompt: 'support.reply@3' },
-  { operation: 'support.classify', group: 'support', model: 'small-1', vendor: 'fake-b', base: 64, latency: 420, input: 600, output: 8,
-    cacheable: true, prompt: 'support.classify@5' },
-  { operation: 'search.embed', group: 'search', model: 'embed-1', vendor: 'fake-c', base: 41, latency: 130, input: 400, output: 0 },
-  { operation: 'search.rerank', group: 'search', model: 'small-2', vendor: 'fake-b', base: 92, latency: 310, input: 900, output: 20 },
-  { operation: 'agents.plan', group: 'agents', model: 'large-1', vendor: 'fake-c', base: 175, latency: 4600, input: 3200, output: 600,
-    reasoning: 900, stream: true, cacheable: true },
-  ...SMALL.map((name, i): Op => ({
-    operation: `tools.${name}`,
-    group: 'tools',
-    model: MODELS[i % 3],
-    vendor: VENDORS[(i + 1) % 3],
-    base: 1.5 + ((i * 7) % 12) * 0.5,
-    latency: 220 + 30 * (i % 4),
-    input: 500,
-    output: 80,
-    unpriced: name === 'extract' || name === 'tag',
-  })),
-];
-const ERROR_RATE: Record<string, number> = { 'fake-a': 0.004, 'fake-b': 0.018, 'fake-c': 0.008 };
-const FALLBACK: Record<string, string> = { 'fake-a': 'fake-b', 'fake-b': 'fake-c', 'fake-c': 'fake-a' };
+// What a vendor bills against what its price list says, as a share: the demo's price drift.
 const DRIFT: Record<string, number> = { 'fake-a': 0.002, 'fake-b': 0.031, 'fake-c': -0.012 };
-const TENANTS = ['blue fox', 'red-owl', 'green-elk'];
 const NUMERIC = ['cost', 'latency', 'ttft', 'tokens', 'attempt', 'tier'];
 const KEYS = [...BYS.map((b) => b.name), 'trace_id', 'call_id', 'model_version', 'tagged', ...NUMERIC.filter((k) => k !== 'attempt' && k !== 'tier')];
 const ALIASES: Record<string, string> = { op: 'operation', error: 'error_kind', cache: 'cache_status' };
@@ -120,116 +77,46 @@ const VALUE: Record<string, (s: Sums) => number | null> = {
   price_drift: (s) => div(s.driftNum, s.driftDen),
 };
 
-// Slice is a group of attempts of one operation in one hour that share every dimension.
-interface Slice { dims: Record<string, string>; num: Record<string, number>; sums: Sums }
-
-type Kind = 'miss' | 'hit' | 'length' | 'error' | 'fallback';
-
-// slicesOf is one operation's hour that starts at t, as slices.
-function slicesOf(op: Op, index: number, t: number): Slice[] {
-  const n = Math.floor(t / HOUR);
-  const d = new Date(t);
-  const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-  const shape = 1 + 0.6 * Math.sin((2 * Math.PI * (d.getUTCHours() - 9)) / 24);
-  const cost = (op.base / 24) * shape * (weekend ? 0.62 : 1) * (1 + 0.1 * Math.sin(n * 1.3 + index));
-  const calls = Math.round(cost * 12);
-  if (!calls) return [];
-  const spike = op.vendor === 'fake-b' && n % 17 === 0 ? 6 : 1;
-  const errors = Math.round(calls * ERROR_RATE[op.vendor] * spike * (1 + 0.5 * Math.sin(n * 0.7 + index)));
-  const retried = Math.round(errors * 0.7);
-  const failed = errors - retried;
-  const first = Math.max(0, calls - failed - retried);
-  const truncated = op.output ? Math.round(first * 0.02) : 0;
-  const hits = op.cacheable ? Math.round((first - truncated) * 0.35) : 0;
-  const per = cost / calls;
-  const latency = op.latency * (1 + 0.15 * Math.sin(n * 0.9 + index));
-  const drift = DRIFT[op.vendor] + 0.004 * Math.sin(n * 0.4 + index);
-  const counts: Record<Kind, number> = { miss: first - truncated - hits, hit: hits, length: truncated, error: errors, fallback: retried };
-
-  const out: Slice[] = [];
-  for (const kind of Object.keys(counts) as Kind[]) {
-    const a = counts[kind];
-    if (a <= 0) continue;
-    const vendor = kind === 'fallback' ? FALLBACK[op.vendor] : op.vendor;
-    const ok = kind !== 'error';
-    const priced = !(op.unpriced && ok);
-    const c = priced ? per * a * { miss: 1, hit: 0.55, length: 1.1, error: 0.15, fallback: 1.05 }[kind] : 0;
-    const input = kind === 'hit' ? op.input * 0.25 : op.input;
-    const cacheRead = kind === 'hit' ? op.input * 0.75 : 0;
-    const cacheWrite = op.cacheable && kind === 'miss' ? op.input * 0.05 : 0;
-    const cacheLong = op.reasoning && kind === 'miss' ? op.input * 0.02 : 0;
-    const output = ok ? (kind === 'length' ? op.output * 2.5 : op.output) : 0;
-    const lat = latency * { miss: 1, hit: 0.7, length: 1.4, error: 0, fallback: 1.2 }[kind];
-    const ttft = op.stream ? lat * (kind === 'hit' ? 0.13 : 0.22) : 0;
-    const calls = kind === 'error' ? failed : a;
-    const run = op.operation === 'tools.score' ? 'eval-7' : '';
-    const source = op.group === 'search' ? 'ingest' : 'gateway';
-    const dims: Record<string, string> = {
-      operation: op.operation,
-      group: op.group,
-      variant: op.group === 'support' ? (n % 3 === 0 ? 'b' : 'a') : '',
-      model: op.model,
-      vendor,
-      vendor_model: `${vendor}/${op.model}`,
-      tier: kind === 'fallback' ? '1' : '0',
-      attempt: kind === 'fallback' ? '2' : '1',
-      status: ok ? 'ok' : 'error',
-      error_kind: ok ? '' : vendor === 'fake-b' ? 'rate_limit' : 'timeout',
-      cache_status: kind === 'hit' ? 'hit' : op.cacheable ? 'miss' : 'none',
-      thinking_sent: op.reasoning ? 'true' : 'false',
-      prompt: op.prompt ?? '',
-      finish_reason: ok ? (kind === 'length' ? 'length' : 'stop') : '',
-      stream: op.stream ? 'true' : 'false',
-      tenant: TENANTS[(n + index) % 3],
-      entity: op.group === 'support' ? `account-${((n + index) % 5) + 1}` : '',
-      // The key or person that made the call: the demo's checkout app key, its support agent, and a person.
-      caller: op.group === 'support' ? 'checkout-web' : op.group === 'agents' || op.group === 'tools' ? 'support-bot' : 'ana@example.com',
-      source,
-      trusted: source === 'gateway' ? 'true' : 'false',
-      session_id: op.group === 'support' ? `s-${n % 6}` : '',
-      run,
-      experiment: op.operation === 'support.reply' ? 'reply-tone' : '',
-      lane: op.group === 'agents' || op.group === 'tools' ? 'batch' : 'fast',
-      payer: op.group === 'support' ? 'customer' : 'platform',
-      family: op.model.split('-')[0],
-      trace_id: '',
-      call_id: '',
-      model_version: `${op.model}-2026-10`,
-      tagged: run ? 'true' : 'false',
-    };
-    const sums: Sums = {
-      ...zero(),
-      attempts: a,
-      calls,
-      errors: ok ? 0 : a,
-      failed: ok ? 0 : failed,
-      fallback: kind === 'fallback' ? a : 0,
-      cost: c,
-      wasted: ok ? 0 : c,
-      input: input * a,
-      cache_read: cacheRead * a,
-      cache_write: cacheWrite * a,
-      cache_write_long: cacheLong * a,
-      reasoning: ok ? (op.reasoning ?? 0) * a : 0,
-      output: output * a,
-      units: op.operation === 'search.embed' ? 4 * a : 0,
-      savings: cacheRead * a * 0.000002,
-      premium: cacheWrite * a * 0.0000008 + cacheLong * a * 0.0000015,
-      ok: ok ? a : 0,
-      lat: lat * (ok ? a : 0),
-      callLat: (kind === 'fallback' ? lat + 600 : lat || latency) * calls,
-      streamOk: op.stream && ok ? a : 0,
-      ttft: ok ? ttft * a : 0,
-      truncated: kind === 'length' ? a : 0,
-      unpriced: priced ? 0 : calls,
-      driftNum: priced ? c : 0,
-      driftDen: priced ? c / (1 + drift) : 0,
-    };
-    const num = { cost: c / a, latency: lat, ttft, tokens: input + cacheRead + cacheWrite + cacheLong + output, attempt: Number(dims.attempt),
-      tier: Number(dims.tier) };
-    out.push({ dims, num, sums });
-  }
-  return out;
+// sumsOf is what one row of the ledger adds: an attempt, and for the last attempt of its call the call. A call
+// counts with its last attempt, so a call that fell back is its second vendor's. An answer cut at the token limit
+// is truncated; a row with tokens and no price is unpriced; what a cache read saved, and what a cache write cost
+// over plain input, are counted at a flat rate per token.
+function sumsOf(e: Entry): Sums {
+  const r = e.row;
+  const u = r.usage ?? {};
+  const ok = r.status === 'ok';
+  const cost = r.cost_usd ?? 0;
+  const tokens = (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
+    + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0);
+  const streamed = ok && r.ttft_ms !== undefined;
+  const drift = DRIFT[r.vendor ?? ''] ?? 0;
+  return {
+    attempts: 1,
+    calls: e.last ? 1 : 0,
+    errors: ok ? 0 : 1,
+    failed: e.last && !ok ? 1 : 0,
+    fallback: e.last && e.attempts > 1 ? 1 : 0,
+    cost,
+    wasted: ok ? 0 : cost,
+    input: u.input_tokens ?? 0,
+    cache_read: u.cache_read_tokens ?? 0,
+    cache_write: u.cache_write_tokens ?? 0,
+    cache_write_long: u.cache_write_long_tokens ?? 0,
+    reasoning: u.reasoning_tokens ?? 0,
+    output: u.output_tokens ?? 0,
+    units: ok && r.type === 'embedding' && tokens > 0 ? 4 : 0,
+    savings: (u.cache_read_tokens ?? 0) * 0.000002,
+    premium: (u.cache_write_tokens ?? 0) * 0.0000008 + (u.cache_write_long_tokens ?? 0) * 0.0000015,
+    ok: ok ? 1 : 0,
+    lat: ok ? r.latency_ms ?? 0 : 0,
+    callLat: e.last ? e.callMs : 0,
+    streamOk: streamed ? 1 : 0,
+    ttft: streamed ? r.ttft_ms! : 0,
+    truncated: r.finish_reason === 'length' ? 1 : 0,
+    unpriced: e.last && ok && tokens > 0 && r.cost_source === 'none' ? 1 : 0,
+    driftNum: cost,
+    driftDen: cost / (1 + drift),
+  };
 }
 
 function add(into: Sums, from: Sums): void {
@@ -337,10 +224,10 @@ export function parseWhere(s: string): Filter[] | string {
   return out;
 }
 
-function matches(filters: Filter[], s: Slice): boolean {
+function matches(filters: Filter[], r: Entry['row']): boolean {
   return filters.every((f) => {
-    const text = s.dims[f.key] ?? '';
-    const n = s.num[f.key] ?? Number(text);
+    const text = fieldOf(r, f.key);
+    const n = Number(text);
     const at = Number(f.values[0]);
     let ok: boolean;
     switch (f.op) {
@@ -386,17 +273,13 @@ function put<S>(into: Summed<S>, tally: Tally<S>, keys: string[], sums: S, t: nu
   tally.add(cell, sums);
 }
 
-// sumUp adds every slice of every hour of [since, until) that has started by now and passes the
-// filters into one group per key.
+// sumUp adds every row of the ledger that started in [since, until) and by now and passes the filters into one
+// group per key.
 function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string): Summed<Sums> {
   const out: Summed<Sums> = { groups: new Map(), total: zero() };
-  for (let t = Math.ceil(since / HOUR) * HOUR; t < Math.min(until, now); t += HOUR) {
-    OPS.forEach((op, i) => {
-      for (const s of slicesOf(op, i, t)) {
-        if (matches(filters, s)) put(out, LEDGER, by.map((b) => s.dims[b]), s.sums, t, interval);
-      }
-    });
-  }
+  scan(since, until, now, (e) => {
+    if (matches(filters, e.row)) put(out, LEDGER, by.map((b) => fieldOf(e.row, b)), sumsOf(e), e.t, interval);
+  });
   return out;
 }
 
@@ -931,7 +814,7 @@ export function analyticsFixtures(): FixtureRoute[] {
         } catch {
           return invalid('the body is not JSON');
         }
-        return answer(spec, Date.now(), views, emptyDemo());
+        return answer(spec, ledgerNow(), views, emptyDemo());
       },
     },
     ...viewFixtures(views),
@@ -939,3 +822,7 @@ export function analyticsFixtures(): FixtureRoute[] {
 }
 
 export const fixtures: FixtureRoute[] = analyticsFixtures();
+
+// The demo's routes of this screen. The alerts fixture owns POST /admin/v1/query there: it answers an alert's
+// chart and calls this file's route for every other query.
+export const demo: FixtureRoute[] = fixtures.filter((r) => r.path !== '/admin/v1/query');
