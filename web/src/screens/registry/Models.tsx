@@ -321,6 +321,13 @@ function IncludedRows({ p }: { p: Price }) {
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 // A date-only "2026-11-20" read as UTC midnight shows the day before west of UTC: read it at noon.
 const noon = (d: string) => `${d}T12:00:00Z`;
+// releaseDay is a release date as the app writes a day, "Nov 20", with its year when that is not this one
+// ("Nov 20, 2025"): a model is often older than a year, and a phone has no tooltip to say which November.
+export function releaseDay(date: string, now: Date = new Date()): string {
+  const at = noon(date);
+  const year = new Date(at).getFullYear();
+  return year === now.getFullYear() ? dateShort(at) : `${dateShort(at)}, ${year}`;
+}
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
@@ -387,7 +394,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             {!m.catalog && fact('Catalog', 'Not linked')}
             {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
             {known?.context_window ? fact('Context', count(known.context_window)) : null}
-            {known?.release_date ? fact('Released', dateShort(noon(known.release_date)), known.release_date) : null}
+            {known?.release_date ? fact('Released', releaseDay(known.release_date), known.release_date) : null}
             {use.error
               ? fact('Calls and spend, 7 days', 'Could not be read')
               : fact('Last 7 days', week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : NONE)}

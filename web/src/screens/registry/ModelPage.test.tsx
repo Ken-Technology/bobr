@@ -10,6 +10,7 @@ import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog, identityAnswer } from '../catalog/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
+import { releaseDay } from './Models';
 
 const all = [...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
@@ -52,11 +53,17 @@ const LARGE: ModelThinking = {
 };
 
 describe('model page', () => {
+  it('writes a release day short, with its year when that is not this one', () => {
+    expect(releaseDay('2026-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20');
+    expect(releaseDay('2025-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20, 2025');
+    expect(releaseDay('2026-11-20', new Date('2027-06-01T10:00:00Z'))).toBe('Nov 20, 2026');
+  });
+
   it('shows the catalog facts and a week of use as chips in its header, with no strip of its own under it', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(fact('Context')).toBe('200,000');
     // A date is the app's short date, as "Retiring Jan 27" is; the day as the catalog wrote it is its tooltip.
-    expect(fact('Released')).toBe('Nov 20');
+    expect(fact('Released')).toBe(releaseDay('2026-11-20'));
     expect(factChip('Released')?.getAttribute('title')).toBe('2026-11-20');
     expect(fact('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
     expect(fact('Types')).toBe('Chat');
