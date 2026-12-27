@@ -338,7 +338,7 @@ describe('playground', () => {
     expect(within(request).getByText(/You answer for Widget\. The customer is Ana\./).closest('.msg')).toBeTruthy();
     expect(request.querySelector('pre:not(.msg pre)')).toBeNull();
     // The run tag opens its calls.
-    expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}`);
+    expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}&range=all`);
     // It is a linked id in the text's color.
     expect(screen.getByRole('link', { name: RUN_TAG }).className).toBe('ent mono');
     expect(stored).not.toHaveBeenCalled();

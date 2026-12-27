@@ -284,7 +284,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
             <div className="pg-run">
               {run && (
                 <p className="pg-note">
-                  Run <a className="ent mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}` }).toString()}>{run}</a>, counted as test spend
+                  Run <a className="ent mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}`, range: 'all' }).toString()}>{run}</a>, counted as test spend
                 </p>
               )}
               {runError && <p className="pg-err" role="alert">{runError}</p>}

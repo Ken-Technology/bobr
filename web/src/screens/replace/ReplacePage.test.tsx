@@ -410,7 +410,8 @@ describe('Replace page', () => {
     expect(done.textContent).toContain('small-2 takes the place of large-1 in 2 operations. large-1 stays in the project');
     // The card's links that look like buttons are the kit's Button, and its mark the app's status mark.
     const calls = within(done).getByRole('link', { name: 'See calls on the new model' });
-    expect([calls.getAttribute('href'), calls.className]).toEqual(['#/calls?model=small-2', 'btn out']);
+    // The link names its range, All time: the call list's own is the last 24 hours, and the model may have calls from before.
+    expect([calls.getAttribute('href'), calls.className]).toEqual(['#/calls?model=small-2&range=all', 'btn out']);
     const back = within(done).getByRole('link', { name: 'Back to models' });
     expect([back.getAttribute('href'), back.className]).toEqual(['#/models', 'btn gh']);
     expect(done.querySelector('h2 .si')?.getAttribute('data-tone')).toBe('ok');

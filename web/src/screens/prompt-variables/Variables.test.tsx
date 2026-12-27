@@ -422,3 +422,24 @@ describe('Prompts > Variables', () => {
     expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-req\)\{display:none\}/);
   });
 });
+
+describe("Settings > Export's prompt variables card", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says a failed download in the kit's failing note", async () => {
+    const { names } = stubDownload();
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/prompt-variables', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }) };
+    const { user } = renderWithApp({ routes: [down], hash: '#/export' });
+    const card = (await screen.findByRole('heading', { name: 'Prompt variables' })).closest('.card') as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: 'Download prompt variables' }));
+    // The kit's note, as an alert: red, the failing icon and what failed first. No red line of the card's own.
+    const failed = await within(card).findByRole('alert');
+    expect(failed.textContent).toBe('Could not download the prompt variables: the store is down');
+    expect(failed.className).toBe('note fail ex-failed');
+    expect(failed.querySelector('b')!.textContent).toBe('Could not download the prompt variables:');
+    expect(failed.querySelector('svg')).toBeTruthy();
+    expect(card.querySelector('.ex-err')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Download prompt variables' }).hasAttribute('disabled')).toBe(false);
+    expect(names).toEqual([]);
+  });
+});
