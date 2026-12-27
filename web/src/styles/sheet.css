@@ -25,6 +25,11 @@
 .sht > .ph-x::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat}
 .sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;min-width:0;height:auto;margin-left:8px;padding:0;border:0}
 .sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}
+/* Cancel holds its icon for a phone whose title needs the button's room (below); elsewhere it is its word */
+.btn > svg.sht-ci{display:none}
+/* the words of a bar button that a phone may leave out (SheetExtra) follow the button's first by a word space:
+   they are a part of the button, and a button's parts are 6px apart */
+.btn > .sht-x{margin-left:-.2em}
 /* The title, then a muted line beside it (a version, where a template came from). The title is cut with an
    ellipsis before a button is, and the line before the title. */
 .sht .ph-t{display:flex;align-items:baseline;gap:10px;min-width:0;margin-left:4px;overflow:visible}
@@ -86,28 +91,31 @@
 /* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
 @media (max-width:767px){
   .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
-  /* The bar: the more menu, Cancel and the filled button keep their column whole, so no button's words are cut.
-     The title has what they leave, on two lines, and breaks only where its text allows (a space; a dot, a dash
-     or a slash of an object's name). */
+  /* The bar: the title is one line, in what the more menu, Cancel and the filled button leave. Sheet measures it
+     and, when it does not fit, has the buttons give room before the title moves (data-bar="short", below). */
   .panel.sht{grid-template-columns:auto minmax(0,1fr) auto}
   /* The bar's measures are the design's at 390px: the chevron 6px in, the title at its 16px, the buttons 36px
      tall with 12px inside, 8px apart and 10px from the edge. */
   .sht > .ph-x{margin-left:6px}
   .sht > .ph-acts{margin:0 10px 0 8px}
   .sht .ph-t{display:block}
-  .sht-t{max-height:2.5em;line-height:1.25;white-space:normal}
   .sht-sub{display:none}
   .sht > .ph-acts > *{flex:none}
   .sht > .ph-acts > .btn{height:36px;padding:0 12px}
-  /* A title that does not fit there (Sheet measures it: a word wider than the room, or a third line) has its own
-     line under the buttons, as wide as the form and whole, on as many lines as it needs. The line under the bar
-     is still the body's top border, so the bar is the two rows. A word wider than the screen breaks last. */
+  /* Short: Cancel is its icon in a square, as high as the buttons, and a button drops the words it marked
+     (SheetExtra): "Review and create" reads "Review". No word is cut in its middle. */
+  .sht[data-bar="short"] > .ph-acts > .btn:has(> .sht-lbl){width:36px;padding:0}
+  .sht[data-bar="short"] > .ph-acts .sht-ci{display:block}
+  .sht[data-bar="short"] > .ph-acts .sht-lbl,.sht[data-bar="short"] > .ph-acts .sht-x{display:none}
+  /* A title that does not fit beside the short buttons either (an object's long name) has its own line under
+     the bar, as wide as the form and whole, on as many lines as it needs. The line under the bar is still the
+     body's top border, so the bar is the two rows. A word wider than the screen breaks last. */
   .panel.sht[data-title="under"]{grid-template-rows:50px auto minmax(0,1fr)}
   .sht[data-title="under"] > .ph{grid-column:1 / -1;grid-row:2;margin:0;padding:0 16px 12px}
   .sht[data-title="under"] > .ph-acts{grid-column:2 / -1;justify-self:end}
   .sht[data-title="under"] > .pbody{grid-row:3}
   .sht[data-title="under"] .ph-t{margin-left:0}
-  .sht[data-title="under"] .sht-t{max-height:none;overflow:visible;overflow-wrap:break-word}
+  .sht[data-title="under"] .sht-t{overflow:visible;white-space:normal;overflow-wrap:break-word}
   .sht-body{flex-direction:column;align-items:stretch}
   .sht-scroll,.panel.sht.split .sht-scroll{flex:none;min-height:0;padding:0 16px 24px}
   .sht-aside{position:static;flex:none;height:auto;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}

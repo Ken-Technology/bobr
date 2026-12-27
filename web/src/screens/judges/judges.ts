@@ -4,7 +4,7 @@
 // The judges screen's types and pure helpers. Every number comes from the API as it is: these
 // helpers only pick the lowest of numbers the API gave, compare counts and bounds with the
 // rubric's bar to explain a status the API already gave, and word whether a judge's scores count.
-import { count, delta, NONE } from '../../lib/format';
+import { count, delta, NONE, twoDecimals } from '../../lib/format';
 import type { components, operations } from '../../api/schema';
 import { statusOf } from '../../ui/status';
 
@@ -50,12 +50,10 @@ export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'neutral' {
 // format.ts keeps it to itself, so a kappa under zero borrows it from delta, which leads with it.
 const MINUS = delta(-1)[0];
 
-// fmtKappa writes a kappa, an alpha or a difference with 2 decimals, under zero with a real minus sign; a number
-// that rounds to zero has no sign, and none at all is the table's dash (NONE).
+// fmtKappa writes a kappa, an alpha or a difference with 2 decimals (format's twoDecimals), under zero with a real
+// minus sign; a number that rounds to zero has no sign, and none at all is the table's dash (NONE).
 export function fmtKappa(n: number | null | undefined): string {
-  if (n === null || n === undefined) return NONE;
-  const body = Math.abs(n).toFixed(2);
-  return n < 0 && /[1-9]/.test(body) ? MINUS + body : body;
+  return n === null || n === undefined ? NONE : twoDecimals(n).replace(/^-/, MINUS);
 }
 
 // heldOutWords says held-out labels against the bar: "19 of 30 held-out labels" while short, and "34 held-out labels

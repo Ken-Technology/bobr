@@ -1,14 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The follow switch, and the three panels that write a family: follow, move and revert. Each
-// takes an optional note, and shows the server's answer when it refuses. Move reviews with a dry
-// run first, and Move and Revert list what they leave asking for a thinking level the new model
-// lacks.
+// The follow switch, and the three dialogs that write a family: follow, move and revert. Each is the kit's
+// Dialog, so the keyboard lands in its first field, Tab stays inside it, Escape closes it and the focus goes
+// back to what opened it. Each takes an optional note, and shows the server's answer when it refuses. Move
+// reviews with a dry run first, and Move and Revert list what they leave asking for a thinking level the new
+// model lacks. The three keep the names they had as panels.
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError, type WriteOptions } from '../../api/client';
 import { can, useSession } from '../../session/session';
-import { Button, Field, Panel, Segmented } from '../../ui/kit';
+import { Dialog } from '../../ui/form';
+import { Button, Field, Icon, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { toast } from '../../ui/Toast';
 import { headerProblem } from '../registry/registry';
@@ -20,7 +22,7 @@ const SAME = 'Nothing to change: the family already does this.';
 const MOVED_SINCE = 'This family moved since you opened this. Close this and open Revert again to see its last move.';
 
 // FollowSwitch is the follow state: a switch for a user who may change the family, else text.
-// Picking the other value calls onPick; nothing is written until its panel saves.
+// Picking the other value calls onPick; nothing is written until its dialog saves.
 export function FollowSwitch({ name, spec, onPick }: { name: string; spec: FamilySpec; onPick(to: Follow): void }) {
   const session = useSession();
   const value = followOf(spec);
@@ -35,15 +37,16 @@ export function FollowSwitch({ name, spec, onPick }: { name: string; spec: Famil
   );
 }
 
-// WritePanel is a panel with a form: the fields in children, then the note and On behalf of, and
-// the button. run sends the write; a text it returns stays in the panel, else the panel closes,
-// onDone runs and a toast says done. check returns false when one of the children's fields is wrong.
-// An answer shows only while subject is what it was when the button was pressed.
+// WritePanel is a dialog with a form: the fields in children, then the note and On behalf of, and Cancel and
+// the one filled button at its foot. run sends the write; a text it returns stays in the dialog, else the dialog
+// closes, onDone runs and a toast says done. check returns false when one of the children's fields is wrong.
+// An answer shows only while subject is what it was when the button was pressed. While the request runs the
+// button is held, not disabled, so it keeps the focus. Enter in the note presses the button.
 function WritePanel({ title, label, done, children, check, run, conflict, subject = '', onClose, onDone }: {
   title: string;
   label: string;
   done: string; // the toast after the write: one sentence, verb first, with a period
-  children?: ReactNode;
+  children?: ReactNode | ((submit: () => void) => ReactNode); // as a function it is given the button's press, for Enter in a field
   check?(): boolean;
   run(opts: WriteOptions): Promise<string | undefined>;
   conflict?: string; // the text of a 409, else the server's message
@@ -58,6 +61,7 @@ function WritePanel({ title, label, done, children, check, run, conflict, subjec
   const [busy, setBusy] = useState(false);
 
   async function submit() {
+    if (busy) return;
     const e = { reason: reason.trim() ? headerProblem(reason) : undefined, onBehalfOf: headerProblem(onBehalfOf) };
     const fields = check ? check() : true;
     setErrors(e);
@@ -80,32 +84,33 @@ function WritePanel({ title, label, done, children, check, run, conflict, subjec
     setBusy(false);
   }
 
+  const said = answer && answer.subject === subject ? answer : undefined;
   return (
-    <Panel title={title} onClose={onClose} className="fm-panel">
-      <form
-        className="fm-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        {children}
-        <NoteField value={reason} onChange={setReason} error={errors.reason} />
-        <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
-          <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
-        </Field>
-        <div className="fm-acts">
-          <Button type="submit" variant="primary" disabled={busy}>{label}</Button>
-        </div>
-        {answer && answer.subject === subject && (
-          <p className={answer.error ? 'fm-answer fm-bad' : 'fm-answer'} role={answer.error ? 'alert' : 'status'}>{answer.text}</p>
-        )}
-      </form>
-    </Panel>
+    <Dialog
+      title={title}
+      className="fm-dlg"
+      onClose={onClose}
+      aria-busy={busy || undefined}
+      actions={
+        <>
+          <Button held={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="primary" held={busy} onClick={() => void submit()}>{label}</Button>
+        </>
+      }
+    >
+      {typeof children === 'function' ? children(() => void submit()) : children}
+      <NoteField value={reason} onChange={setReason} error={errors.reason} onEnter={() => void submit()} />
+      <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
+        <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
+      </Field>
+      {said && (said.error
+        ? <div className="dlg-err" role="alert">{said.text}</div>
+        : <p className="note" role="status"><Icon name="info" size={14} /><span>{said.text}</span></p>)}
+    </Dialog>
   );
 }
 
-// FollowPanel turns following on or off: a PUT of the stored spec with follow changed, at the
+// FollowPanel is the dialog that turns following on or off: a PUT of the stored spec with follow changed, at the
 // version the page read, so a family changed meanwhile answers 409 instead of being overwritten.
 export function FollowPanel({ object, follow, onClose, onDone }: { object: ApiObject; follow: Follow; onClose(): void; onDone(): void }) {
   const title = follow === 'latest' ? `Follow the latest release of ${object.name}` : `Stop following for ${object.name}`;
@@ -123,11 +128,11 @@ export function FollowPanel({ object, follow, onClose, onDone }: { object: ApiOb
         return 'changed' in res && res.changed === false ? SAME : undefined;
       }}
     >
-      <p className="fm-lead">
+      <div className="dlg-text">
         {follow === 'latest'
           ? `${object.name} moves to each new release of ${familySpec(object).catalog_family} that passes the checks.`
           : `${object.name} stays on ${familySpec(object).current} until someone moves it.`}
-      </p>
+      </div>
     </WritePanel>
   );
 }
@@ -137,16 +142,19 @@ export function FollowPanel({ object, follow, onClose, onDone }: { object: ApiOb
 function LevelWarnings({ warnings }: { warnings: CheckResult[] }) {
   if (!warnings.length) return null;
   return (
-    <div className="fm-warn" role="status">
-      <p>After this, these settings ask for a thinking level the model lacks:</p>
-      <ul>{warnings.map((w, i) => <li key={i}>{w.message || w.name}</li>)}</ul>
+    <div className="note warn" role="status">
+      <Icon name="warn" size={14} />
+      <div>
+        After this, these settings ask for a thinking level the model lacks:
+        <ul className="fm-levels">{warnings.map((w, i) => <li key={i}>{w.message || w.name}</li>)}</ul>
+      </div>
     </div>
   );
 }
 
-// MovePanel moves a family by hand to a model or a catalog identity. Review move sends the move as
+// MovePanel is the dialog that moves a family by hand to a model or a catalog identity. Review move sends the move as
 // a dry run and lists what it would leave asking for a thinking level the new model lacks; Move
-// then moves. A catalog identity whose model is not built yet cannot be dry-run: the panel says so
+// then moves. A catalog identity whose model is not built yet cannot be dry-run: the dialog says so
 // and Move builds it and moves. Changing To asks for a new review.
 export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): void; onDone(): void }) {
   const [to, setTo] = useState('');
@@ -189,23 +197,33 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
         return undefined;
       }}
     >
-      <Field label="To" error={toError} hint="A model of this project, such as swift-3, or a catalog identity, such as acme/swift-3">
-        <input className="input mono" value={to} autoComplete="off" spellCheck={false} onChange={(e) => setTo(e.target.value)} />
-      </Field>
-      <p className="fm-lead muted">
-        {`A manual move skips the release, served, capability and skip checks, builds the model when needed, and still sends the probe call. Every operation that names ${name} switches at once.`}
-      </p>
-      {ready && <LevelWarnings warnings={checked.warnings} />}
+      {(submit) => (
+        <>
+          <Field label="To" error={toError} hint="A model of this project, such as swift-3, or a catalog identity, such as acme/swift-3">
+            <input className="input mono" value={to} autoComplete="off" autoCapitalize="off" spellCheck={false}
+              onChange={(e) => setTo(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                submit();
+              }} />
+          </Field>
+          <div className="dlg-text">
+            {`A manual move skips the release, served, capability and skip checks, builds the model when needed, and still sends the probe call. Every operation that names ${name} switches at once.`}
+          </div>
+          {ready && <LevelWarnings warnings={checked.warnings} />}
+        </>
+      )}
     </WritePanel>
   );
 }
 
-// RevertPanel moves a family back to the model it ran before its last move. The panel sends the move
+// RevertPanel is the dialog that moves a family back to the model it ran before its last move. It sends the move
 // it describes as expected_move, so the server refuses the revert when another move is the last one.
 // It reads the moves again first: when the last one is no longer the move it describes, it reverts
 // nothing and the page reads it all again.
 export function RevertPanel({ name, last, onClose, onDone }: { name: string; last: Move; onClose(): void; onDone(): void }) {
-  // What the revert would leave asking for a thinking level, from a dry run when the panel opens. A
+  // What the revert would leave asking for a thinking level, from a dry run when the dialog opens. A
   // refused dry run says nothing here: Revert shows the server's answer.
   const [warnings, setWarnings] = useState<CheckResult[]>([]);
   useEffect(() => {
@@ -233,7 +251,7 @@ export function RevertPanel({ name, last, onClose, onDone }: { name: string; las
         return undefined;
       }}
     >
-      <p className="fm-lead">{`${name} goes back from ${last.to_model} to ${last.from_model}.`}</p>
+      <div className="dlg-text">{`${name} goes back from ${last.to_model} to ${last.from_model}.`}</div>
       <LevelWarnings warnings={warnings} />
     </WritePanel>
   );

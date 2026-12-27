@@ -27,7 +27,7 @@ const RULE: [string, string[]][] = [
   ['Inbox', []],
   ['Agents', ['Agents', 'API keys', 'People']],
   ['Operations', ['Operations', 'Prompts', 'Experiments']],
-  ['Models', ['Models', 'Vendors', 'Catalog']],
+  ['Models', ['Models', 'Vendors', 'Catalog', 'Families']],
   ['Calls', []],
   ['Monitoring', ['Alerts']],
   ['Evals', ['Suites', 'Judges', 'Labels', 'Datasets']],

@@ -199,7 +199,7 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'support.reply' });
     await user.click(box('support.reply'));
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete support.reply' });
     expect(dialog.textContent).toContain('Deletes support.reply with its settings and variants. Its history stays.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect((await within(dialog).findByRole('alert')).textContent).toContain(
@@ -215,7 +215,7 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'search.rerank' });
     await user.click(box('search.rerank'));
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete search.rerank' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).getByText('search.rerank')).toBeTruthy();
@@ -264,7 +264,7 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'lead.fit' });
     await user.click(box('lead.fit'));
     await user.click(within(bar()!).getByRole('button', { name: 'Move to group' }));
-    const dialog = screen.getByRole('dialog', { name: 'Move to group · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Move to group · lead.fit' });
     await user.selectOptions(within(dialog).getByLabelText('Group'), 'No group');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
@@ -280,14 +280,14 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'billing.note' });
     await user.click(box('billing.note'));
     await user.click(within(bar()!).getByRole('button', { name: 'Move to group' }));
-    const dialog = screen.getByRole('dialog', { name: 'Move to group · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Move to group · billing.note' });
     await user.selectOptions(within(dialog).getByLabelText('Group'), 'search');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText(/^Moved 1 operation to/)).toBeTruthy();
     await user.click(box('support.draft'));
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
-    await screen.findByRole('dialog', { name: 'Delete · 1 operation' });
+    await screen.findByRole('dialog', { name: 'Delete support.draft' });
     expect(screen.queryByText(/^Moved 1 operation to/)).toBeNull();
   });
 });

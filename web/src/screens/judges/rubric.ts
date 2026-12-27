@@ -4,7 +4,7 @@
 // A rubric's words for its form: the judges that use a rubric, the form's own check (the server's rules,
 // said in words), the review's lines and the notice that names the judges a change reaches.
 import type { components } from '../../api/schema';
-import { count, decimal } from '../../lib/format';
+import { count, decimal, twoDecimals } from '../../lib/format';
 import { changedPaths, NAME, valueText } from '../../lib/objects';
 import type { Problem } from '../../ui/ObjectEditor';
 import type { JudgeObject, RubricSpec } from './judges';
@@ -118,7 +118,7 @@ export function rubricWarnings(spec: RubricSpec): string[] {
 export const percentOf = (share: number) => Number((share * 100).toFixed(6));
 const scoreText = (n: unknown) => (typeof n === 'number' ? decimal(n) : 'none');
 const labelsText = (n: number | undefined) => count(n && n > 0 ? n : DEFAULT_LABELS);
-const kappaText = (n: number | null | undefined) => (n ?? DEFAULT_KAPPA).toFixed(2);
+const kappaText = (n: number | null | undefined) => twoDecimals(n ?? DEFAULT_KAPPA);
 const shareText = (n: number | undefined) => `${percentOf(n ?? 0)}%`;
 const weightText = (n: number | undefined) => decimal(n || 1);
 

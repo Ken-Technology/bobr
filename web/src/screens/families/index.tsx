@@ -1,8 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The families screens: the list at #/families and one family at #/families/<name>. They are not
-// a tab: while open, they light Models > Catalog.
+// The families screens: the list at #/families, a tab of Models, and one family at #/families/<name>.
 import './families.css';
 import type { ScreenDef } from '../../shell/screens';
 import { FamilyList } from './Families';
@@ -15,5 +14,5 @@ function FamiliesScreen({ rest }: { rest: string[] }) {
 }
 
 export const screens: ScreenDef[] = [
-  { path: 'families', nav: 'catalog', render: (rest) => <div className="fm"><FamiliesScreen rest={rest} /></div> },
+  { path: 'families', render: (rest) => <div className="fm"><FamiliesScreen rest={rest} /></div> },
 ];

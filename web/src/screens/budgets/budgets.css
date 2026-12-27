@@ -8,10 +8,8 @@
 .bud > .empty{padding-bottom:64px}
 .bud .muted{color:var(--muted)}
 
-/* the state switch in the toolbar: a count after each state */
+/* the state switch in the toolbar; the count after each state is the kit's (Segmented's count) */
 .bud .bud-filter{max-width:100%}
-.bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
-.bud .seg button.on .bud-n{color:var(--muted)}
 
 /* the scope: each kind in grey words, each name in the color of the text (a link when it has a page) */
 .bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}

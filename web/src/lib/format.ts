@@ -71,15 +71,29 @@ export function tokens(n: number): string {
   }
 }
 
+// short is a million or more as one decimal and its unit, "724.9M", "1.3B". a is no less than zero.
+function short(a: number): string {
+  // What one decimal rounds to a thousand millions is a billion.
+  const billions = a >= 1e9 || Number((a / 1e6).toFixed(1)) >= 1000;
+  return one.format(a / (billions ? 1e9 : 1e6)) + (billions ? 'B' : 'M');
+}
+
 // compact is a count where a whole one has no room, a chart card's total: whole under a million, "1,204" and
 // "999,999", and from a million one decimal and M, "724.9M", "1.0M", from a billion B, "1.3B". The whole number
 // is count's, for the title of what shows this one. tokens is shorter still, and loses the decimal from 100 up.
 export function compact(n: number): string {
   const a = Math.abs(n);
   if (Math.round(a) < 1e6) return count(n);
-  // What one decimal rounds to a thousand millions is a billion.
-  const billions = a >= 1e9 || Number((a / 1e6).toFixed(1)) >= 1000;
-  return signed(n, one.format(a / (billions ? 1e9 : 1e6)) + (billions ? 'B' : 'M'));
+  return signed(n, short(a));
+}
+
+// compactMoney is compact for an amount in dollars: money's under a million, "$18,426.40" and "$999,999.99",
+// and from a million the dollar sign, one decimal and M, "$1.2M", from a billion B, "$1.3B". The whole amount
+// is money's, for the title of what shows this one. An amount whose cents round to a million is one.
+export function compactMoney(usd: number): string {
+  const a = Math.abs(usd);
+  if (Math.round(a * 100) < 1e8) return money(usd);
+  return signed(usd, '$' + short(a));
 }
 
 // twoDecimals is a score, a mean or an agreement with two decimals: "0.82", "3.00", "1,234.50". One that rounds

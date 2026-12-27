@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
-import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -284,6 +284,49 @@ describe('kit', () => {
     expect(heading.getAttribute('tabindex')).toBe('-1');
   });
 
+  it('says in one place where a lost focus lands: the open sheet\'s title, else the first row that can take it, else the heading', () => {
+    const { container, unmount } = render(
+      <main>
+        <section className="view">
+          <header className="hdr"><h1 className="title">Traces</h1></header>
+          <table className="dtbl">
+            <tbody>
+              <tr className="dtbl-row" hidden><td><a className="dtbl-link" href="#/traces/t/tr_0">a hidden row</a></td></tr>
+              <tr className="dtbl-row"><td><a className="dtbl-link" href="#/traces/t/tr_1">invoke_agent support-bot</a></td></tr>
+            </tbody>
+          </table>
+        </section>
+      </main>,
+    );
+    const page = container.querySelector('.view')!;
+    // A row out of sight takes no focus: the first one shown does, by its link.
+    expect(landing(page)).toBe(screen.getByRole('link', { name: 'invoke_agent support-bot' }));
+    // With no page named it is the app's main, so a toast and a closing panel land on one place.
+    expect(landing()).toBe(landing(page));
+    unmount();
+
+    // A plain table counts by its first row that is a stop for Tab, and a page with no row by its heading.
+    const plain = render(<main><h1>Alerts</h1><table><tbody><tr><td>no stop</td></tr><tr tabIndex={0}><td>old-check</td></tr></tbody></table></main>);
+    expect(landing()).toBe(screen.getAllByRole('row')[1]);
+    plain.unmount();
+    const bare = render(<main><h1>Alerts</h1></main>);
+    expect(landing()).toBe(screen.getByRole('heading', { name: 'Alerts' }));
+    expect(screen.getByRole('heading', { name: 'Alerts' }).getAttribute('tabindex')).toBe('-1');
+    bare.unmount();
+
+    // Under an open sheet the page is inert: the sheet's title is the place, whatever the page holds.
+    render(
+      <main>
+        <section className="view">
+          <h1>Budgets</h1>
+          <table><tbody><tr tabIndex={0}><td>team-a</td></tr></tbody></table>
+          <Panel modal title="Edit team-a" onClose={() => undefined}><button type="button">Save</button></Panel>
+        </section>
+      </main>,
+    );
+    expect(landing()).toBe(screen.getByRole('dialog', { name: 'Edit team-a' }).querySelector('.ph-t'));
+  });
+
   it('gives the focus back to what opened a side panel, and leaves it alone when it is elsewhere on the page', async () => {
     const user = userEvent.setup();
     render(<SidePage />);
@@ -453,6 +496,27 @@ describe('kit', () => {
     expect(screen.getByRole('button', { name: 'Group' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Model' }));
     expect(onChange).toHaveBeenCalledWith('model');
+  });
+
+  it('draws an option\'s count after its label, as the kit\'s own part', async () => {
+    const { rerender } = render(<Segmented label="Show" value="all" onChange={() => undefined}
+      options={[{ value: 'all', label: 'All', count: 1204 }, { value: 'spend', label: 'Spend', count: 0 }, { value: 'config', label: 'Config' }]} />);
+    // The count is the kit's span, written with the thousands comma; the button reads "All 1,204".
+    const all = screen.getByRole('button', { name: 'All 1,204' });
+    expect(all.textContent).toBe('All 1,204');
+    expect(all.querySelector('.seg-n')!.textContent).toBe('1,204');
+    // Zero is a count; an option with none draws no span.
+    expect(screen.getByRole('button', { name: 'Spend 0' }).querySelector('.seg-n')!.textContent).toBe('0');
+    expect(screen.getByRole('button', { name: 'Config' }).querySelector('.seg-n')).toBeNull();
+    // A count that is not read yet is left out, and the label stands alone.
+    rerender(<Segmented label="Show" value="all" onChange={() => undefined} options={[{ value: 'all', label: 'All', count: undefined }]} />);
+    expect(screen.getByRole('button', { name: 'All' }).textContent).toBe('All');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8');
+    // Faint beside the label, in the text weight and tabular figures; a step darker on the option that is on.
+    expect(css).toContain('.seg-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}');
+    expect(css).toContain('.seg button.on .seg-n{color:var(--muted)}');
   });
 
   it('draws a small switch when asked, and marks every switch with its size for the sheet', () => {

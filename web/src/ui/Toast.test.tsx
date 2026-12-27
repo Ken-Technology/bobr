@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRoute } from '../shell/route';
-import { Panel } from './kit';
+import { landing, Panel } from './kit';
 import { dismissToast, Toast, ToastHost, toast, toastShown, useToast } from './Toast';
 
 // Where says the address the app draws, so a test can wait for a change of it to arrive.
@@ -343,6 +343,32 @@ describe('what a toast\'s action opens', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Alerts' }));
+  });
+
+  it('lands where a closing panel lands: on the link of a kit table\'s first row, and past a row that is hidden', async () => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/alerts');
+    render(
+      <>
+        <main>
+          <header className="hdr"><h1 className="title">Alerts</h1></header>
+          <table className="dtbl">
+            <tbody>
+              <tr className="dtbl-row" hidden><td><a className="dtbl-link" href="#/alerts/gone">gone-check</a></td></tr>
+              <tr className="dtbl-row"><td><a className="dtbl-link" href="#/alerts/old-check">old-check</a></td></tr>
+            </tbody>
+          </table>
+        </main>
+        <ToastHost />
+      </>,
+    );
+    act(() => toast({ message: 'Edited 2 alerts.', action: { label: 'Undo all 2', run: () => undefined, opens } }));
+    await user.keyboard('{F6}{Enter}');
+    await user.click(within(screen.getByRole('dialog', { name: 'Undo the edit' })).getByRole('button', { name: 'Put it back' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The kit's rows take no focus themselves: the row's link does, as when a side panel closes over this page.
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'old-check' }));
+    expect(landing()).toBe(screen.getByRole('link', { name: 'old-check' }));
   });
 
   it('closes with the screen it was opened on', async () => {

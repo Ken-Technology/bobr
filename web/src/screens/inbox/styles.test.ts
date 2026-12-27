@@ -53,15 +53,13 @@ describe('inbox stylesheet', () => {
     expect(css).not.toContain('ib-outline');
   });
 
-  it("sets a count on the switch as the Budgets switch sets its own, and leaves a tab's count to the shell", () => {
-    // One space before it, the label's size and weight, faint, and muted on the chip that is on (budgets.css, .bud-n).
-    expect(css).toMatch(/\.ib \.ib-n\{color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
-    expect(css).toMatch(/\.ib \.seg button\.on \.ib-n\{color:var\(--muted\)\}/);
+  it("leaves a count on the switch to the kit (Segmented's count), and a tab's count to the shell", () => {
+    expect(css).not.toMatch(/\.ib-n\b|\.seg\b/);
     expect(css).not.toMatch(/\.tab\b/);
   });
 
-  it('writes why Apply is off over the docked bar, in the muted text of a note', () => {
-    expect(css).toMatch(/\.ib \.ib-why\{flex:none;margin:0;padding:8px 20px;border-top:1px solid var\(--line\);font-size:13px;line-height:1\.5;color:var\(--muted\)\}/);
+  it("leaves why Apply is off to the kit's bar, which says it in words under its buttons", () => {
+    expect(css).not.toMatch(/\.ib-why\b|\.bulk-why\b|\.bulk-bar\b/);
   });
 
   it("sets a row's last line, its group and time, muted under its details", () => {

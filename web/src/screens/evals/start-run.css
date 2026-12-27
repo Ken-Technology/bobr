@@ -12,7 +12,6 @@
 .ev-run .srun-sheet > .srun-pv{margin-top:8px}
 .ev-run .srun-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
 .ev-run .srun-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
-.ev-run .field > .seg{align-self:flex-start;max-width:100%}
 .ev-run .srun-n{color:var(--muted);font-variant-numeric:tabular-nums}
 .ev-run .seg .on .srun-n{color:inherit}
 .ev-run .srun-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}

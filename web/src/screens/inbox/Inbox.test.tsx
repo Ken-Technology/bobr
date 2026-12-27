@@ -624,9 +624,10 @@ describe('inbox', () => {
     const apply = within(bar()).getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
     expect(apply.getAttribute('title')).toBe(NO_APPLY);
-    // A phone has no tooltip: the sentence is on the page too, right over the bar, while Apply is off.
+    // A phone has no tooltip: the sentence is on the page too, once, in the bar under its buttons (the kit's
+    // BulkBar says why an action is off), and Apply is described by it.
     const why = screen.getByText(NO_APPLY);
-    expect([why.className, why.getAttribute('role'), why.nextElementSibling === bar()]).toEqual(['ib-why', 'note', true]);
+    expect([why.parentElement!.className, why.closest('.bulk-bar') === bar(), apply.getAttribute('aria-describedby') === why.id]).toEqual(['bulk-why', true, true]);
     await user.click(within(rowOf(PRICE)).getByRole('checkbox'));
     const two = within(bar()).getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
     expect(two.disabled).toBe(false);

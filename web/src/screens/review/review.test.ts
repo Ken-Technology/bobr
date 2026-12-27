@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, kindTone, kindWords, namesOfItem, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney,
-  sortItems, sortRetiring, statusOf, subjectLabel, suggestionsOf, viewOf, withinOf,
+  cut, daysTone, kindsOfItem, kindWords, namesOfItem, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney,
+  sortItems, sortRetiring, soonWords, statusOf, subjectLabel, suggestionsOf, viewOf, withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
 
@@ -47,6 +47,17 @@ describe('namesOfItem', () => {
     expect([...namesOfItem(byId(51))]).toStrictEqual([
       ['fake-b', '#/vendors/fake-b'], ['cirrus', '#/families/cirrus'], ['cirrus-1', undefined], ['nimbus/cirrus-1', '#/catalog/nimbus/cirrus-1'],
     ]);
+  });
+});
+
+describe('kindsOfItem', () => {
+  it('says what each name is: a thing with a page, an id, or a word', () => {
+    expect([...kindsOfItem(byId(21))]).toStrictEqual([['swift', 'family'], ['large-1', 'model'], ['acme/swift-4', 'catalog']]);
+    expect([...kindsOfItem(byId(12))]).toStrictEqual([['fake-a', 'vendor'], ['Swift-2', 'id']]);
+    // A source's name is a word, as the inbox writes it; the offer it read is an id.
+    expect([...kindsOfItem(byId(31))]).toStrictEqual([['demo', 'word'], ['fake-a/swift-3', 'id']]);
+    expect([...kindsOfItem(byId(51))]).toStrictEqual([['fake-b', 'vendor'], ['cirrus', 'family'], ['cirrus-1', 'id'], ['nimbus/cirrus-1', 'catalog']]);
+    expect([...kindsOfItem(withDetails(undefined))]).toStrictEqual([]);
   });
 });
 
@@ -115,14 +126,16 @@ describe('sortRetiring', () => {
 });
 
 describe('daysTone', () => {
-  it('is red under a week and amber under a month', () => {
-    expect([7, 8, 30, 31].map(daysTone)).toEqual(['fail', 'warn', 'warn', 'none']);
+  it('is amber under a month and never red: a model that retires soon has not failed', () => {
+    expect([0, 3, 7, 8, 30, 31].map(daysTone)).toEqual(['warn', 'warn', 'warn', 'warn', 'warn', 'none']);
   });
 });
 
-describe('kindTone', () => {
-  it('draws what stopped a change amber, failing test calls red and what only informs grey, never violet', () => {
-    expect(['guard', 'hold', 'conflict', 'probe', 'unmatched', 'tie'].map(kindTone)).toEqual(['amber', 'amber', 'neutral', 'red', 'neutral', 'neutral']);
+describe('soonWords', () => {
+  it('tells the week and the month apart in words', () => {
+    expect([3, 7, 8, 30, 31].map(soonWords)).toEqual([
+      'Retires within a week', 'Retires within a week', 'Retires within a month', 'Retires within a month', 'Retires in more than a month',
+    ]);
   });
 });
 

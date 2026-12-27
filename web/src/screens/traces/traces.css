@@ -129,13 +129,9 @@
    rest. The notes start where the steps' title does */
 .trp-col{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .trp .tv-notes{padding-left:16px;padding-right:16px}
-/* when the trace started, its user and its session are three facts of the bar, and a full bar drops them one at a
-   time, the last first. The kit draws them in one box that is whole or gone (styles/peek.css): here that box is no
-   box, so each fact is a part of the bar's own line of facts, which wraps what does not fit onto a line that is
-   not shown. The time is first, so it is the last to go. The box and the line are the kit's, found from the facts
-   in them and not by the kit's names for them: a class is one sheet's (styles/classClash.test.ts) */
-.trp :has(> .trp-fact){display:contents}
-.trp .trp-fact{flex:none;margin-left:8px}
+/* when the trace started, its user and its session are three facts of the bar: the kit's peek lays each out as a
+   part of the bar's own line, so a full bar drops them one at a time, the last first, and a phone gives them lines
+   of their own (styles/peek.css). The time is first, so it is the last to go. */
 .trb-steps > :not(.trb-head,.trb-why){flex:1;min-height:0;overflow:auto}
 /* the picked step scrolls in its own box. The box has no padding, so the tabs that stay at its top draw their
    hairline from edge to edge; the step's parts are padded instead. The tabs take the peek's own surface. */
@@ -210,10 +206,6 @@
   .trb-detail .sd-tabs.btabs{padding:0 16px}
   .trb-detail .sd-secs{padding:4px 16px 32px}
   .panel.trp .pk-nav{display:none}
-  /* the bar's facts have lines of their own here: every one is shown, on as many lines as they take, and a
-     long one is cut inside its line */
-  .trp :has(> * > .trp-fact){height:auto}
-  .trp .trp-fact{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}
 }
 
 /* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words. A phone

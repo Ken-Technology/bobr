@@ -139,7 +139,7 @@ describe('alerts bulk', () => {
     const drawerOf = async (user: ReturnType<typeof answer>) => {
       await tick(user, 'shop-latency');
       await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-      return screen.getByRole('dialog', { name: 'Edit settings · 1 alert' });
+      return screen.getByRole('dialog', { name: 'Edit settings · shop-latency' });
     };
 
     // Still reading: no hint yet.

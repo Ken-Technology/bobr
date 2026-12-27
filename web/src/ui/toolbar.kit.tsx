@@ -18,7 +18,7 @@ import { Auto, FIELDS } from './filter.kit';
 import { Select } from './form';
 import { Button, Segmented } from './kit';
 import { ListBody } from './ListBody';
-import { type ListField, useListTools } from './listTools';
+import { type ListField, type ListSearchIn, useListTools } from './listTools';
 import { RangeChip } from './RangeChip';
 import { SEARCH_FORMS, SearchField } from './SearchField';
 import { StatusIcon } from './StatusIcon';
@@ -135,6 +135,12 @@ const OP_FIELDS: ListField<Op>[] = [
 // What the plain words search: the name, and the model a person would look an operation up by.
 const opText = (o: Op) => [o.name, o.model];
 const OP_NOUN = ['operation', 'operations'] as const;
+// What the search field's picker offers: the name first, then the other things an operation is looked up by.
+const OP_SEARCH_IN: ListSearchIn<Op>[] = [
+  { value: 'name', label: 'Name', text: (o) => o.name },
+  { value: 'model', label: 'Model', text: (o) => o.model },
+  { value: 'group', label: 'Group', text: (o) => o.group },
+];
 
 const OP_COLS: Column<Op>[] = [
   { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (o) => <StatusIcon tone={STATE_TONE[o.state]} label={STATE_WORD[o.state]} /> },
@@ -149,7 +155,7 @@ const OP_COLS: Column<Op>[] = [
 // page is on, and gives the toolbar's two controls and the list's body their props.
 function FilteredList() {
   const route = useRoute();
-  const tools = useListTools({ path: [route.path, ...route.rest].join('/'), rows: OPS, fields: OP_FIELDS, text: opText, noun: OP_NOUN, keep: ['open'] });
+  const tools = useListTools({ path: [route.path, ...route.rest].join('/'), rows: OPS, fields: OP_FIELDS, text: opText, noun: OP_NOUN, keep: ['open'], searchIn: OP_SEARCH_IN });
   return (
     // A frame with a height, as a page gives its list: the list scrolls inside its body, and the panels of the
     // toolbar open over it. The 1px keeps the frame's own line clear of the footer's fill.
@@ -244,8 +250,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <FilteredList />
           <small>
             Twelve rows, all loaded: useListTools filters them in the page. The search narrows as it is typed, a typed key:value becomes a chip on
-            Enter, and the footer counts what is left. The filter is in this page&apos;s address: try ?status=failing, or ?q=no-such-thing for
-            the list with nothing left
+            Enter, and the footer counts what is left. The list passes searchIn, so the field has the picker of what it looks in: Name, Model
+            or Group. The filter is in this page&apos;s address: try ?status=failing, ?in=model&amp;q=small, or ?q=no-such-thing for the list with
+            nothing left
           </small>
         </div>
       </div>

@@ -1,43 +1,39 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The review page. Every rule sits under .rv, the page's root, so nothing reaches the other screens. */
+/* The review page. Every rule sits under .rv, the page's root, so nothing reaches the other screens. The header, the
+   toolbar, the list's body and the tables are the kit's and bring their own looks; this sheet lays out what a row
+   holds, the form under a row and the lines around a list. */
 .rv{display:flex;flex:1;min-height:0;flex-direction:column}
 .rv .rv-plain{margin:0}
 .rv .rv-plain .link{font-size:inherit}
 .rv .rv-hint{font-size:13px}
-.rv .rv-err{margin:0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
 
-/* the queue: one row per item, its form under it. Each row is a grid of its own, so the columns are fixed to line up
-   from row to row; the buttons column fits Run without guards beside Reject, and wraps a wider pair. */
-.rv .rv-item{border-top:1px solid var(--line)}
-.rv .rv-item:first-child{border-top:0}
-.rv .rv-row{display:grid;grid-template-columns:128px minmax(0,1fr) 72px 200px;gap:12px;align-items:start;min-height:40px;padding:10px 16px;font-size:13.5px}
-.rv .rv-kind{justify-self:start;margin-top:1px}
-.rv .rv-kind.rv-red{background:var(--red-bg);color:var(--red)}
-.rv .rv-main{min-width:0;display:flex;flex-direction:column;gap:2px}
-.rv .rv-subj{display:flex;align-items:center;gap:8px;min-width:0}
-.rv .rv-sentence{font-weight:500;min-width:0;overflow-wrap:anywhere}
-.rv .rv-subject{font-size:12px;min-width:0;overflow-wrap:anywhere}
+/* a count beside a choice of the Show switch, as the inbox counts its own switch */
+.rv .rv-n{margin-left:6px;font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.rv .seg button.on .rv-n{color:var(--muted)}
+
+/* a row of the queue, as the inbox draws an item: the mark, the sentence with its lines, the buttons */
+.rv .rv-what{min-width:0;font-weight:400}
+.rv .rv-sentence{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
 /* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
-.rv .rv-sentence,.rv .rv-subject{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
-.rv .rv-idline{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0}
-.rv .rv-shared{font-size:12px}
-.rv .rv-line{font-size:12.5px;overflow-wrap:anywhere}
-.rv .rv-when{font-size:12.5px;text-align:right;white-space:nowrap;padding-top:1px}
-.rv .rv-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-.rv .rv-res{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12.5px}
-.rv .rv-why{margin-top:6px;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
-.rv .rv-undo{margin-top:6px;font-size:12.5px}
+.rv .rv-sentence,.rv .rv-line,.rv .rv-sub{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+.rv .rv-line{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.rv .rv-why{margin-top:6px}
+.rv .rv-why + .rv-line{margin-top:6px}
+/* the row's last line: its kind, what it is about and when it opened */
+.rv .rv-sub{margin-top:2px;font-size:12.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.rv .rv-sub .mono{font-size:11.8px;color:var(--text-2)}
+.rv .rv-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
 
-/* accept and reject */
-.rv .rv-form{display:flex;flex-direction:column;gap:14px;margin:0 16px 14px 156px;padding:12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line)}
+/* accept, reject and reopen: the form under its row, from the sentence's left edge to the buttons' right edge */
+.rv .rv-form{display:flex;flex-direction:column;gap:14px;padding:4px 20px 16px 46px}
 .rv .rv-pick{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;min-width:0}
 .rv .rv-pick legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
 .rv .rv-typed{max-width:320px;margin-left:24px}
 .rv .rv-pick .field-err{margin-left:24px}
 .rv .rv-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.rv .rv-acts{display:flex;align-items:center;gap:8px}
+.rv .rv-ends{display:flex;justify-content:flex-end;gap:8px}
 
 /* the retirement map: the kit's table. These are the parts of its cells */
 .rv .rv-days{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
@@ -48,31 +44,26 @@
 .rv .rv-idn{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .rv .rv-delta{white-space:nowrap}
 
-/* the page's frame: a line between the toolbar and a list, and the queue edge to edge under the toolbar, its rows
-   starting at the tables' left edge */
+/* a line between the toolbar and a list */
 .rv .rv-lead{flex:none;padding:0 20px 10px}
-.rv .rv-list{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+
+/* A row of the queue reads from its first line, as the inbox's: the mark (2px under the line's top) and the buttons
+   (28px) sit on the sentence's first line (20px). Wide screens only: a phone lays a row out in two lines. */
 @media (min-width:768px){
-  .rv .rv-list .rv-row{padding-left:20px}
-  .rv .rv-list .rv-form{margin-left:160px}
+  .rv .rv-list .dtbl-row > th,.rv .rv-list .dtbl-row > td{vertical-align:top;padding-top:10px;padding-bottom:10px}
+  .rv .rv-list .dtbl-row > .dtbl-ic{padding-top:12px}
+  .rv .rv-list .dtbl-row .rv-acts{margin-top:-4px}
+  /* a row with its form open and the form read as one: no line between them */
+  .rv .rv-list .dtbl-row:has(+ .dtbl-sub) > *{border-bottom-color:transparent}
 }
 
 @media (max-width:767px){
-  .rv .rv-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px}
-  .rv .rv-main{grid-column:1 / -1;grid-row:2}
-  .rv .rv-when{grid-column:2;grid-row:1}
-  .rv .rv-btns{grid-column:1 / -1;justify-content:flex-start}
-  /* Reject is quiet text, as the inbox's Dismiss: at the row's right end, after the accept button */
-  .rv .rv-btns > .btn.gh:not(:first-child){margin-left:auto}
-  /* and with no side padding, as the inbox's Dismiss on a phone: a lone Reject or Cancel starts at the text's left edge,
-     and a Reject at the end stops at the row's right edge, under the time */
-  .rv .rv-btns .btn.gh{padding-left:0;padding-right:0}
-  .rv .rv-form{margin:0 14px 14px}
+  /* a row's buttons: the second line, wrapping from the sentence's left edge */
+  .rv .rv-acts{flex-wrap:wrap;justify-content:flex-start}
+  .rv .rv-list .dtbl-row:has(+ .dtbl-sub){border-bottom-color:transparent}
+  .rv .rv-form{padding:2px 16px 14px}
   .rv .rv-fields{grid-template-columns:1fr}
   .rv .rv-typed{margin-left:0;max-width:none}
   .rv .rv-pick .field-err{margin-left:0}
   .rv .rv-lead{padding:0 16px 10px}
-  .rv .rv-list .rv-row{padding-left:16px;padding-right:16px}
-  .rv .rv-list .rv-form{margin-left:16px;margin-right:16px}
-  .rv .rv-date{display:none}
 }

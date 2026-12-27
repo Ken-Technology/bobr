@@ -454,7 +454,7 @@ describe('shell', () => {
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
     expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
-    expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
+    expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
   });
 
   it('lights Monitoring for Alerts', async () => {

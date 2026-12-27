@@ -7,14 +7,20 @@
 import type { ReactElement } from 'react';
 import type { ApiObject } from '../../api/types';
 import { patch } from '../../lib/objects';
-import { Section } from '../../ui/form';
+import { Section, Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
 import { ObjectEditor, type Problem } from '../../ui/ObjectEditor';
 import { ModelPicker } from '../../ui/pickers';
-import type { FamilySpec } from './types';
+import { followOf } from './families';
+import type { FamilySpec, Follow } from './types';
 
 const NAME_HINT = 'Like swift: lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
 const INITIAL: FamilySpec = { catalog_family: '', current: '', follow: 'latest' };
+// FOLLOWS are the two ways a family follows, as the kit's select lists them.
+const FOLLOWS: { value: Follow; label: string }[] = [
+  { value: 'latest', label: 'Follow each new release' },
+  { value: 'off', label: 'Stay on this model until someone moves it' },
+];
 // CATALOG_FAMILY is the server's check of a catalog family (core.ValidIdentity): a lab name, a slash, then letters,
 // digits and ._-:+@, the first a letter or digit, at most 256 characters in all.
 const CATALOG_FAMILY = /^[a-z0-9][a-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._:+@-]{0,199}$/;
@@ -48,11 +54,8 @@ export function FamilyEditor({ onClose, onSaved }: { onClose(): void; onSaved(sa
             <ModelPicker value={draft.current || null} disabled={ctx.readOnly} onChange={(v) => set(patch(draft, { current: v ?? '' }))} />
           </Field>
           <Field label="Follow" hint="Following, the family moves to each new release that passes the checks." data-field="follow">
-            <select className="input" value={draft.follow === 'latest' ? 'latest' : 'off'} disabled={ctx.readOnly}
-              onChange={(e) => set(patch(draft, { follow: e.target.value as FamilySpec['follow'] }))}>
-              <option value="latest">Follow each new release</option>
-              <option value="off">Stay on this model until someone moves it</option>
-            </select>
+            <Select<Follow> value={followOf(draft)} options={FOLLOWS} disabled={ctx.readOnly}
+              onChange={(follow) => set(patch(draft, { follow }))} />
           </Field>
         </Section>
       )}

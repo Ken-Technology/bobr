@@ -128,6 +128,8 @@ describe('the kit page\'s table group', () => {
     expect(bar.className).toBe('bulk-bar foot');
     // the bar comes after the list, not inside it
     expect(bar.previousElementSibling!.className).toBe('lbody');
+    // an action that is off says why in the bar, in words
+    expect(bar.querySelector('.bulk-why')!.textContent).toBe('Pick only traces older than a day to delete them.');
     void docked;
   });
 

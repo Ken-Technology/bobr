@@ -416,6 +416,17 @@ describe('ListBody', () => {
     expect(css).toContain('.lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}');
   });
 
+  it('joins the count and the page\'s words with a middle dot, not a gap', async () => {
+    const css = await sheet();
+    // "5 alerts · 1 firing, 1 muted": the dot follows the count on the count's line, 6px from either side, and is
+    // drawn only when the page's words follow. It is no part of what a screen reader hears, and no part of the
+    // text a test or a copy reads.
+    expect(css).toContain('.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\\b7";content:"\\b7" / "";margin:0 -6px 0 6px;color:var(--faint)}');
+    const { container } = render(<ListBody label="Alerts" count={5} total={5} footer="1 firing, 1 muted">{ROWS}</ListBody>);
+    expect(container.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('5 alerts');
+    expect(container.querySelector('.lbody-foot [role="status"] + .lbody-more')!.textContent).toBe('1 firing, 1 muted');
+  });
+
   it('words the no-match state and the error per list, and keeps today\'s words by default', () => {
     const { rerender } = render(<ListBody label="Runs" count={0} filtered filteredTitle="No runs in this suite" filteredHint="Pick another suite, or clear the filters." onClear={() => undefined} />);
     expect(screen.getByText('No runs in this suite')).toBeTruthy();

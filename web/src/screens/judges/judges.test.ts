@@ -131,6 +131,8 @@ describe('formatting', () => {
     expect(fmtKappa(null)).toBe('\u2013');
     expect(fmtKappa(undefined)).toBe('\u2013');
     expect(fmtKappa(-0.25)).toBe('\u22120.25');
+    // lib/format.ts writes the digits: a difference that rounds to nothing has no sign.
+    expect(fmtKappa(-0.004)).toBe('0.00');
     expect(fmtKappa(-0.001)).toBe('0.00');
     expect(statusTone('gate')).toBe('green');
     expect(statusTone('advisory')).toBe('amber');

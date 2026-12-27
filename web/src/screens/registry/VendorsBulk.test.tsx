@@ -204,7 +204,7 @@ describe('Price setting', () => {
     // A rule takes fake-a back to catalog prices.
     await tick(user, 'fake-a');
     await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
-    const again = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    const again = screen.getByRole('dialog', { name: 'Price setting · fake-a' });
     expect(within(again).getByRole('list', { name: 'Now' }).textContent).toBe('fake-aBy hand');
     await user.selectOptions(within(again).getByLabelText('When a vendor changes a price'), 'auto');
     await user.click(within(again).getByRole('button', { name: 'Review changes' }));
@@ -243,7 +243,7 @@ describe('Price setting', () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     await tick(user, 'fake-c');
     await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
-    const dialog = screen.getByRole('dialog', { name: 'Price setting · 1 vendor' });
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · fake-c' });
     await user.selectOptions(within(dialog).getByLabelText('When a vendor changes a price'), 'manual');
     expect(within(dialog).getByText('None of these vendors takes its prices from the catalog, so there is nothing to set by hand.')).toBeTruthy();
     // The problem says it: no second note under the select saying the same of fake-c.

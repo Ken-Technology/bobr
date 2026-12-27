@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
-import { NONE } from '../../lib/format';
+import { dateShort, NONE } from '../../lib/format';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
 import { sectionOf } from '../../shell/sections';
@@ -35,6 +35,24 @@ const itemOf = (subject: string) => {
 const findItem = (subject: string) => waitFor(() => itemOf(subject));
 const subjects = () => [...document.querySelectorAll('.rv-subject')].map((e) => e.getAttribute('title'));
 const sentenceOf = (subject: string) => itemOf(subject).querySelector('.rv-sentence')?.textContent;
+// subOf is a row's last line: its kind, what it is about and when it opened.
+const subOf = (subject: string) => itemOf(subject).querySelector('.rv-sub')?.textContent;
+// markOf is a row's status mark, first in the row: what it says and its tone.
+const markOf = (subject: string) => {
+  const mark = within(itemOf(subject)).getAllByRole('img')[0];
+  return [mark.getAttribute('aria-label'), mark.getAttribute('data-tone')];
+};
+// formOf is the one decide form that is open, in the row under its item's.
+const formOf = () => {
+  const el = document.querySelector('.rv-form');
+  if (!el) throw new Error('no decide form is open');
+  return el as HTMLElement;
+};
+const noteOf = () => within(formOf()).getByLabelText('Note (optional)');
+const submitOf = (name: string | RegExp) => within(formOf()).getByRole('button', { name });
+const waits = (el: HTMLElement) => el.getAttribute('aria-disabled') === 'true';
+// showOf is a choice of the Show switch, which may end in its count: "Open 10".
+const showOf = (name: string) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: new RegExp(`^${name}`) });
 const listAsks = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review');
 const lists = (calls: ApiRequest[]) => listAsks(calls).length;
 const retiringAsks = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/catalog/retiring').map((c) => c.query.get('within_days'));
@@ -51,9 +69,20 @@ const toastOf = (text: string) => waitFor(() => {
 const linkIn = (el: HTMLElement, name: string) => within(el).getByRole('link', { name }).getAttribute('href');
 
 describe('review screen', () => {
-  it('lights Models > Catalog and is not a tab of its own', () => {
-    expect(findScreen('review')?.nav).toBe('catalog');
-    expect(sectionOf('review')).toBeUndefined();
+  it('is a tab of Models', () => {
+    expect(findScreen('review')?.nav).toBeUndefined();
+    expect(sectionOf('review')?.label).toBe('Models');
+  });
+
+  it('is reached by its own tab of Models, with no scope switch in the toolbar', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const tabs = screen.getByRole('navigation', { name: 'Models' });
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
+    expect(within(tabs).getByRole('link', { name: 'Review' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabs).getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('#/families');
+    expect(screen.queryByRole('group', { name: 'Catalog' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('demo/Models/Review');
   });
 
   it('lists each item as a sentence, with no help line over the list', async () => {
@@ -82,12 +111,18 @@ describe('review screen', () => {
       'Two sources link fake-a/swift-3 to different catalog models: bobr kept acme/swift-3 and set acme/swift-3-mini aside.',
     );
     expect(sentenceOf('fake-a/Swift-2')).toBe('fake-a lists Swift-2, and no catalog model matches it.');
-    expect(within(itemOf('fake-a/Swift-2')).getByText('No catalog match')).toBeTruthy();
-    expect(within(itemOf('demo:size')).getByText('Source to check')).toBeTruthy();
-    expect(within(itemOf('family:swift:acme/swift-4')).getByText('Family held')).toBeTruthy();
-    expect(within(itemOf('family:cirrus:nimbus/cirrus-1')).getByText('Test calls fail').className).toBe('pill nt rv-kind rv-red');
-    expect(within(itemOf('fake-a/swift-latest')).getByText('No catalog match').className).toBe('pill nt rv-kind');
-    expect(within(itemOf('family:swift:acme/swift-4')).getByText('Family held').className).toBe('pill am rv-kind');
+    // The kind is words in the row's last line, before what the item is about and when it opened. No pill.
+    expect(subOf('fake-a/Swift-2')).toMatch(/^No catalog match · fake-a\/Swift-2 · /);
+    expect(subOf('demo:size')).toMatch(/^Source to check · Source demo, size check · /);
+    expect(subOf('family:swift:acme/swift-4')).toMatch(/^Family held · Family swift · /);
+    expect(subOf('family:cirrus:nimbus/cirrus-1')).toMatch(/^Test calls fail · Family cirrus · /);
+    expect(itemOf('fake-a/Swift-2').querySelector('.rv-sub time')?.getAttribute('datetime')).toBe('2026-11-24T08:00:01Z');
+    expect(document.querySelector('.rv .pill')).toBeNull();
+    // Each row leads with its status mark, as an inbox row: an open item waits, and failing test calls are red.
+    expect(markOf('fake-a/swift-latest')).toEqual(['Waiting', 'warn']);
+    expect(markOf('family:swift:acme/swift-4')).toEqual(['Waiting', 'warn']);
+    expect(markOf('family:cirrus:nimbus/cirrus-1')).toEqual(['Failing', 'fail']);
+    expect(itemOf('fake-a/Swift-2').firstElementChild?.className).toContain('dtbl-ic');
     expect(screen.queryByText('unmatched')).toBeNull();
     expect(within(itemOf('fake-a/swift-latest')).getByText(
       'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.',
@@ -95,21 +130,27 @@ describe('review screen', () => {
     expect(within(itemOf('family:cirrus:nimbus/cirrus-1')).getByText('three probes in a row failed on fake-b: unavailable, HTTP 500')).toBeTruthy();
     expect(within(itemOf('fake-a/swift-latest')).queryByText('Vendor: fake-a')).toBeNull();
     expect(within(itemOf('demo:size')).queryByText('Run 7')).toBeNull();
-    const shared = within(itemOf('offer:fake-a/swift-3')).getByText('· shared catalog');
-    expect(shared.getAttribute('title')).toBe('An item about the shared catalog');
-    expect(shared.parentElement!.className).toBe('rv-idline');
+    // The shared catalog's item says so in words on its last line, not in a tooltip.
+    const shared = within(itemOf('offer:fake-a/swift-3')).getByText('Shared catalog');
+    expect(shared.getAttribute('title')).toBeNull();
+    expect(shared.parentElement!.className).toBe('rv-sub');
+    expect(subOf('offer:fake-a/swift-3')).toMatch(/^Sources disagree · Offer fake-a\/swift-3 · Shared catalog · /);
     expect(screen.queryByText('server')).toBeNull();
-    expect(screen.getAllByText('· shared catalog')).toHaveLength(1);
+    expect(screen.getAllByText('Shared catalog')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
     expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'All' }));
+    await user.click(showOf('All'));
     const resolved = await findItem('fake-b/swift-x');
     expect(subjects()).toHaveLength(11);
     expect(subjects()[10]).toBe('fake-b/swift-x');
-    expect(within(resolved).getByText('Rejected')).toBeTruthy();
-    expect(within(resolved).getByText('not a real model')).toBeTruthy();
-    expect(within(resolved).getByText('by ana@example.com')).toBeTruthy();
+    expect(markOf('fake-b/swift-x')).toEqual(['Rejected', 'off']);
+    expect(resolved.querySelector('.rv-res')?.textContent).toMatch(/^Rejected by ana@example\.com · /);
+    expect(resolved.querySelector('.rv-res time')?.getAttribute('datetime')).toBe('2026-11-21T10:30:00Z');
+    // The reason a person gave is the kit's note.
+    expect(resolved.querySelector('.rv-why')?.textContent).toBe('Reason: not a real model');
+    expect(resolved.querySelector('.rv-why')?.className).toBe('note rv-why');
+    expect(subOf('fake-b/swift-x')).toMatch(/^No catalog match · fake-b\/swift-x · Opened /);
     expect(resolved.querySelector('.rv-undo')?.textContent).toBe(UNDO);
     // The inbox reads open items only, so a decided id does not say the inbox counts it.
     expect(resolved.querySelector('.rv-routed')?.textContent).toBe('No route of this project sends this id, so it prices no call.');
@@ -121,27 +162,99 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
     const show = screen.getByRole('group', { name: 'Show' });
-    expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open', 'All', 'Retiring']);
-    // One toolbar: the catalog's pages first, then what this page shows. No second row of tabs.
+    expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open 10', 'All', 'Retiring']);
+    // One toolbar, which starts with what this page shows: the tab row says where the page is.
     const bar = screen.getByRole('toolbar', { name: 'Review' });
-    expect([...bar.children].slice(0, 2).map((e) => e.getAttribute('aria-label'))).toEqual(['Catalog', 'Show']);
-    expect(bar.children[1]).toBe(show);
+    expect(bar.firstElementChild).toBe(show);
     expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
-    const scope = screen.getByRole('group', { name: 'Catalog' });
-    expect(within(scope).getAllByRole('button').map((b) => b.textContent)).toEqual(['Identities', 'Families', 'Review']);
-    expect(within(scope).getByRole('button', { name: 'Review' }).getAttribute('aria-pressed')).toBe('true');
+    expect(showOf('Open').getAttribute('aria-pressed')).toBe('true');
     // The queue has no columns and no row height to pick.
     expect(within(bar).queryByRole('button', { name: 'Columns' })).toBeNull();
     // Nothing is created here: the page has no filled button.
     expect(document.querySelector('.rv .btn.pri')).toBeNull();
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Status' })).toBeNull();
-    await user.click(within(show).getByRole('button', { name: 'Retiring' }));
+    await user.click(showOf('Retiring'));
     await waitFor(() => expect(location.hash).toBe('#/review?view=retiring'));
-    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'All' }));
+    await user.click(showOf('All'));
     await waitFor(() => expect(location.hash).toBe('#/review?status=all'));
-    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Open' }));
+    await user.click(showOf('Open'));
     await waitFor(() => expect(location.hash).toBe('#/review'));
+  });
+
+  it('counts the choices of the Show switch that it has read, as the inbox counts its own', async () => {
+    const texts = () => within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent);
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    // Open's list says how many are open; All's count is not known until All was read.
+    expect(texts()).toEqual(['Open 10', 'All', 'Retiring']);
+    expect(showOf('Open').querySelector('.rv-n')?.textContent).toBe('10');
+    await user.click(showOf('All'));
+    await findItem('fake-b/swift-x');
+    expect(texts()).toEqual(['Open 10', 'All 11', 'Retiring']);
+    // Back on Open the switch keeps what it read. A search does not change a count: it counts the list, not the matches.
+    await user.click(showOf('Open'));
+    await waitFor(() => expect(subjects()).toHaveLength(10));
+    await user.type(screen.getByLabelText('Search review items'), 'swift-latest');
+    await waitFor(() => expect(subjects()).toEqual(['fake-a/swift-latest']));
+    expect(texts()).toEqual(['Open 10', 'All 11', 'Retiring']);
+  });
+
+  it('opens one decide form at a time, in the row under its item', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const row = await findItem('fake-a/Swift-2');
+    const map = within(row).getByRole('button', { name: 'Map this id' });
+    expect(map.getAttribute('aria-expanded')).toBe('false');
+    await user.click(map);
+    expect(document.querySelectorAll('.rv-form')).toHaveLength(1);
+    expect(formOf().getAttribute('aria-label')).toBe('Map this id fake-a/Swift-2');
+    expect(formOf().closest('tr')).toBe(row.nextElementSibling);
+    expect(map.getAttribute('aria-expanded')).toBe('true');
+    expect(map.getAttribute('aria-controls')).toBe(formOf().id);
+    // The row keeps its buttons; the form has Cancel and the page's one filled button.
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Map this id', 'Reject']);
+    expect(within(formOf()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Map this id']);
+    expect(document.querySelectorAll('.rv .btn.pri')).toHaveLength(1);
+
+    // Another row's button moves the form there: two are never open together.
+    const other = itemOf('fake-a/swift-latest');
+    await user.click(within(other).getByRole('button', { name: 'Reject' }));
+    expect(document.querySelectorAll('.rv-form')).toHaveLength(1);
+    expect(formOf().getAttribute('aria-label')).toBe('Reject fake-a/swift-latest');
+    expect(formOf().closest('tr')).toBe(other.nextElementSibling);
+    expect(map.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelectorAll('.rv .btn.pri')).toHaveLength(1);
+
+    // The row's other action replaces its form, and the open button closes it.
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    expect(formOf().getAttribute('aria-label')).toBe('Reject fake-a/Swift-2');
+    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    expect(document.querySelector('.rv-form')).toBeNull();
+    expect(document.querySelector('.rv .btn.pri')).toBeNull();
+  });
+
+  it('gives a form the keyboard when it opens, and Escape or Cancel gives it back to the button', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const row = await findItem('fake-a/swift-latest');
+    const reject = within(row).getByRole('button', { name: 'Reject' });
+    await user.click(reject);
+    expect(document.activeElement).toBe(noteOf());
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('.rv-form')).toBeNull();
+    expect(document.activeElement).toBe(reject);
+
+    // The keyboard alone: Enter on the button opens the form, and Cancel closes it.
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(noteOf());
+    await user.click(within(formOf()).getByRole('button', { name: 'Cancel' }));
+    expect(document.querySelector('.rv-form')).toBeNull();
+    expect(document.activeElement).toBe(reject);
+
+    // An unmatched id starts at its identity: the picked suggestion, or the field when bobr suggests none.
+    await user.click(within(itemOf('fake-a/Swift-2')).getByRole('button', { name: 'Map this id' }));
+    expect(document.activeElement).toBe(within(formOf()).getByRole('radio', { name: 'acme/swift-2' }));
+    await user.click(within(itemOf('fake-b/mid-1-b')).getByRole('button', { name: 'Map this id' }));
+    expect(document.activeElement).toBe(within(formOf()).getByPlaceholderText('lab/model'));
   });
 
   it.each([
@@ -165,21 +278,25 @@ describe('review screen', () => {
     expect(itemOf('demo:size').querySelector('.rv-routed')).toBeNull();
   });
 
-  it("sets each name an item's details hold in mono, and links the ones with a page", async () => {
+  it("draws each name an item's details hold as the inbox does: a link where it has a page, an id in the code font", async () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     const hold = (await findItem('family:swift:acme/swift-4')).querySelector('.rv-sentence') as HTMLElement;
     expect(hold.textContent).toBe('Family swift will not move to acme/swift-4 on its own: acme/swift-4 lacks tools, which large-1 has.');
     expect([...hold.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
-      ['swift', '#/families/swift', 'mono ent'],
-      ['acme/swift-4', '#/catalog/acme/swift-4', 'mono ent'],
-      ['acme/swift-4', '#/catalog/acme/swift-4', 'mono ent'],
-      ['large-1', '#/models/large-1', 'mono ent'],
+      ['swift', '#/families/swift', 'ent'],
+      ['acme/swift-4', '#/catalog/acme/swift-4', 'ent mono'],
+      ['acme/swift-4', '#/catalog/acme/swift-4', 'ent mono'],
+      ['large-1', '#/models/large-1', 'ent mono'],
     ]);
+    // The sentence is regular weight, as the inbox's: no class of its own sets it heavier.
+    expect(hold.className).toBe('rv-sentence');
     const unmatched = itemOf('fake-a/Swift-2').querySelector('.rv-sentence') as HTMLElement;
     expect(within(unmatched).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(unmatched).getByRole('link', { name: 'fake-a' }).className).toBe('ent');
     expect(within(unmatched).getByText('Swift-2').className).toBe('mono'); // a vendor's id has no page
     const guard = itemOf('demo:offer:fake-a/swift-3 price.input').querySelector('.rv-sentence') as HTMLElement;
-    expect([...guard.querySelectorAll('.mono')].map((e) => [e.tagName, e.textContent])).toEqual([['SPAN', 'demo'], ['SPAN', 'fake-a/swift-3']]);
+    // A source's name is a word; the offer it read is an id.
+    expect([...guard.querySelectorAll('.mono')].map((e) => [e.tagName, e.textContent])).toEqual([['SPAN', 'fake-a/swift-3']]);
     const conflict = itemOf('offer:fake-a/swift-3').querySelector('.rv-sentence') as HTMLElement;
     expect(within(conflict).getByRole('link', { name: 'acme/swift-3-mini' }).getAttribute('href')).toBe('#/catalog/acme/swift-3-mini');
   });
@@ -194,7 +311,11 @@ describe('review screen', () => {
     expect(label('demo:offer:fake-a/swift-3 price.input')).toBe('Source demo, price check');
     expect(label('offer:fake-a/swift-3')).toBe('Offer fake-a/swift-3');
     expect(label('fake-a/Swift-2')).toBe('fake-a/Swift-2');
-    expect(subjectEl('family:cirrus:nimbus/cirrus-1')!.querySelector('.mono')!.textContent).toBe('cirrus');
+    // A family's and a source's name are words, as in the sentence; an id is in the code font.
+    expect(subjectEl('family:cirrus:nimbus/cirrus-1')!.querySelector('.mono')).toBeNull();
+    expect(subjectEl('demo:size')!.querySelector('.mono')).toBeNull();
+    expect(subjectEl('fake-a/Swift-2')!.querySelector('.mono')!.textContent).toBe('fake-a/Swift-2');
+    expect(subjectEl('offer:fake-a/swift-3')!.querySelector('.mono')!.textContent).toBe('fake-a/swift-3');
   });
 
   it('shows the subject when an item has no sentence', async () => {
@@ -209,15 +330,18 @@ describe('review screen', () => {
     const { calls, user } = renderWithApp({ hash: '#/review?status=all', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
     const row = await findItem('fake-b/swift-x');
     await user.click(within(row).getByRole('button', { name: 'Reopen' }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+    expect(formOf().querySelector('p')?.textContent).toBe(
       'Reopening puts this id back in the queue as an open item: then it can be accepted, which maps it, or rejected again.',
     );
-    await user.type(within(row).getByLabelText('Note (optional)'), 'a real model after all');
-    await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-9');
+    await user.type(noteOf(), 'a real model after all');
+    await user.type(within(formOf()).getByLabelText('On behalf of'), 'TICKET-9');
     const before = lists(calls);
-    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
+    await user.click(submitOf('Reopen'));
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
     expect(await toastOf('Reopened the review item about fake-b/swift-x.')).toBeTruthy();
+    // The next list holds what the toast said: the id is open again, with the button a person who changes gets.
+    await waitFor(() => expect(markOf('fake-b/swift-x')).toEqual(['Waiting', 'warn']));
+    expect(within(itemOf('fake-b/swift-x')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reject']);
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('POST');
     expect(writes[0].path).toBe('/admin/v1/catalog/review/5/reject');
@@ -236,8 +360,10 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review?status=all', routes: [refuse, ...reviewRoutes()] });
     const row = await findItem('fake-b/swift-x');
     await user.click(within(row).getByRole('button', { name: 'Reopen' }));
-    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
-    expect(await within(row).findByText('reopening an unmatched needs the admin role in project demo')).toBeTruthy();
+    await user.click(submitOf('Reopen'));
+    const said = await within(formOf()).findByRole('alert');
+    expect(said.textContent).toBe('reopening an unmatched needs the admin role in project demo');
+    expect(said.className).toBe('dlg-err');
     // A refusal stays in the form and says no toast.
     expect(document.querySelector('.toasts .toast')).toBeNull();
   });
@@ -253,41 +379,41 @@ describe('review screen', () => {
     const { calls, user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
     expect(listAsks(calls).map((c) => c.query.get('status'))).toEqual(['open']);
-    await user.click(screen.getByRole('button', { name: 'All' }));
+    await user.click(showOf('All'));
     await findItem('fake-b/swift-x');
     expect(listAsks(calls).map((c) => c.query.get('status'))).toEqual(['open', 'all']);
   });
 
   it('says what accepting each kind does', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
-    const noteOf = async (subject: string) => {
+    const saysOf = async (subject: string) => {
       const row = await findItem(subject);
       await user.click(within(row).getByRole('button', { name: ACCEPT }));
-      return row.querySelector('.rv-form p') as HTMLElement;
+      return formOf().querySelector('p') as HTMLElement;
     };
 
-    expect((await noteOf('fake-a/Swift-2')).textContent).toBe(
+    expect((await saysOf('fake-a/Swift-2')).textContent).toBe(
       "Accepting maps fake-a's id Swift-2 to the identity you pick, in vendor fake-a's catalog map (one audited change), then closes the item.",
     );
-    const hold = await noteOf('family:swift:acme/swift-4');
+    const hold = await saysOf('family:swift:acme/swift-4');
     expect(hold.textContent).toBe(
       'Accepting closes this item and changes nothing else: family swift stays on large-1 and does not move to acme/swift-4. ' +
         'bobr checks again after each catalog run and opens a new item while acme/swift-4 is still held. ' +
         'To move the family anyway, use Move on the family page.',
     );
     expect(linkIn(hold, 'the family page')).toBe('#/families/swift');
-    const tie = await noteOf('family:swift:acme/swift-4b');
+    const tie = await saysOf('family:swift:acme/swift-4b');
     expect(tie.textContent).toBe(
-      'Accepting closes this item and changes nothing else: family swift stays on large-1 and moves to neither model released on 2026-11-22. ' +
+      'Accepting closes this item and changes nothing else: family swift stays on large-1 and moves to neither model released on Nov 22, 2026. ' +
         'bobr opens a new item after the next catalog run while the tie lasts. To pick one, use Move on the family page.',
     );
     expect(linkIn(tie, 'the family page')).toBe('#/families/swift');
-    expect((await noteOf('offer:fake-a/swift-3')).textContent).toBe(
+    expect((await saysOf('offer:fake-a/swift-3')).textContent).toBe(
       'Accepting closes this item and keeps the link bobr kept: acme/swift-3 (linked by file), not acme/swift-3-mini (linked by modelsdev). ' +
         'Nothing else changes. A later catalog run that sees the two links disagree again opens a new item. ' +
         'It needs the admin role in the catalog admin project.',
     );
-    expect((await noteOf('family:cirrus:nimbus/cirrus-1')).textContent).toBe(
+    expect((await saysOf('family:cirrus:nimbus/cirrus-1')).textContent).toBe(
       'Accepting closes this item and changes nothing else: family cirrus does not move to cirrus-1 until a probe on fake-b passes. ' +
         'bobr probes again the next day (UTC), and the next failed probe opens a new item.',
     );
@@ -298,10 +424,11 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [hold as unknown as ReviewItem] }) });
     const row = await findItem('family:x:a/b');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+    expect(formOf().querySelector('p')?.textContent).toBe(
       'Accepting closes this item and changes nothing else. bobr checks again after each catalog run and opens a new item while the model is still held.',
     );
     expect(within(row).queryByRole('link')).toBeNull();
+    expect(within(formOf()).queryByRole('link')).toBeNull();
   });
 
   it('offers no accept on a moving alias, whose line says why', async () => {
@@ -338,11 +465,11 @@ describe('review screen', () => {
     const { calls, user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/Swift-2');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect((within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement).checked).toBe(true);
-    expect((within(row).getByRole('radio', { name: 'Another identity' }) as HTMLInputElement).checked).toBe(false);
-    await user.type(within(row).getByLabelText('Note (optional)'), 'same model, other case');
+    expect((within(formOf()).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(formOf()).getByRole('radio', { name: 'Another identity' }) as HTMLInputElement).checked).toBe(false);
+    await user.type(noteOf(), 'same model, other case');
     const before = lists(calls);
-    await user.click(within(row).getByRole('button', { name: ACCEPT }));
+    await user.click(submitOf(ACCEPT));
 
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
     expect(writes).toHaveLength(1);
@@ -351,7 +478,16 @@ describe('review screen', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('same model, other case');
     expect(await toastOf('Accepted the review item about fake-a/Swift-2.')).toBeTruthy();
-    expect(within(row).queryByLabelText('Note (optional)')).toBeNull();
+    expect(document.querySelector('.rv-form')).toBeNull();
+    // The next list holds what the toast said: the item left Open, and All shows how it ended.
+    await waitFor(() => expect(subjectEl('fake-a/Swift-2')).toBeUndefined());
+    expect(subjects()).toHaveLength(9);
+    expect(showOf('Open').textContent).toBe('Open 9');
+    await user.click(showOf('All'));
+    await findItem('fake-a/Swift-2');
+    expect(markOf('fake-a/Swift-2')).toEqual(['Accepted', 'ok']);
+    expect(itemOf('fake-a/Swift-2').querySelector('.rv-why')?.textContent).toBe('Reason: same model, other case');
+    expect(within(itemOf('fake-a/Swift-2')).queryByRole('button')).toBeNull();
   });
 
   it('accepts with a typed identity', async () => {
@@ -359,17 +495,17 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/swift-2-0611');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(within(row).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.parentElement?.textContent)).toEqual([
+    expect(within(formOf()).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.parentElement?.textContent)).toEqual([
       'acme/swift-2', 'acme/swift-1', 'Another identity',
     ]);
-    await user.click(within(row).getByRole('radio', { name: 'Another identity' }));
-    await user.type(within(row).getByLabelText('Note (optional)'), 'the June release');
-    await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(within(row).getByText('Pick or type the identity this id is.')).toBeTruthy();
+    await user.click(within(formOf()).getByRole('radio', { name: 'Another identity' }));
+    await user.type(noteOf(), 'the June release');
+    await user.click(submitOf(ACCEPT));
+    expect(within(formOf()).getByText('Pick or type the identity this id is.').className).toBe('field-err');
     expect(writes).toHaveLength(0);
 
-    await user.type(within(row).getByPlaceholderText('lab/model'), 'acme/swift-1');
-    await user.click(within(row).getByRole('button', { name: ACCEPT }));
+    await user.type(within(formOf()).getByPlaceholderText('lab/model'), 'acme/swift-1');
+    await user.click(submitOf(ACCEPT));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/catalog/review/13/accept');
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-1' });
@@ -382,10 +518,10 @@ describe('review screen', () => {
     expect(within(row).queryByRole('button', { name: ACCEPT })).toBeNull();
     expect(screen.queryAllByRole('button', { name: ACCEPT })).toHaveLength(0);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    expect(within(row).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
-    await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-7');
+    expect(noteOf().getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    await user.type(within(formOf()).getByLabelText('On behalf of'), 'TICKET-7');
     const before = lists(calls);
-    await user.click(within(row).getByRole('button', { name: 'Reject' }));
+    await user.click(submitOf('Reject'));
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
     expect(await toastOf('Rejected the review item about fake-a/swift-latest.')).toBeTruthy();
     expect(writes).toHaveLength(1);
@@ -401,37 +537,49 @@ describe('review screen', () => {
     const row = await findItem('fake-a/swift-latest');
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     const refused = 'A request header cannot carry "\u0007". Remove line breaks, tabs and other control characters.';
-    fireEvent.change(within(row).getByLabelText('Note (optional)'), { target: { value: 'an alias\u0007' } });
-    await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('Note (optional)'));
+    fireEvent.change(noteOf(), { target: { value: 'an alias\u0007' } });
+    await user.click(submitOf('Reject'));
+    expect(within(formOf()).getByText(refused).previousElementSibling).toBe(noteOf());
 
-    fireEvent.change(within(row).getByLabelText('Note (optional)'), { target: { value: 'an alias' } });
-    fireEvent.change(within(row).getByLabelText('On behalf of'), { target: { value: 'TICKET\u0007' } });
-    await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('On behalf of'));
+    fireEvent.change(noteOf(), { target: { value: 'an alias' } });
+    fireEvent.change(within(formOf()).getByLabelText('On behalf of'), { target: { value: 'TICKET\u0007' } });
+    await user.click(submitOf('Reject'));
+    expect(within(formOf()).getByText(refused).previousElementSibling).toBe(within(formOf()).getByLabelText('On behalf of'));
     expect(writes).toHaveLength(0);
   });
 
-  it('disables the button while the request runs', async () => {
+  it('holds the form while the request runs: one write, the focus kept, no way out', async () => {
     let release!: () => void;
-    const held = new Promise<void>((r) => {
+    const answer = new Promise<void>((r) => {
       release = r;
     });
+    const writes: ApiRequest[] = [];
     const slow: FixtureRoute = {
-      method: 'POST', path: '/admin/v1/catalog/review/11/reject', reply: async () => {
-        await held;
+      method: 'POST', path: '/admin/v1/catalog/review/11/reject', reply: async (req) => {
+        writes.push(req);
+        await answer;
         return { body: { item: null, change: null, run: null } };
       },
     };
     const { user } = renderWithApp({ hash: '#/review', routes: [slow, ...reviewRoutes()] });
     const row = await findItem('fake-a/swift-latest');
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    await user.type(within(row).getByLabelText('Note (optional)'), 'an alias');
-    const button = within(row).getByRole('button', { name: 'Reject' }) as HTMLButtonElement;
+    await user.type(noteOf(), 'an alias');
+    const button = submitOf('Reject') as HTMLButtonElement;
     await user.click(button);
-    await waitFor(() => expect(button.disabled).toBe(true));
+    await waitFor(() => expect(waits(button)).toBe(true));
+    // Held, not disabled: the button keeps the keyboard, and a second press, Enter in a field, Cancel and Escape do nothing.
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    expect(waits(within(formOf()).getByRole('button', { name: 'Cancel' }))).toBe(true);
+    await user.click(button);
+    await user.click(within(formOf()).getByRole('button', { name: 'Cancel' }));
+    await user.type(noteOf(), '{Enter}');
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('.rv-form')).toBeTruthy();
+    expect(writes).toHaveLength(1);
     release();
-    await waitFor(() => expect(within(row).queryByLabelText('Note (optional)')).toBeNull());
+    await waitFor(() => expect(document.querySelector('.rv-form')).toBeNull());
   });
 
   it('keeps the picked suggestion when tabbing past the typed identity', async () => {
@@ -439,15 +587,16 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/Swift-2');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    const picked = within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement;
-    picked.focus();
+    const picked = within(formOf()).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement;
+    // The form opened with the keyboard on the picked suggestion.
+    expect(document.activeElement).toBe(picked);
     await user.tab();
-    expect(document.activeElement).toBe(within(row).getByPlaceholderText('lab/model'));
+    expect(document.activeElement).toBe(within(formOf()).getByPlaceholderText('lab/model'));
     await user.tab();
-    expect(document.activeElement).toBe(within(row).getByLabelText('Note (optional)'));
+    expect(document.activeElement).toBe(noteOf());
     expect(picked.checked).toBe(true);
-    await user.keyboard('same model, other case');
-    await user.click(within(row).getByRole('button', { name: ACCEPT }));
+    // Enter in the note sends the form, as the filled button does.
+    await user.keyboard('same model, other case{Enter}');
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
   });
@@ -457,7 +606,7 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [guard as unknown as ReviewItem] }) });
     const row = await findItem('demo:churn');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+    expect(formOf().querySelector('p')?.textContent).toBe(
       'Accepting runs its source again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
     );
@@ -470,7 +619,7 @@ describe('review screen', () => {
     const row = await findItem('demo:offer:demo-a/swift-3 price');
     expect(within(row).getByRole('button', { name: 'Write this price' })).toBeTruthy();
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+    expect(formOf().querySelector('p')?.textContent).toBe(
       'Accepting writes the price source demo read to offer demo-a/swift-3, as one catalog change. Nothing else changes. ' +
         "Models that follow the catalog's price take it after the next good catalog run. " +
         'If the stored price changed since, nothing is written and the item stays open. ' +
@@ -487,15 +636,17 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: [refuse, ...reviewRoutes()] });
     const row = await findItem('demo:offer:fake-a/swift-3 price.input');
     await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+    expect(formOf().querySelector('p')?.textContent).toBe(
       'Accepting runs source demo again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
     );
-    await user.type(within(row).getByLabelText('Note (optional)'), 'the price is right');
-    await user.click(within(row).getByRole('button', { name: ACCEPT }));
-    expect(await within(row).findByText('accepting a guard needs the admin role in project demo')).toBeTruthy();
-    expect(within(row).getByLabelText('Note (optional)')).toBeTruthy();
-    expect((within(row).getByRole('button', { name: ACCEPT }) as HTMLButtonElement).disabled).toBe(false);
+    await user.type(noteOf(), 'the price is right');
+    await user.click(submitOf(ACCEPT));
+    expect((await within(formOf()).findByRole('alert')).textContent).toBe('accepting a guard needs the admin role in project demo');
+    // The form stays as it was typed, and its button takes a press again.
+    expect((noteOf() as HTMLInputElement).value).toBe('the price is right');
+    expect(waits(submitOf(ACCEPT))).toBe(false);
+    expect((submitOf(ACCEPT) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows no buttons to a read user', async () => {
@@ -521,11 +672,11 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     const guard = await findItem('demo:size');
     await user.click(within(guard).getByRole('button', { name: 'Reject' }));
-    await user.click(within(guard).getByRole('button', { name: 'Reject' }));
+    await user.click(submitOf('Reject'));
     expect(await toastOf('Rejected the review item about source demo.')).toBeTruthy();
     const hold = await findItem('family:swift:acme/swift-4');
     await user.click(within(hold).getByRole('button', { name: ACCEPT }));
-    await user.click(within(hold).getByRole('button', { name: ACCEPT }));
+    await user.click(submitOf(ACCEPT));
     expect(await toastOf('Accepted the review item about family swift.')).toBeTruthy();
   });
 
@@ -556,10 +707,11 @@ describe('review screen', () => {
     expect(linkIn(swift, 'swift-2')).toBe('#/models/swift-2');
     expect(linkIn(swift, 'acme/swift-2')).toBe('#/catalog/acme/swift-2');
     expect(screen.getByRole('table', { name: 'Retiring models' })).toBeTruthy();
-    // The model is the row's link, in plain text; the days are a chip, amber or red by how soon.
+    // The model is the row's link, in plain text; the days are a chip, amber inside a month; the day is written as
+    // the lists write a date.
     expect(within(swift).getByRole('link', { name: 'swift-2' }).className).not.toContain('mono');
     expect(within(swift).getByText('20 days').className).toBe('chip warn');
-    expect(within(swift).getByText('2026-12-14')).toBeTruthy();
+    expect(within(swift).getByText('Dec 14').getAttribute('datetime')).toBe('2026-12-14');
     expect(linkIn(swift, 'support.classify')).toBe('#/operations/support.classify');
     expect(within(swift).getByText('5')).toBeTruthy();
     expect(within(swift).getByText('$0.0012')).toBeTruthy();
@@ -572,9 +724,12 @@ describe('review screen', () => {
     expect(within(swift).getByRole('link', { name: 'support.classify' }).className).toContain('chip');
 
     const tiny = rowOf('tiny-1');
-    expect(within(tiny).getByText('3 days').className).toBe('chip fail');
-    expect(within(tiny).getByRole('img', { name: 'Retires within a week' }).getAttribute('data-tone')).toBe('fail');
-    expect(tiny.querySelector('.rv-days')?.textContent).toBe(`3 days${new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10)}`);
+    // Three days left is a warning too: nothing has failed, so nothing on the map is red. The words tell the week apart.
+    expect(within(tiny).getByText('3 days').className).toBe('chip warn');
+    expect(within(tiny).getByRole('img', { name: 'Retires within a week' }).getAttribute('data-tone')).toBe('warn');
+    expect(document.querySelector('.rv [data-tone="fail"], .rv .chip.fail')).toBeNull();
+    const day = new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10);
+    expect(tiny.querySelector('.rv-days')?.textContent).toBe(`3 days${dateShort(`${day}T12:00:00`)}`);
     // A variant reads whole, in a tag of its operation.
     expect(linkIn(tiny, 'support.reply/low-thinking')).toBe('#/operations/support.reply');
     expect(within(tiny).getByRole('link', { name: 'support.reply/low-thinking' }).className).toContain('chip');
@@ -587,12 +742,57 @@ describe('review screen', () => {
     const rows = retiringRows().map((r) => (r.model === 'swift-2' ? { ...r, days_left: 45 } : r));
     const { calls, user } = renderWithApp({ hash: '#/review?view=retiring', routes: reviewRoutes({ rows }) });
     await screen.findByRole('link', { name: 'swift-2' });
-    await user.click(screen.getByRole('button', { name: '30 days' }));
-    expect(location.hash).toContain('view=retiring');
-    expect(location.hash).toContain('within=30');
+    // The window is the kit's range chip: one button, with the choices in its menu.
+    await user.click(screen.getByRole('button', { name: 'Retires: Within 90 days' }));
+    expect(screen.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual(['Within 30 days', 'Within 90 days', 'Within 1 year']);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Within 30 days' }));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring&within=30'));
     await waitFor(() => expect(retiringAsks(calls)).toContain('30'));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'swift-2' })).toBeNull());
     expect(models()).toEqual(['tiny-1']);
+    expect(screen.getByRole('button', { name: 'Retires: Within 30 days' })).toBeTruthy();
+    // The window is the map's: the queue's address does not carry it.
+    await user.click(showOf('Open'));
+    await waitFor(() => expect(location.hash).toBe('#/review'));
+  });
+
+  it('sorts the map from a header, and keeps the order in the address', async () => {
+    const head = (name: RegExp) => screen.getByRole('columnheader', { name });
+    const { user } = renderWithApp({ hash: '#/review?view=retiring', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'swift-2' });
+    // The map's own order is the soonest first, and is written as nothing.
+    expect(models()).toEqual(['tiny-1', 'swift-2']);
+    expect(head(/^Days left/).getAttribute('aria-sort')).toBe('ascending');
+    // A number sorts highest first on the first press.
+    await user.click(within(head(/^Spend, 30 days/)).getByRole('button'));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring&order=-spend'));
+    expect(models()).toEqual(['swift-2', 'tiny-1']);
+    await user.click(within(head(/^Model/)).getByRole('button'));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring&order=model'));
+    expect(models()).toEqual(['swift-2', 'tiny-1']);
+    // A search keeps the order, and so does the window.
+    await user.type(screen.getByLabelText('Search retiring models'), 'i');
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring&order=model&q=i'));
+    await user.clear(screen.getByLabelText('Search retiring models'));
+    await user.click(within(head(/^Days left/)).getByRole('button'));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring'));
+    await user.click(within(head(/^Days left/)).getByRole('button'));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring&order=-days'));
+    expect(models()).toEqual(['swift-2', 'tiny-1']);
+    // The order is the map's: the queue's address does not carry it.
+    await user.click(showOf('All'));
+    await waitFor(() => expect(location.hash).toBe('#/review?status=all'));
+  });
+
+  it('reads the order of the map from the address', async () => {
+    renderWithApp({ hash: '#/review?view=retiring&order=-days', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect(models()).toEqual(['swift-2', 'tiny-1']);
+    expect(screen.getByRole('columnheader', { name: /^Days left/ }).getAttribute('aria-sort')).toBe('descending');
+    cleanup();
+    renderWithApp({ hash: '#/review?view=retiring&order=nothing', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect(models()).toEqual(['tiny-1', 'swift-2']);
   });
 
   it('says unknown for a successor with no monthly change, and - with no successor', async () => {
@@ -629,7 +829,7 @@ describe('review screen', () => {
     expect(count()).toBe('1 of 10 review items');
     // The browser filters: the server is not asked again.
     expect(lists(calls)).toBe(asked);
-    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Retiring' }));
+    await user.click(showOf('Retiring'));
     await waitFor(() => expect(window.location.hash).toBe('#/review?view=retiring'));
     await screen.findByRole('link', { name: 'swift-2' });
     expect((screen.getByLabelText('Search retiring models') as HTMLInputElement).value).toBe('');
@@ -676,7 +876,8 @@ describe('review screen', () => {
     expect(models()).toEqual(['tiny-1']);
     expect(count()).toBe('1 of 2 models');
     const bar = screen.getByRole('toolbar', { name: 'Review' });
-    expect([...bar.children].slice(0, 3).map((e) => e.getAttribute('aria-label'))).toEqual(['Catalog', 'Show', 'Within']);
+    expect(bar.firstElementChild).toBe(screen.getByRole('group', { name: 'Show' }));
+    expect(within(bar).getByRole('button', { name: 'Retires: Within 1 year' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: /^Row height/ })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Remove filter: Days left < 8' }));
@@ -702,7 +903,7 @@ describe('review screen', () => {
     await screen.findByRole('link', { name: 'swift-2' });
     const table = screen.getByRole('table', { name: 'Retiring models' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Status', 'Model', 'Identity', 'Days left', 'Named by', 'Calls (30 days)', 'Spend (30 days)', 'Successor',
+      'Status', 'Model', 'Identity', 'Days left', 'Named by', 'Calls, 30 days', 'Spend, 30 days', 'Successor',
     ]);
     await user.click(screen.getByRole('button', { name: 'Columns' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Identity' }));
@@ -723,18 +924,23 @@ describe('review screen', () => {
     expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy();
   });
 
-  it('marks a decided item with its status mark and the word, with no dot', async () => {
-    const closed = { id: 40, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'closed', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T08:00:00Z' };
-    const accepted = { ...closed, id: 41, subject: 'family:y:a/c', status: 'accepted' };
+  it('marks a decided item with its status mark, and says the word in its line, with no dot', async () => {
+    const closed = { id: 40, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'closed', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T08:00:00Z', resolved_by: 'catalog' };
+    const accepted = { ...closed, id: 41, subject: 'family:y:a/c', status: 'accepted', resolved_by: 'ana@example.com' };
     const rejected = { ...closed, id: 42, subject: 'family:z:a/d', status: 'rejected' };
     renderWithApp({ hash: '#/review?status=all', routes: reviewRoutes({ items: [closed, accepted, rejected] as unknown as ReviewItem[] }) });
-    const markOf = (subject: string) => itemOf(subject).querySelector('.rv-res > :first-child') as HTMLElement;
     await findItem('family:x:a/b');
-    expect([markOf('family:y:a/c').textContent, markOf('family:y:a/c').getAttribute('data-tone')]).toEqual(['Accepted', 'ok']);
-    expect([markOf('family:z:a/d').textContent, markOf('family:z:a/d').getAttribute('data-tone')]).toEqual(['Rejected', 'off']);
-    expect([markOf('family:x:a/b').textContent, markOf('family:x:a/b').getAttribute('data-tone')]).toEqual(['Closed by bobr', 'off']);
-    // The mark is drawn before the word, and the word says the status once.
-    expect(markOf('family:y:a/c').querySelector('.si')?.getAttribute('aria-hidden')).toBe('true');
+    // The mark leads the row, and the line under the sentence says the word and when.
+    expect(markOf('family:y:a/c')).toEqual(['Accepted', 'ok']);
+    expect(markOf('family:z:a/d')).toEqual(['Rejected', 'off']);
+    expect(markOf('family:x:a/b')).toEqual(['Closed by bobr', 'off']);
+    const resOf = (subject: string) => itemOf(subject).querySelector('.rv-res') as HTMLElement;
+    expect(resOf('family:y:a/c').textContent).toMatch(/^Accepted by ana@example\.com · /);
+    // bobr closed it itself: the server's name for that (catalog) is not a second "by".
+    expect(resOf('family:x:a/b').textContent).toMatch(/^Closed by bobr · /);
+    expect(resOf('family:x:a/b').querySelector('time')?.getAttribute('datetime')).toBe('2026-11-21T08:00:00Z');
+    // One mark a row: the line does not draw it again.
+    expect(within(itemOf('family:y:a/c')).getAllByRole('img')).toHaveLength(1);
     expect(document.querySelector('.rv .st')).toBeNull();
   });
 });

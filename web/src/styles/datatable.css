@@ -51,9 +51,11 @@
 .dtbl .dtbl-row.click{cursor:pointer}
 .dtbl .dtbl-row.click:hover{background:var(--hover)}
 .dtbl .dtbl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.dtbl .dtbl-row.sel{background:var(--violet-row)}
+/* A ticked row is violet, under the pointer too: the pointer's rule above is one class heavier than a plain
+   .sel, so a row ticked by a click, the pointer still on it, drew grey beside the violet row ticked before it. */
+.dtbl .dtbl-row.sel,.dtbl .dtbl-row.sel.click:hover{background:var(--violet-row)}
 /* the open row is a selection, as a ticked row and a picked step are: the violet tint, and the violet edge */
-.dtbl .dtbl-row.on{background:var(--violet-row)}
+.dtbl .dtbl-row.on,.dtbl .dtbl-row.on.click:hover{background:var(--violet-row)}
 .dtbl .dtbl-row.on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
 .dtbl .dtbl-title{color:var(--text)}
 /* cut text is one line inside its column, ending in an ellipsis, with all of it in its tooltip: the name, in

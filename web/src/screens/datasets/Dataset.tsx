@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components, operations } from '../../api/schema';
 import type { CallRow, CaptureText } from '../../api/types';
-import { count, dateShort, NONE } from '../../lib/format';
+import { count, dateShort, NONE, twoDecimals } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
@@ -403,7 +403,7 @@ function ScoreRow({ s }: { s: Score }) {
   let shown;
   if (s.state === 'grader_error') shown = <StatusMark value={s.state} word />;
   else if (s.state === 'unscored') shown = <span className="muted">unscored</span>;
-  else shown = <span className="ds-sv">{s.choice ?? (s.value != null ? s.value.toFixed(2) : NONE)}</span>;
+  else shown = <span className="ds-sv">{s.choice ?? (s.value != null ? twoDecimals(s.value) : NONE)}</span>;
   const source = s.source === 'judge'
     ? ['judge', s.judge, s.judge_version != null && `v${s.judge_version}`].filter(Boolean).join(' ')
     : s.source;
