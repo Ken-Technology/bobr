@@ -4,11 +4,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { count, percent } from '../../lib/format';
+import { count, duration, percent } from '../../lib/format';
 import { ChartCard } from '../ChartCard';
 import { Panel } from '../kit';
 import { Peek } from '../Peek';
 import { Sheet } from '../Sheet';
+import { axisText } from './axis';
 import { ChartRest } from './frame';
 import { LineChart, type LineSeries, seriesClass } from './LineChart';
 
@@ -60,6 +61,16 @@ describe('LineChart', () => {
     expect(texts('text.ch-x')).toEqual(['18', '20', '22', '24']);
   });
 
+  it('words the y labels as one axis: a caller that words one value with axisText gets one unit and one precision down the axis', () => {
+    const ms: LineSeries[] = [{ key: 'p95', label: 'p95', points: [4200, 4100, 4500, 4300, 3900, 3400, 4400] }];
+    const { unmount } = draw({ series: ms, format: duration, axis: (v) => axisText(v, 'ms') });
+    expect(texts('g > text')).toEqual(['0 s', '2.0 s', '4.0 s', '6.0 s']);
+    unmount();
+    const rate: LineSeries[] = [{ key: 'errors', label: 'errors', points: [0.02, 0.11, 0.05, 0.03, 0.14, 0.04, 0.02] }];
+    draw({ series: rate, format: percent, axis: (v) => axisText(v, 'ratio') });
+    expect(texts('g > text')).toEqual(['0%', '5%', '10%', '15%']);
+  });
+
   it('writes the axis with format and the buckets as they are when not told otherwise', () => {
     draw();
     expect(texts('g > text')).toEqual(['0', '400', '800', '1,200']);
@@ -82,6 +93,21 @@ describe('LineChart', () => {
     expect(plot().querySelectorAll('circle')).toHaveLength(0);
     rerender(<LineChart series={[{ key: 'p95', label: 'p95', points: [5, 6, 7, 8, 8, null, 9] }]} buckets={DAYS} format={count} label="Calls per day" open selected="p50" />);
     expect([...plot().querySelectorAll('circle')].map((c) => c.getAttribute('cx'))).toEqual(['714']);
+  });
+
+  it('draws no dot for a value alone in the gray rest of a rate: a line of the rest has no name to go with a stray dot, and the tooltip still reads it', () => {
+    place();
+    const alone = (i: number): LineSeries => ({ key: `new${i}`, label: `new${i}`, points: [null, null, null, null, null, null, i] });
+    const named: LineSeries[] = [{ key: 'a', label: 'a', points: [5, 6, 5, 6, 5, 6, 5] }, { key: 'gap', label: 'gap', points: [null, 3, null, null, null, null, null] }];
+    const { container } = render(<ChartRest.Provider value={() => ({ sums: false, top: 2 })}><LineChart series={[...named, alone(1), alone(2)]} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>);
+    // The named series' lone value is a point in its color; the two of the rest draw none.
+    expect([...plot().querySelectorAll('circle')].map((c) => [c.getAttribute('data-dot'), c.getAttribute('class')])).toEqual([['gap', 'ch-dot ch-s2']]);
+    fireEvent.pointerMove(hit(), { clientX: 600 });
+    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['a5', 'new22', 'new11']);
+    cleanup();
+    // A rest that adds up is one series with a name in the legend: its lone value keeps its dot.
+    render(<ChartRest.Provider value={() => ({ sums: true, names: ['x', 'y'], places: [] })}><LineChart series={[named[0], { key: '_other', label: 'Others', tone: 'other', points: [null, null, null, null, null, null, 2] }]} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>);
+    expect([...plot().querySelectorAll('circle')].map((c) => c.getAttribute('class'))).toEqual(['ch-dot ch-other']);
   });
 
   it('fades a dot with its line', () => {
@@ -243,6 +269,8 @@ describe('LineChart', () => {
     sized(462);
     render(chart);
     expect(legend().style.flexWrap).toBe('nowrap');
+    // The row ends where the plot does: it keeps the card's padding at its right.
+    expect(legend().style.marginRight).toBe('');
     const [first, second, others] = [...legend().children] as HTMLElement[];
     expect([first.style.flexShrink, second.style.flexShrink, others.style.flex]).toEqual(['', '999', '0 0 auto']);
     expect(second.querySelector('span')!.style.textOverflow).toBe('ellipsis');
@@ -294,15 +322,47 @@ describe('LineChart', () => {
     expect(read(hours, { tick: (b) => b.slice(11, 16) })).toBe('10:00, so far');
     expect(items()).toEqual(['Last 3 days', 'This hour so far']);
     expect(read(weeks)).toBe('This week so far, 11-23');
-    // The key is of the dashed step: none without one, and none where colors tell the series apart.
+    // The key is of the dashed step: none without one. A chart of several colors has it too (below).
     expect(read(days, { open: false })).toBe('11-24');
     expect(items()).toEqual(['Last 3 days']);
     read(days, { series: [{ key: 'calls', label: 'Last 3 days', points: [3, 4, null] }] });
     expect(items()).toEqual(['Last 3 days']);
     read(days, { series: [one[0], { key: 'b', label: 'b', points: [1, 1, 1] }] });
-    expect(items()).toEqual(['Last 3 days', 'b']);
+    expect(items()).toEqual(['Last 3 days', 'b', 'Today so far']);
     // Buckets that are no times say nothing of their length: the bucket keeps its own name.
     expect(read(['one', 'two', 'three'], { tick: undefined })).toBe('three, so far');
+  });
+
+  it('explains the dashed step in a legend of colors as in one of strokes: a dashed swatch in no series\' color, and under a one-row legend a line of its own', () => {
+    const days = ['2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'];
+    const three: LineSeries[] = ['fake-a', 'fake-b', 'fake-c'].map((key, i) => ({ key, label: key, points: [3 + i, 4 + i, 1 + i] }));
+    const legend = () => screen.getByRole('list', { name: 'Legend' });
+    const words = (list: HTMLElement) => within(list).getAllByRole('listitem').map((li) => li.textContent);
+    const { unmount } = draw({ series: three, buckets: days, open: true });
+    expect(words(legend())).toEqual(['fake-a', 'fake-b', 'fake-c', 'Today so far']);
+    // The swatch is dashed and belongs to no series: every line's last step is dashed.
+    const key = within(legend()).getAllByRole('listitem').at(-1)!.querySelector('i')!;
+    expect(key.className).toBe('ch-any ch-ln');
+    expect(key.style.background).toContain('repeating-linear-gradient');
+    unmount();
+    // No series steps into the open bucket: nothing is dashed, and nothing explained.
+    draw({ series: three.map((s) => ({ ...s, points: [s.points[0], s.points[1], null] })), buckets: days, open: true });
+    expect(words(legend())).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    cleanup();
+    // A legend with a rest is one row of names (the last gives way first): the key has the line under it, so no
+    // name is cut for it, and two cards side by side are still equally high.
+    sized(462);
+    render(<ChartRest.Provider value={() => ({ sums: false, top: 2 })}><LineChart series={three} buckets={days} format={count} label="Calls per day" open /></ChartRest.Provider>);
+    expect(words(legend())).toEqual(['fake-a', 'fake-b', '1 other']);
+    const how = screen.getByRole('list', { name: 'How to read the lines' });
+    expect(words(how)).toEqual(['Today so far']);
+    expect(how.className).toBe('ch-legend ch-keys');
+    expect(legend().compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    // The same chart with nothing to explain has the one row and no second list.
+    sized(462);
+    render(<ChartRest.Provider value={() => ({ sums: false, top: 2 })}><LineChart series={three} buckets={days} format={count} label="Calls per day" /></ChartRest.Provider>);
+    expect(screen.queryByRole('list', { name: 'How to read the lines' })).toBeNull();
   });
 
   it('dashes the way into a bucket that is still open', () => {

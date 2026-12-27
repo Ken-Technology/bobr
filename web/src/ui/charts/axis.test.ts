@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { axisText } from './axis';
+import { axisText, onAxis } from './axis';
 
 describe('axisText', () => {
   it('writes money short: whole dollars, cents under a dollar, thousands as k', () => {
@@ -25,6 +25,45 @@ describe('axisText', () => {
     expect([0.2, 0.4, 250, 1250, 2500, 12500, 25000].map((v) => axisText(v, 'ms'))).toEqual(['0.2 ms', '0.4 ms', '250 ms', '1.25 s', '2.5 s', '12.5 s', '25 s']);
     // Money under a dollar: whole cents as money writes them, a half cent with its digit.
     expect([0.025, 0.05, 0.075, 0.004].map((v) => axisText(v, 'usd'))).toEqual(['$0.025', '$0.05', '$0.075', '$0.0040']);
+  });
+
+  it('words every gridline of one axis in one unit and one precision, and zero as a bare 0 in that unit', () => {
+    const axis = (ticks: number[], unit: string) => ticks.map((v) => axisText(v, unit, ticks));
+    // Seconds down to zero: not "0 ms" under "2.0 s".
+    expect(axis([0, 2000, 4000, 6000], 'ms')).toEqual(['0 s', '2.0 s', '4.0 s', '6.0 s']);
+    expect(axis([0, 400, 800, 1200], 'ms')).toEqual(['0 s', '0.4 s', '0.8 s', '1.2 s']);
+    expect(axis([0, 10000, 20000, 30000], 'ms')).toEqual(['0 s', '10 s', '20 s', '30 s']);
+    expect(axis([0, 2500, 5000, 7500], 'ms')).toEqual(['0 s', '2.5 s', '5.0 s', '7.5 s']);
+    expect(axis([0, 300, 600, 900], 'ms')).toEqual(['0 ms', '300 ms', '600 ms', '900 ms']);
+    // A percent: not "5.0%" between "10%" and "0%".
+    expect(axis([0, 0.05, 0.1, 0.15], 'ratio')).toEqual(['0%', '5%', '10%', '15%']);
+    expect(axis([0, 0.04, 0.08, 0.12], 'ratio')).toEqual(['0%', '4%', '8%', '12%']);
+    expect(axis([0, 0.02, 0.04, 0.06], 'ratio')).toEqual(['0%', '2.0%', '4.0%', '6.0%']);
+    expect(axis([0, 0.025, 0.05, 0.075], 'ratio')).toEqual(['0%', '2.5%', '5.0%', '7.5%']);
+    expect(axis([0, 0.0004, 0.0008, 0.0012], 'ratio')).toEqual(['0%', '0.04%', '0.08%', '0.12%']);
+    // A count and money: thousands down to zero, and cents on every line or on none.
+    expect(axis([0, 500, 1000, 1500], 'count')).toEqual(['0', '0.5k', '1.0k', '1.5k']);
+    expect(axis([0, 1000, 2000, 3000], 'count')).toEqual(['0', '1k', '2k', '3k']);
+    expect(axis([0, 5e6, 10e6, 15e6], 'tokens')).toEqual(['0', '5M', '10M', '15M']);
+    expect(axis([0, 2.5, 5, 7.5], 'count')).toEqual(['0', '2.5', '5.0', '7.5']);
+    expect(axis([0, 50, 100, 150], 'usd')).toEqual(['$0', '$50', '$100', '$150']);
+    expect(axis([0, 0.2, 0.4, 0.6], 'usd')).toEqual(['$0', '$0.20', '$0.40', '$0.60']);
+    expect(axis([0, 0.025, 0.05, 0.075], 'usd')).toEqual(['$0', '$0.025', '$0.050', '$0.075']);
+    expect(axis([0, 400, 800, 1200], 'usd')).toEqual(['$0', '$0.4k', '$0.8k', '$1.2k']);
+    // An axis that goes under zero keeps the unit and the precision of its longest reach.
+    expect(axis([-2000, 0, 2000, 4000], 'ms')).toEqual(['-2.0 s', '0 s', '2.0 s', '4.0 s']);
+  });
+
+  it('knows the axis a chart is wording: inside onAxis a label needs no third argument', () => {
+    const ticks = [0, 2000, 4000, 6000];
+    expect(onAxis(ticks, () => ticks.map((v) => axisText(v, 'ms')))).toEqual(['0 s', '2.0 s', '4.0 s', '6.0 s']);
+    // Outside it a value is worded alone, as before.
+    expect(axisText(0, 'ms')).toBe('0 ms');
+    // An axis inside another gives the outer one back, also when the wording throws.
+    expect(onAxis(ticks, () => {
+      expect(() => onAxis([0, 300], () => { throw new Error('x'); })).toThrow('x');
+      return axisText(0, 'ms');
+    })).toBe('0 s');
   });
 
   it('writes anything else as a count', () => {
