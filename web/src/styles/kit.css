@@ -37,6 +37,9 @@
 .seg button:hover{color:var(--text)}
 .seg button.on{background:var(--sel);color:var(--text)}
 .seg.ic button{width:26px;padding:0}
+/* an option's count (Segmented's count), after its label: faint, and a step darker on the option that is on */
+.seg-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.seg button.on .seg-n{color:var(--muted)}
 .main{position:relative;flex:1;min-width:0;margin:8px 8px 8px 0;background:var(--surface);border-radius:12px;box-shadow:var(--sh-main);overflow:hidden;display:flex;flex-direction:column}
 .view{display:flex;flex:1;min-height:0;flex-direction:column;animation:vin 240ms var(--ease) backwards}
 @keyframes vin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}

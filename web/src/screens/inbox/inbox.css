@@ -7,10 +7,6 @@
    The two rules that start elsewhere say why: a part drawn outside .ib, on any page. */
 .ib{display:flex;flex-direction:column;flex:1;min-height:0}
 
-/* a count beside a label of the switch. A tab's count is the shell's (shell/shell.css). */
-.ib .ib-n{margin-left:6px;font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
-.ib .seg button.on .ib-n{color:var(--muted)}
-
 /* the lines between the toolbar and the list: what the tab holds, and what could not be read */
 .ib .ib-notes{flex:none;padding:0 20px 10px}
 .ib .ib-lede{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}

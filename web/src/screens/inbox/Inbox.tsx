@@ -255,8 +255,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const chipCount = (g?: InboxGroup) => (state === 'open' && data
     ? open(data.counts, g)
     : g ? listed.filter((it) => it.group === g).length : listed.length);
-  // A label of the switch with its count, once a list is read.
-  const chip = (label: string, g?: InboxGroup) => <>{label}{data && <>{' '}<span className="ib-n">{count(chipCount(g))}</span></>}</>;
+  // An option of the switch with its count, once a list is read: the kit draws the count.
+  const chip = (label: string, g?: InboxGroup) => ({ label, count: data ? chipCount(g) : undefined });
   const applyable = pickedItems.some((it) => firstWrite(it));
   const unavailable = data?.unavailable ?? [];
   // The kinds Add filter offers are the kinds of the group shown; the address holds the pick as ?kind=.
@@ -301,7 +301,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
       {!bare && (
         <Toolbar label="Inbox">
           <Segmented label="Show" value={group ?? 'all'}
-            options={[{ value: 'all', label: chip('All') }, ...GROUPS.map((g) => ({ value: g, label: chip(GROUP_LABEL[g], g) }))]}
+            options={[{ value: 'all', ...chip('All') }, ...GROUPS.map((g) => ({ value: g, ...chip(GROUP_LABEL[g], g) }))]}
             onChange={(v) => {
               const g = v === 'all' ? undefined : v;
               navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));

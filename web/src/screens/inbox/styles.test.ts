@@ -54,8 +54,8 @@ describe('inbox stylesheet', () => {
     expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:disabled:hover,\.ib-outline > \.btn\.pri\[aria-disabled="true"\]:hover\{background:var\(--surface\)\}/);
   });
 
-  it("sets a count on the switch faint, and leaves a tab's count to the shell", () => {
-    expect(css).toMatch(/\.ib \.ib-n\{margin-left:6px;font-size:12\.5px;font-weight:400;color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
+  it("leaves a count on the switch to the kit (Segmented's count), and a tab's count to the shell", () => {
+    expect(css).not.toMatch(/\.ib-n\b|\.seg\b/);
     expect(css).not.toMatch(/\.tab\b/);
   });
 

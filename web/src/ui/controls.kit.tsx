@@ -17,6 +17,10 @@ function It({ note, children }: { note: string; children: ReactNode }) {
 }
 
 const FORMATS = [{ value: 'rendered', label: 'Rendered' }, { value: 'json', label: 'JSON' }];
+// The states of a list with how many rows each shows: the count is the option's, drawn by the kit.
+const STATES = [
+  { value: 'all', label: 'All', count: 1204 }, { value: 'firing', label: 'Firing', count: 2 }, { value: 'muted', label: 'Muted', count: 0 },
+];
 const VIEWS = [
   { value: 'tree', label: <Icon name="tree" size={14} />, title: 'Tree' },
   { value: 'timeline', label: <Icon name="timeline" size={14} />, title: 'Timeline' },
@@ -27,11 +31,15 @@ const VIEWS = [
 function Switches() {
   const [format, setFormat] = useState('rendered');
   const [view, setView] = useState('tree');
+  const [state, setState] = useState('all');
   return (
     <div className="kit-row">
       <It note="the default: 28px high"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
       <It note="size sm: 26px high, for a card's or a section's head">
         <span className="chips"><Segmented label="Format, small" size="sm" value={format} onChange={setFormat} options={FORMATS} /></span>
+      </It>
+      <It note="with a count on each option: faint, a step darker on the one that is on">
+        <span className="chips"><Segmented label="State" value={state} onChange={setState} options={STATES} /></span>
       </It>
       <It note="icons only, and small"><span className="chips" style={{ gap: 10 }}>
         <Segmented label="View" iconOnly value={view} onChange={setView} options={VIEWS} />

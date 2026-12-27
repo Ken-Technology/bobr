@@ -9,7 +9,7 @@
 // the filters (useListTools), so a link keeps them. An admin ticks rows to edit, rename or delete them together,
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
 import { Fragment, useMemo, useState } from 'react';
-import { count, dateShort, percent } from '../../lib/format';
+import { dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
@@ -133,7 +133,8 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             options={FILTERS.map((f) => ({
               value: f,
               title: f === 'all' ? undefined : STATE_SENTENCE[f],
-              label: <>{f === 'all' ? 'All' : STATE_LABEL[f]} <span className="bud-n">{count(inState(f).length)}</span></>,
+              label: f === 'all' ? 'All' : STATE_LABEL[f],
+              count: inState(f).length,
             }))}
           />
           <SearchField {...tools.search} placeholder="Search budgets" help />
