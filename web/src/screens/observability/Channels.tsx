@@ -106,9 +106,10 @@ export function Channels({ o, edit, onEdit, editHref }: {
     // The icon column is as narrow as its icon, so its header is for a screen reader.
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true,
       cell: (r) => <StatusIcon tone={r.spec.disabled ? 'off' : 'ok'} label={r.spec.disabled ? 'Off' : 'On'} /> },
-    // Off is written beside the name too: the mark alone would say it only to a pointer over it.
+    // Off is written beside the name too: the mark alone would say it only to a pointer over it. A plain word, as
+    // on an exporter's row: no chip repeats the mark.
     { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name,
-      after: (r) => (r.spec.disabled ? <Chip size="sm" aria-hidden="true">Off</Chip> : null) },
+      after: (r) => (r.spec.disabled ? <span className="obs-state" aria-hidden="true">Off</span> : null) },
     // A type is a plain word in the secondary tone, as a kind is in every list: it is no state and no record.
     { key: 'type', header: 'Type', phone: 'line', phoneLabel: false, cell: (r) => <span className="muted">{TYPE_WORD[r.spec.type] ?? r.spec.type}</span> },
     // A long address is cut to one line on a wide screen, all of it in its tooltip and in the row's sheet; a phone

@@ -6,15 +6,13 @@
 // above it holds which form is open, in the address: its header has "New exporter", and its tab says Exporters, so
 // the card repeats no title. With no exporter the card is the empty state, whose New exporter is then the page's
 // filled button.
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { NOT_SET, Select, Switch, Term } from '../../ui/form';
+import { ConfirmDialog, NOT_SET, Select, Switch, Term } from '../../ui/form';
 import { Button, Card, EmptyState, Field, Icon } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
-import { NoteField } from '../../ui/NoteField';
 import { SecretField } from '../../ui/pickers';
 import { RadioCards } from '../../ui/RadioCards';
 import { StatusIcon } from '../../ui/StatusIcon';
@@ -23,7 +21,7 @@ import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
 } from './observability';
-import { DeletePanel, FormSheet, type Open, Refused, TestLine, useSendTests, useWrite } from './parts';
+import { DeletePanel, FormSheet, type Open, TestLine, useSendTests, useWrite } from './parts';
 
 // CONTENT is what text an exporter's spans carry: the stored value, its words in the list and on its card, and the
 // card's one sentence.
@@ -41,29 +39,33 @@ interface Row { name: string; spec: ExporterSpec; health?: MergedHealth }
 // off draws a row that is turned off in the kit's muted row.
 const off = (r: Row) => (r.spec.disabled ? 'dtbl-dim' : undefined);
 
-// stateOf is a row's state as its mark and the chip beside its name say it: Off for one turned off, else its health.
+// stateOf is a row's state as its mark and the word beside its name say it: Off for one turned off, else its health.
 function stateOf(r: Row): { tone: 'ok' | 'fail' | 'warn' | 'none' | 'off'; word: string } {
   if (r.spec.disabled) return { tone: 'off', word: 'Off' };
   const tone = healthTone(r.health);
   return { tone, word: TONE_LABEL[tone] };
 }
 
-// stateChip writes the state beside the name when it is not healthy, so the row says why its mark is not green
-// without a pointer over it. It is for the eye: the mark in the first cell already names the state.
-function stateChip(r: Row) {
+// stateWord writes the state beside the name when it is not healthy, so the row says why its mark is not green
+// without a pointer over it. A plain word, in no color and no chip: the mark is the one place that says the state in
+// its color. It is for the eye: the mark in the first cell already names the state.
+function stateWord(r: Row) {
   const s = stateOf(r);
-  return s.tone === 'ok' ? null : <Chip size="sm" tone={s.tone} aria-hidden="true">{s.word}</Chip>;
+  return s.tone === 'ok' ? null : <span className="obs-state" aria-hidden="true">{s.word}</span>;
 }
 
 // A count of today is drawn only for an exporter a process reported: an empty cell is the table's dash.
 const today = (n: (h: MergedHealth) => number) => (r: Row) => (r.health ? count(n(r.health)) : '');
 
-export function Exporters({ o, edit, onEdit, editHref }: {
+export function Exporters({ o, edit, onEdit, editHref, link }: {
   o: Obs;
   edit: Open;
   onEdit(edit: Open): void;
   // editHref is the address of a row's edit sheet: with it the row's name is a link there.
   editHref?(name: string): string;
+  // link is the page's draft of the trace link (useTraceLink): with it the trace link is a field, which the page's
+  // header saves. Without it the link is read only.
+  link?: TraceLinkDraft;
 }) {
   const admin = can(useSession(), 'admin');
   const [remove, setRemove] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export function Exporters({ o, edit, onEdit, editHref }: {
         const s = stateOf(r);
         return <StatusIcon tone={s.tone} label={s.word} />;
       } },
-    { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name, after: stateChip },
+    { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name, after: stateWord },
     { key: 'endpoint', header: 'Endpoint', mono: true, cut: true, maxWidth: '300px', phone: 'line', phoneLabel: false, cell: (r) => r.spec.endpoint },
     { key: 'protocol', header: 'Protocol', phone: 'line', cell: (r) => r.spec.protocol ?? 'http/protobuf' },
     { key: 'content', header: 'Content', phone: 'line', cell: (r) => CONTENT_WORD[r.spec.content ?? 'ref'] ?? r.spec.content },
@@ -106,7 +108,8 @@ export function Exporters({ o, edit, onEdit, editHref }: {
   }
 
   // under is what a row says under itself, across the table: that no process reported it, its last error with when
-  // it was (in the failing red only while it is failing), and a test that failed. That no process reported it is
+  // it was (in the text color while it is failing, quiet once it is not: the mark alone is red), and a test that
+  // failed. That no process reported it is
   // said only once the health was read: before, and when it did not load, the page does not know.
   const under = (r: Row) => {
     const test = tests.of(r.name);
@@ -118,7 +121,7 @@ export function Exporters({ o, edit, onEdit, editHref }: {
     return (
       <div className="obs-under">
         {silent && <p className="obs-quiet">No process reported this exporter today.</p>}
-        {last && <p className={failing ? 'obs-last fail' : 'obs-last'}>{last}</p>}
+        {last && <p className={failing ? 'obs-last now' : 'obs-last'}>{last}</p>}
         <TestLine ok={test.ok} text={test.text} />
       </div>
     );
@@ -144,7 +147,7 @@ export function Exporters({ o, edit, onEdit, editHref }: {
               </EmptyState>
             )}
           </Card>
-          <TraceLink o={o} admin={admin} />
+          <TraceLink o={o} link={admin ? link : undefined} />
         </div>
       </div>
       {edit && <ExporterPanel key={edit.name ?? ''} o={o} name={edit.name} onClose={() => onEdit(null)} />}
@@ -235,40 +238,88 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
   );
 }
 
-// TraceLink is the call detail's Open trace link: a field for admin, the value for everyone else.
-function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
+// TraceLinkDraft is the trace link as an admin is editing it. The page holds it (useTraceLink), since the page's
+// header saves it: the row here draws its field, and save and discard are the header's two buttons.
+export interface TraceLinkDraft {
+  url: string;
+  error?: string; // why the link as typed cannot be saved, under the field
+  dirty: boolean; // the field differs from the stored link
+  set(url: string): void;
+  save(): void; // checks the link, then asks for a note in a small dialog
+  discard(): void;
+  dialog: ReactNode; // that dialog, while it is open
+}
+
+// useTraceLink holds the draft. Save checks the link and opens a small dialog that takes a note, as the save of
+// Settings > General does; the dialog writes it.
+export function useTraceLink(o: Obs): TraceLinkDraft {
   const current = o.obs.trace_url ?? '';
   const [url, setUrl] = useState(current);
-  const [reason, setReason] = useState('');
-  const [errors, setErrors] = useState<{ url?: string; reason?: string }>({});
+  const [error, setError] = useState<string>();
+  const [asking, setAsking] = useState(false);
+  // The field takes the stored link when the settings load, and again when a save (here or someone else's) changes it.
+  useEffect(() => setUrl(current), [current]);
+  const value = url.trim();
+  return {
+    url,
+    error,
+    dirty: value !== current,
+    set: (next) => {
+      setUrl(next);
+      setError(undefined);
+    },
+    save: () => {
+      const problem = traceUrlProblem(value);
+      setError(problem);
+      if (!problem) setAsking(true);
+    },
+    discard: () => {
+      setUrl(current);
+      setError(undefined);
+    },
+    dialog: asking && <SaveTraceLink o={o} url={value} onClose={() => setAsking(false)} />,
+  };
+}
+
+// SaveTraceLink asks before the trace link is saved, and takes the note. It lives only while it is open, so each
+// ask starts with no refusal of the last one.
+function SaveTraceLink({ o, url, onClose }: { o: Obs; url: string; onClose(): void }) {
+  const [noteError, setNoteError] = useState<string>();
   const w = useWrite(o, () => {
-    setReason('');
+    onClose();
     toast('Saved the trace link.');
   });
-  useEffect(() => setUrl(current), [current]);
+  return (
+    <ConfirmDialog title="Save the trace link?" confirmLabel="Save trace link" note busy={w.busy} error={noteError ?? w.error} onClose={onClose}
+      onConfirm={(note) => {
+        const problem = reasonProblem(note);
+        setNoteError(problem);
+        if (!problem) void w.run((x) => ({ ...x, trace_url: url }), note);
+      }}>
+      <p className="obs-ask">{url ? <>Sets the trace link to <span className="mono">{url}</span>.</> : 'Clears the trace link.'}</p>
+    </ConfirmDialog>
+  );
+}
+
+// TraceLink is the call detail's Open trace link: for an admin a row as Settings > General draws one, the label and
+// its line of help at the left and the field at the right, saved by the page's header (link is the page's draft);
+// the value for everyone else. Enter in the field asks to save it, as the header's Save changes does.
+function TraceLink({ o, link }: { o: Obs; link?: TraceLinkDraft }) {
+  const current = o.obs.trace_url ?? '';
   const hint = "Used by the call detail's Open trace, e.g. http://localhost:16686/trace/{trace_id}";
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const value = url.trim();
-    const next = { url: traceUrlProblem(value), reason: reasonProblem(reason) };
-    setErrors(next);
-    if (next.url || next.reason) return;
-    void w.run((x) => ({ ...x, trace_url: value }), reason);
+    if (link?.dirty) link.save();
   }
 
   return (
     <Card>
-      {admin ? (
-        <form className="obs-cb obs-top obs-fields" onSubmit={submit} noValidate>
-          <Field label="Trace link" hint={hint} error={errors.url}>
-            <input className="input mono" value={url} autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
+      {link ? (
+        <form className="obs-cb obs-top" onSubmit={submit} noValidate>
+          <Field layout="left" label="Trace link" hint={hint} error={link.error}>
+            <input className="input mono" value={link.url} autoComplete="off" spellCheck={false} onChange={(e) => link.set(e.target.value)} />
           </Field>
-          <NoteField value={reason} error={errors.reason} onChange={setReason} />
-          <div className="obs-acts">
-            <Button type="submit" disabled={w.busy}>Save link</Button>
-          </div>
-          <Refused text={w.error} />
         </form>
       ) : (
         <div className="obs-cb obs-top">

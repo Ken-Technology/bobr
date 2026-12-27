@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from './fixtures';
-import { dueText, impactText, ItemDetails, touchGroups } from './ItemDetails';
+import { dueText, failingWord, impactText, ItemDetails, touchGroups } from './ItemDetails';
 import { sentenceText } from './Sentence';
 import { findTitle } from './testTitle';
 
@@ -125,21 +125,33 @@ describe('item details', () => {
     expect(within(retiring).getByText('In 31 days').className).toBe('chip warn sm');
   });
 
-  it('marks an open item whose calls fail now with one red chip, and no other', async () => {
+  // A state is said once: the row's red mark says it fails, so no red chip repeats it. What fails is a plain word
+  // that starts the row's last line.
+  it('says what fails now in a plain word on the last line of an open item, never in a red chip beside the red mark', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const key = (await findTitle(/^fake-c has refused/)).closest('tr') as HTMLElement;
-    const chip = within(key).getByText('Calls failing');
-    expect(chip.className).toBe('chip fail sm');
-    expect(chip.parentElement!.className).toBe('ib-marks');
+    expect(within(key).getByRole('img', { name: 'Failing' }).getAttribute('data-tone')).toBe('fail');
+    const word = within(key).getByText('Calls failing');
+    expect([word.className, word.parentElement!.className]).toEqual(['ib-state', 'ib-sub']);
+    expect(word.parentElement!.textContent).toMatch(/^Calls failing · Vendors · Check: Vendor keys · /);
     const alert = inboxItems(new Date()).find((i) => i.kind === 'alert')!;
     const row = (await findTitle(alert.title)).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Firing').className).toBe('chip fail sm');
+    expect(within(row).getByText('Firing').className).toBe('ib-state');
     expect(screen.getAllByText('Calls failing')).toHaveLength(1);
+    expect(document.querySelector('.ib-list .chip.fail')).toBeNull();
+    // An item that waits for a decision has no such word.
+    const waits = (await findTitle(/^mid-1 retires on/)).closest('tr') as HTMLElement;
+    expect(waits.querySelector('.ib-state')).toBeNull();
   });
 
-  it('draws no failing chip on an item that is no longer open', () => {
+  it('says no failing word of an item that is no longer open', () => {
     const key = inboxItems(new Date()).find((i) => i.kind === 'vendor_key')!;
-    render(<ItemDetails item={{ ...key, state: 'dismissed' }} />);
+    expect(failingWord(key)).toBe('Calls failing');
+    expect(failingWord({ ...key, state: 'dismissed' })).toBeUndefined();
+    expect(failingWord(byId('catalog_review:14'))).toBeUndefined();
+    // The lines under the sentence hold no chip for it either way.
+    const { container } = render(<ItemDetails item={key} />);
+    expect(container.querySelector('.chip.fail')).toBeNull();
     expect(screen.queryByText('Calls failing')).toBeNull();
   });
 });

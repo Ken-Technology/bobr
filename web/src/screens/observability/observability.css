@@ -38,8 +38,11 @@
 .obs .obs-under{display:flex;flex-direction:column;gap:6px;padding:0 16px 10px 26px;font-size:12.5px}
 .obs .obs-under p{margin:0}
 .obs .obs-quiet,.obs .obs-last{color:var(--muted);overflow-wrap:anywhere}
-.obs .obs-last.fail{color:var(--red)}
-.obs .obs-acts{display:flex;align-items:center;gap:6px}
+/* the last error of an exporter that is failing now: in the text color, so it reads before a quiet line. Not red:
+   the row's mark is the one place that says failing in red. */
+.obs .obs-last.now{color:var(--text-2)}
+/* a row's state in a word beside its name (Off, Failing, No data yet): plain and quiet, in no chip */
+.obs .obs-state{font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
 
 /* forms */
 .obs .obs-fields{display:flex;flex-direction:column;gap:14px}
@@ -71,3 +74,5 @@
 
 /* a pick's form: the dialog is drawn in the document's body, outside .obs */
 .obs-dlg{display:flex;flex-direction:column;gap:14px}
+/* what a save of the trace link does, in its dialog, drawn outside .obs too: a long address wraps */
+.obs-ask{margin:0;overflow-wrap:anywhere}
