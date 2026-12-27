@@ -15,7 +15,7 @@ import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Chip } from '../../ui/Chip';
-import { callsHref } from '../../ui/EntityLink';
+import { callsHref, EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
@@ -28,6 +28,7 @@ import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/ca
 import { Changes } from './Changes';
 import { DeleteObjectDialog } from './DeleteObject';
 import { CircuitText, HoldList, last429Text, loadNote, LoadMeter, RateLimit, tierName, useCapacity, Whole } from './Load';
+import { useUpstreamVendors, waitingKind } from './vendorSeen';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { dismissRenameSaid, RenameSaid } from './RenameSaid';
 import { limitsText } from '../../ui/RouteView';
@@ -54,14 +55,15 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
       (t.vendors ?? []).filter((v) => v.vendor === vendor).map((v) => ({ model: o.name, tier, v }))));
 }
 
-const modelLink = (m: string) => <a className="ent mono" href={href('models', m)}>{m}</a>;
+// modelLink is a model in a row: the kit's tag for a model, as every list names one.
+const modelLink = (m: string) => <EntityLink kind="model" name={m} variant="tag" />;
 
 // fact is one chip of the header's line of facts: what it is in grey, then its value.
 const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
 
 // VendorFacts is the header's line of facts, a chip each, as the operation's and the model's pages have theirs:
 // the vendor's calls and spend of the last 7 days (the chip opens those calls), the project models that route to
-// it, its former names, its version and who changed it last.
+// it, its former names and who changed it last. Its version is the chip after its name.
 function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: number }) {
   const use = useUsage('vendor');
   const week = use.of(name);
@@ -74,7 +76,6 @@ function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: 
       )}
       {fact('Models', models ? `${count(models)} in this project` : 'None in this project')}
       {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
-      {fact('Version', `v${o.version}`)}
       {fact('Updated', `${o.updated_by}, ${ago(o.updated_at)}`)}
     </>
   );
@@ -140,7 +141,7 @@ const NOTE_PROBLEM = 'Keep the note under 1000 bytes, on one line.';
 function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose(): void; onDone(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const vendor = <span className="mono">{hold.vendor}</span>;
+  const vendor = hold.vendor;
   const release = async (note: string) => {
     if (note && headerProblem(note)) return setError(NOTE_PROBLEM);
     setBusy(true);
@@ -171,9 +172,8 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose():
 
 // LimitsAndLoad is one row per route entry of every project model on this vendor: the limits the entry sets next
 // to the load the gateway sees now, with the entry's open circuit after it, read again every 30 seconds, then the
-// vendor's holds.
-function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
-  const cap = useCapacity({ vendor: name });
+// vendor's holds. cap is the page's one read of the vendor's load, which its header's status reads too.
+function LimitsAndLoad({ r, name, cap }: { r: Registry; name: string; cap: ReturnType<typeof useCapacity> }) {
   const admin = can(useSession(), 'admin');
   const [releasing, setReleasing] = useState<VendorHold | null>(null);
   const now = new Date();
@@ -194,8 +194,8 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
     // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
     { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
-    // The place in words, each part whole: "Tier 0," and "first choice" may take a line each, so the table fits its card.
-    { key: 'place', header: 'Place', cell: (e) => <Whole text={tierName(e.tier)} /> },
+    // The place in words, on one line: "Tier 0, first choice" is short, and a row that wraps for it is twice as high.
+    { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
     { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
     {
       key: 'load', header: 'Load now',
@@ -280,10 +280,17 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     leaveNotice('vendor', nowNamed, { message: formerWords('vendor', name, nowNamed), result: NO_RESULT });
     replaceHash(href('vendors', nowNamed), { renamed: true });
   }, [nowNamed, name]);
-  // The vendor's status in the header: how the last check of its model list went. A vendor bobr checks no list
-  // of says nothing there.
+  // The vendor's status in the header, the same read as its row on the list (vendorStatus.ts): a key the vendor
+  // refuses, its failing list check, a change that waits for a person, else how the last check went. So the header
+  // never says a green "Checked" over a refused account, and it says why in words. A vendor bobr checks no list of,
+  // with nothing held and nothing waiting, says nothing there. The load is read once for the page: the Limits and
+  // load card draws the same answer.
   const checks = useVendorChecks();
-  const st = vendorStatus(o ? checks.of(name) : undefined, checks.loaded);
+  const cap = useCapacity({ vendor: name });
+  const seen = useUpstreamVendors().data?.vendors.find((s) => s.vendor === name);
+  const st = o
+    ? vendorStatus(checks.of(name), checks.loaded, new Date(), { vendor: name, holds: cap.data?.holds, waiting: waitingKind(seen) })
+    : vendorStatus(undefined, checks.loaded);
   // A new action takes the last answer's toast away, so it does not lie over the drawer that opens.
   const renamedAlone = done && aloneRename(done.result);
   const start = (open: () => void) => {
@@ -313,7 +320,12 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   // The crumb line is the shell's project and section, then Vendors, then this name, which is plain text.
   const header = (
     <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={name} label={name}
-      status={st.word ? <StatusMark value={st.value} word label={st.word} /> : undefined}
+      status={(o || st.word) && (
+        <>
+          {o && <Chip outline mono aria-label={`Version ${o.version}`} title={`Version ${o.version}`}>v{o.version}</Chip>}
+          {st.word && (st.tone ? <StatusMark tone={st.tone} word={st.word} title={st.label} /> : <StatusMark value={st.value} word label={st.word} />)}
+        </>
+      )}
       facts={o && <VendorFacts o={o} name={name} models={models} />} actions={actions} />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
@@ -343,7 +355,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             <Connection v={v} />
             <Prices r={r} o={o} />
           </div>
-          <LimitsAndLoad r={r} name={name} />
+          <LimitsAndLoad r={r} name={name} cap={cap} />
           <VendorListFailing vendor={name} />
           <VendorListings vendor={name} r={r} />
           <div className="rg-gap">

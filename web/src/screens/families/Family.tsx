@@ -101,7 +101,10 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
       <StatusMark className="fm-mark" size={14} value={m.status} />
       <div className="fm-move-b">
         <div className="fm-move-h">
-          <span className="mono fm-move-t">{`${m.from_model} → ${m.to_model}`}</span>
+          {/* The two models, each the kit's link to its page; a model the project no longer has still opens its address. */}
+          <span className="fm-move-t">
+            <EntityLink kind="model" name={m.from_model} /> → <EntityLink kind="model" name={m.to_model} />
+          </span>
           <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
           {current && <Chip size="sm">Current</Chip>}
         </div>
@@ -115,7 +118,7 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
           {evals.length ? (
             <li>
               Evals:
-              <ul className="fm-evals">{evals.map((e, i) => <li key={i} className="mono">{evalText(e)}</li>)}</ul>
+              <ul className="fm-evals">{evals.map((e, i) => <li key={i}>{evalText(e)}</li>)}</ul>
             </li>
           ) : (
             <li>Evals: none started</li>
@@ -168,7 +171,7 @@ export function FamilyPage({ name }: { name: string }) {
       title={name}
       status={(o || state) && (
         <>
-          {o && <Chip mono aria-label={`Version ${o.version}`} title={`Version ${o.version}`}>v{o.version}</Chip>}
+          {o && <Chip outline mono aria-label={`Version ${o.version}`} title={`Version ${o.version}`}>v{o.version}</Chip>}
           {state && (
             <span className="fm-state">
               <StatusIcon tone={state.tone} label={state.label} />

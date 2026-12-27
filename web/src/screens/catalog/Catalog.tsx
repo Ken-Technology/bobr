@@ -6,14 +6,17 @@
 // and Review are tabs of Models beside Catalog (shell/sections.ts), the one way to them: the toolbar draws no
 // switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the
 // address is the state: each field's value under its key, the free text under q and the order under order. What
-// changed in the last week is one line above the toolbar that unfolds.
+// changed in the last week is one line above the toolbar that unfolds. A row also says what the project has of its
+// identity, from the project's own data: the vendors that list it, the model that is it and what that model bills.
 //
 // The server orders the list and takes no order of a person's choosing, so Released and Context sort in the
 // browser, once the whole list is here (no page left to load): a sort of the fifty rows of one page would put
 // the newest of them first, not the newest of the catalog.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
+import type { ApiObject, ModelSpec } from '../../api/types';
 import { count, NONE, tokens } from '../../lib/format';
+import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -21,6 +24,7 @@ import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { filterHref, termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
@@ -32,9 +36,11 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { included, listPrices, type Price, rateSpan } from '../registry/price';
+import { specOf } from '../registry/registry';
 import { changeText, dayText, identityHref, notBuilt, retryable, subjectText } from './catalog';
 import { orderHref, orderOf, sortOf } from './listOrder';
-import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
+import type { CatalogDiff, CatalogModel, CatalogModelList, ListingList } from './types';
 
 const PATH = '/admin/v1/catalog/models';
 const PAGE = 50;
@@ -118,10 +124,91 @@ const COLUMNS: Column<CatalogModel>[] = [
   { key: 'family', header: 'Family', phone: 'line', phoneLabel: false,
     cell: (m) => (m.family ? <a className="ent mono" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : null) },
   { key: 'released', header: 'Released', phone: 'end',
-    cell: (m) => (m.release_date ? <span title={m.release_date}>{dayText(m.release_date)}</span> : null) },
+    cell: (m) => (m.release_date ? <span className="ct-day" title={m.release_date}>{dayText(m.release_date)}</span> : null) },
   { key: 'context', header: 'Context', align: 'right', phone: 'line', phoneLabel: true,
     cell: (m) => (m.context_window ? tokens(m.context_window) : null) },
 ];
+
+// Own is what the project has of one identity: its vendors whose own list holds the identity now, by name, and its
+// models whose catalog is the identity.
+interface Own { vendors: string[]; models: ApiObject[] }
+const NOTHING: Own = { vendors: [], models: [] };
+const MATCHED = { matched: 'true' };
+const PRICE_HELP = "What your model of this identity bills per 1M tokens. Each vendor's own price is on the identity's page.";
+
+// useOwn reads what the project has of every identity, in three requests for the whole list: the vendors' matched
+// listings, the project's vendors (a deleted vendor's listings stay on the server, so a listing counts only while
+// its vendor is still one of the project's) and its models. A read that fails leaves its cells empty: the catalog
+// itself is whole without them.
+function useOwn(): (id: string) => Own {
+  const listings = useApi<ListingList>('/admin/v1/catalog/listings', MATCHED);
+  const vendors = useObjects('vendor').data;
+  const models = useObjects('model').data;
+  return useMemo(() => {
+    const own = new Map<string, Own>();
+    const of = (id: string) => own.get(id) ?? own.set(id, { vendors: [], models: [] }).get(id)!;
+    const project = new Set((vendors ?? []).map((o) => o.name));
+    for (const l of listings.data?.listings ?? []) {
+      if (l.model_id && !l.gone_since && project.has(l.vendor) && !of(l.model_id).vendors.includes(l.vendor)) of(l.model_id).vendors.push(l.vendor);
+    }
+    for (const o of models ?? []) {
+      const id = specOf<ModelSpec>(o).catalog;
+      if (id) of(id).models.push(o);
+    }
+    for (const o of own.values()) {
+      o.vendors.sort();
+      o.models.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    }
+    return (id: string) => own.get(id) ?? NOTHING;
+  }, [listings.data, vendors, models]);
+}
+
+const IN = (p: Price) => [p.input];
+const OUT = (p: Price) => [p.output];
+
+// NAMED is how many vendors or models a row names: the rest are a count that names them in its tooltip, as the
+// vendor list counts a vendor's privacy claims, so the row fits a 1280px window however many of them an identity
+// has. The identity's page has every offer and every model.
+const NAMED = 2;
+
+// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the count.
+function tags(kind: 'vendor' | 'model', names: string[]) {
+  if (!names.length) return null;
+  const rest = names.slice(NAMED);
+  return (
+    <span className="ct-tags">
+      {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind={kind} name={n} variant="tag" />)}
+      {rest.length > 0 && (
+        <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${kind}${rest.length === 1 ? '' : 's'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
+      )}
+    </span>
+  );
+}
+
+// ownColumns are the columns of what the project has, between the family and the release date. A vendor and a
+// model are the kit's tags for their kinds, each a link, as the Models list draws a route's vendors and every list
+// a model. The price is the project's model's own, as the Models list writes it (rounded to the cent, a range when
+// two models of the identity bill differently): a plain number at the right. An identity the project has no model
+// of has no price here: its offers, a price for each vendor, are on its page. A phone row keeps the model on its
+// second line and leaves the vendors and the price to the identity's page.
+function ownColumns(own: (id: string) => Own): Column<CatalogModel>[] {
+  const rate = (m: CatalogModel, pick: (p: Price) => (number | undefined)[]) =>
+    rateSpan(own(m.id).models.flatMap((o) => listPrices(specOf<ModelSpec>(o)).prices).filter((p) => !included(p)), pick) ?? null;
+  return [
+    { key: 'vendors', header: 'Vendors', phone: 'hide', help: 'The vendors of this project whose own list has the identity now.',
+      cell: (m) => tags('vendor', own(m.id).vendors) },
+    { key: 'model', header: 'Your model', phone: 'line', phoneLabel: false,
+      cell: (m) => tags('model', own(m.id).models.map((o) => o.name)) },
+    { key: 'in', header: 'In, per 1M', align: 'right', phone: 'hide', help: PRICE_HELP, cell: (m) => rate(m, IN) },
+    { key: 'out', header: 'Out, per 1M', align: 'right', phone: 'hide', cell: (m) => rate(m, OUT) },
+  ];
+}
+
+// withOwn puts the project's columns after the family.
+function withOwn(columns: Column<CatalogModel>[], own: (id: string) => Own): Column<CatalogModel>[] {
+  const at = columns.findIndex((c) => c.key === 'family') + 1;
+  return [...columns.slice(0, at), ...ownColumns(own), ...columns.slice(at)];
+}
 
 // The columns a person can sort by, once the whole list is loaded: the newest release and the largest context
 // first on the first press. A row with no value sorts as the oldest and the smallest.
@@ -159,7 +246,10 @@ export function CatalogList() {
   // The headers sort once every identity of the filter is here; until then the rows keep the server's order,
   // whatever the address asks for.
   const whole = first.data !== undefined && next === '';
-  const cols = useColumns('catalog', whole ? SORTED : COLUMNS);
+  const own = useOwn();
+  // The same array until the list is whole or the project's data changes, as useColumns asks.
+  const columns = useMemo(() => withOwn(whole ? SORTED : COLUMNS, own), [whole, own]);
+  const cols = useColumns('catalog', columns);
   const sort = whole ? sortOf(query.get('order'), SORTS, SERVER) : SERVER;
 
   // The search field holds the text being typed. The address, and with it the request, changes when the text is

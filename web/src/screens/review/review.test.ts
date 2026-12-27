@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, kindsOfItem, kindWords, namesOfItem, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney,
+  acceptLabel, cut, daysTone, priceJump, rejectLabel, kindsOfItem, kindWords, namesOfItem, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney,
   sortItems, sortRetiring, soonWords, statusOf, subjectLabel, suggestionsOf, viewOf, withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
@@ -33,6 +33,44 @@ describe('reasonLines', () => {
     // The emoji's two units sit at 6 and 7; a cut at 7 would keep only the first.
     expect(cut('abcdef😀ghijk', 10)).toBe('abcdef...');
     expect(cut('abcde😀ghijkl', 10)).toBe('abcde😀...');
+  });
+});
+
+describe('acceptLabel and rejectLabel', () => {
+  const pair = (id: number) => [acceptLabel(byId(id)), rejectLabel(byId(id))];
+  it('name the two choices of an item by what each does to it, never as the same thing', () => {
+    expect(pair(12)).toEqual(['Map this id', 'Reject this id']);
+    expect(pair(31)).toEqual(['Run without guards', 'Keep the current price']);
+    expect(pair(32)).toEqual(['Run without guards', 'Reject the change']);
+    expect(pair(21)).toEqual(['Keep the current model', 'Dismiss']);
+    expect(pair(22)).toEqual(['Keep the current model', 'Dismiss']);
+    expect(pair(51)).toEqual(['Keep the current model', 'Dismiss']);
+    expect(pair(41)).toEqual(['Keep this link', 'Dismiss']);
+    const held = { ...byId(31), details: { source: 'demo', guard: 'price', scope: 'price', offer: 'fake-a/swift-3' } } as unknown as ReviewItem;
+    expect([acceptLabel(held), rejectLabel(held)]).toEqual(['Write this price', 'Keep the current price']);
+    // A kind this screen does not know keeps the plain words.
+    const other = { ...byId(21), kind: 'later' } as unknown as ReviewItem;
+    expect([acceptLabel(other), rejectLabel(other)]).toEqual(['Keep as is', 'Reject']);
+  });
+});
+
+describe('priceJump', () => {
+  const guard = (details: object) => ({ ...byId(31), details }) as unknown as ReviewItem;
+  it('is how many times a guard item would change a price, a fall counted as a rise', () => {
+    expect(priceJump(byId(31))).toBe(1000);
+    expect(priceJump(guard({ guard: 'price', text: 'offer a/b price.input would change from 2.4 to 24: more than 3x' }))).toBeCloseTo(10);
+    expect(priceJump(guard({ guard: 'price', text: 'offer a/b price.output would change from 30 to 0.3: more than 3x' }))).toBeCloseTo(100);
+    // A held price carries both prices: the largest move of any rate both set.
+    expect(priceJump(guard({ scope: 'price', stored: { input: 3, output: 15 }, price: { input: 3, output: 300 } }))).toBe(20);
+    // Several refused rates in one text: the largest.
+    expect(priceJump(guard({ text: 'offer a/b price.input would change from 1 to 4: more than 3x; offer a/b price.output would change from 2 to 50: more than 3x' }))).toBe(25);
+  });
+
+  it('is 1 where no price changes: another guard, another kind, a price from or to nothing', () => {
+    expect(priceJump(byId(32))).toBe(1);
+    expect(priceJump(byId(21))).toBe(1);
+    expect(priceJump(guard({ scope: 'price', stored: {}, price: { input: 3 } }))).toBe(1);
+    expect(priceJump(guard({ text: 'offer a/b price.input would change from 0 to 4: outside 0.001 to 1000 USD per million tokens' }))).toBe(1);
   });
 });
 

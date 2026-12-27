@@ -53,7 +53,7 @@ function Quickstart({ query }: { query: URLSearchParams }): ReactElement {
     if (from !== undefined) history.replaceState({ ...(state && typeof state === 'object' ? state : {}), [FROM]: from }, '');
   }, []);
   const pick = (how: How) => replaceHash(`${href('quickstart')}?with=${how}`);
-  return <QuickstartSheet onClose={close} how={howOf(query.get('with'))} onHow={pick} />;
+  return <QuickstartSheet onClose={close} how={howOf(query.get('with'))} onHow={pick} home={behind() === 'home'} />;
 }
 
 export const screens: ScreenDef[] = [

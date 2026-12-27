@@ -3,12 +3,13 @@
 
 // What Home's tiles and summary tables show, worked out from the answers of its reads: the numbers, each row's
 // status and, for a row that is not green, why. Pure, so the page only draws what these return.
-import type { APIKey, SpendReport } from '../../api/types';
+import type { APIKey, ApiObject, GroupSpec, OperationSpec, SettingsSpec, SpendReport } from '../../api/types';
 import { count, delta, duration, money, NONE, percent } from '../../lib/format';
 import { type KeyStateName, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
 import { blockedCallers, type BudgetList, type BudgetStatus } from '../budgets/budgets';
 import { agentKeys, byCaller, weekStart } from '../keys/spenders';
+import { effectiveSettings } from '../registry/registry';
 import { DASHBOARDS } from './links';
 
 export const ROWS = 5;
@@ -123,6 +124,20 @@ export function operationRows(r: QueryResult | undefined): OperationRow[] {
     }
     return { ...base, tone: 'ok', label: 'Healthy' };
   }).sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1)).slice(0, ROWS);
+}
+
+// modelOf is the model an operation's calls run on, as the Operations list says it: the operation's own, else its
+// group's, else the project's default, and its one variant's when it has exactly one (registry opView). The lists are
+// the registry's objects of each kind. undefined: the lists do not hold the operation, or no level sets a model.
+export function modelOf(name: string, operations: ApiObject[] | undefined, groups: ApiObject[] | undefined, settings: ApiObject[] | undefined): string | undefined {
+  const o = operations?.find((x) => x.name === name);
+  if (!o) return undefined;
+  const spec = o.spec as unknown as OperationSpec;
+  const group = groups?.find((g) => g.name === spec.group)?.spec as unknown as GroupSpec | undefined;
+  const project = settings?.find((x) => x.name === 'project')?.spec as unknown as SettingsSpec | undefined;
+  const only = spec.variants?.length === 1 ? spec.variants[0] : undefined;
+  const m = effectiveSettings(spec, group, project, only).model?.value;
+  return typeof m === 'string' && m ? m : undefined;
 }
 
 // budgetRows is the budgets nearest their limit: the most used first, then by name.

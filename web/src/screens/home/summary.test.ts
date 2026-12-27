@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import type { APIKey, SpendReport } from '../../api/types';
+import type { APIKey, ApiObject, SpendReport } from '../../api/types';
 import { NONE } from '../../lib/format';
 import { parseHash } from '../../shell/route';
 import { statusOf } from '../../ui/status';
@@ -12,7 +12,7 @@ import type { BudgetList } from '../budgets/budgets';
 import { addressOf } from '../dashboards/address';
 import { namedOf } from '../dashboards/adhoc';
 import { DASHBOARDS, tracePeek } from './links';
-import { agentRows, agentStatus, budgetRows, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
+import { agentRows, agentStatus, budgetRows, modelOf, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
 
 const NOW = new Date('2026-03-10T12:20:00Z');
 const MEASURES = ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'];
@@ -161,6 +161,26 @@ describe('the budgets table and the trace link', () => {
   it('lists at most five budgets, the most used first', () => {
     const list = { budgets: ['a', 'b', 'c', 'd', 'e', 'f'].map((name, i) => ({ name, used: i === 3 ? 1.2 : i / 10 })) } as unknown as BudgetList;
     expect(budgetRows(list).map((b) => b.name)).toEqual(['d', 'f', 'e', 'c', 'b']);
+  });
+
+  it("reads an operation's model from the narrowest level that sets one, as the Operations list does", () => {
+    const object = (name: string, spec: unknown): ApiObject => ({ name, version: 1, spec, updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com' } as ApiObject);
+    const groups = [object('support', { settings: { model: 'small-1' } }), object('search', {})];
+    const settings = [object('project', { defaults: { model: 'mid-1' } })];
+    const operations = [
+      object('own', { group: 'support', type: 'chat', settings: { model: 'large-1' } }),
+      object('grouped', { group: 'support', type: 'chat' }),
+      object('default', { group: 'search', type: 'chat' }),
+      // With exactly one variant every call runs it, so its model is the operation's.
+      object('one-variant', { group: 'support', type: 'chat', variants: [{ name: 'default', weight: 1, settings: { model: 'small-2' } }] }),
+      object('two-variants', { group: 'support', type: 'chat', variants: [{ name: 'a', weight: 1, settings: { model: 'small-2' } }, { name: 'b', weight: 1 }] }),
+    ];
+    expect(['own', 'grouped', 'default', 'one-variant', 'two-variants'].map((name) => modelOf(name, operations, groups, settings))).toEqual(
+      ['large-1', 'small-1', 'mid-1', 'small-2', 'small-1']);
+    // No operation of that name, no list yet, or no level with a model: nothing to name.
+    expect(modelOf('gone', operations, groups, settings)).toBeUndefined();
+    expect(modelOf('own', undefined, groups, settings)).toBeUndefined();
+    expect(modelOf('default', operations, groups, undefined)).toBeUndefined();
   });
 
   it('opens a trace beside the trace list', () => {

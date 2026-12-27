@@ -120,7 +120,7 @@ export function AddModelSheet({ id, vendors, onClose }: { id: string; vendors: L
             {rows.map(({ vendor, ids }) => (
               <div key={vendor} className="ct-am-vendor">
                 <span className="ct-am-who">
-                  <span className="mono">{vendor}</span>
+                  <span>{vendor}</span>
                   <span className="mono muted ct-am-id">{ids.join(', ')}</span>
                 </span>
                 <Select<Choice> aria-label={`Use of ${vendor}`} value={choices[vendor]} options={CHOICES}
