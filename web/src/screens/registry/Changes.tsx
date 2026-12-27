@@ -4,7 +4,8 @@
 // An object's change history, newest first, twenty at a time. Each change reads as sentences
 // (describeChange), and Revert first says what reverting would change. A change made in a change set
 // names its set, links it in Settings > History, and offers Undo all, which undoes the whole set.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import './changes.css';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
@@ -19,6 +20,7 @@ import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
+import { toast } from '../../ui/Toast';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { editRole, headerProblem } from './registry';
 
@@ -85,8 +87,9 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
 }
 
 // Revert takes an optional note, then posts the revert; the server writes the change's before. The change that
-// created the object is not offered here: Settings > History reverts it, which deletes the object.
-function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: number; onDone(): void }) {
+// created the object is not offered here: Settings > History reverts it, which deletes the object. Its button is an
+// outline one, since the page's header holds the one filled button, and Escape closes it as Cancel does.
+function Revert({ c, now, later, onDone, onCancel }: { c: Change; now: unknown; later: number; onDone(): void; onCancel(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -115,6 +118,11 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
         e.preventDefault();
         void go();
       }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || busy) return;
+        e.stopPropagation();
+        onCancel();
+      }}
     >
       <RevertPreview c={c} now={now} later={later} />
       <Field label="Note (optional)">
@@ -123,9 +131,9 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
       </Field>
       {behalf.field}
       <div className="rg-acts">
-        <Button type="submit" variant="primary" size="sm" disabled={busy}>Revert</Button>
+        <Button type="submit" size="sm" disabled={busy}>Revert</Button>
       </div>
-      {error && <p className="rg-err" role="alert">{error}</p>}
+      {error && <p className="field-err" role="alert">{error}</p>}
     </form>
   );
 }
@@ -166,6 +174,12 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
 }) {
   const lines = entryWords(c);
   const [open, setOpen] = useState(false);
+  const acts = useRef<HTMLSpanElement>(null);
+  // close shuts the revert form and gives the keyboard back to the Revert button that opened it.
+  const close = () => {
+    flushSync(() => setOpen(false));
+    acts.current?.querySelector<HTMLButtonElement>('button:last-of-type')?.focus();
+  };
   const said = lines.length ? lines : ['Saved again with no change to its settings.'];
   const [all, setAll] = useState(false);
   const [route, setRoute] = useState(false);
@@ -203,9 +217,9 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
         )}
       </div>
       {canRevert && (open || undoAll || revertable) && (
-        <span className="rg-chg-acts">
+        <span className="rg-chg-acts" ref={acts}>
           {open
-            ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            ? <Button size="xs" variant="ghost" onClick={close}>Cancel</Button>
             : (
               <>
                 {undoAll && <Button size="xs" icon="undo" onClick={() => onUndoSet(undoAll)}>Undo all {count(undoAll.size)}</Button>}
@@ -225,8 +239,11 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
           c={c}
           now={now}
           later={later}
+          onCancel={close}
           onDone={() => {
             setOpen(false);
+            // A reverted rename is said by the object's page, which follows the name and offers the way back.
+            if (!renames(c)) toast('Reverted the change.');
             onReverted(renames(c) ? c.renamed_from : undefined);
           }}
         />
@@ -324,7 +341,7 @@ export function Changes({ kind, name, title, version, onReverted }: {
         {current.next && (
           <div className="rg-more">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
-            {current.more !== undefined && <span className="rg-err">Could not load more changes.</span>}
+            {current.more !== undefined && <span className="field-err">Could not load more changes.</span>}
           </div>
         )}
       </>

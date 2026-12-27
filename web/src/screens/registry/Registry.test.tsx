@@ -12,6 +12,14 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
 
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
+
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
 });
@@ -879,7 +887,7 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], overrides), hash: '#/operations/support.reply' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
-    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    const rows = [...document.querySelectorAll('.ov-row')].map(rowText);
     expect(rows).toEqual(['Tenant tenant-7thinking lowEdit', 'entity ticket-7 for group supportmax tokens 256Edit']);
     expect(screen.getByRole('button', { name: 'New override' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();

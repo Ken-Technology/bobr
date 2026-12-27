@@ -123,7 +123,14 @@ const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines 
 const wordsOf = (drawer: HTMLElement) => within(drawer).getByRole('region', { name: 'In words' }).querySelector('p')?.textContent;
 const alertOf = (drawer: HTMLElement) => within(drawer.querySelector('.oe-foot') as HTMLElement).getByRole('alert').textContent;
 const card = async (title: string) => (await screen.findByText(title, { selector: '.card-h *' })).closest('.card') as HTMLElement;
-const opRows = () => [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
+const opRows = () => [...document.querySelectorAll('.ov-row')].map(rowText);
 // A review line is a sentence: no brace, bracket or quote of a JSON value.
 const expectWords = (lines: string[]) => {
   expect(lines.length).toBeGreaterThan(0);

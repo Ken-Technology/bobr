@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Change } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -35,5 +36,27 @@ describe("an object's History card", () => {
     expect(within(created).queryByRole('button', { name: 'Revert' })).toBeNull();
     expect(created.querySelector('.rg-chg-acts')).toBeNull(); // no empty button slot
     expect(within(created).getByRole('link', { name: 'catalog' }).getAttribute('href')).toBe('#/upstream');
+  });
+
+  it('reverts from an outline button, closes the form on Escape and says the revert in a toast', async () => {
+    const user = userEvent.setup();
+    await renderSettled({ routes: demo, hash: '#/operations/support.reply/changes' });
+    const entry = (await screen.findAllByRole('button', { name: 'Revert' }))[0].closest('.chg') as HTMLElement;
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    const form = entry.querySelector('form.rg-revert') as HTMLElement;
+    // The page's one filled button is the header's Edit: the form's own Revert is an outline one.
+    const submit = within(form).getByRole('button', { name: 'Revert' });
+    expect(submit.classList.contains('pri')).toBe(false);
+    expect(submit.classList.contains('out')).toBe(true);
+    expect(document.activeElement).toBe(within(form).getByLabelText('Note (optional)'));
+
+    await user.keyboard('{Escape}');
+    expect(entry.querySelector('form.rg-revert')).toBeNull();
+    const again = within(entry).getByRole('button', { name: 'Revert' });
+    expect(document.activeElement).toBe(again);
+
+    await user.click(again);
+    await user.click(within(entry.querySelector('form.rg-revert') as HTMLElement).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect([...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent)).toContain('Reverted the change.'));
   });
 });
