@@ -63,19 +63,27 @@
 /* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
 @media (max-width:767px){
   .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
-  /* The bar: the title's column is at least as wide as its longest word, up to 120px, and takes what the buttons
-     leave. The title wraps there, to two lines, so an object's name stays readable. The more menu and Cancel keep
-     their size, and only the filled button's label gives way, when a long one must ("Load the latest version"). */
-  .panel.sht{grid-template-columns:auto minmax(auto,1fr) minmax(0,auto)}
+  /* The bar: the more menu, Cancel and the filled button keep their column whole, so no button's words are cut.
+     The title has what they leave, on two lines, and breaks only where its text allows (a space; a dot, a dash
+     or a slash of an object's name). */
+  .panel.sht{grid-template-columns:auto minmax(0,1fr) auto}
   .sht > .ph-x{margin-left:6px}
-  .sht > .ph{min-width:auto;margin-left:4px}
-  .sht > .ph-acts{gap:6px;min-width:0;margin:0 10px 0 6px}
+  .sht > .ph{margin-left:4px}
+  .sht > .ph-acts{gap:6px;margin:0 10px 0 6px}
   .sht .ph-t{display:block}
-  .sht-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:100%;max-width:120px;font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:break-word}
+  .sht-t{max-height:2.5em;font-size:15px;line-height:1.25;white-space:normal}
   .sht-sub{display:none}
   .sht > .ph-acts > *{flex:none}
   .sht > .ph-acts > .btn{padding:0 10px}
-  .sht > .ph-acts > .btn.pri{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* A title that does not fit there (Sheet measures it: a word wider than the room, or a third line) has its own
+     line under the buttons, as wide as the form and whole, on as many lines as it needs. The line under the bar
+     is still the body's top border, so the bar is the two rows. A word wider than the screen breaks last. */
+  .panel.sht[data-title="under"]{grid-template-rows:50px auto minmax(0,1fr)}
+  .sht[data-title="under"] > .ph{grid-column:1 / -1;grid-row:2;margin:0;padding:0 16px 12px}
+  .sht[data-title="under"] > .ph-acts{grid-column:2 / -1;justify-self:end}
+  .sht[data-title="under"] > .pbody{grid-row:3}
+  .sht[data-title="under"] .ph-t{margin-left:0}
+  .sht[data-title="under"] .sht-t{max-height:none;overflow:visible;overflow-wrap:break-word}
   .sht-body{flex-direction:column;overflow:auto}
   .sht-scroll,.panel.sht.split .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
   .sht-aside{flex:none;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}

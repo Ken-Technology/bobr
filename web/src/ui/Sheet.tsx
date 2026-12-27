@@ -7,7 +7,8 @@
 // closes it, the title, then an outline Cancel and the caller's one filled button. A form Section inside
 // it is two columns: its title and hint at the left, its fields at the right. Its CSS class is sht: kit's
 // .sheet is the phone's More sheet.
-import { type HTMLAttributes, type ReactElement, type ReactNode, useId } from 'react';
+import { type HTMLAttributes, type ReactElement, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { usePhone } from '../lib/usePhone';
 import { Button, Panel } from './kit';
 import '../styles/sheet.css';
 
@@ -27,6 +28,11 @@ function cx(...names: (string | false | undefined)[]): string {
 // menu, Cancel, the filled button and Close, which come after the form in the page and are drawn in the
 // title bar (Close at its left). A title that is more than text names the dialog too, through
 // aria-labelledby.
+//
+// On a phone the bar has room for the buttons and little else. The buttons are never cut: the title has what
+// they leave, on two lines, and one that does not fit there (a word wider than that room, or a third line) is
+// drawn on its own line under the buttons, whole. The sheet measures it: the panel then carries
+// data-title="under", and sheet.css draws the second row.
 export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCancel, more, sub, preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
@@ -43,15 +49,46 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const titleId = useId();
   const split = preview !== undefined && preview !== null && preview !== false && preview !== '';
+  const phone = usePhone();
+  const head = useRef<HTMLHeadingElement>(null);
+  const [under, setUnder] = useState(false);
+  // fits measures the title as it is drawn beside the buttons, so it takes the mark off for the reading and
+  // puts it back: nothing is painted in between.
+  const fits = useRef(() => {
+    const t = head.current;
+    const panel = t?.closest<HTMLElement>('.panel');
+    if (!t || !panel) return;
+    const was = panel.getAttribute('data-title');
+    panel.removeAttribute('data-title');
+    const cut = t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1;
+    if (was !== null) panel.setAttribute('data-title', was);
+    setUnder(cut);
+  });
+  // After every draw: the title changes with the step (the review's is short) and with the object.
+  useLayoutEffect(() => {
+    if (phone) fits.current();
+    else setUnder(false);
+  });
+  // And when the screen turns, or the title's own box changes (its font arrives).
+  useLayoutEffect(() => {
+    const t = head.current;
+    const panel = t?.closest<HTMLElement>('.panel');
+    if (!phone || !t || !panel || typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(() => fits.current());
+    watch.observe(panel);
+    watch.observe(t);
+    return () => watch.disconnect();
+  }, [phone]);
   return (
     <Panel
       {...rest}
       aria-labelledby={rest['aria-labelledby'] ?? titleId}
+      data-title={under ? 'under' : undefined}
       modal
       actionsLast
       title={
         <>
-          <h2 id={titleId} className="sht-t">{title}</h2>
+          <h2 ref={head} id={titleId} className="sht-t">{title}</h2>
           {sub !== undefined && sub !== null && sub !== false && sub !== '' && <span className="sht-sub">{sub}</span>}
         </>
       }

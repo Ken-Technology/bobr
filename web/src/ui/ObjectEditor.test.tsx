@@ -190,6 +190,20 @@ describe('ObjectEditor', () => {
     expect(screen.getByText(/Version 3/)).toBeTruthy();
   });
 
+  it('lets a long name in the title break after a dot, a dash or a slash, and nowhere else', async () => {
+    await setup({ props: { object: { ...STORED, name: 'quota.caller/ana-example_com.f13e92a8' } } });
+    const name = sheet().querySelector('.sht-t .oe-title > .mono')!;
+    // The text is the name, whole: a reader and a copy get it as it is.
+    expect(name.textContent).toBe('quota.caller/ana-example_com.f13e92a8');
+    expect(name.innerHTML).toBe('quota.<wbr>caller/<wbr>ana-<wbr>example_com.<wbr>f13e92a8');
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // On a phone the kind keeps the first line when the name needs the second: the name moves there whole.
+    expect(phone).toContain('.oe-sheet .ph-t .oe-title{display:inline}');
+    expect(phone).toContain('.oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}');
+  });
+
   it('takes a title in place of the noun and the name, and keeps the review title', async () => {
     const { user } = await setup({ props: { title: 'Trace link' } });
     const dialog = screen.getByRole('dialog', { name: 'Trace link' });
@@ -2034,6 +2048,31 @@ describe('the editor\'s bar and its filled button', () => {
     expect(sheet().querySelector('.oe-form .oe-meta')).toBeNull();
     // The line is no part of the dialog's name.
     expect(screen.getByRole('dialog', { name: 'budget support-cap' })).toBe(sheet());
+  });
+
+  it('keeps a form that starts with something other than a section off the bar and off the Name row\'s line', async () => {
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // One rule gives the fields the space a section has above its title, when no section is first to bring it.
+    const rule = /\n(\.oe-sheet \.oe-fields:not\(:has\([^{]*\)\))\{padding-top:22px\}/.exec(css);
+    expect(rule).not.toBeNull();
+    const padded = (form: ReactNode) => {
+      const view = render(<div className="oe-sheet"><fieldset className="oe-fields">{form}</fieldset></div>);
+      const is = view.container.querySelector('fieldset')!.matches(rule![1]);
+      view.unmount();
+      return is;
+    };
+    const section = <section className="fsec"><h3>Limit</h3></section>;
+    // A summary in a well or a lede first, as the alert form and the route form have: padded.
+    expect(padded(<div className="al-form-body"><p className="al-words">error rate above 5%</p>{section}</div>)).toBe(true);
+    expect(padded(<><p>A route is the vendors a model is served by.</p>{section}</>)).toBe(true);
+    expect(padded(<div><div><p>Read this first.</p></div>{section}</div>)).toBe(true);
+    // No section at all, as before: padded.
+    expect(padded(<label>Limit <input /></label>)).toBe(true);
+    // A section first, bare or in the form's own box: it brings its own space.
+    expect(padded(section)).toBe(false);
+    expect(padded(<div className="mf">{section}<p>After it.</p></div>)).toBe(false);
+    expect(padded(<div><div>{section}</div></div>)).toBe(false);
   });
 
   it('draws the summary in the fields\' column', async () => {
