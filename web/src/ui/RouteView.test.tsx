@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { setTransport } from '../api/client';
 import type { RouteVendor, Tier } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { RouteLanes, RouteView, routeSentence, takenOrder } from './RouteView';
+import { RouteLanes, RouteNames, RouteView, routeSentence, takenOrder } from './RouteView';
 
 const A: RouteVendor = { vendor: 'fake-a', vendor_model: 'a-large' };
 const B: RouteVendor = { vendor: 'fake-b', vendor_model: 'b-large' };
@@ -49,8 +49,23 @@ describe('RouteView', () => {
   it("links each entry's vendor to its page", () => {
     render(<RouteView route={LARGE} model="large-1" />);
     expect([...document.querySelectorAll('.vrow .n a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
-      ['fake-a', '#/vendors/fake-a', 'ent mono'], ['fake-b', '#/vendors/fake-b', 'ent mono'], ['fake-c', '#/vendors/fake-c', 'ent mono'],
+      ['fake-a', '#/vendors/fake-a', 'ent'], ['fake-b', '#/vendors/fake-b', 'ent'], ['fake-c', '#/vendors/fake-c', 'ent'],
     ]);
+    // A vendor's name is a name, in the text's font; the id the vendor knows the model by is in the code font.
+    expect(document.querySelector('.vrow .vm > .mono')!.textContent).toBe(A.vendor_model);
+  });
+
+  it('writes a route as names in the text font, and never ends a line on the arrow', async () => {
+    const { container } = render(<RouteNames route={[{ vendors: [A, B] }, { vendors: [C] }]} />);
+    const route = container.querySelector('.rg-route')!;
+    expect(route.textContent).toBe('fake-a, fake-b → fake-c');
+    expect([...route.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent', 'ent', 'ent']);
+    // The arrow and the name after it are one piece that does not break.
+    expect(route.querySelector('.rv-keep')!.textContent).toBe('→ fake-c');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/route.css`, 'utf8');
+    expect(css).toContain('.rv-keep{white-space:nowrap}');
   });
 
   it("names a third tier's place in words, with its stored number under it", () => {

@@ -112,6 +112,30 @@ describe('a toast and the clock', () => {
     expect(screen.queryByText('5 operations now use small-1')).toBeNull();
   });
 
+  it('draws a link after its sentence, before Undo, and waits for the person as it does with an action', () => {
+    const run = vi.fn();
+    host();
+    let id = '';
+    act(() => {
+      id = toast({ message: 'Dismissed the item.', link: { label: 'Review switch', href: '#/replace?from=small-1' }, action: undo(run) });
+    });
+    const el = screen.getByRole('status');
+    const link = within(el).getByRole('link', { name: 'Review switch' });
+    expect([link.className, link.getAttribute('href')]).toEqual(['toast-l', '#/replace?from=small-1']);
+    // In the toast's order: the sentence, the link, the button, Dismiss.
+    expect([...el.children].map((c) => c.className || c.tagName.toLowerCase()).slice(1)).toEqual(['toast-m', 'toast-l', 'btn out sm', 'ibtn']);
+    expect(run).not.toHaveBeenCalled();
+    // A link alone keeps the toast too: four seconds is no time to read where it leads.
+    act(() => dismissToast(id));
+    act(() => {
+      toast({ message: 'Added the model small-2.', link: { label: 'Open the model', href: '#/models/small-2' } });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600_000);
+    });
+    expect(screen.getByRole('link', { name: 'Open the model' })).toBeTruthy();
+  });
+
   it('goes when it is dismissed, and its action does not run', () => {
     const run = vi.fn();
     host();
