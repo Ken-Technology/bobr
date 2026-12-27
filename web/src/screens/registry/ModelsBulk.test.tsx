@@ -450,9 +450,10 @@ describe('models list: built as every list is', () => {
   it('docks the bar of ticked rows under the list', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     await tick(user, 'large-1');
-    const dock = bar().parentElement as HTMLElement;
-    expect(dock.className).toBe('mb-dock');
-    expect(dock.previousElementSibling?.classList.contains('lbody')).toBe(true);
+    // The kit's docked bar (dock "foot"), drawn right after the list body.
+    expect(bar().className).toBe('bulk-bar foot');
+    expect(bar().previousElementSibling?.classList.contains('lbody')).toBe(true);
+    expect(bar().parentElement?.className).toBe('rg');
   });
 
   it("takes the last apply's toast away when the next action starts: the list is on useBulk", async () => {

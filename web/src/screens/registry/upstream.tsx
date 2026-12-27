@@ -115,8 +115,8 @@ export function UpstreamNotice({ name }: { name: string }): ReactElement | null 
       <Icon name="info" size={16} />
       <p className="rg-unmet-h">
         <ChangeLine text={noticeText(name, s)} />
-        {review && <a className="qlink rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
-        {inbox && <a className="qlink rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
+        {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
+        {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
       </p>
     </div>
   );

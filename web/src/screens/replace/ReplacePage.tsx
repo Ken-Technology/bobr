@@ -339,7 +339,7 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
         <a className="btn gh" href={href('models')}>Back to models</a>
       </div>
       <p className="rp-hist">
-        {set ? <a className="qlink" href={historyHref({ set: set.id })}>One entry in history</a>
+        {set ? <a className="link" href={historyHref({ set: set.id })}>One entry in history</a>
           : one ? <ChangeLine text={`One change, in the history of ${one.kind.replace(/_/g, ' ')} ${mono(one.name)}.`} /> : null}
       </p>
     </Card>

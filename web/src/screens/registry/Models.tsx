@@ -131,8 +131,8 @@ const COLUMNS: Column<ApiObject>[] = [
 // ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
 // the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
 // list body with its states and its count, and the table edge to edge. The filter is kept in the address, which
-// useListTools reads and writes. Someone who may write models ticks rows, and the bar docked under the list acts on
-// them; a new filter starts from nothing ticked.
+// useListTools reads and writes. Someone who may write models ticks rows, and the bar docked under the list (the
+// kit's dock "foot") acts on them; a new filter starts from nothing ticked.
 export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canEdit = can(session, editRole('model'));
@@ -141,7 +141,7 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
     // The row's status is its upstream state. While the states load, and when their read failed, the cell is empty.
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     {
-      key: 'state', header: <span className="mb-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (o) => (states ? <UpstreamStatus s={states.get(o.name)} /> : null),
     },
     ...COLUMNS,
@@ -177,7 +177,7 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   const rows = useMemo(() => [...tools.rows].sort((a, b) => byText(a.name, b.name)), [tools.rows]);
   const sel = useSelection(tools.scope, rows.map((o) => o.name));
   const picked = rows.filter((o) => sel.selected.has(o.name));
-  const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload });
+  const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload, dock: 'foot' });
   // none: the project has no model. The empty state then holds the page's filled button, so the header leaves its
   // own out, and there is nothing for a toolbar to search.
   const none = read && r.models.length === 0;
@@ -208,7 +208,9 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
           <FilterBuilder {...tools.builder} inSearch={isType} />
         </Toolbar>
       )}
+      {/* A project with no model says so whatever filter the address holds: nothing is there to match. */}
       <ListBody label="Models" density={density} loading={r.loading} error={r.error} onRetry={r.reload} {...tools.body}
+        filtered={tools.body.filtered && !none}
         empty={{
           icon: 'model', title: 'No models yet',
           body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
@@ -218,7 +220,7 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
           sort={{ key: 'name', dir: 'asc' }} rowHref={(o) => href('models', o.name)}
           selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
       </ListBody>
-      <div className="mb-dock">{bulk.bar}</div>
+      {bulk.bar}
       {bulk.drawer}
     </>
   );

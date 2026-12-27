@@ -38,6 +38,13 @@ describe('adding a model from the Models list', () => {
     expect(screen.queryByRole('toolbar', { name: 'Models' })).toBeNull();
   });
 
+  it('says the same under a filtered address: with no model there is nothing to match', async () => {
+    await renderSettled({ routes: [signedInAs('change'), noModels, ...registry, ...spend], hash: '#/models?type=chat' });
+    expect(screen.getByText('No models yet')).toBeTruthy();
+    expect(screen.queryByText('No models match')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Add a model' }).className).toBe('btn pri');
+  });
+
   it('tells the read role who may add, and offers it no button', async () => {
     await renderSettled({ routes: [signedInAs('read'), noModels, ...registry, ...spend], hash: '#/models' });
     const empty = screen.getByText('No models yet').closest('.empty') as HTMLElement;

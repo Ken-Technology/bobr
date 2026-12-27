@@ -124,8 +124,8 @@ describe('model upstream states', () => {
     expect([mark.getAttribute('data-tone'), mark.textContent, mark.getAttribute('title')])
       .toEqual([statusOf('newer_version').tone, 'Newer version', 'A newer version is out: small-1-1214']);
     expect(mark.previousElementSibling?.tagName).toBe('H1');
-    // The line's links are quiet ones: a link in a sentence is not violet.
-    expect([...(await notice()).querySelectorAll('a')].map((a) => a.classList.contains('link'))).not.toContain(true);
+    // The line's links are the kit's sentence link, which is not violet (styles/kit.css).
+    expect([...new Set([...(await notice()).querySelectorAll('a')].map((a) => a.className))]).toEqual(['link rg-upn-a']);
   });
 
   it('leaves the column empty when the route fails', async () => {

@@ -568,7 +568,7 @@ describe('Replace page: the header, the empty states and the toast', () => {
     // The address stays: the result card is this page.
     expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
     expect(within(done).getByRole('button', { name: 'Undo' })).toBeTruthy();
-    expect(within(done).getByRole('link', { name: 'One entry in history' }).className).toBe('qlink');
+    expect(within(done).getByRole('link', { name: 'One entry in history' }).className).toBe('link');
     await user.click(within(toastHost()).getByRole('button', { name: 'Undo all 2' }));
     expect(screen.getAllByRole('dialog', { name: 'Undo set 12' })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
