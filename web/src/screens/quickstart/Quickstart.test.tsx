@@ -178,7 +178,8 @@ describe('the quickstart sheet', () => {
     expect(JSON.parse(sent.body!)).toEqual({ name: 'quickstart', role: 'call' });
     // The write ends with a toast: a sentence, verb first, that names the key.
     expect(await screen.findByText('Created the key quickstart.')).toBeTruthy();
-    expect(source).toContain('toast(`Created the key ${name}.`)');
+    expect(screen.getAllByText('Created the key quickstart.')).toHaveLength(1);
+    expect(source).toContain('toast(`Created the key ${key.name}.`)');
     expect(code(s)).toContain(`-H "Authorization: Bearer ${SECRET}"`);
     // The key in the snippet is the one value bobr shows only now: marked apart, under "Shown once", as in Connect.
     const snippet = within(s).getByRole('group', { name: 'Snippet' });

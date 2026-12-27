@@ -50,7 +50,13 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
     onHow?.(next);
   };
   const [lang, setLang] = useState('');
-  const [made, setMade] = useState<MadeKey>();
+  const [made, keep] = useState<MadeKey>();
+  // The write ends with a toast that says what it did, as every write does. It is said here, where the sheet
+  // takes the key, so one create says it once.
+  const setMade = (key: MadeKey) => {
+    keep(key);
+    toast(`Created the key ${key.name}.`);
+  };
   const operations = useObjects('operation');
   const models = useObjects('model');
   const target = targetOf(operations.data, models.data);
@@ -79,7 +85,7 @@ function Steps({ q }: { q: Quick }): ReactElement {
         </div>
       </Section>
       <Section number title="Key" hint="Made here, for this snippet, and filled in below.">
-        <KeyStep made={q.made} onMade={q.setMade} onCreated={created} />
+        <KeyStep made={q.made} onMade={q.setMade} />
       </Section>
       <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
         {/* A key made here is in the code, and bobr shows it only now: the snippet says so, as Connect's does. */}
@@ -95,12 +101,6 @@ function Steps({ q }: { q: Quick }): ReactElement {
       </Section>
     </div>
   );
-}
-
-// created says that the key was made, as every write says what it did. KeyStep tells it of a key the server made,
-// also when the sheet closed while the create ran.
-function created(name: string): void {
-  toast(`Created the key ${name}.`);
 }
 
 // copySnippet copies the code and says how it went, each in a sentence. The snippet's own copy button has a way
