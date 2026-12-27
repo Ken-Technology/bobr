@@ -6,10 +6,11 @@ import type { APIKey, SpendReport } from '../../api/types';
 import { NONE } from '../../lib/format';
 import { parseHash } from '../../shell/route';
 import { statusOf } from '../../ui/status';
+import { keyState, stateOf } from '../agents/columns';
 import { type QueryResult, viewFrom } from '../analytics/analytics';
 import type { BudgetList } from '../budgets/budgets';
 import { DASHBOARDS, tracePeek } from './links';
-import { agentRows, budgetRows, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
+import { agentRows, agentStatus, budgetRows, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
 
 const NOW = new Date('2026-03-10T12:20:00Z');
 const MEASURES = ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'];
@@ -104,6 +105,20 @@ describe('the agents table', () => {
       ['ci-deploy', 'codex', 0, 0, 'unused', 'none', 'Not used yet', undefined],
       ['night-batch', 'cursor', 0, 0, 'stale', 'warn', 'Stale: last used Feb 20', { text: 'stale', tone: 'warn' }],
     ]);
+  });
+
+  it("reads an agent's status by the Agents list's rule, so the two pages never disagree", () => {
+    for (const k of keys.filter((x) => !x.revoked_at)) {
+      for (const blocked of [false, true]) {
+        const home = agentStatus(k, blocked, NOW);
+        const list = stateOf(k, blocked, NOW);
+        expect([home.status, home.label]).toEqual([list.state, list.label]);
+      }
+      // The list, which reads no budget, has a key blocked by its own spent quota.
+      const spent = { share: 1, at_limit: 'block' } as Parameters<typeof keyState>[1];
+      expect(keyState(k, spent, NOW).state).toBe(agentStatus(k, true, NOW).status);
+      expect(keyState(k, undefined, NOW).label).toBe(agentStatus(k, false, NOW).label);
+    }
   });
 
   it('is empty before the keys are here, and blocks nobody without the budgets', () => {

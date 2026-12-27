@@ -1,0 +1,39 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* An agent's page: the kit's column (.content), its blocks 28px apart. */
+.agp{display:flex;flex-direction:column;gap:28px}
+/* three chart cards, then three cards of facts, each row of one height; one column under 1024px, where a third
+   of the column is too narrow for a chart */
+.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.agp .agp-block{display:flex;flex-direction:column;gap:10px;min-width:0}
+.agp .agp-h{display:flex;align-items:center;gap:8px;min-height:28px}
+.agp .agp-h h2{margin:0;font-size:14px;font-weight:600;white-space:nowrap}
+.agp .agp-h > svg{flex:none;color:var(--muted)}
+.agp .agp-h .qlink{flex:none;margin-left:auto}
+/* a card of facts, with its buttons along the bottom edge */
+.agp .agp-card{display:flex;flex-direction:column;min-width:0}
+.agp .agp-card .card-h h2{display:flex;align-items:center;gap:8px}
+.agp .agp-card .card-h h2 > svg{flex:none;color:var(--muted)}
+.agp .agp-body{flex:1;display:flex;flex-direction:column;gap:10px;padding:8px 16px 16px;font-size:13.5px}
+.agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
+.agp .agp-fact{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:baseline}
+.agp .agp-k{color:var(--muted);font-size:13px}
+.agp .agp-v{min-width:0;overflow-wrap:anywhere}
+.agp .agp-grants{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+/* the quota: what was spent, over the bar, over what the limit is */
+.agp .agp-quota{display:flex;flex-direction:column;gap:6px}
+.agp .agp-big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em;color:var(--text);font-variant-numeric:tabular-nums}
+/* the quota's bar takes the card's width; in a list it is held to 160px */
+.agp .agp-quota .agp-bar{max-width:none;height:6px}
+.agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
+.agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
+.agp .btn.agp-danger{color:var(--red)}
+.agp .btn.agp-danger:hover{background:var(--red-bg);color:var(--red)}
+.agp .agp-note{margin:0;align-self:center;color:var(--muted);font-size:13px}
+@media (max-width:1023px){
+  .agp .agp-three{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:767px){
+  .agp{gap:20px}
+}

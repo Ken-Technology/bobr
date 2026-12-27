@@ -15,6 +15,9 @@ import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
 import { ROLES } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota } from '../keys/quota';
+import type { Spender } from '../keys/spenders';
+import { callerLink } from '../spend/data';
+import { clientLabel } from './clients';
 
 export type KeyStateName = 'active' | 'idle' | 'stale' | 'blocked' | 'unused' | 'revoked';
 export interface KeyState { state: KeyStateName; tone: StatusTone; label: string }
@@ -22,22 +25,28 @@ export interface KeyState { state: KeyStateName; tone: StatusTone; label: string
 const ACTIVE_MS = 15 * 60_000;
 const STALE_MS = 7 * 86_400_000;
 
-// keyState is a key's state, for its status icon and the Status filter. The API sends no status for a key: which
-// state it is in is worked out from its last use and its quota, here and nowhere else. The tone and the word of
-// each state are the kit's (statusOf); the label adds what this screen knows. last_used_at is the last request
-// the key authenticated, on any route and to about a minute, so the words say "used", not "called".
-export function keyState(k: APIKey, quota: Quota | undefined, now: Date): KeyState {
+// stateOf is a key's state, for its status icon and the Status filter: the one rule the Agents list, an agent's
+// page and Home's Agents table read. The API sends no status for a key: which state it is in is worked out from
+// its last use and whether a spent quota blocks it, here and nowhere else. The tone and the word of each state
+// are the kit's (statusOf); the label adds what the screen knows. last_used_at is the last request the key
+// authenticated, on any route and to about a minute, so the words say "used", not "called".
+export function stateOf(k: APIKey, blocked: boolean, now: Date): KeyState {
   const as = (state: KeyStateName, more: (word: string) => string): KeyState => {
     const { tone, word } = statusOf(state);
     return { state, tone, label: more(word) };
   };
   if (k.revoked_at) return as('revoked', (w) => `${w} ${ago(k.revoked_at!, now)}`);
-  if (quota && quota.share >= 1 && quota.at_limit === 'block') return as('blocked', (w) => `${w}: its quota is used up`);
+  if (blocked) return as('blocked', (w) => `${w}: its quota is used up`);
   const used = k.last_used_at;
   if (!used) return as('unused', () => 'Not used yet');
   const since = now.getTime() - new Date(used).getTime();
   if (since <= ACTIVE_MS) return as('active', (w) => `${w}: used ${ago(used, now)}`);
   return as(since > STALE_MS ? 'stale' : 'idle', (w) => `${w}: last used ${ago(used, now)}`);
+}
+
+// keyState is stateOf for a screen that read the quotas: a quota that blocks and is used up blocks the key.
+export function keyState(k: APIKey, quota: Quota | undefined, now: Date): KeyState {
+  return stateOf(k, !!quota && quota.share >= 1 && quota.at_limit === 'block', now);
 }
 
 export interface ErrorRate { calls: number; rate: number }
@@ -124,5 +133,28 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
         <span className="qt-t qt-nw">{text}</span>
       </span>
     </EntityLink>
+  );
+}
+
+// AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus a card with what the
+// reader wants next: how much it did, its state, and the ways on.
+export function AgentLink({ row, state, rate, now }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date }): ReactElement {
+  const to = href('agents', row.name);
+  const k = row.key;
+  const rows: HoverCardRow[] = [];
+  if (k?.client) rows.push(['Client', clientLabel(k.client)]);
+  if (row.role) rows.push(['Role', row.role]);
+  return (
+    <HoverCard title={row.name} icon="bot" note={state.label} rows={rows}
+      chips={(
+        <>
+          {row.calls_7d !== undefined && <Chip size="sm">{count(row.calls_7d)} calls, 7 days</Chip>}
+          {row.month_usd !== undefined && <Chip size="sm">{money(row.month_usd)} this month</Chip>}
+          {rate && <Chip size="sm">{percent(rate.rate)} errors</Chip>}
+        </>
+      )}
+      links={[{ label: 'Open agent', href: to }, { label: 'Open its calls', href: callerLink(row.name, now) }]}>
+      <a className="ent ky-ell" href={to} title={k ? `${row.name}, ${k.prefix}…` : row.name}>{row.name}</a>
+    </HoverCard>
   );
 }

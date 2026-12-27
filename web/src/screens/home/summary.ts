@@ -4,15 +4,14 @@
 // What Home's tiles and summary tables show, worked out from the answers of its reads: the numbers, each row's
 // status and, for a row that is not green, why. Pure, so the page only draws what these return.
 import type { APIKey, SpendReport } from '../../api/types';
-import { ago, count, delta, duration, money, NONE, percent } from '../../lib/format';
+import { count, delta, duration, money, NONE, percent } from '../../lib/format';
+import { type KeyStateName, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
 import { blockedCallers, type BudgetList, type BudgetStatus } from '../budgets/budgets';
 import { byCaller, kindOf, weekStart } from '../keys/spenders';
 import { DASHBOARDS } from './links';
 
 export const ROWS = 5;
-const ACTIVE_MS = 15 * 60_000;
-const STALE_MS = 7 * 86_400_000;
 // UNHEALTHY is the share of an operation's calls, failed or on a second attempt, from which its row says so.
 const UNHEALTHY = 0.05;
 
@@ -67,20 +66,19 @@ export function tilesOf(r: QueryResult | undefined): Tile[] {
 }
 
 // AgentStatus is an agent's state in the kit's status words (ui/status.ts), which give it its mark.
-export type AgentStatus = 'blocked' | 'unused' | 'active' | 'stale' | 'idle';
+export type AgentStatus = KeyStateName;
 
 export interface AgentRow { name: string; client?: string; calls: number; cost: number; status: AgentStatus; label: string; why?: Why }
 
+// The states that are not green, each with why in a word.
+const WHY: Partial<Record<AgentStatus, Why>> = { blocked: { text: 'quota blocked', tone: 'fail' }, stale: { text: 'stale', tone: 'warn' } };
+
 // agentStatus is an agent's status from what Home has read: its key, and whether a spent quota blocks it. The
-// first that applies: blocked, never used, called in the last 15 minutes, quiet for more than a week. label is
-// the state with its fact, for the mark's name and tooltip.
+// rule is the Agents list's (stateOf): blocked, never used, used in the last 15 minutes, quiet for more than a
+// week. label is the state with its fact, for the mark's name and tooltip.
 export function agentStatus(k: APIKey, blocked: boolean, now: Date): Pick<AgentRow, 'status' | 'label' | 'why'> {
-  if (blocked) return { status: 'blocked', label: 'Blocked: its quota is used up', why: { text: 'quota blocked', tone: 'fail' } };
-  if (!k.last_used_at) return { status: 'unused', label: 'Not used yet' };
-  const quiet = now.getTime() - Date.parse(k.last_used_at);
-  if (quiet < ACTIVE_MS) return { status: 'active', label: `Active: used ${ago(k.last_used_at, now)}` };
-  if (quiet > STALE_MS) return { status: 'stale', label: `Stale: last used ${ago(k.last_used_at, now)}`, why: { text: 'stale', tone: 'warn' } };
-  return { status: 'idle', label: `Idle: last used ${ago(k.last_used_at, now)}` };
+  const s = stateOf(k, blocked, now);
+  return { status: s.state, label: s.label, why: WHY[s.state] };
 }
 
 // agentRows is every live key of kind agent with its week and its status, highest spend first, then by name.
