@@ -111,10 +111,9 @@ const readUser: FixtureRoute = {
 const row = (name: string) => screen.findByRole('article', { name });
 const panel = (name: string) => screen.getByRole('complementary', { name });
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
-// toChannels goes from any Settings tab to Notifications, then to its Channels part.
+// toChannels goes from any Settings tab to Notifications, which is the channels page.
 const toChannels = async (user: { click(el: Element): Promise<void> }) => {
   await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }));
-  await user.click(within(await screen.findByRole('navigation', { name: 'Notifications' })).getByRole('link', { name: 'Channels' }));
 };
 
 describe('observability', () => {
@@ -133,17 +132,17 @@ describe('observability', () => {
     expect(tabs.querySelector('[aria-current="page"]')?.textContent).toBe('Exporters');
   });
 
-  it('opens the channels as Settings > Notifications > Channels, and sends the old address there', async () => {
+  it('opens the channels as Settings > Notifications, and sends the old address there', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
-    const parts = screen.getByRole('navigation', { name: 'Notifications' });
-    expect([...parts.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
-      ['Alert rules', '#/alerts', null], ['Channels', '#/channels', 'page'],
-    ]);
+    const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' });
+    expect(tab.getAttribute('aria-current')).toBe('page');
+    expect(tab.getAttribute('href')).toBe('#/channels');
+    expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Alert rules' })).toBeNull();
   });
 
   it('shows each exporter with merged health', async () => {

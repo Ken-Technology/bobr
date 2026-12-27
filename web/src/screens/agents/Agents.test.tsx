@@ -21,15 +21,12 @@ const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &
 describe('agents', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('opens as a panel over Spend > Keys and agents', async () => {
+  it('opens as a panel over Agents', async () => {
     renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
-    // The header is the section's, with Keys and agents lit; the panel sits over the table, and its first card
-    // says what it is for.
-    expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
-    const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+    expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+    // The header is the section's; the panel sits over the table, and its first card says what it is for.
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
     expect(within(panel).getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
     expect(await screen.findByRole('table', { name: 'Keys and agents' })).toBeTruthy();
