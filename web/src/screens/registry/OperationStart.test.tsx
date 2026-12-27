@@ -101,7 +101,7 @@ describe('new operation: start from a template', () => {
     // The review step's bar: Back, then the filled Create.
     expect(within(drawer).getByRole('button', { name: 'Back' })).toBeTruthy();
     await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
-    await waitFor(() => expect(toasts().some((t) => /^Created (the )?operation mail\.classify\.$/.test(t))).toBe(true));
+    await waitFor(() => expect(toasts()).toContain('Created the operation mail.classify.'));
     expect(puts(calls).at(-1)!.query.has('dry_run')).toBe(false);
   });
 

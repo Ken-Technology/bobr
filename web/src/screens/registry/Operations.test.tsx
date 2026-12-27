@@ -139,20 +139,18 @@ async function showColumns(user: UserEvent, ...columns: string[]): Promise<void>
   await user.keyboard('{Escape}');
 }
 
-// newForm is the new operation's form once it is drawn, after a press has opened its dialog. With templates the
-// editor opens on a grid first: its "Empty operation" card leads to the same form, so this passes with and
-// without the grid.
+// newForm is the new operation's form once it is drawn, after a press has opened its dialog. The editor opens on
+// the template step first: its "Empty operation" card leads to the form.
 async function newForm(user: UserEvent): Promise<HTMLElement> {
-  await screen.findByRole('dialog', { name: /^New operation/ });
-  const scratch = screen.queryByRole('button', { name: 'Empty operation' });
-  if (scratch) await user.click(scratch);
+  const start = await screen.findByRole('dialog', { name: /^New operation/ });
+  await user.click(within(start).getByRole('button', { name: 'Empty operation' }));
   return waitFor(() => {
     const d = screen.getByRole('dialog', { name: /^New operation/ });
     if (!d.querySelector('fieldset.oe-fields')) throw new Error('The form is not drawn yet.');
     return d;
   });
 }
-const REVIEW = /^Review (changes|and create)$/;
+const REVIEW = 'Review and create';
 
 describe('the operations list', () => {
   it('has one toolbar over one table: the search, Add filter, Groups, the columns menu and the row height', async () => {

@@ -1193,7 +1193,7 @@ describe('registry: editing', () => {
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '1024');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     const before = OBJECTS.operation[1].spec as { settings: Record<string, unknown> };
     const after = { ...before, settings: { ...before.settings, max_tokens: 1024 } };
@@ -1220,8 +1220,7 @@ describe('registry: editing', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
     // New operation opens on its templates: the scratch card opens the form.
-    const scratch = within(await screen.findByRole('dialog', { name: 'New operation' })).queryByRole('button', { name: 'Empty operation' });
-    if (scratch) await user.click(scratch);
+    await user.click(within(await screen.findByRole('dialog', { name: 'New operation' })).getByRole('button', { name: 'Empty operation' }));
     const drawer = await screen.findByRole('dialog', { name: 'New operation' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
@@ -1229,13 +1228,13 @@ describe('registry: editing', () => {
     await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
     await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     // The name's problem shows under the field and in the footer.
     expect((await within(drawer).findAllByText(/A name is 1 to 128 characters/)).length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
     await user.clear(within(drawer).getByLabelText('Name'));
     await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');
     expect(writes[0].query.get('dry_run')).toBe('true');
@@ -1339,7 +1338,7 @@ describe('registry: demo fixtures', () => {
     const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
     unfold(drawer);
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '777');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Set the max tokens to 777.']);
@@ -1367,7 +1366,7 @@ describe('registry: demo fixtures', () => {
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '2048');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     const after = JSON.parse(calls.filter((c) => c.method === 'PUT').at(-1)!.body!).spec;
     const before = { ...after, settings: { ...after.settings, max_tokens: 1024 } };
