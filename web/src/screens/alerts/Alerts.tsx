@@ -42,7 +42,7 @@ import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
 import { AlertTemplates } from './AlertTemplates';
 import {
-  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, scopeOne, sentence, sortAlerts, stateKey, stateOf, stateTally,
+  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, scopeOne, sentence, sortAlerts, stateOf, stateTally,
   valueText, worstSeries,
 } from './alerts';
 import { alertActions } from './AlertsBulk';
@@ -192,8 +192,6 @@ export function Alerts({ openName }: { openName?: string }) {
   // The footer counts the states after the count of the rows, as the rows' marks show them: "7 alerts" and "2
   // firing, 1 of them muted, 1 off". Under a filter it is the count alone, "2 of 7 alerts".
   const tally = tools.filtered ? '' : stateTally(alerts, now);
-  // The tab says how many alerts fire now, as the footer counts them: not the muted ones, not the ones that are off.
-  const firing = alerts.filter((a) => stateKey(a, now) === 'firing').length;
 
   // The open alert's place among the shown rows gives the peek its position and its neighbours. An alert the
   // filter leaves out still opens, with neither. Opening is a step of the history; Previous and Next replace
@@ -233,7 +231,7 @@ export function Alerts({ openName }: { openName?: string }) {
   return (
     <div className="al">
       {/* One filled button on the page, last in the header: the empty state's when the project has no alert. */}
-      <SectionHeader tab="alerts" actions={headerButton} counts={{ alerts: firing || undefined }} />
+      <SectionHeader tab="alerts" actions={headerButton} counts={{ alerts: list.data ? alerts.length : undefined }} />
       <PeekLayout toolbar={toolbar} peek={peek}>
         <ListBody label="Alerts" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload}
           {...tools.body} footer={tally}

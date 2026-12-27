@@ -195,7 +195,7 @@ export function List({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="exl">
-      <SectionHeader tab="experiments"
+      <SectionHeader tab="experiments" counts={{ experiments: all?.length }}
         actions={creator && !none ? <Button variant="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
       {!none && (
         <Toolbar label="Experiments" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>

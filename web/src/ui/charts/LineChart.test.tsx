@@ -421,30 +421,83 @@ describe('LineChart', () => {
     }
   });
 
-  it('ends the tooltip inside the plot: with more series than it has room for, the largest and how many more', () => {
+  it('lists every series at the bucket in the tooltip, also past a short plot, and says how many more only past twelve lines', () => {
     place();
-    const twelve: LineSeries[] = Array.from({ length: 12 }, (_, i) => ({ key: `k${i + 1}`, label: `series ${i + 1}`, points: DAYS.map(() => 120 - i * 10) }));
-    const { container, rerender } = draw({ series: twelve, height: 190 });
+    const many = (n: number): LineSeries[] => Array.from({ length: n }, (_, i) => ({ key: `k${i + 1}`, label: `series ${i + 1}`, points: DAYS.map(() => 200 - i * 10) }));
+    const lines = (c: HTMLElement) => [...c.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent);
+    // 190 high: the plot ends at 164 and the tooltip starts at 16, with room for five lines. It lists all nine.
+    const { container, rerender } = draw({ series: many(9), height: 190 });
     fireEvent.pointerMove(hit(), { clientX: 300 });
     const tip = container.querySelector('.ch-tip.on') as HTMLElement;
-    // 190 high: the plot ends at 164, the tooltip starts at 16 and has room for five lines.
     expect(tip.style.top).toBe('16px');
-    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 3100', 'series 490']);
-    expect(tip.querySelector('.ch-more')!.textContent).toBe('8 more');
-    // The selected series keeps its line.
-    rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
-    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 3100', 'series 940']);
-    // The folded rest keeps its line too, the last one.
-    rerender(<LineChart series={[...twelve, { key: '_other', label: 'Others', points: DAYS.map(() => 500), tone: 'other' }]} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
-    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 940', 'Others500']);
-    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('9 more');
-    // At 236 high there is room for seven lines; nine series or fewer than the room are all listed.
-    rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" />);
-    expect(container.querySelectorAll('.ch-tip.on .r')).toHaveLength(6);
-    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('6 more');
-    rerender(<LineChart series={twelve.slice(0, 7)} buckets={DAYS} format={count} label="Calls per day" />);
-    expect(container.querySelectorAll('.ch-tip.on .r')).toHaveLength(7);
+    expect(lines(container)).toEqual(['series 1200', 'series 2190', 'series 3180', 'series 4170', 'series 5160', 'series 6150', 'series 7140', 'series 8130', 'series 9120']);
+    expect(tip.querySelector('.ch-more')).toBeNull();
+    // Twelve are all listed, and each has its dot on the hairline.
+    rerender(<LineChart series={many(12)} buckets={DAYS} format={count} label="Calls per day" height={190} />);
+    expect(lines(container)).toHaveLength(12);
     expect(container.querySelector('.ch-tip.on .ch-more')).toBeNull();
+    expect(plot().querySelectorAll('circle.ch-mark')).toHaveLength(12);
+    // Past twelve the last line says how many are left out: the eleven largest and "4 more".
+    rerender(<LineChart series={many(15)} buckets={DAYS} format={count} label="Calls per day" height={190} />);
+    expect(lines(container)).toHaveLength(11);
+    expect(lines(container)[10]).toBe('series 11100');
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('4 more');
+    // The selected series keeps its line.
+    rerender(<LineChart series={many(15)} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k14" />);
+    expect(lines(container).slice(9)).toEqual(['series 10110', 'series 1470']);
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('4 more');
+    // The folded rest keeps its line too, the last one.
+    rerender(<LineChart series={[...many(15), { key: '_other', label: 'Others', points: DAYS.map(() => 500), tone: 'other' }]} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k14" />);
+    expect(lines(container).slice(8)).toEqual(['series 9120', 'series 1470', 'Others500']);
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('5 more');
+  });
+
+  it('keeps a tooltip longer than its plot inside the window: it moves up by what would leave the bottom, never past the top', () => {
+    // The plot is at the top of a 768px window; the tooltip is where where says.
+    const where = { top: 600, height: 300 };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [top, height] = this.classList.contains('ch-tip') ? [where.top, where.height] : [0, 236];
+      return { left: 0, top, width: 600, height, right: 600, bottom: top + height, x: 0, y: top, toJSON: () => ({}) };
+    });
+    const { container } = draw();
+    const tip = () => container.querySelector('.ch-tip') as HTMLElement;
+    expect(tip().style.translate).toBe('');
+    // From 600 to 900 it would end 132px under the window, and 8px are kept to the edge.
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(tip().style.translate).toBe('0px -140px');
+    // One that fits stays where the plot put it.
+    where.top = 100;
+    fireEvent.pointerMove(hit(), { clientX: 400 });
+    expect(tip().style.translate).toBe('');
+    // One higher than the window starts at its top: its first lines are the ones to read.
+    Object.assign(where, { top: 60, height: 900 });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(tip().style.translate).toBe('0px -52px');
+    // One that starts under the window is out of sight with its plot: it is not brought up alone.
+    Object.assign(where, { top: 900, height: 300 });
+    fireEvent.pointerMove(hit(), { clientX: 400 });
+    expect(tip().style.translate).toBe('');
+    Object.assign(where, { top: 600, height: 300 });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(tip().style.translate).toBe('0px -140px');
+    // A reading that ends takes the move with it.
+    fireEvent.pointerLeave(hit(), { pointerType: 'mouse' });
+    expect(tip().style.translate).toBe('');
+  });
+
+  it('keeps a long tooltip inside the box that scrolls around its chart, as a peek does', () => {
+    const where = { top: 300, height: 300 };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [top, height] = this.classList.contains('ch-tip') ? [where.top, where.height] : this.classList.contains('scrolls') ? [40, 460] : [0, 236];
+      return { left: 0, top, width: 600, height, right: 600, bottom: top + height, x: 0, y: top, toJSON: () => ({}) };
+    });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('scrolls') ? 460 : 0;
+    });
+    const { container } = render(<div className="scrolls" style={{ overflowY: 'auto' }}><LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" /></div>);
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    // The box shows 40 to 500: the tooltip, 300 to 600, moves up to end 8px over its bottom.
+    expect((container.querySelector('.ch-tip') as HTMLElement).style.translate).toBe('0px -108px');
   });
 
   it('lists the folded rest last and a comparison after the series it is compared with, whatever their values', () => {
@@ -720,6 +773,68 @@ describe('LineChart', () => {
     expect(container.querySelector('caption')!.textContent).toBe('Calls per day, Baseline 250 to 1,400');
   });
 
+  it('draws a band per series: the room between its low and its high at each point, in its color behind its line, on an axis that reaches it', () => {
+    const { container } = draw({
+      series: [
+        // A point with no band breaks it, and a low and a high are told either way round.
+        { key: 'fake-a', label: 'fake-a', points: [300, 310, 290, 320, 280, 330, 100], band: [[250, 350], [250, 350], null, [260, 360], [260, 360], [1400, 260], null] },
+        { key: 'fake-b', label: 'fake-b', points: [200, 210, 190, 220, 180, 230, 90] },
+      ],
+      bandsLabel: 'Baseline ± 50',
+    });
+    const ribbons = [...plot().querySelectorAll('path.ch-rib')];
+    expect(ribbons.map((r) => [r.getAttribute('data-band'), r.getAttribute('class')])).toEqual([['fake-a', 'ch-rib ch-s1']]);
+    // Two runs: along the highs and back along the lows, two points and then three.
+    expect(segments(ribbons[0])).toBe('MLLLMLLLLL');
+    expect(ribbons[0].getAttribute('d')!.match(/Z/g)).toHaveLength(2);
+    // The axis runs to 1,500, over the highest edge, where the lines alone would end at 360.
+    expect(texts('g > text')).toEqual(['0', '500', '1,000', '1,500']);
+    const y = (v: number) => (10 + ((1500 - v) / 1500) * 200).toFixed(1);
+    // Nov 18 is at 44 and Nov 19 at 155.7: up at 350, back at 250.
+    expect(ribbons[0].getAttribute('d')!.startsWith(`M44.0,${y(350)}L155.7,${y(350)}L155.7,${y(250)}L44.0,${y(250)}Z`)).toBe(true);
+    // Behind every line, so a line inside a band stays whole.
+    expect(ribbons[0].compareDocumentPosition(line('fake-b')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The legend says what the bands are, after the series, and the hidden table has each point's.
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    expect(items.map((li) => [li.textContent, li.className])).toEqual([['fake-a', ''], ['fake-b', ''], ['Baseline ± 50', 'ch-key']]);
+    expect(items[2].querySelector('i')!.className).toBe('ch-rib-k');
+    expect(container.querySelector('caption')!.textContent).toBe('Calls per day, Baseline ± 50');
+    expect([...container.querySelectorAll('tbody tr')].map((tr) => tr.children[1].textContent)).toEqual([
+      '300 (250 to 350)', '310 (250 to 350)', '290', '320 (260 to 360)', '280 (260 to 360)', '330 (260 to 1,400)', '100',
+    ]);
+  });
+
+  it('fades a band with its line, draws none for a point alone, and no legend line without one', () => {
+    const banded: LineSeries[] = [
+      { key: 'fake-a', label: 'fake-a', points: [300, 310, 290, 320, 280, 330, 100], band: DAYS.map(() => [250, 350] as [number, number]) },
+      { key: 'fake-b', label: 'fake-b', points: [200, 210, 190, 220, 180, 230, 90], band: [[150, 250], null, null, null, null, null, [Number.NaN, 250]] },
+    ];
+    const { rerender } = draw({ series: banded, selected: 'fake-b', bandsLabel: 'Baseline' });
+    expect(plot().querySelector('path.ch-rib[data-band="fake-a"]')!.getAttribute('class')).toBe('ch-rib ch-s1 ch-faded');
+    // One point with a band has no width to fill, and an edge that is no number is no band.
+    expect(plot().querySelector('path.ch-rib[data-band="fake-b"]')!.getAttribute('d')).toBe('');
+    // A point with a band and no value says the band alone in the table.
+    rerender(<LineChart series={[{ ...banded[0], points: [null, 310, 290, 320, 280, 330, 100] }]} buckets={DAYS} format={count} label="Calls per day" />);
+    expect(plot().closest('.ch')!.querySelector('tbody tr')!.children[1].textContent).toBe('(250 to 350)');
+    // A chart whose series have no band names none.
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" bandsLabel="Baseline" />);
+    expect(plot().querySelector('path.ch-rib')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Legend' }).querySelector('.ch-key')).toBeNull();
+    expect(plot().closest('.ch')!.querySelector('caption')!.textContent).toBe('Calls per day');
+  });
+
+  it('gives a series the color of the place it names, whatever its place in the chart, so it keeps one from card to card', () => {
+    draw({ series: [{ ...SERIES[0], color: 3 }, SERIES[1], { ...SERIES[2], color: 5 }, { key: 'bad', label: 'bad', points: [1, 2, 3, 4, 5, 6, 7], color: -1 }] });
+    expect(line('support.reply').getAttribute('class')).toBe('ch-line ch-s4');
+    expect(line('support.classify').getAttribute('class')).toBe('ch-line ch-s2');
+    // A tone is a color of its own, and a place that is none is the series' place in the chart.
+    expect(line('_other').getAttribute('class')).toBe('ch-line ch-other');
+    expect(line('bad').getAttribute('class')).toBe('ch-line ch-s4');
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem')[0].querySelector('i')!.className).toBe('ch-s4');
+    expect(seriesClass({ color: 9 }, 0)).toBe('ch-s2 ch-rep');
+    expect(seriesClass({}, 2)).toBe('ch-s3');
+  });
+
   it('rings a flagged point in amber and says its label in the tooltip, the keyboard reading and the hidden table', () => {
     place();
     const { container } = draw({ marks: [{ x: 'Nov 21', label: 'Shift' }, { x: 'Nov 23', label: 'Abstain', series: 'support.classify' }, { x: 'Dec 1', label: 'not a bucket' }] });
@@ -752,6 +867,9 @@ describe('LineChart', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/charts.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toContain('.ch-band{fill:var(--series-other);opacity:.14}');
+    // A series' own band is in the series' color, fainter than its line and fainter still when its line is faded.
+    expect(css).toContain('.ch-rib{fill:var(--c);stroke:none;opacity:.14;transition:opacity 150ms var(--ease)}');
+    expect(css).toContain('.ch-rib.ch-faded{opacity:.04}');
     expect(css).toContain('.ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}');
     // ch-sw with a series class (seriesClass) is that series' swatch in a table beside the chart.
     expect(css).toContain('.ch-sw{display:inline-block;flex:none;width:8px;height:8px;border-radius:99px;background:var(--c,transparent)}');

@@ -349,7 +349,7 @@ describe('experiment list', () => {
     renderWithApp({ routes: listFixtures, hash: '#/experiments' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: /^Experiments( \d+)?$/ }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
     renderWithApp({ routes: listFixtures, hash: '#/experiments/draft-concise' });

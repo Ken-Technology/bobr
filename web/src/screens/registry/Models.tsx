@@ -235,7 +235,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   // plus every create button has. The empty list's own is an outline: the header holds the filled one.
   return (
     <>
-      <SectionHeader tab="models"
+      <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
         actions={canEdit ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
       <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
