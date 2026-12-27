@@ -34,9 +34,9 @@ describe('trace list: a step of the open trace', () => {
     for (const id of ['s1', 's2', 's3']) {
       await user.click(open.getByRole('button', { name: `pick ${id}` }));
       await waitFor(() => expect(hashQuery().get('span')).toBe(id));
-      // The trace stays open at the new step, and the step starts at its first tab.
+      // The trace stays open at the new step, on the tab the person picked.
       expect(hashQuery().get('peek')).toBe(T1.trace_id);
-      expect(hashQuery().get('tab')).toBeNull();
+      expect(hashQuery().get('tab')).toBe('output');
       expect(history.length, id).toBe(before);
     }
     history.back();

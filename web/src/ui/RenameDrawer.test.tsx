@@ -95,7 +95,7 @@ describe('RenameDrawer', () => {
     expect(JSON.parse(calls[0].body!)).toEqual({ to: 'small-3' });
     const [renamed, holder] = topItems(list);
     expect(within(renamed).getByText('small-3')).toBeTruthy();
-    expect(renamed.textContent).toContain('Renamed from small-2.');
+    expect(renamed.textContent).toContain('Renames it from small-2.');
     expect(renamed.textContent).toContain('Keeps its settings and its history.');
     expect(within(holder).getByText('search.rerank')).toBeTruthy();
     expect(screen.getByText('One entry in history, undone in one step')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('RenameDrawer', () => {
     await user.type(field(), 'ci-runner');
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     const list = await screen.findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Renamed from ci-bot.');
+    expect(list.textContent).toContain('Renames it from ci-bot.');
     expect(list.textContent).toContain('Keeps its secret, its role and its spend.');
     expect(screen.getByText('One entry in history. Rename it back to undo it.')).toBeTruthy();
   });

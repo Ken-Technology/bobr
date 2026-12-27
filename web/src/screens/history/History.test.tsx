@@ -340,7 +340,7 @@ describe('Settings > History', () => {
     await user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
     const dialog = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(list).getByText('Lowered the input price to $0.20 (was $0.25).')).toBeTruthy();
+    expect(within(list).getByText('Lowers the input price to $0.20 (was $0.25).')).toBeTruthy();
     expect(within(dialog).getByText(/goes back to how it was before this change\.$/).textContent)
       .toBe('The model small-1 goes back to how it was before this change.');
     expect(within(dialog).queryByText(/changed again after this change/)).toBeNull();
@@ -683,11 +683,11 @@ describe('Settings > History: the rest of what it says', () => {
     });
     const { box, says, button } = emptyState('bobr made none of the newest 50 changes');
     expect(says).toBe('Older changes are not loaded yet.');
-    expect(button.textContent).toBe('Load more');
+    expect(button.textContent).toBe('Search older rows');
     // Nothing here is a filter to clear: the switch over the list says whose changes these are.
     expect(box.querySelector('a.qlink')).toBeNull();
-    // The one Load more is the empty state's: the list's foot draws no second one.
-    expect(screen.getAllByRole('button', { name: 'Load more' })).toHaveLength(1);
+    // The one button is the empty state's: the list's foot draws no "Load more" beside it.
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     await user.click(button);
     await waitFor(() => expect(document.querySelector('.hs .lbody .empty')).toBeNull());
     expect(screen.getByRole('table', { name: 'Changes' }).querySelectorAll('tr.dtbl-row')).toHaveLength(1);
@@ -704,7 +704,7 @@ describe('Settings > History: the rest of what it says', () => {
     const { user } = await renderSettled({ routes: [flaky], hash: '#/history?actor=upstream' });
     await user.click(emptyState('bobr made none of the newest 50 changes').button);
     expect((await screen.findByRole('alert')).textContent).toBe('Could not load more changes.');
-    expect(emptyState('bobr made none of the newest 50 changes').button.textContent).toBe('Load more');
+    expect(emptyState('bobr made none of the newest 50 changes').button.textContent).toBe('Search older rows');
   });
 
   it('says how far a search looked when older changes are unread, with a way to clear it', async () => {
@@ -712,7 +712,7 @@ describe('Settings > History: the rest of what it says', () => {
     await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] })], hash: '#/history?q=nothing-like-it' });
     const { box, says, button } = emptyState('None of the newest 50 changes match');
     expect(says).toBe('Older changes are not loaded yet.');
-    expect(button.textContent).toBe('Load more');
+    expect(button.textContent).toBe('Search older rows');
     expect(box.querySelector('a.qlink')?.textContent).toBe('Clear filters');
     expect(box.querySelector('a.qlink')?.getAttribute('href')).toBe('#/history');
   });

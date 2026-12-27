@@ -107,6 +107,19 @@ describe('readListText', () => {
     expect(r.words).toEqual(['reply']);
   });
 
+  it('takes a typed value a free field does not suggest: its values are suggestions, as in Add filter', () => {
+    // Group with its values as suggestions only: a group that is gone can still be filtered on by typing it.
+    const free = FIELDS.map((f) => (f.key === 'group' ? { ...f, free: true } : f));
+    const r = readListText('group:old-group', free);
+    expect(r.errors).toEqual([]);
+    expect(r.terms).toEqual([{ key: 'group', op: 'eq', values: ['old-group'] }]);
+    expect(r.search).toBe('');
+    expect(filterRows(OPS, readListText('group:old-group,docs', free), free, TEXT).map((o) => o.name)).toEqual(['docs.answer', 'docs.embed']);
+    // A field that is a pick from its list still refuses what it does not list, and a free one still its own check.
+    expect(readListText('type:audio', free).errors).toEqual(['Type takes Chat or Embedding.']);
+    expect(readListText('group:>3', free).errors).toEqual(['Group is not a number, so it takes no < or >.']);
+  });
+
   it('read from an address, a value the field does not list is still a term: it filters, and matches no row', () => {
     // a row with that value left since the link was made (a bulk delete), or the link is an old one
     const r = readListText('group:gone -type:audio reply', FIELDS, 'address');

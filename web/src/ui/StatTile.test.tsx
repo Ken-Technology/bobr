@@ -68,6 +68,17 @@ describe('StatTile', () => {
     expect(screen.getByRole('group', { name: 'Spend, $0.00, No calls yet today' }).querySelector('.tile-d')!.textContent).toBe('No calls yet today');
   });
 
+  it('has a second caption line for what its link holds, under a change that stays bold', () => {
+    const { rerender } = render(<StatTile label="Error rate" value="2.5%" delta={{ text: '-0.1%', tone: 'ok' }} hint="vs the 7 days before" note="96 calls with a failed attempt" href="#/calls" />);
+    const tile = screen.getByRole('link', { name: 'Error rate, 2.5%, -0.1%, vs the 7 days before, 96 calls with a failed attempt' });
+    const lines = [...tile.querySelectorAll('.tile-d')];
+    expect(lines.map((l) => l.textContent)).toEqual(['-0.1%vs the 7 days before', '96 calls with a failed attempt']);
+    expect(lines[0].querySelector('b')!.className).toBe('good');
+    // While it loads there is no line of its own either: the skeleton is the tile's.
+    rerender(<StatTile label="Error rate" value="" note="96 calls with a failed attempt" loading />);
+    expect(screen.getByRole('group').querySelector('.tile-d')).toBeNull();
+  });
+
   it('says it is loading and shows no number until it has one', () => {
     render(<StatTile label="Spend" value="" delta={{ text: '-4.0%' }} hint="vs $533.75" href="#/dashboards/cost" loading />);
     const tile = screen.getByRole('link', { name: 'Spend, loading' });

@@ -177,7 +177,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
       onChange={(v) => v !== 'dates' && navigate(to(open, { range: { value: CR_RANGES.find((r) => r.value === v)?.value ?? '7d' } }))} />
   );
   const toolbar = (
-    <Toolbar label="Response cache" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Response cache" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`Response cache · ${rangeLabel(picked)}`} onSummary={() => navigate(to())}>
       {rangeChip}
       <CacheScope value="responses" />

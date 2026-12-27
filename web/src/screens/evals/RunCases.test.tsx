@@ -447,7 +447,8 @@ describe('a run: cases', () => {
 
   it('says when a case has no result', async () => {
     at('#/evals/runs/run-q1?case=c99');
-    expect(await within(await detail('c99')).findByText('No result for case c99 in this run')).toBeTruthy();
+    const none = (await within(await detail('c99')).findByText('No result for case c99 in this run')).closest('.empty') as HTMLElement;
+    expect(within(none).getByRole('link', { name: 'All its cases' }).getAttribute('href')).toMatch(/^#\/evals\/runs\/[^?]+$/);
   });
 
   it('explains a held-out case it may not show', async () => {

@@ -337,6 +337,7 @@ export function Evals(): ReactElement {
   // With a search the footer counts what it found of the runs it looked in: every run of the range once all are
   // read, else the ones loaded so far.
   const searching = q !== '' && rows.length < inRange.length;
+  const older = q !== '' && more !== undefined && !firstUse;
 
   return (
     <div className="ev-page">
@@ -363,13 +364,17 @@ export function Evals(): ReactElement {
         count={rows.length}
         total={searching ? inRange.length : undefined}
         noun={searching && more ? ['run loaded', 'runs loaded'] : ['run', 'runs']}
-        filtered={narrowed && !firstUse}
+        filtered={narrowed && !firstUse && !older}
         onClear={() => navigate(href('evals'))}
-        filteredTitle={q && more ? `No match in the ${count(inRange.length)} runs loaded` : undefined}
-        filteredHint={q && more
-          ? <>The search looks in the runs loaded so far. <Button size="sm" held={pages.busy} onClick={more}>{pages.busy ? 'Loading' : 'Load more'}</Button></>
-          : range.value !== 'all' ? `Nothing matches in the ${range.label.toLowerCase()}.` : undefined}
-        empty={{
+        filteredHint={range.value !== 'all' ? `Nothing matches in the ${range.label.toLowerCase()}.` : undefined}
+        // An older run may match a search of the ones loaded: the one button reads those, and clearing is the link.
+        empty={older ? {
+          icon: 'filter',
+          title: `No match in the ${count(inRange.length)} runs loaded`,
+          body: 'The search looks in the runs loaded so far.',
+          action: <Button held={pages.busy} onClick={more}>{pages.busy ? 'Loading' : 'Search older rows'}</Button>,
+          link: { label: 'Clear filters', href: href('evals') },
+        } : {
           icon: 'eval',
           title: 'No runs yet',
           body: `A run tests one side of an operation on a suite's cases. ${mayRun ? 'Pick a suite, the side to test and the cases.' : 'A person with the change role starts one here.'}`,
