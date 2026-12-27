@@ -33,6 +33,7 @@ import {
   aloneRename, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice,
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import { localNoon } from '../catalog/catalog';
 import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { ReplaceButton } from '../replace/links';
 import { replaceHref } from '../replace/replace';
@@ -314,10 +315,10 @@ function IncludedRows({ p }: { p: Price }) {
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 // releaseDay is a release date, stored as a day ("2026-11-20"), as the app writes a date with its year
 // (lib/format.ts dateYear): "Nov 20", and "Nov 20, 2025" when the year is not this one. A model is often older
-// than a year, and a phone has no tooltip to say which November. Read at noon UTC: midnight would show the day
-// before west of UTC.
+// than a year, and a phone has no tooltip to say which November. Read at noon where the browser is
+// (catalog.ts localNoon), so it is the stored day in every zone.
 export function releaseDay(date: string, now: Date = new Date()): string {
-  return dateYear(`${date}T12:00:00Z`, now);
+  return dateYear(localNoon(date), now);
 }
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
@@ -410,7 +411,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       {/* A deleted model has no page: the list opens, and the toast says what was deleted. A model something
           still uses is refused, and the dialog says by what. */}
       {deleting && o && (
-        <DeleteObjectDialog kind="model" noun="model" object={o} onClose={() => setDeleting(false)}
+        <DeleteObjectDialog kind="model" noun="model" object={o} onClose={() => setDeleting(false)} onChanged={r.reload}
           onDeleted={() => {
             r.reload();
             navigate(href('models'));

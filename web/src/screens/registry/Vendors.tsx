@@ -11,7 +11,7 @@
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
 // count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The
 // order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
@@ -237,6 +237,16 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     });
   }
 
+  // made is the vendor a create just made. Its page opens once the list holds it, so the page never says there is
+  // no such vendor while the list is read again. A failed reload opens it too: the page offers Try again.
+  const [made, setMade] = useState<string>();
+  const arrived = made !== undefined && (r.error !== undefined || r.vendors.some((o) => o.name === made));
+  useEffect(() => {
+    if (!arrived || !made) return;
+    setMade(undefined);
+    navigate(href('vendors', made));
+  }, [arrived, made]);
+
   // Which columns show and how high the rows are is kept per list, in the browser. A window with no room for
   // every column leaves out the least needed, so the list never scrolls sideways for them: the columns menu
   // offers the ones the window has room for, and the vendor's page says the rest.
@@ -260,9 +270,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       {/* ListBody draws loading before an error, and the registry is loading until every list answered: a failed
-          list must not sit under skeleton rows. */}
+          list must not sit under skeleton rows. A project with no vendor says so whatever filter the address
+          holds: nothing is there to match, and the empty state holds New vendor, which the header then leaves out. */}
       <ListBody label="Vendors" className="vb-list" density={density}
         loading={r.loading && !r.error} error={r.error} onRetry={r.reload} {...tools.body}
+        filtered={tools.body.filtered && !none}
         empty={{
           icon: 'vendor', title: 'No vendors yet',
           body: admin ? about : `${about} An admin adds one with New vendor.`,
@@ -280,10 +292,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       {edit && (
         <VendorEditor key={edit.object?.name ?? edit.name ?? ''} object={edit.object} name={edit.name} initial={edit.initial} focus={edit.focus}
           onClose={() => setEdit(null)} onDeleted={() => r.reload()}
-          // A new vendor opens its page, as a new operation does; an edited one stays in the list.
+          // A new vendor opens its page, as a new operation does, once the list holds it; an edited one stays in
+          // the list.
           onSaved={(saved) => {
             r.reload();
-            if (!edit.object) navigate(href('vendors', saved.name));
+            if (!edit.object) setMade(saved.name);
           }} />
       )}
       {adding && (
