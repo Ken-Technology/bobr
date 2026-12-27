@@ -161,7 +161,8 @@ const warned = new Set<string>();
 // warnNoEmpty tells the developer, in development only, that a table drew the kit's fallback: every list has an
 // empty state of its own (an icon, what the list is for, the one button that fills it), given as empty here or
 // to the ListBody around the table. It names the table by its label and by the component that drew it, which
-// React knows while the table is being drawn.
+// React knows while the table is being drawn (for the first 10,000 elements of a busy moment: past that the
+// warning names the table alone).
 function warnNoEmpty(label: string): void {
   if (!import.meta.env.DEV || warned.has(label)) return;
   warned.add(label);
