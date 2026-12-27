@@ -415,7 +415,7 @@ describe('Replace page', () => {
     expect(done.querySelector('h2 .si')?.getAttribute('data-tone')).toBe('ok');
     expect(within(done).getByRole('link', { name: 'One entry in history' }).getAttribute('href')).toBe('#/history?set=12');
     const before = sent.length;
-    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(within(done).getByRole('button', { name: 'Undo all 2' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Undo set 12' })).getByRole('button', { name: 'Confirm undo' }));
     expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
     await waitFor(() => expect(sent.slice(before).map((s) => s.body.refs)).toContainEqual([]));
@@ -443,7 +443,7 @@ describe('Replace page', () => {
     expect(await screen.findByText("One change, in that object's history.")).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Apply 1 change' }));
     const done = await screen.findByRole('status', { name: '1 change applied' });
-    expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(done).queryByRole('button', { name: /^Undo/ })).toBeNull();
     expect(done.textContent).toContain('One change, in the history of operation support.reply');
   });
 
@@ -650,7 +650,8 @@ describe('Replace page: the header, the empty states and the toast', () => {
     expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
     // The address stays: the result card is this page.
     expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
-    expect(within(done).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    // One action has one label: the card's button says what the toast's does.
+    expect(within(done).getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
     expect(within(done).getByRole('link', { name: 'One entry in history' }).className).toBe('link');
     await user.click(within(toastHost()).getByRole('button', { name: 'Undo all 2' }));
     expect(screen.getAllByRole('dialog', { name: 'Undo set 12' })).toHaveLength(1);
@@ -664,7 +665,7 @@ describe('Replace page: the header, the empty states and the toast', () => {
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
     const done = await screen.findByRole('status', { name: '2 changes applied' });
     expect(toasts()).toHaveLength(1);
-    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(within(done).getByRole('button', { name: 'Undo all 2' }));
     await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
     expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
     expect(toasts()).toEqual([]);

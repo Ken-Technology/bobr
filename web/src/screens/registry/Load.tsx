@@ -99,7 +99,7 @@ function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
 // Nothing when none is open.
 export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
   if (!c) return null;
-  return <StatusMark tone={c.trial ? 'warn' : 'fail'} size={14} word={circuitWords(c, now.getTime())} />;
+  return <StatusMark tone={c.trial ? 'warn' : 'fail'} size={14} className="ld-circ" word={circuitWords(c, now.getTime())} />;
 }
 
 // rateLimit is the calls and tokens a minute bobr holds a member to, each part whole ("500 calls", "200,000 tokens"),

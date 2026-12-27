@@ -307,7 +307,7 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
       cell: (row) => (
         <span className="rp-val">
           <ChangeLine text={row.values[i]} />
-          {row.same && i === models.length - 1 && <Chip size="sm" icon="check">Same</Chip>}
+          {row.same && i === models.length - 1 && <Chip size="sm" icon="check" className="rp-same">Same</Chip>}
         </span>
       ),
     })),
@@ -369,7 +369,7 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
           from.length === 1 ? 'stays' : 'stay'} in the project, so you can switch back.`} />
       </p>
       <div className="rp-act">
-        {set && undoable(result.changes) && <Button icon="undo" onClick={onUndo}>Undo</Button>}
+        {set && undoable(result.changes) && <Button icon="undo" onClick={onUndo}>Undo all {count(set.size)}</Button>}
         <Button icon="calls" href={callsHref({ model: to })}>See calls on the new model</Button>
         <Button variant="ghost" href={href('models')}>Back to models</Button>
       </div>
@@ -518,7 +518,7 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   // marked is a cell's sentence after the app's status mark: red for a place the model cannot take, amber for a
   // level that moves. The words stay in the text's color; the mark says which kind of line it is.
   const marked = (tone: 'fail' | 'warn', text: string, more?: ReactNode) => (
-    <span className="rp-th"><StatusIcon tone={tone} size={14} aria-hidden="true" /><span>{text}</span>{more}</span>
+    <span className="rp-th"><StatusIcon tone={tone} size={14} className="rp-mark" aria-hidden="true" /><span>{text}</span>{more}</span>
   );
   const thinking = (x: ReplaceRef): ReactNode => {
     if (x.problem) return marked('fail', x.problem);
@@ -561,7 +561,7 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
           {picker}
           <div className="rp-cmp">
             {base && <Compare c={base.compare} />}
-            {base && <p className="rp-sum"><StatusIcon tone={sumTone} size={16} aria-hidden="true" /><span><ChangeLine text={sum} /></span></p>}
+            {base && <p className="rp-sum"><StatusIcon tone={sumTone} size={16} className="rp-mark" aria-hidden="true" /><span><ChangeLine text={sum} /></span></p>}
           </div>
         </div>
       </Step>

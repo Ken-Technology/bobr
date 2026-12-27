@@ -139,7 +139,7 @@ describe('route load', () => {
     expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 in flight of 24 learnedTrying again with the next call$/);
     // The circuit is the app's status mark with its words: amber while the next call tries, red while nothing is sent.
     const trying = within(table).getByText('Trying again with the next call');
-    expect([trying.className, trying.getAttribute('data-tone'), trying.querySelector('.si')?.getAttribute('data-tone')]).toEqual(['si-w', 'warn', 'warn']);
+    expect([trying.className, trying.getAttribute('data-tone'), trying.querySelector('.si')?.getAttribute('data-tone')]).toEqual(['si-w ld-circ', 'warn', 'warn']);
     expect(within(table).getByText(/^Stopped, (19|20) s left$/).getAttribute('data-tone')).toBe('fail');
     expect(table.querySelector('.st')).toBeNull();
   });

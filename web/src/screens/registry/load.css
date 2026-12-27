@@ -13,11 +13,11 @@
 /* the meter, or Not measured, with the circuit's mark and words on a line under it. The words take the cell's width
    and wrap there: they never widen the column. The mark stays on the first line. */
 .ld-load{display:flex;flex-wrap:wrap;align-items:center;row-gap:4px;min-width:0}
-.ld-load>.si-w{flex:1 1 100%;contain:inline-size;align-items:flex-start;line-height:1.45;white-space:normal;text-wrap:balance}
-.ld-load>.si-w>.si{margin-top:3px}
+.ld-load>.ld-circ{flex:1 1 100%;contain:inline-size;align-items:flex-start;line-height:1.45;white-space:normal;text-wrap:balance}
+.ld-load>.ld-circ>span:first-child{margin-top:3px}
 /* a hold's words wrap between their parts, the mark on the first line: "tenant key held," over "4 min left" */
 .ld .ld-hold{align-items:flex-start;line-height:1.45;white-space:normal}
-.ld .ld-hold>.si{margin-top:3px}
+.ld .ld-hold>span:first-child{margin-top:3px}
 
 /* the Load now table under a model's route, and the line that stands in for it */
 .ld{border-top:1px solid var(--line)}
