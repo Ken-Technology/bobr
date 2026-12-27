@@ -29,7 +29,7 @@ const overviewRoute = (name: string, body: unknown): FixtureRoute => ({
 });
 const verdictsRoute = (name: string, reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: PATH(name), reply });
 
-// section is what the section draws under its heading: the card, or the "No verdicts yet." line.
+// section is what the section draws under its heading: the card, which holds the table or the empty state.
 async function section(): Promise<HTMLElement> {
   const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
   return h.nextElementSibling as HTMLElement;
@@ -230,10 +230,18 @@ describe("a judge's recent verdicts", () => {
     expect(row.textContent).toContain('just now');
   });
 
-  it('says when there are no verdicts yet', async () => {
+  it('says when there are no verdicts yet, with a way to some', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful-pair' });
     const none = await section();
-    expect(none.textContent).toBe('No verdicts yet.');
+    expect(none.className).toContain('card');
+    const empty = none.querySelector('.empty') as HTMLElement;
+    expect(empty.className).toContain('sm');
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(within(empty).getByText('No verdicts yet').className).toBe('empty-t');
+    expect(empty.textContent).toContain('This version has judged no answer yet: its verdicts show here after an eval run that uses it.');
+    const go = within(empty).getByRole('link', { name: 'Open eval runs' });
+    expect(go.getAttribute('href')).toBe('#/evals');
+    expect(go.className).toBe('btn out sm');
     expect(screen.queryByRole('table', { name: 'Recent verdicts' })).toBeNull();
   });
 
@@ -274,7 +282,7 @@ describe("a judge's recent verdicts", () => {
     expect(within(await section()).getByRole('button', { name: 'Show more' })).toBeTruthy();
     // A new version reads that version.
     rerender(draw({ ...o, version: 3 }));
-    expect((await screen.findByText('No verdicts yet.')).tagName).toBe('P');
+    expect((await screen.findByText('No verdicts yet')).className).toBe('empty-t');
     const last = calls.filter((c) => c.path === PATH('helpful')).pop();
     expect(last?.query.get('version')).toBe('3');
     expect(last?.query.get('cursor')).toBeNull();

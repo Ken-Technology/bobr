@@ -15,7 +15,7 @@ import { ago, count, decimal, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Card, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import type { JudgeOverview } from './judges';
 import '../../styles/entity.css';
 import './judge-verdicts.css';
@@ -146,7 +146,11 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
     return (
       <>
         {heading}
-        <p className="jgv-none">No verdicts yet.</p>
+        <Card>
+          <EmptyState className="sm" icon="eval" title="No verdicts yet" action={<Button size="sm" href={href('evals')}>Open eval runs</Button>}>
+            This version has judged no answer yet: its verdicts show here after an eval run that uses it.
+          </EmptyState>
+        </Card>
       </>
     );
   }
