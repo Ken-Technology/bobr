@@ -33,6 +33,24 @@ describe('the kit page\'s table group', () => {
     expect(tag.getAttribute('href')).toBe('#/models/large-1');
   });
 
+  it('names a plain number on a phone and leaves a chip to say what it is', () => {
+    draw('DataTable');
+    const named = (table: HTMLElement) => [...within(table).getAllByRole('row')[1].children].filter((c) => c.classList.contains('dtbl-named')).map((c) => c.querySelector('.dtbl-lbl')!.textContent);
+    expect(named(screen.getAllByRole('table', { name: 'Traces' })[0])).toEqual(['Steps']);
+    // The model's tag and the median's chip say what they are; spend is the end cell.
+    expect(named(screen.getByRole('table', { name: 'Operations' }))).toEqual(['Calls, 24 h', 'Errors']);
+  });
+
+  it('keeps every column of the long-value specimen on a phone but the one that says it hides', () => {
+    draw('DataTable: group rows, row height, a long value');
+    const table = screen.getAllByRole('table', { name: 'Traces' }).find((t) => within(t).queryByRole('columnheader', { name: 'Trace' }))!;
+    const heads = [...table.querySelectorAll('thead th')];
+    expect(heads).toHaveLength(8);
+    expect(heads.filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent)).toEqual(['Model']);
+    const row = within(table).getAllByRole('row')[1];
+    expect([...row.children].filter((c) => c.classList.contains('hide-phone'))).toHaveLength(1);
+  });
+
   it('draws a total over a period as a plain number at the right, red only when it is the row\'s problem', () => {
     draw('DataTable');
     const table = screen.getByRole('table', { name: 'Operations' });

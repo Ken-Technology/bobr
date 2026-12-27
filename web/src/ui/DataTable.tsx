@@ -37,10 +37,17 @@ export interface Column<R> {
   // column, so on another column it reads as 'line'. 'end' is the one cell at the right of that line (the first
   // column that asks). 'line' is the second line, drawn as on a wide screen, in column order. 'hide' leaves it off.
   // Unset, a column is 'line'; in a table that places a column with phone, one past the sixth is 'hide' unless its
-  // header is empty (a row's actions). A table with no phone on any column predates it and keeps every column.
+  // header is empty (a row's actions): the icon column is not one of the six. A table with no phone on any column
+  // predates it and keeps every column.
   phone?: 'title' | 'end' | 'line' | 'hide';
-  phoneLabel?: boolean;          // on a phone its header shows before the value ("Steps 6"); otherwise only a screen reader gets it
-  maxWidth?: string;             // the most a text cell takes before it is cut with an ellipsis: 320px for the title, 260px for the rest
+  // On a phone its header shows before the value ("Steps 6"). Unset, a second-line cell of a column with a header
+  // shows it and the end cell does not. false is for a cell that says what it is by itself (a duration, tokens or
+  // cost chip, a status mark, an entity's tag): then only a screen reader gets the header.
+  phoneLabel?: boolean;
+  // A text cell cut to one line with an ellipsis, all of it in its tooltip. Unset, only the title is cut; another
+  // column's text wraps unless the column sets maxWidth. false lets the title wrap too.
+  cut?: boolean;
+  maxWidth?: string;             // the most a cut text cell takes: 320px for the title and 260px for another unless said; it cuts the cell
   group?: string;                // columns with the same group share a header above them
   label?: string;                // the column's name in a columns menu, for a header that is not text
   keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
@@ -60,10 +67,13 @@ type Place = 'title' | 'icon' | 'end' | 'line' | 'hide';
 
 // places is where each column's cell goes in a phone row. The six-column limit is for a table that places its
 // columns with phone: the older lists (hidePhone and phoneAside only) say which columns a phone drops themselves.
+// It counts the columns as the table lists them, the title first, and never an icon column.
 function places<R>(columns: Column<R>[], titleAt: number): Place[] {
   const limit = columns.some((c) => c.phone !== undefined) ? PHONE_COLUMNS : columns.length;
   let end = false;
+  let nth = 0; // this column's number among the ones that are no icon
   return columns.map((c, j) => {
+    if (!c.icon) nth += 1;
     if (j === titleAt) return 'title';
     const asked = c.phone ?? (c.hidePhone ? 'hide' : c.phoneAside ? 'end' : undefined);
     if (asked === 'hide') return 'hide';
@@ -72,9 +82,13 @@ function places<R>(columns: Column<R>[], titleAt: number): Place[] {
       end = true;
       return 'end';
     }
-    return asked === undefined && j >= limit && c.header !== '' ? 'hide' : 'line';
+    return asked === undefined && nth > limit && c.header !== '' ? 'hide' : 'line';
   });
 }
+
+// headed is a column whose header a person reads on a wide screen: text, a number, something drawn. An empty
+// header (a row's actions) is none.
+const headed = (h: ReactNode): boolean => !(h === undefined || h === null || typeof h === 'boolean' || h === '');
 
 // reveal scrolls the box the table scrolls in, and only that box, by the least that shows the row whole: under a
 // sticky header, and above what the box keeps clear at its foot (scroll-padding-bottom: a footer that sticks there).
@@ -135,8 +149,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
 // a Shift+click span skip it. onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
 // On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
-// on a wide screen, with no label (Column.phone says where a cell goes, phoneLabel shows its header). A text cell
-// is one line, cut with an ellipsis at its column's maxWidth, with all of it in its tooltip.
+// on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
+// false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
+// of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth.
 //
 // density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
 // each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. When activeKey changes, its
@@ -414,13 +429,14 @@ export function DataTable<R>(p: {
                     const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
                     const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
                     const shownCell = cellOrNone(cell);
-                    // Text is one line, cut at the column's width; its tooltip holds all of it.
                     const text = typeof cell === 'string' && shownCell === cell ? cell : undefined;
-                    const cut = text !== undefined && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
+                    // The title's text is one line, and another column's when it says so; its tooltip holds all of it.
+                    const isCut = text !== undefined && (c.cut ?? (j === titleAt || c.maxWidth !== undefined));
+                    const cut = isCut && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
                     if (j === titleAt) {
                       const name = shownCell;
                       return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, text !== undefined && 'dtbl-cut')} style={cut} title={text}>
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut')} style={cut} title={text}>
                           {to === undefined ? name : (
                             <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                           )}
@@ -428,13 +444,15 @@ export function DataTable<R>(p: {
                       );
                     }
                     if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
+                    // A phone shows the header before a second-line value unless the column says no.
+                    const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
                     return (
-                      <td key={c.key} data-keep={kept(c)} className={cx(cls, c.phoneLabel && 'dtbl-named') || undefined} style={cut}>
+                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named') || undefined} style={cut}>
                         <span className="dtbl-lbl">
                           {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                           {c.header}
                         </span>
-                        <div className={cx('dtbl-v', text !== undefined && 'dtbl-cut')} title={text}>{shownCell}</div>
+                        <div className={cx('dtbl-v', isCut && 'dtbl-cut')} title={isCut ? text : undefined}>{shownCell}</div>
                       </td>
                     );
                   })}

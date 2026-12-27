@@ -746,19 +746,27 @@ describe('DataTable, the refreshed row', () => {
   const v = (k: string, more: Partial<Column<Op>> = {}): Column<Op> => ({ key: k, header: k[0].toUpperCase() + k.slice(1), cell: (r) => `${k} of ${r.name}`, ...more });
   const classes = (row: Element) => [...row.children].map((c) => c.className);
 
-  it('lays a phone row out in two lines: the icon, the title and one end cell, then the other cells with no label on screen', async () => {
-    const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phone: 'end' }, v('model'), v('steps', { phoneLabel: true })];
+  it('lays a phone row out in two lines: the icon, the title and one end cell, then the other cells, each after its column\'s name', async () => {
+    const act: Column<Op> = { key: 'act', header: '', cell: () => <button type="button">Edit</button> };
+    const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phone: 'end' }, v('model'), v('steps', { phoneLabel: false }), act];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
-    const [icon, title, calls, model, steps] = container.querySelector('tbody tr')!.children;
+    const [icon, title, calls, model, steps, edit] = container.querySelector('tbody tr')!.children;
     expect(icon.classList.contains('dtbl-ic')).toBe(true);
     expect(title.classList.contains('dtbl-title')).toBe(true);
     // The end cell is the one beside the title; the others follow on the second line.
     expect(calls.classList.contains('dtbl-aside')).toBe(true);
-    expect(model.className).toBe('');
-    // Every value still carries its column's name, for a screen reader; one column asked to show it.
+    // Every value carries its column's name, for a screen reader.
     expect([calls, model, steps].map((c) => c.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Calls', 'Model', 'Steps']);
-    expect(steps.classList.contains('dtbl-named')).toBe(true);
-    expect(model.classList.contains('dtbl-named')).toBe(false);
+    // A second-line cell shows that name before the value unless its column says no ("Model large-1"): a column
+    // whose cell says what it is (a chip, a status mark) opts out. The end cell and a column with no header show none.
+    expect(model.className).toBe('dtbl-named');
+    expect(steps.classList.contains('dtbl-named')).toBe(false);
+    expect(calls.classList.contains('dtbl-named')).toBe(false);
+    expect(edit.classList.contains('dtbl-named')).toBe(false);
+    cleanup();
+    // The end cell shows its name only when its column asks.
+    const b = render(<DataTable rows={OPS.slice(0, 1)} columns={[COLUMNS[0], { ...COLUMNS[1], phone: 'end', phoneLabel: true }]} rowKey={key} label="Operations" />);
+    expect(b.container.querySelector('tbody td')!.className).toBe('r dtbl-aside dtbl-named');
 
     // jsdom lays nothing out, so the rest reads the stylesheet's phone block.
     const css = await sheet();
@@ -782,27 +790,28 @@ describe('DataTable, the refreshed row', () => {
   it('gives the title line one end cell: the first column that asks, by phone or by the older phoneAside', () => {
     const cols: Column<Op>[] = [COLUMNS[0], v('model', { phoneAside: true }), v('steps', { phone: 'end' })];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
-    expect(classes(container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', 'dtbl-aside', '']);
+    expect(classes(container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', 'dtbl-aside', 'dtbl-named']);
     // phone outranks phoneAside and hidePhone on the same column
     const b = render(<DataTable rows={OPS.slice(0, 1)} columns={[COLUMNS[0], v('model', { phoneAside: true, phone: 'line' }), v('steps', { hidePhone: true, phone: 'end' })]} rowKey={key} label="Others" />);
-    expect(classes(b.container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', '', 'dtbl-aside']);
+    expect(classes(b.container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', 'dtbl-named', 'dtbl-aside']);
   });
 
-  it('leaves a column past the sixth off a phone unless it says where it goes, and never a column with no header, in a table that places its columns', () => {
+  it('leaves a column past the sixth off a phone unless it says where it goes, counting no icon column and never dropping a column with no header, in a table that places its columns', () => {
     const cols: Column<Op>[] = [
       ICON, COLUMNS[0], v('a'), v('b', { phone: 'hide' }), v('c'), v('d'),
-      v('e'), v('f', { phone: 'line' }), v('g', { hidePhone: true }), { key: 'act', header: '', cell: () => <button type="button">Edit</button> },
+      v('e'), v('f'), v('g', { phone: 'line' }), v('h', { hidePhone: true }), { key: 'act', header: '', cell: () => <button type="button">Edit</button> },
     ];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
     const hidden = (els: HTMLCollection) => [...els].map((c) => c.classList.contains('hide-phone'));
-    //                                                          icon   name   a      b     c      d      e     f      g     act
-    expect(hidden(container.querySelector('tbody tr')!.children)).toEqual([false, false, false, true, false, false, true, false, true, false]);
+    // The icon is no column of the six: e is the sixth after it and stays, f is the seventh and goes.
+    //                                                          icon   name   a      b     c      d      e      f     g      h     act
+    expect(hidden(container.querySelector('tbody tr')!.children)).toEqual([false, false, false, true, false, false, false, true, false, true, false]);
     // its header goes with it, so a phone offers no sort for a column it does not show
-    expect(hidden(container.querySelector('thead tr')!.children)).toEqual([false, false, false, true, false, false, true, false, true, false]);
+    expect(hidden(container.querySelector('thead tr')!.children)).toEqual([false, false, false, true, false, false, false, true, false, true, false]);
     cleanup();
     // A list that predates phone (hidePhone and phoneAside only) says itself what a phone drops: it keeps the rest.
     const old = render(<DataTable rows={OPS.slice(0, 1)} columns={cols.map(({ phone: _, ...c }) => c)} rowKey={key} label="Operations" />);
-    expect(hidden(old.container.querySelector('tbody tr')!.children)).toEqual([false, false, false, false, false, false, false, false, true, false]);
+    expect(hidden(old.container.querySelector('tbody tr')!.children)).toEqual([false, false, false, false, false, false, false, false, false, true, false]);
   });
 
   it('puts select all on the line of the sort control on a phone, one line that scrolls sideways', async () => {
@@ -819,22 +828,31 @@ describe('DataTable, the refreshed row', () => {
     expect(b.container.querySelector('table.can-sel.has-sort')).not.toBeNull();
   });
 
-  it('cuts a long text value inside its column with an ellipsis, and holds all of it in the tooltip', async () => {
+  it('cuts a long name to one line, and another text value only when its column says so (maxWidth or cut), with all of it in the tooltip', async () => {
     const long = 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy';
     const cols: Column<Op>[] = [
       { ...COLUMNS[0], cell: () => long },
+      { key: 'gives', header: 'What it gives', cell: () => long },
       { key: 'note', header: 'Note', cell: () => long, maxWidth: '180px' },
-      { key: 'chip', header: 'Chip', cell: () => <b>{long}</b>, maxWidth: '180px' },
+      { key: 'one', header: 'One line', cell: () => long, cut: true },
+      { key: 'chip', header: 'Chip', cell: () => <b>{long}</b>, maxWidth: '180px', cut: true },
       COLUMNS[1],
     ];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
-    const [title, note, chip, calls] = container.querySelector('tbody tr')!.children as unknown as HTMLElement[];
+    const [title, gives, note, one, chip, calls] = container.querySelector('tbody tr')!.children as unknown as HTMLElement[];
     expect(title.classList.contains('dtbl-cut')).toBe(true);
     expect(title.title).toBe(long);
+    // A sentence in another column wraps, as it did before a text cell was one line.
+    expect(gives.querySelector('.dtbl-cut')).toBeNull();
+    expect(gives.querySelector('[title]')).toBeNull();
+    expect(gives.style.getPropertyValue('--cut')).toBe('');
+    // maxWidth cuts it inside that width; cut alone inside the sheet's 260px.
     const text = note.querySelector<HTMLElement>('.dtbl-v')!;
     expect(text.classList.contains('dtbl-cut')).toBe(true);
     expect(text.title).toBe(long);
     expect(note.style.getPropertyValue('--cut')).toBe('180px');
+    expect(one.querySelector<HTMLElement>('.dtbl-v.dtbl-cut')!.title).toBe(long);
+    expect(one.style.getPropertyValue('--cut')).toBe('');
     // What is not text draws as the caller made it: a chip, a link, a number.
     expect(chip.querySelector('.dtbl-cut')).toBeNull();
     expect(chip.querySelector('[title]')).toBeNull();
@@ -844,6 +862,12 @@ describe('DataTable, the refreshed row', () => {
     expect(css).toContain('.dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}');
     // On a phone a value has the row's width at most.
     expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut{max-width:100%}');
+    cleanup();
+    // A name that is a sentence can wrap too: cut false. Its tooltip stays, for the name a peek cuts short.
+    const b = render(<DataTable rows={OPS.slice(0, 1)} columns={[{ ...COLUMNS[0], cell: () => long, cut: false }, COLUMNS[1]]} rowKey={key} label="Operations" />);
+    const name = b.container.querySelector<HTMLElement>('tbody th')!;
+    expect(name.classList.contains('dtbl-cut')).toBe(false);
+    expect(name.title).toBe(long);
   });
 
   it('draws 44px rows, or 36px ones when compact', async () => {

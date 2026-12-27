@@ -367,9 +367,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       ) },
     { key: 'started', header: 'Started (UTC)', label: 'Started', sort: noSort, keep: true, phone: 'end',
       cell: (t) => <span className="tl-muted" title={`${utcStamp(t.started_at, true)} UTC`}>{byDay ? utcTime(t.started_at, false) : utcStamp(t.started_at)}</span> },
-    { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
-    { key: 'tokens', header: 'Tokens', phone: 'line', cell: (t) => <TokensChip n={traceTokens(t)} /> },
-    { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', cell: (t) => <CostChip usd={t.cost_usd} /> },
+    { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
+    { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
+    { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
     { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (t) => count(t.calls) },
     // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.

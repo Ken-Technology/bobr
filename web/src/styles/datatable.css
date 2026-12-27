@@ -56,8 +56,9 @@
 .dtbl .dtbl-row.on{background:var(--violet-row)}
 .dtbl .dtbl-row.on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
 .dtbl .dtbl-title{color:var(--text)}
-/* a text cell is one line inside its column: 260px at most (320px for the name, Column.maxWidth for either), cut
-   with an ellipsis, so one long value cannot push the other columns off the screen. Its tooltip holds all of it. */
+/* cut text is one line inside its column, ending in an ellipsis, with all of it in its tooltip: the name, in
+   320px at most, so a long one cannot push the other columns off the screen, and another column's text when the
+   column asks (Column.cut, in 260px, or Column.maxWidth for either). Other text wraps. */
 .dtbl .dtbl-cut{max-width:var(--cut,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}
 /* a row's link (rowHref): the name, plain, with a thin underline on hover and focus */
@@ -161,7 +162,8 @@
   .dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{position:static;order:0;padding-left:0}
   .dtbl .dtbl-row.on{box-shadow:inset 2px 0 0 var(--violet)}
   .dtbl .dtbl-row.on > :first-child{box-shadow:none}
-  /* a value's label is for a screen reader here; a column with phoneLabel shows it before the value: "Steps 6" */
+  /* a value's label is always here for a screen reader. A second-line cell shows it before the value, "Steps 6"
+     (dtbl-named), unless its column says phoneLabel false: a chip or a status mark says what it is */
   .dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-size:12.5px;color:var(--faint)}
   /* compact: the same two lines, closer */
