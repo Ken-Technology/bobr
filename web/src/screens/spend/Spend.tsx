@@ -356,6 +356,7 @@ function DailyChart({ month, prevMonth, today, now, by, selected: key, filters, 
       actions={key === undefined ? undefined : page ? <EntityLink kind={page} name={key} variant="tag" /> : <Chip outline>{key}</Chip>}>
       <Chart
         days={month.days}
+        start={month.start}
         current={cur}
         previous={previous}
         label={(d) => short(month, d)}
@@ -405,12 +406,9 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
   const columns: Column<KeyTotal>[] = [
     { key: 'name', header: dim.label, hideable: false,
       cell: (t) => (plain(t) ? <span className="muted">{t.others ? 'Others' : `No ${by}`}</span> : (
-        <span className="sp-nm">
-          {/* The row's own name is plain text, not a tag: a link to its page for a record that has one (EntityLink's
-              text variant, its default), and words for a caller and a variant, which have none. */}
-          {page ? <EntityLink kind={page} name={t.key} className="sp-key" title={t.key} /> : <span className="sp-key" title={t.key}>{t.key}</span>}
-          <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="sp-pick" aria-pressed={t.key === selected} onClick={() => onKey(t.key)} />
-        </span>
+        // The row's own name is plain text, not a tag: a link to its page for a record that has one (EntityLink's
+        // text variant, its default), and words for a caller and a variant, which have none.
+        page ? <EntityLink kind={page} name={t.key} className="sp-key" title={t.key} /> : <span className="sp-key" title={t.key}>{t.key}</span>
       )) },
     { key: 'calls', header: 'Calls', align: 'right', width: '112px', phone: 'line', phoneLabel: true,
       cell: (t) => (plain(t) || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>) },
@@ -422,6 +420,13 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
       } },
     { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '104px', phone: 'line', phoneLabel: true,
       cell: (t) => (t.others ? null : change(t.cost, before.get(t.key) ?? 0)) },
+    // The button that shows a key on the daily chart has a column of its own, so the header says what the icon does.
+    // A phone row has no header: there the button says it itself (sp-pick's words).
+    { key: 'chart', header: 'Chart', align: 'right', width: '80px', phone: 'line', phoneLabel: false,
+      cell: (t) => (plain(t) ? <span /> : (
+        <Button size="xs" variant="ghost" icon="chart" className="sp-pick" aria-label={`Show ${t.key} on the chart`} title={`Show ${t.key} on the chart`}
+          aria-pressed={t.key === selected} onClick={() => onKey(t.key)}><span className="sp-pick-w">Show on the chart</span></Button>
+      )) },
   ];
   const cols = useColumns('spend', columns);
   // The footer counts the keys: the others row and a row with no key are rows, not keys. ListBody says its count

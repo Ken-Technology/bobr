@@ -39,16 +39,16 @@
 .spend .spend-gap{height:16px}
 
 /* breakdown: the kit's table in the card. The columns menu and the row height close the card's header 2px apart, as
-   at the end of a toolbar. A name is plain text, a link to its record's page or words for a caller and a variant,
-   with the button that shows it on the chart beside it. The table cuts a title only when its cell is text alone, so
-   the name cuts itself the same way: one line, an ellipsis, 320px at most. The row of the key on the chart (sp-on,
-   through the table's rowClass) is a selection: the violet tint and the violet edge, as the kit's open row has. */
+   at the end of a toolbar. A name is plain text, a link to its record's page or words for a caller and a variant.
+   The table cuts a title only when its cell is text alone, so the name cuts itself the same way: one line, an
+   ellipsis, 320px at most. The last column holds the button that shows a key on the chart. The row of the key on
+   the chart (sp-on, through the table's rowClass) is a selection: the violet tint and the violet edge, as the
+   kit's open row has. */
 .spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
 /* the list body ends the card: its footer and its last row keep inside the card's corners */
 .spend .sp-bd{border-radius:0 0 10px 10px}
-.spend .sp-nm{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;vertical-align:middle}
-.spend .sp-key{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spend .sp-pick{flex:none;width:26px;height:26px}
+.spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spend .sp-pick-w{display:none}
 .spend .sp-pick[aria-pressed="true"]{color:var(--violet)}
 .spend .sp-bd .sp-on{background:var(--violet-row)}
 .spend .sp-bd .sp-on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
@@ -64,6 +64,7 @@
   /* a phone row is two lines: the name has the first line's room, the edge is the row's own, and the share is its
      number */
   .spend .sp-key{max-width:100%}
+  .spend .sp-pick-w{display:inline}
   .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
   .spend .sp-bd .sp-on > :first-child{box-shadow:none}
   .spend .sp-bar{display:none}

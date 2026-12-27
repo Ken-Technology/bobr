@@ -13,6 +13,7 @@ import { axisFormat, niceMax } from './data';
 
 export interface ChartProps {
   days: number; // days in the shown month
+  start?: Date; // the month's first moment: with it a point is a time, so the kit names the open one "Today so far"
   current: number[]; // dollars per day, index 0 is day 1; only the days that have passed
   previous: number[]; // the previous month's dollars per day
   label: (day: number) => string; // "Nov 23"
@@ -25,10 +26,14 @@ export interface ChartProps {
   dayHref?: (day: number) => string; // where the reading's link leads for a day: its calls
 }
 
-export function Chart({ days, current, previous, label, monthName, previousName, today, ariaLabel, onOpen, dayHref }: ChartProps) {
+const DAY = 86_400_000;
+
+export function Chart({ days, start, current, previous, label, monthName, previousName, today, ariaLabel, onOpen, dayHref }: ChartProps) {
   // The running month draws the days that have passed, today last; a past month all its days.
   const n = today === undefined ? days : Math.min(days, Math.max(1, current.length));
-  const buckets = useMemo(() => Array.from({ length: n }, (_, i) => String(i + 1)), [n]);
+  const from = start?.getTime();
+  const buckets = useMemo(() => Array.from({ length: n }, (_, i) => (from === undefined ? String(i + 1) : new Date(from + i * DAY).toISOString())), [n, from]);
+  const dayOf = (bucket: string) => buckets.indexOf(bucket) + 1;
   const cur = buckets.map((_, i) => current[i] ?? 0);
   // The month before may be shorter: it has no point on a day it does not have.
   const prev = buckets.map((_, i) => (i < previous.length ? previous[i] : null));
@@ -36,12 +41,12 @@ export function Chart({ days, current, previous, label, monthName, previousName,
   const { top, step } = niceMax(Math.max(0, ...cur, ...prev.map((v) => v ?? 0)));
   return (
     <LineChart label={ariaLabel} format={money} axis={axisFormat(step, top)} buckets={buckets} height={236}
-      open={today !== undefined && today === n} tick={(b) => label(Number(b))}
+      open={today !== undefined && today === n} tick={(b) => label(dayOf(b))}
       series={[
         { key: 'cur', label: monthName, points: cur, fill: true },
         { key: 'prev', label: previousName, points: prev, tone: 'compare' },
       ]}
-      tooltipHref={dayHref && ((p) => dayHref(Number(p.bucket)))}
-      onPoint={onOpen && ((_series, bucket) => onOpen(Number(bucket)))} />
+      tooltipHref={dayHref && ((p) => dayHref(p.index + 1))}
+      onPoint={onOpen && ((_series, bucket) => onOpen(dayOf(bucket)))} />
   );
 }

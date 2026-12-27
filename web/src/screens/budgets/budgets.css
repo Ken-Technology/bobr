@@ -5,8 +5,8 @@
    the kit's: its toolbar, list body, table and docked bulk bar bring their own looks, and this sheet lays out only
    what the list puts in a cell (the scope, the one line under the meter) and the note under the table. The
    meter is the kit's (ui/Meter.tsx): a track, its grey fill and a tick at each alert mark. A row's mark says its
-   state, so the bar says it only where it happens: the fill is tinted past the first alert mark, amber, and red
-   when the budget is spent and blocks. */
+   state, so the bar says it only where it happens: it is tinted past the first alert mark, amber, and red when the
+   budget is spent and blocks. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
 .bud .muted{color:var(--muted)}
@@ -15,23 +15,27 @@
 .bud .bud-filter{max-width:100%}
 
 /* the scope: each kind in grey words, each name in the color of the text (a link when it has a page), on one line
-   that is cut where the column ends, so every row is one height */
-.bud .bud-scope{display:block;min-width:180px;max-width:220px}
+   that is cut where the column ends, so every row is one height. It is wider in a wider window */
+.bud .bud-scope{display:block;min-width:180px;max-width:clamp(222px,calc(42.5vw - 322px),300px)}
 .bud .bud-scope-l{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 
-/* the bar (Budgets.tsx, BudgetBar): the kit's meter in a box that holds where the tint starts, as a share of the
-   fill. Grey up to the first alert mark, the state's color after it */
-.bud .bud-bar{display:block}
-.bud .bud-bar.warn{--bud-tint:var(--amber-dot)}
-.bud .bud-bar.fail{--bud-tint:var(--red-dot)}
-.bud .bud-bar:is(.warn,.fail) .mtr-fill{background:linear-gradient(90deg,var(--text-2) var(--bud-from),var(--bud-tint) var(--bud-from))}
+/* the window, with a time zone that is not UTC on a small line under it: the two lines are as tall as the bar and
+   its line, so the row is one height */
+.bud .bud-win{display:block;max-width:130px;margin-block:-3px;line-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bud .bud-zone{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.bud .bud-sep{display:none}
 
-/* used: the meter, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
-   blocks). The cell is as wide as the window leaves room for, 230px in a 1280px window and up to 340px in a wider
-   one, so the line is whole where there is room. Out of width the reason gives way first and ends in an ellipsis,
-   then the amounts; the line's tooltip says all of it */
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(230px,calc(100vw - 1050px),340px)}
+/* the bar (Budgets.tsx, BudgetBar): the kit's meter, and in a tinted one a second meter over it, with no track of
+   its own, that draws the part up to the first alert mark in the grey */
+.bud .bud-bar{display:block;position:relative}
+.bud .bud-bar-o{position:absolute;inset:0}
+.bud .bud-bar-m{background:none}
+
+/* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
+   blocks). The cell takes the room the window has, so the line is whole where there is room. Out of width the
+   reason gives way first and ends in an ellipsis, then the amounts; the line's tooltip says all of it */
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(225px,calc(60vw - 543px),325px)}
 .bud .bud-line{display:flex;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap}
 .bud .bud-amt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .bud .bud-why{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -39,19 +43,22 @@
 /* what a budget does when spent: a kind, in plain words */
 .bud .bud-type{color:var(--text-2)}
 
-/* a window narrower than the whole row, 768px to 1279px: the list leaves out Type, then Window, then Scope
-   (Budgets.tsx), and the name gives way. A table reads a cell with max-width 0 as needing no room, so the name's
-   cell takes what the other columns leave and its name is cut there; 220px is the least it keeps. The scope is
-   held 30px narrower, which the name gets, and the used cell is as wide as each step leaves. So the list never
-   scrolls sideways */
-@media (min-width:768px) and (max-width:1279px){
+/* the name gives way, so the list never scrolls sideways at any width: a table reads a cell with max-width 0 as
+   needing no room, so the name's cell takes what the other columns leave and its name is cut there; 220px is the
+   least it keeps. Under 1280px the list leaves out Type, then Window, then Scope (Budgets.tsx), and at each step
+   the used cell takes part of the room that came free */
+@media (min-width:768px){
   .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}
   .bud .dtbl .dtbl-name{max-width:100%}
-  .bud .bud-scope{min-width:150px;max-width:190px}
-  .bud .bud-used{width:200px}
 }
-@media (min-width:768px) and (max-width:959px){
-  .bud .bud-used{width:clamp(150px,calc(100vw - 600px),260px)}
+@media (min-width:768px) and (max-width:1279px){
+  .bud .bud-used{width:clamp(225px,calc(60vw - 471px),300px)}
+}
+@media (min-width:768px) and (max-width:1159px){
+  .bud .bud-used{width:clamp(225px,calc(68vw - 468px),320px)}
+}
+@media (min-width:768px) and (max-width:1019px){
+  .bud .bud-used{width:clamp(225px,calc(100vw - 600px),320px)}
 }
 
 /* under the table: one line, the kit's fold, with a sentence per state shown and one for the bar. A note under a
@@ -78,11 +85,12 @@
 .bud .bud-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent,
-   after the window. The amounts stay whole, "of" and the limit with them: when they do not fit beside the window
-   the bar and its line take the next line, and only there, out of width, the reason is cut */
+/* a phone: the table draws the row. The window is one line with its zone, and the bar with what was spent has the
+   next line whole, so "of" and the limit are never cut: it asks for more than a phone has and is held to the row */
 @media (max-width:767px){
-  .bud .bud-used{flex-direction:row;align-items:center;gap:10px;width:auto;min-width:0;max-width:100%}
-  .bud .bud-used > .bud-bar{flex:none;width:64px}
+  .bud .bud-win{max-width:none;margin-block:0;line-height:inherit}
+  .bud .bud-zone{display:inline;font-size:inherit;color:inherit}
+  .bud .bud-sep{display:inline}
+  .bud .bud-used{width:640px;max-width:100%}
   .bud .bud-notes{padding:8px 16px}
 }

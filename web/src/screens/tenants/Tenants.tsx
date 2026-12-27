@@ -44,12 +44,12 @@ const num = (n?: number) => n ?? -1;
 const tenantOf = (r: TenantRow) => r.tenant;
 const NOUN = ['tenant', 'tenants'] as const;
 
-// counted is a count with what is wrong with some of it in a chip: "1 failing" in red, "1 stale" in amber. The
-// number comes first for a reader and a phone's line; on a wide screen the sheet puts it at the cell's right edge,
-// so the numbers of a column line up.
-function counted(n: number, flagged: number, word: string, tone: 'fail' | 'warn', title: string): ReactNode {
+// counted is a count with what is wrong with some of it beside it in quiet words: "1 failing", "1 stale". The row's
+// mark has the color, so these have none. The number comes first for a reader and a phone's line; on a wide screen
+// the sheet puts it at the cell's right edge, so the numbers of a column line up.
+function counted(n: number, flagged: number, word: string, title: string): ReactNode {
   if (!flagged) return count(n);
-  return <span className="tn-cnt">{count(n)} <Chip size="sm" tone={tone} title={title}>{count(flagged)} {word}</Chip></span>;
+  return <span className="tn-cnt">{count(n)} <span className="tn-flag" title={title}>{count(flagged)} {word}</span></span>;
 }
 
 // columns are the list's columns. keysKnown and picksKnown say whether those reads answered.
@@ -71,9 +71,9 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean }): Column<Listed>
     { key: 'quota', header: 'Quota', phone: 'line', phoneLabel: false, sortFirst: 'desc',
       cell: (r) => (r.quotas ? <QuotaCell q={r.quota} /> : undefined), sort: (a, b) => (a.quota?.share ?? -1) - (b.quota?.share ?? -1) },
     { key: 'keys', header: 'Keys', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.keys - b.keys,
-      cell: (r) => (o.keysKnown ? counted(r.keys, r.failingKeys, 'failing', 'fail', 'Its last call on the key failed') : undefined) },
+      cell: (r) => (o.keysKnown ? counted(r.keys, r.failingKeys, 'failing', 'Its last call on the key failed') : undefined) },
     { key: 'picks', header: 'Picks', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.picks - b.picks,
-      cell: (r) => (o.picksKnown ? counted(r.picks, r.stalePicks, 'stale', 'warn', "The operation no longer allows the pick's model") : undefined) },
+      cell: (r) => (o.picksKnown ? counted(r.picks, r.stalePicks, 'stale', "The operation no longer allows the pick's model") : undefined) },
   ];
 }
 

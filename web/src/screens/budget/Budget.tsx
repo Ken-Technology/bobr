@@ -269,7 +269,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
           <li>{limitText(st)}</li>
           <li>Window: {windowText(st.spec)}</li>
           {resets && <li>{resets}</li>}
-          {st.spec.switch_to && <li>When spent, calls run on <EntityLink kind="model" name={st.spec.switch_to} preview={false} /></li>}
+          {st.spec.switch_to && <li>When spent, calls run on <EntityLink kind="model" name={st.spec.switch_to} /></li>}
         </ul>
         {asked && (
           <p className="bdt-asked">
@@ -411,11 +411,12 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
     }
   };
 
-  // The kit's brief table: the bucket's name is the row's link to the bucket, and the open bucket's row is marked.
-  // On a phone a row is one line: the name, what it spent and its state.
+  // The kit's brief table: the state's mark first, as in the Budgets list, then the bucket's name, the row's link to
+  // the bucket. The open bucket's row is marked. On a phone a row is one line: the mark, the name and what it spent.
   const columns: Column<BudgetBucket>[] = [
+    { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, cell: (b) => <BudgetMark spec={spec} state={b.state} /> },
     { key: 'bucket', header: 'Bucket', cell: (b) => <BucketName bucket={b.bucket} /> },
-    { key: 'spent', header: 'Spent', align: 'right', cell: (b) => amount(spec.metric, b.spent) },
+    { key: 'spent', header: 'Spent', align: 'right', phone: 'end', cell: (b) => amount(spec.metric, b.spent) },
     { key: 'limit', header: 'Limit', align: 'right', phone: 'hide', cell: (b) => amount(spec.metric, b.limit) },
     { key: 'used', header: 'Used', phone: 'hide', cell: (b) => (
       <span className="bdt-u">
@@ -423,7 +424,6 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
         <span className="bdt-pct">{percent(b.used)}</span>
       </span>
     ) },
-    { key: 'state', header: 'State', phone: 'end', cell: (b) => <BudgetMark spec={spec} state={b.state} word /> },
   ];
   const table = (list: BudgetBucket[]) => (
     <DataTable brief label="Buckets" rows={list} columns={columns} rowKey={(b) => b.bucket} activeKey={asked ?? undefined}
