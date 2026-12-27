@@ -34,17 +34,19 @@ export function errorsSpec(name: string, since: string): QuerySpec {
 
 export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }
 
-// tilesOf reads the query's totals into the four tiles. A measure with no value is a dash. The change, and the
+// tilesOf reads the query's totals into the four tiles. A measure with no value is a dash, and so are the rate
+// and the time of a week with no call: there is nothing they are a rate or a time of. The change, and the
 // earlier value it is measured against, show for spend and calls when there was some of it to take a share of,
 // and for a rate or a time when the window before had a call.
 export function tilesOf(r: QueryResult | undefined): Tile[] {
   const measures = r?.columns.filter((c) => c.kind === 'measure').map((c) => c.name) ?? [];
   const at = (list: (number | null)[] | undefined, measure: string) => list?.[measures.indexOf(measure)] ?? null;
+  const calls = at(r?.totals.values, 'calls') ?? 0;
   const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
   return TILES.map((t): Tile => {
     const v = at(r?.totals.values, t.measure);
     const before = at(r?.totals.previous, t.measure);
-    if (v === null) return { label: t.label, value: NONE };
+    if (v === null || (t.change && calls <= 0)) return { label: t.label, value: NONE };
     if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v) };
     const text = t.change ? delta(v - before, t.change) : delta((v - before) / before);
     // A change that rounds to nothing is written without a sign, and has no color either.

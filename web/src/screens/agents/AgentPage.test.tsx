@@ -195,6 +195,7 @@ describe("an agent's page", () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/triage-agent' });
     expect(within(header()).getByText(/^Revoked /)).toBeTruthy();
     expect(within(card('Key')).getByText(/ by bo@example\.com$/)).toBeTruthy();
+    expect(within(card('Quota')).getByText('No quota.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change role' })).toBeNull();
     expect(await menu(user)).toEqual(['Open its calls']);

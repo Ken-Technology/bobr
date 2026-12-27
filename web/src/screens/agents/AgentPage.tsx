@@ -13,6 +13,7 @@ import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import type { ListAction } from '../../ui/BulkBar';
 import { ChartCard } from '../../ui/ChartCard';
+import { axisText } from '../../ui/charts/axis';
 import { BarList } from '../../ui/charts/BarList';
 import { LineChart } from '../../ui/charts/LineChart';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -79,7 +80,7 @@ function Charts({ name, since, now }: { name: string; since: string; now: Date }
     <div className="agp-three">
       <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callerLink(name, now)}
         loading={daily.loading && !daily.data} error={daily.error} onRetry={daily.reload} empty={week + sum(d.before) === 0 && 'No spend in the last 14 days'}>
-        <LineChart label="Spend by day" format={money} buckets={d.buckets} tick={dateShort} height={160} legend
+        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dateShort} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
       </ChartCard>
       <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(sum(calls.map((r) => r.calls))) : undefined}
@@ -133,14 +134,13 @@ function RecentTraces({ name, now }: { name: string; now: Date }) {
         <a className="qlink" href={all}>See its calls<Icon name="chevr" size={14} /></a>
       </div>
       <Card>
-        {loading || error !== undefined ? <ListBody label="Recent traces" loading={loading} rows={5} error={error} onRetry={again} /> : (
-          <DataTable label="Recent traces" rows={rows} columns={columns} rowKey={(t) => t.trace_id} rowHref={traceHref}
-            empty={(
+        {loading || error !== undefined ? <ListBody label="Recent traces" loading={loading} rows={5} error={error} onRetry={again} />
+          : rows.length > 0 ? <DataTable label="Recent traces" rows={rows} columns={columns} rowKey={(t) => t.trace_id} rowHref={traceHref} />
+            : (
               <EmptyState className="sm" icon="trace" title="No traces yet" action={<Button size="sm" href={all}>Open its calls</Button>}>
                 A trace shows here once this agent's calls carry a trace id.
               </EmptyState>
-            )} />
-        )}
+            )}
       </Card>
     </section>
   );
@@ -166,7 +166,7 @@ type Quotas = ReturnType<typeof useQuotas>;
 
 // QuotaCard is the caller's quota: what it spent as the card's large amount, over the quota's bar (the qt
 // classes of keys/quota.css) and what the limit is and does. Everyone who can read quotas sees it.
-function QuotaCard({ q, quotas, actions }: { q?: Quota; quotas: Quotas; actions?: ReactNode }) {
+function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas; revoked: boolean; actions?: ReactNode }) {
   if (!quotas.data) {
     return (
       <FactCard title="Quota" icon="gauge">
@@ -174,7 +174,8 @@ function QuotaCard({ q, quotas, actions }: { q?: Quota; quotas: Quotas; actions?
       </FactCard>
     );
   }
-  if (!q) return <FactCard title="Quota" icon="gauge" actions={actions}><p>No quota. It may spend without a limit of its own.</p></FactCard>;
+  // A revoked key makes no call, so nothing is said of what it may spend.
+  if (!q) return <FactCard title="Quota" icon="gauge" actions={actions}><p>{revoked ? 'No quota.' : 'No quota. It may spend without a limit of its own.'}</p></FactCard>;
   const over = q.share >= 1;
   const warn = !over && q.share >= q.alert_at;
   const left = q.limit_usd - q.spent_usd;
@@ -279,7 +280,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
   const header = (
     <PageHeader icon="bot" title={name} crumbs={CRUMBS} idChip={key?.id}
       // The mark's words are on the page, so its icon is decoration and a screen reader hears the state once.
-      status={state && <StatusMark tone={state.tone} word={state.label} className="agp-st" />}
+      status={state && <StatusMark tone={state.tone} word={state.label} />}
       actions={(!admin || key) && (
         <MoreMenu items={[
           { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(callerLink(name, now)) },
@@ -315,7 +316,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
               </Fact>
             </FactCard>
           )}
-          <QuotaCard q={quota} quotas={quotas} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
+          <QuotaCard q={quota} quotas={quotas} revoked={!!key?.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
           {key
             ? <KeyCard k={key} round={round} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
             : <p className="agp-note">Only an admin sees an agent's key and role.</p>}

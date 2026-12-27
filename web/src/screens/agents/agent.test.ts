@@ -68,6 +68,10 @@ describe('tilesOf', () => {
     expect(tiles.map((t) => t.value)).toEqual(['$0.00', '0', '–', '–']);
     expect(tiles.every((t) => t.delta === undefined && t.hint === undefined)).toBe(true);
     expect(tilesOf(answer([3, 2, 0.5, 100])).every((t) => t.delta === undefined)).toBe(true);
+    // A week with no call has no rate and no time, whatever number the answer holds for them.
+    expect(tilesOf(answer([0, 0, 0, 0], [2, 5, 0.1, 900])).map((t) => [t.value, t.delta?.text])).toEqual([
+      ['$0.00', '\u2212100.0%'], ['0', '\u2212100.0%'], ['–', undefined], ['–', undefined],
+    ]);
     expect(tilesOf(undefined).map((t) => t.value)).toEqual(['–', '–', '–', '–']);
   });
 });
