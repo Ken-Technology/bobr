@@ -225,10 +225,8 @@ describe('dashboards', () => {
     expect(strip().queryByRole('link', { current: 'page' })).toBeNull();
   });
 
-  it('still opens the Analytics page under the Dashboards tab', async () => {
-    await renderSettled({ routes: routes(), hash: '#/analytics?measure=errors&by=vendor' });
-    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
-    const tab = within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Dashboards' });
-    expect([tab.getAttribute('href'), tab.getAttribute('aria-current')]).toEqual(['#/dashboards', 'page']);
+  it('leaves a dashboard for another without the chart an address described', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards?range=24h&measure=errors&by=vendor' });
+    expect(strip().getByRole('link', { name: 'Errors' }).getAttribute('href')).toBe('#/dashboards/errors?range=24h');
   });
 });

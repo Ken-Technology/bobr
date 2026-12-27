@@ -38,8 +38,8 @@ describe("the project's own dashboards", () => {
     // A person's own dashboard may stand in for the project's of the same name.
     expect(nameProblem('ops', false, views, ME)).toBe('');
     // A name is one view on every page, and one's own opens before a shared one: another page's view blocks both groups.
-    expect(nameProblem('cost-by-operation', true, views, ME)).toBe('Cost by operation is a view of the analytics page. Pick another name.');
-    expect(nameProblem('cost-by-operation', false, views, ME)).toBe('Cost by operation is a view of the analytics page. Pick another name.');
+    expect(nameProblem('cost-by-operation', true, views, ME)).toBe('Cost by operation is a saved chart view. Pick another name.');
+    expect(nameProblem('cost-by-operation', false, views, ME)).toBe('Cost by operation is a saved chart view. Pick another name.');
     expect(nameProblem('new-one', true, views, ME)).toBe('');
   });
 

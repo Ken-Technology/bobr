@@ -352,7 +352,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
           const other = everyPage.find((v) => v.name === name && v.page !== 'traces');
-          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`}. Pick another name.`;
         }}
         onPick={(name, shared) => {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
