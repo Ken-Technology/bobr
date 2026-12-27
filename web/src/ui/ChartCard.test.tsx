@@ -1,0 +1,95 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/client';
+import { ChartCard } from './ChartCard';
+
+describe('ChartCard', () => {
+  it('is a region named by its title, with its subtitle, its plot and the legend under the plot', () => {
+    render(
+      <ChartCard title="Cost" subtitle="By operation, last 7 days" legend={<span>support.reply</span>}>
+        <svg aria-label="plot" />
+      </ChartCard>,
+    );
+    const card = screen.getByRole('region', { name: 'Cost' });
+    expect(within(card).getByRole('heading', { name: 'Cost' })).toBeTruthy();
+    expect(within(card).getByText('By operation, last 7 days')).toBeTruthy();
+    const plot = within(card).getByLabelText('plot');
+    const legend = within(card).getByText('support.reply');
+    expect(plot.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.classList.contains('span2')).toBe(false);
+  });
+
+  it('expands with a button, or with a link when it has an address', async () => {
+    const onExpand = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ChartCard title="Cost" onExpand={onExpand}>plot</ChartCard>);
+    await user.click(screen.getByRole('button', { name: 'Expand Cost' }));
+    expect(onExpand).toHaveBeenCalledTimes(1);
+    rerender(<ChartCard title="Cost" onExpand={onExpand} expandHref="#/dashboards/cost?chart=cost">plot</ChartCard>);
+    expect(screen.queryByRole('button', { name: 'Expand Cost' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Expand Cost' }).getAttribute('href')).toBe('#/dashboards/cost?chart=cost');
+    rerender(<ChartCard title="Cost">plot</ChartCard>);
+    expect(screen.queryByRole('link', { name: 'Expand Cost' })).toBeNull();
+  });
+
+  it('draws its caller\'s actions before the expand control', () => {
+    render(<ChartCard title="Cost" onExpand={() => undefined} actions={<button type="button">Remove</button>}>plot</ChartCard>);
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    const expand = screen.getByRole('button', { name: 'Expand Cost' });
+    expect(remove.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says it is loading, in place of the plot and the legend', () => {
+    render(<ChartCard title="Cost" loading legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
+    expect(screen.getByRole('status', { name: 'Loading Cost' })).toBeTruthy();
+    expect(screen.queryByText('the plot')).toBeNull();
+    expect(screen.queryByText('support.reply')).toBeNull();
+  });
+
+  it('says what went wrong with the request and offers to try again', async () => {
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ChartCard title="Cost" error={new ApiError(429, 'too_many', 'Too many queries at once. Try again in a second.')} onRetry={onRetry}>
+        <span>the plot</span>
+      </ChartCard>,
+    );
+    // The kit's error state, in its small form for a card.
+    expect(screen.getByText('Too many queries at once. Try again in a second.').closest('.empty')!.className).toBe('empty cc-state sm');
+    expect(screen.queryByText('the plot')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    rerender(<ChartCard title="Cost" error={new Error('boom')}><span>the plot</span></ChartCard>);
+    expect(screen.getByText('Something went wrong.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('shows its empty state in place of the plot, and the plot when there is none', () => {
+    const { rerender } = render(<ChartCard title="Cost" empty={<p>No calls in this range.</p>} legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
+    expect(screen.getByText('No calls in this range.')).toBeTruthy();
+    expect(screen.queryByText('the plot')).toBeNull();
+    expect(screen.queryByText('support.reply')).toBeNull();
+    rerender(<ChartCard title="Cost" empty={undefined} legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
+    expect(screen.getByText('the plot')).toBeTruthy();
+    expect(screen.getByText('support.reply')).toBeTruthy();
+  });
+
+  it('puts loading before a failed request, and a failed request before empty', () => {
+    const error = new ApiError(500, 'internal', 'The server failed.');
+    const { rerender } = render(<ChartCard title="Cost" loading error={error} empty="No calls in this range.">plot</ChartCard>);
+    expect(screen.getByRole('status', { name: 'Loading Cost' })).toBeTruthy();
+    expect(screen.queryByText('The server failed.')).toBeNull();
+    rerender(<ChartCard title="Cost" error={error} empty="No calls in this range.">plot</ChartCard>);
+    expect(screen.getByText('The server failed.')).toBeTruthy();
+    expect(screen.queryByText('No calls in this range.')).toBeNull();
+  });
+
+  it('spans both columns when asked, and passes its own props to the card', () => {
+    render(<ChartCard title="Cost" span={2} className="first" data-testid="c">plot</ChartCard>);
+    expect(screen.getByTestId('c').className).toBe('cc span2 first');
+  });
+});
