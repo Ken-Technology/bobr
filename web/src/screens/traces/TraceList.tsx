@@ -11,10 +11,11 @@
 //   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, the name, then chips for one trace's measures. Columns say
-//                  what stays beside a peek (keep) and where a cell goes on a phone (phone).
+//                  what stays beside a peek (keep) and where a cell goes on a phone (phone). Beside a peek the
+//                  list is the status, the name over the step it failed in, and the time.
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
-// trace's neighbours and typing in the search replace the address, so one Back leaves the peek and one Back
-// undoes one search.
+// trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
+// and one Back undoes one search.
 // The header with sub-tabs, the range switch, the old table, the cards and the paged body still serve the
 // sessions and users pages.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -249,13 +250,26 @@ function Matches({ t }: { t: TraceSummary }) {
   );
 }
 
-// Failed is the step a failed trace failed in, as a red chip after its name; "+N" when more than one failed.
+// Failed is the step a failed trace failed in, as a red chip after its name, and under it beside an open trace;
+// "+N" when more than one failed.
 function Failed({ steps }: { steps: string[] }) {
   if (!steps.length) return null;
   return (
     <Chip size="sm" tone="fail" className="tl-why" title={`Failed ${steps.length === 1 ? 'step' : 'steps'}: ${steps.join(', ')}`}>
       {steps.length === 1 ? steps[0] : `${steps[0]} +${count(steps.length - 1)}`}
     </Chip>
+  );
+}
+
+// Started is a trace's start in its column: the time of day, after its date where the rows are not under their
+// day. The date is the part that folds beside an open trace.
+function Started({ at: iso, dated }: { at: string; dated: boolean }) {
+  const time = utcTime(iso, false);
+  return (
+    <span className="tl-at tl-muted" title={`${utcStamp(iso, true)} UTC`}>
+      {dated && <span className="pk-hide">{utcStamp(iso).slice(0, -time.length)}</span>}
+      {time}
+    </span>
   );
 }
 
@@ -334,8 +348,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
 
   // The trace open beside the list. Opening one keeps the list's address and starts at the trace's first
   // step; its place among the loaded rows gives the peek its position and its neighbours. Opening adds a
-  // step to the history and so does picking a step; previous, next and a tab replace the address, so Back
-  // leaves the peek and does not replay every row.
+  // step to the history; previous, next, a step pick and a tab replace the address, so Back leaves the peek
+  // and replays neither the rows nor the steps.
   const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined, tab: undefined });
   const place = p.peek ? rows.findIndex((t) => t.trace_id === p.peek) : -1;
   const peek = p.peek && (
@@ -344,7 +358,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       onPrev={place > 0 ? () => replaceHash(peekHref(rows[place - 1].trace_id)) : undefined}
       onNext={place >= 0 && place < rows.length - 1 ? () => replaceHash(peekHref(rows[place + 1].trace_id)) : undefined}
       onClose={() => navigate(listHref(own))}
-      onStep={(id) => navigate(listHref({ ...p, span: id, tab: undefined }))}
+      onStep={(id) => replaceHash(listHref({ ...p, span: id, tab: undefined }))}
       onTab={(t) => replaceHash(listHref({ ...p, tab: t === 'input' ? undefined : t }))} />
   );
 
@@ -365,8 +379,10 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           <Matches t={t} />
         </>
       ) },
-    { key: 'started', header: 'Started (UTC)', label: 'Started', sort: noSort, keep: true, phone: 'end',
-      cell: (t) => <span className="tl-muted" title={`${utcStamp(t.started_at, true)} UTC`}>{byDay ? utcTime(t.started_at, false) : utcStamp(t.started_at)}</span> },
+    // Beside an open trace the name needs the room: the header drops its unit and a row its date (pk-hide), and
+    // the tooltip keeps the whole stamp with its zone.
+    { key: 'started', header: <span className="tl-at">Started<span className="pk-hide"> (UTC)</span></span>, label: 'Started', sort: noSort, keep: true,
+      phone: 'end', cell: (t) => <Started at={t.started_at} dated={!byDay} /> },
     { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
     { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },

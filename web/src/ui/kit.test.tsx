@@ -4,11 +4,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
-import { EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Segmented, Tabs } from './kit';
+import { Chip } from './Chip';
+import { Button, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -288,6 +289,60 @@ describe('kit', () => {
     expect(onChange).toHaveBeenCalledWith('model');
   });
 
+  it('draws a small switch when asked, and marks every switch with its size for the sheet', () => {
+    const options = [{ value: 'rendered', label: 'Rendered' }, { value: 'json', label: 'JSON' }];
+    const { rerender } = render(<Segmented label="Format" value="rendered" onChange={() => undefined} options={options} />);
+    expect(screen.getByRole('group', { name: 'Format' }).className).toBe('seg seg-md');
+    rerender(<Segmented label="Format" value="rendered" onChange={() => undefined} options={options} size="sm" className="mine" />);
+    expect(screen.getByRole('group', { name: 'Format' }).className).toBe('seg seg-sm mine');
+    rerender(<Segmented label="View" value="rendered" onChange={() => undefined} iconOnly size="sm"
+      options={options.map((o) => ({ ...o, title: o.label }))} />);
+    expect(screen.getByRole('group', { name: 'View' }).className).toBe('seg ic seg-sm');
+  });
+
+  it('draws a button with an address as a link with the same classes', async () => {
+    const onClick = vi.fn((e: { preventDefault(): void }) => e.preventDefault());
+    const user = userEvent.setup();
+    render(<Button href="#/quickstart" variant="primary" size="sm" icon="plus" className="mine" onClick={onClick}>Send a call</Button>);
+    const link = screen.getByRole('link', { name: 'Send a call' });
+    expect([link.tagName, link.className, link.getAttribute('href'), link.getAttribute('type'), link.getAttribute('target')])
+      .toEqual(['A', 'btn pri sm mine', '#/quickstart', null, null]);
+    expect(link.querySelector('svg')!.getAttribute('class')).toBe('i s14');
+    expect(screen.queryByRole('button')).toBeNull();
+    await user.click(link);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a link button in a new tab when asked, and takes no press while it is off or held', async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<Button href="https://example.com/docs" newTab>Read the docs</Button>);
+    const link = screen.getByRole('link', { name: 'Read the docs' });
+    expect([link.className, link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['btn out', '_blank', 'noreferrer']);
+    // A link cannot be disabled: off or held, it has no address, says so and does nothing.
+    for (const off of [{ disabled: true }, { held: true }]) {
+      rerender(<Button href="#/quickstart" {...off} onClick={onClick}>Send a call</Button>);
+      const held = screen.getByRole('link', { name: 'Send a call' });
+      expect([held.getAttribute('href'), held.getAttribute('aria-disabled'), held.hasAttribute('disabled')]).toEqual([null, 'true', false]);
+      await user.click(held);
+      // A held link keeps the focus, as a held button does; one that is off is passed over, as a disabled button is.
+      expect(held.getAttribute('tabindex')).toBe('held' in off ? '0' : null);
+    }
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('keeps a button without an address a button', () => {
+    const { container } = render(<Button variant="ghost" size="xs" icon="copy">Copy</Button>);
+    const button = container.firstElementChild!;
+    expect([button.tagName, button.className, button.getAttribute('type'), button.getAttribute('href')]).toEqual(['BUTTON', 'btn gh xs', 'button', null]);
+  });
+
+  it('has a red pill, for what is failing', () => {
+    render(<><Pill tone="red">guardrail</Pill><Pill>plain</Pill></>);
+    expect(screen.getByText('guardrail').className).toBe('pill rd');
+    expect(screen.getByText('plain').className).toBe('pill ol');
+  });
+
   describe('a row of tabs', () => {
     // jsdom lays nothing out: place the row 390px wide, as on a phone, and each tab 80px wide, 20px after the one before it.
     const TABS = ['Project', 'Access', 'Notifications', 'Integrations', 'Export'].map((label) => ({ value: label.toLowerCase(), label, href: `#/${label.toLowerCase()}` }));
@@ -470,6 +525,22 @@ describe('kit', () => {
     expect(await screen.findByRole('button', { name: 'Copied batch_7c1e' })).toBe(chip);
   });
 
+  it('draws a line of facts under the bar when it has them, and no line without', () => {
+    const { container, rerender } = render(
+      <PageHeader title="invoke_agent support-bot" idChip="tr_8f3a61c2" tabs={<span className="tabs" />}
+        facts={<><Chip icon="clock">3.7 s</Chip><Chip>6 steps</Chip></>} />,
+    );
+    const facts = container.querySelector('.hdr > .hdr-facts')!;
+    expect(facts.previousElementSibling).toBe(container.querySelector('.hdr-bar'));
+    expect([...facts.children].map((c) => `${c.className}: ${c.textContent}`)).toEqual(['chip: 3.7 s', 'chip: 6 steps']);
+    // The facts are no part of the page's name.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('invoke_agent support-bot');
+    rerender(<PageHeader title="invoke_agent support-bot" />);
+    expect(container.querySelector('.hdr-facts')).toBeNull();
+    rerender(<PageHeader title="invoke_agent support-bot" facts={false} />);
+    expect(container.querySelector('.hdr-facts')).toBeNull();
+  });
+
   it('names what an id chip copies, and runs the caller\'s click too', async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
@@ -633,6 +704,21 @@ describe('kit', () => {
     const link = screen.getByRole('link', { name: 'Read the guide' });
     expect([link.className, link.getAttribute('href')]).toEqual(['qlink', '#/observability']);
     expect(link.previousElementSibling!.textContent).toBe('Set up tracing');
+  });
+
+  it("draws an empty state's link that leaves the app with the arrow, and opens it in a new tab", () => {
+    render(<EmptyState title="No calls yet" link={{ label: 'Read the quickstart', href: 'https://example.com/docs/quickstart', newTab: true }} />);
+    const link = screen.getByRole('link', { name: 'Read the quickstart' });
+    expect([link.className, link.getAttribute('target'), link.getAttribute('rel'), link.title]).toEqual(['qlink', '_blank', 'noreferrer', 'Opens in a new tab']);
+    // The arrow comes after the words, as the mock draws it, and is no part of the link's name.
+    const arrow = link.lastElementChild!;
+    expect([arrow.tagName.toLowerCase(), arrow.getAttribute('class'), arrow.getAttribute('aria-hidden')]).toEqual(['svg', 'i s14', 'true']);
+    expect(arrow.innerHTML).toContain('M7 17 17 7');
+    // A link inside the app has neither.
+    cleanup();
+    render(<EmptyState title="No calls yet" link={{ label: 'Read the guide', href: '#/observability' }} />);
+    const inside = screen.getByRole('link', { name: 'Read the guide' });
+    expect([inside.getAttribute('target'), inside.getAttribute('rel'), inside.title, inside.querySelector('svg')]).toEqual([null, null, '', null]);
   });
 
   it('keeps an empty state with a title alone as it was', () => {

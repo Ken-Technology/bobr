@@ -17,7 +17,21 @@ const WISHED = ['tree', 'timeline', 'graph', 'link', 'clock', 'chevl', 'trace'];
 // The icons the sidebar draws as the mock's does: Spend is a dollar sign.
 const SIDEBAR = ['dollar'];
 
+// The icons the planners of the page tasks named: a connection, code, JSON, a pointer, what a key may do, the way
+// back, a channel's send, a channel, the web, and pause and play.
+const PAGES = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
+
 describe('icons', () => {
+  it('has the icons the page tasks named, each a drawing on the 24px grid', () => {
+    expect(PAGES.filter((n) => !(n in ICONS))).toEqual([]);
+    const all = ICONS as Record<string, string>;
+    // Every number of a drawing is inside the grid, so no icon is cut by its box.
+    const outside = PAGES.filter((n) => (all[n] ?? '').match(/-?\d+(\.\d+)?/g)?.some((x) => Number(x) < -24 || Number(x) > 24));
+    expect(outside).toEqual([]);
+    // The left arrow is the right arrow turned around.
+    expect(all.arrowl).toBe('<path d="M19 12H5M11 6l-6 6 6 6"/>');
+  });
+
   it('has the icons the first screens wished for', () => {
     expect(WISHED.filter((n) => !(n in ICONS))).toEqual([]);
   });

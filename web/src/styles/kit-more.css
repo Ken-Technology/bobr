@@ -1,0 +1,23 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* What ui/kit.tsx draws beyond styles/kit.css: the small switch, a switch's height on a phone and a header's line
+   of facts. ui/kit.tsx imports this sheet, so it is in the page wherever the kit is. Each rule names a class of
+   this sheet's own (seg-md, seg-sm, hdr-facts), never a part of kit.css alone. */
+
+/* Segmented size sm: 22px segments inside the switch's 2px ring, 26px in all (the default is 28px). The element name
+   makes it heavier than a place's own height (.tb .seg button, .field .seg button), whichever sheet loads last. */
+div.seg.seg-sm button{height:22px;padding:0 8px;font-size:12px}
+div.seg.seg-sm.ic button{width:24px;padding:0}
+
+/* PageHeader facts: one line of chips under the bar, inside the header's gutters; it wraps before it runs off */
+.hdr-facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:0 14px 10px 20px}
+
+@media (max-width:767px){
+  /* A switch is as high as a button under a thumb: 32px segments inside the 2px ring, 36px in all, whatever its
+     size. The element name makes the rule heavier than a place's own desktop height (.tb .seg button is 26px,
+     .field .seg button 28px), which kit.css's phone rule did not outweigh. */
+  div.seg.seg-md button,div.seg.seg-sm button{height:32px;padding:0 12px;font-size:12.5px}
+  div.seg.seg-md.ic button,div.seg.seg-sm.ic button{width:32px;padding:0}
+  .hdr-facts{padding:0 8px 10px 16px}
+}

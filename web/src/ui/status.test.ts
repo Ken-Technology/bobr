@@ -86,6 +86,37 @@ describe('statusOf', () => {
     expect(of(undefined, 'budget')).toBe('none: No status');
   });
 
+  it('reads the states the rebuilt pages draw, so none of them keeps a map of its own', () => {
+    // An upstream model's state: only "up to date" asks nothing of anyone.
+    expect(['up_to_date', 'newer_version', 'price_changed', 'retiring'].map((s) => read(s)))
+      .toEqual(['ok: Up to date', 'warn: Newer version', 'warn: Price changed', 'warn: Retiring']);
+    // A key's: stale is the amber one, a key at its quota is failing, one never used or quiet is neutral.
+    expect(['active', 'idle', 'stale', 'blocked', 'unused', 'revoked'].map((s) => read(s)))
+      .toEqual(['ok: Active', 'none: Idle', 'warn: Stale', 'fail: Blocked', 'none: Unused', 'off: Revoked']);
+    // A catalog model's: ga is "Available".
+    expect(['ga', 'preview', 'deprecated', 'retired'].map((s) => read(s)))
+      .toEqual(['ok: Available', 'warn: Preview', 'warn: Deprecated', 'off: Retired']);
+    // A budget's, as the home page says them.
+    expect(['within', 'near', 'over', 'paused'].map((s) => read(s)))
+      .toEqual(['ok: Within its limit', 'warn: Near its limit', 'warn: Over', 'off: Paused']);
+    // An id a vendor lists.
+    expect(['new', 'in_use', 'available', 'gone'].map((s) => read(s))).toEqual(['none: New', 'none: In use', 'none: Available', 'off: Gone']);
+  });
+
+  it('reads an alert whose filter is bad as failing: it judges nothing until the filter is fixed', () => {
+    expect(read('bad_filter')).toBe('fail: Bad filter');
+    expect(statusOf('bad_filter', { of: 'alert' })).toEqual({ tone: 'fail', word: 'Bad filter' });
+  });
+
+  it('reads a review item bobr closed in the queue\'s own words', () => {
+    const of = (value: string) => {
+      const s = statusOf(value, { of: 'review' });
+      return `${s.tone}: ${s.word}`;
+    };
+    expect(['open', 'accepted', 'rejected', 'closed'].map(of)).toEqual(['none: Open', 'ok: Accepted', 'off: Rejected', 'off: Closed by bobr']);
+    expect(read('closed')).toBe('off: Closed');
+  });
+
   it('lists every tone once with its word, for the kit', () => {
     expect(STATUS_TONES.map((s) => `${s.tone}: ${s.word}`))
       .toEqual(['ok: Success', 'fail: Error', 'warn: Warning', 'run: Running', 'off: Off', 'none: No status']);

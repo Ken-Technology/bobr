@@ -53,6 +53,19 @@ describe('Chip, small, outlined and linked', () => {
 });
 
 describe('the measure chips', () => {
+  it('says which way the tokens went when asked: in or out, after the number', () => {
+    render(<><TokensChip n={1204} dir="in" /><TokensChip n={1} dir="out" size="sm" /><TokensChip n={88} /></>);
+    const [into, out, plain] = [...document.querySelectorAll('.chip')];
+    // A person reads "1.2k in"; a screen reader and the tooltip get the unit too.
+    expect([into.textContent, into.getAttribute('title')]).toEqual(['1.2k tokens in', '1,204 tokens in']);
+    expect(into.querySelector('.chip-sr')!.textContent).toBe(' tokens');
+    expect([...into.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')).toBe('1.2k in');
+    expect([out.textContent, out.getAttribute('title'), out.className]).toEqual(['1 token out', '1 token out', 'chip sm']);
+    // Without a direction it is as it was.
+    expect([plain.textContent, plain.getAttribute('title')]).toEqual(['88 tokens', '88 tokens']);
+  });
+
+
   it("is red when the time is a failed step's, and small in a tree row", () => {
     render(<><DurationChip ms={402} fail size="sm" /><TokensChip n={3290} size="sm" /><CostChip usd={0.0042} size="sm" /></>);
     expect(screen.getByText('402 ms').className).toBe('chip fail sm');

@@ -1,0 +1,107 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The kit page's group "controls": a button that is a link, the pill's tones, the switch in its two sizes and a
+// More menu with a row that is off. Each entry shows every state once.
+import { type ReactNode, useState } from 'react';
+import { Button, Icon, Pill, Segmented } from './kit';
+import { MoreMenu } from './MoreMenu';
+
+function It({ note, children }: { note: string; children: ReactNode }) {
+  return (
+    <div className="kit-it">
+      {children}
+      <small>{note}</small>
+    </div>
+  );
+}
+
+const FORMATS = [{ value: 'rendered', label: 'Rendered' }, { value: 'json', label: 'JSON' }];
+const VIEWS = [
+  { value: 'tree', label: <Icon name="tree" size={14} />, title: 'Tree' },
+  { value: 'timeline', label: <Icon name="timeline" size={14} />, title: 'Timeline' },
+  { value: 'graph', label: <Icon name="graph" size={14} />, title: 'Graph' },
+];
+
+// Switches holds the value of each switch, so a press moves it.
+function Switches() {
+  const [format, setFormat] = useState('rendered');
+  const [view, setView] = useState('tree');
+  return (
+    <div className="kit-row">
+      <It note="the default: 28px high"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
+      <It note="size sm: 26px high, for a card's or a section's head">
+        <span className="chips"><Segmented label="Format, small" size="sm" value={format} onChange={setFormat} options={FORMATS} /></span>
+      </It>
+      <It note="icons only, and small"><span className="chips" style={{ gap: 10 }}>
+        <Segmented label="View" iconOnly value={view} onChange={setView} options={VIEWS} />
+        <Segmented label="View, small" iconOnly size="sm" value={view} onChange={setView} options={VIEWS} />
+      </span></It>
+      <It note="on a phone every switch is 36px high, as high as a button">
+        <span className="chips" style={{ gap: 10 }}><Segmented label="Format, beside a button" size="sm" value={format} onChange={setFormat} options={FORMATS} /><Button>Apply</Button></span>
+      </It>
+    </div>
+  );
+}
+
+// Menu is a More menu with a row that is off, and what the last press ran. The menu opens under its button toward
+// the left, as at the end of a header, so the button stands at the right of its line.
+function Menu() {
+  const [ran, setRan] = useState('Nothing ran yet.');
+  return (
+    <div className="kit-row" style={{ minHeight: 190 }}>
+      <It note="a row that is off is faint, says why, takes the focus and runs nothing; a danger row that is off is faint too">
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, width: 340, maxWidth: '100%' }}>
+          <span className="muted" role="status" style={{ fontSize: 12.5 }}>{ran}</span>
+          <MoreMenu label="More actions" items={[
+            { key: 'copy', label: 'Copy key id', icon: 'copy', run: () => setRan('Copied the key id.') },
+            { key: 'quota', label: 'Set quota', icon: 'gauge', disabled: true, reason: 'Only an admin can set a quota.', run: () => setRan('Set quota ran.') },
+            { key: 'pause', label: 'Pause key', icon: 'pause', hint: 'Its calls answer 403 until it is resumed', run: () => setRan('Paused the key.') },
+            { key: 'revoke', label: 'Revoke key', icon: 'trash', danger: true, disabled: true, reason: 'This is the key you are signed in with.', run: () => setRan('Revoke ran.') },
+          ]} />
+        </span>
+      </It>
+    </div>
+  );
+}
+
+export const kit: { title: string; render(): ReactNode }[] = [
+  {
+    title: 'Button as a link',
+    render: () => (
+      <div className="kit-row">
+        <It note="href: an <a> with the button's classes, in each variant">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button href="#/kit/controls" variant="primary">Send a call</Button>
+            <Button href="#/kit/controls" icon="plus">New alert</Button>
+            <Button href="#/kit/controls" variant="ghost" size="sm">See all</Button>
+          </span>
+        </It>
+        <It note="newTab opens a new tab; the caller picks the icon">
+          <span className="chips"><Button href="https://example.com/docs" newTab icon="ext">Read the docs</Button></span>
+        </It>
+        <It note="off or held: no address, faint like a button that is off">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button href="#/kit/controls" disabled title="Add a model first.">Send a call</Button>
+            <Button href="#/kit/controls" variant="primary" held>Send a call</Button>
+          </span>
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'Pill',
+    render: () => (
+      <div className="kit-row">
+        <It note="outline, neutral, green, amber, red, violet: red is for what is failing only">
+          <span className="chips" style={{ gap: 8 }}>
+            <Pill>control</Pill><Pill tone="neutral">draft</Pill><Pill tone="green">better</Pill><Pill tone="amber">stale</Pill>
+            <Pill tone="red">guardrail</Pill><Pill tone="violet">selected</Pill>
+          </span>
+        </It>
+      </div>
+    ),
+  },
+  { title: 'Segmented: the default and the small size', render: () => <Switches /> },
+  { title: 'MoreMenu with a row that is off', render: () => <Menu /> },
+];
