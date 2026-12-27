@@ -144,7 +144,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
       { key: 'earlier', label: 'Move earlier', disabled: i === 0, reason: only ?? 'It is the first chart.', run: () => move(c, i, i - 1) },
       { key: 'later', label: 'Move later', disabled: i === last, reason: only ?? 'It is the last chart.', run: () => move(c, i, i + 1) },
       {
-        key: 'remove', label: 'Remove chart', icon: 'trash',
+        key: 'remove', label: 'Remove chart',
         run: () => change(stored.charts.filter((_, j) => j !== i), `Removed the chart ${c.title}.`, {
           // Back at its place, or at the end of a list that has grown shorter since.
           charts: (now) => [...now.slice(0, i), chart, ...now.slice(i)],
