@@ -44,9 +44,9 @@ const BIG: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
 
 // onOneAxis words v as one gridline among ticks. The axis has one unit, the one its longest reach is written in:
 // seconds from one second up, and for a count or an amount thousands, millions or billions when every gridline
-// over zero is a thousand or more. It has one precision: the decimals that reach has in
-// the app's own short form (lib/format.ts: one under 10 s and under 10%, cents for an amount that is not whole
-// dollars), or as many as its finest gridline needs. Zero is a bare 0 in the unit: "0 s", "0%", "$0", and "0" under "1.5k".
+// over zero is a thousand or more. It has one precision: the decimals that reach has in the app's own short form
+// (lib/format.ts: one under 10 s and under 10%, cents for an amount that is not whole dollars), or as many as its
+// finest gridline needs. Zero is a bare 0 in the unit: "0 s", "0%", "$0", and "0" under "1.5k".
 function onOneAxis(v: number, unit: string, ticks: readonly number[]): string {
   const reach = Math.max(...ticks.map((t) => Math.abs(t)).filter(Number.isFinite), Math.abs(v));
   let [scale, before, after, least] = [1, '', '', 0];
@@ -61,12 +61,12 @@ function onOneAxis(v: number, unit: string, ticks: readonly number[]): string {
     const big = lowest >= 1000 ? BIG.find(([size]) => reach >= size) : undefined;
     if (big) [scale, after] = big;
   }
-  const to = (t: number) => Number((unit === 'ratio' ? t * 100 : t / scale).toPrecision(12));
+  const to = (t: number) => Number((t / scale).toPrecision(12));
   // A k or an M is a way to write a long number, no unit of the measure: zero has none.
   if (to(v) === 0) return `${before}0${unit === 'ratio' || unit === 'ms' ? after : ''}`;
   const finest = Math.max(0, ...ticks.filter(Number.isFinite).map((t) => decimalsOf(to(t))), decimalsOf(to(v)));
   // An amount under a thousand dollars that is not whole on every line has its cents on every line.
-  const cents = unit === 'usd' && scale === 1 && finest > 0 ? 2 : 0;
+  const cents = unit === 'usd' && after === '' && finest > 0 ? 2 : 0;
   return `${v < 0 ? '-' : ''}${before}${fixedTo(Math.abs(to(v)), Math.max(least, finest, cents))}${after}`;
 }
 

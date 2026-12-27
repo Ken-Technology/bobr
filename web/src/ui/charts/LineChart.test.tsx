@@ -333,7 +333,7 @@ describe('LineChart', () => {
     expect(read(['one', 'two', 'three'], { tick: undefined })).toBe('three, so far');
   });
 
-  it('explains the dashed step in a legend of colors as in one of strokes: a dashed swatch in no series\' color, and under a one-row legend a line of its own', () => {
+  it('explains the dashed step in a legend of colors as in one of strokes: a dashed swatch in no series\' color, and no name cut to make room for it', () => {
     const days = ['2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'];
     const three: LineSeries[] = ['fake-a', 'fake-b', 'fake-c'].map((key, i) => ({ key, label: key, points: [3 + i, 4 + i, 1 + i] }));
     const legend = () => screen.getByRole('list', { name: 'Legend' });
@@ -349,20 +349,19 @@ describe('LineChart', () => {
     draw({ series: three.map((s) => ({ ...s, points: [s.points[0], s.points[1], null] })), buckets: days, open: true });
     expect(words(legend())).toEqual(['fake-a', 'fake-b', 'fake-c']);
     cleanup();
-    // A legend with a rest is one row of names (the last gives way first): the key has the line under it, so no
-    // name is cut for it, and two cards side by side are still equally high.
+    // A legend with a rest is one row of names where it has only names. With the key it wraps as a narrow one
+    // does: one list, the key after the rest, and no name cut to make room for it.
     sized(462);
     render(<ChartRest.Provider value={() => ({ sums: false, top: 2 })}><LineChart series={three} buckets={days} format={count} label="Calls per day" open /></ChartRest.Provider>);
-    expect(words(legend())).toEqual(['fake-a', 'fake-b', '1 other']);
-    const how = screen.getByRole('list', { name: 'How to read the lines' });
-    expect(words(how)).toEqual(['Today so far']);
-    expect(how.className).toBe('ch-legend ch-keys');
-    expect(legend().compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words(legend())).toEqual(['fake-a', 'fake-b', '1 other', 'Today so far']);
+    expect(legend().style.flexWrap).toBe('');
+    expect([...legend().children].map((li) => (li as HTMLElement).style.flexShrink)).toEqual(['', '', '', '']);
     cleanup();
-    // The same chart with nothing to explain has the one row and no second list.
+    // The same chart with nothing to explain is the one row.
     sized(462);
     render(<ChartRest.Provider value={() => ({ sums: false, top: 2 })}><LineChart series={three} buckets={days} format={count} label="Calls per day" /></ChartRest.Provider>);
-    expect(screen.queryByRole('list', { name: 'How to read the lines' })).toBeNull();
+    expect(words(legend())).toEqual(['fake-a', 'fake-b', '1 other']);
+    expect(legend().style.flexWrap).toBe('nowrap');
   });
 
   it('dashes the way into a bucket that is still open', () => {

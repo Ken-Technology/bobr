@@ -40,15 +40,14 @@
 // "+N more". The rest of a rate or a percentile, which does not add up, is a thin gray line per series with one name
 // in the legend (fold.ts). Where its plot is ROW wide such a legend is one row, so the plots of two cards side by
 // side are equally high: the last name gives way first, each has its whole name in its title, and the count of the
-// others is never cut. A narrower one wraps, and keeps its names whole.
+// others is never cut. A narrower one wraps, and keeps its names whole; so does one that explains its lines (a
+// dashed step, a threshold), whose names are not cut to make room for that.
 //
 // With open the last bucket still runs: each line's step into it is dashed, and a bar there is lighter. Buckets
 // that are times say how long one is, so the reading names it: "Today so far, Nov 24", or an hour by its own time,
 // "Nov 24, 10:00, so far". A chart told by its strokes (one series, or one beside its comparison) names the dashed
 // step in its legend too: "Today so far", "This hour so far". So does a chart told by its colors, with a dashed
-// swatch in no series' color: every line's last step is dashed. Beside a one-row legend what explains the lines (the
-// dashed step, the bands, a threshold) is a list of its own, "How to read the lines": after the names where it fits
-// whole, on the next line where it does not.
+// swatch in no series' color: every line's last step is dashed.
 //
 // A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
 // with tone warn: for a limit that warns and stops nothing. With legend the label leaves the plot and is the
@@ -57,10 +56,10 @@
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { roomOf } from '../Popover';
+import { onAxis } from './axis';
 import { foldRest } from './fold';
 import { ChartFrame, ChartRest } from './frame';
 import { isClear, labelY, type Run } from './place';
-import { onAxis } from './axis';
 import { axisTicks, niceMax } from './scale';
 import '../../styles/charts.css';
 
@@ -412,16 +411,12 @@ export function Plot({
   const flat = ranked.filter((r) => r.p.every((v) => v === null || v === 0));
   const folded = rest || flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
   const named = ranked.filter((r) => !folded.includes(r) && !(fold?.apart && r.s.tone === 'other'));
-  // In a legend of one row the last name gives way first, down to 52px, and the count of the rest never does.
-  const row = fold !== undefined && W >= ROW;
-  const last = named.filter((r) => r.s.tone !== 'other').at(-1);
-  const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
   // The bucket that still runs, by name, and the line whose dashed step into it the legend explains.
   const now = open ? nowOf(buckets) : undefined;
   const stepped = !bars && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
   // What the legend says after its names: how to read a dashed step, the bands and a threshold. The dashed step's
   // swatch is the one line's own color in a chart told by its strokes, and no series' color (ch-any) where every
-  // color has a dashed step. Beside a one-row legend they are a list of their own, so no name is cut for them.
+  // color has a dashed step.
   const how = (stepped || (banded && bandsLabel) || threshold?.legend) && (
     <>
       {stepped && <li className="ch-key"><i className={`${strokes ? stepped.cls : 'ch-any'} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
@@ -429,6 +424,12 @@ export function Plot({
       {threshold?.legend && <li className="ch-key"><i className={threshold.tone === 'warn' ? 'ch-thr-k warn' : 'ch-thr-k'} /><span>{threshold.label}</span></li>}
     </>
   );
+  // A legend with a rest is one row where its plot is wide and it has only names: the last name gives way first,
+  // down to 52px, and the count of the rest never does. One that also explains its lines wraps as a narrow one
+  // does, so no name is cut to make room for the explanation.
+  const row = fold !== undefined && W >= ROW && !how;
+  const last = named.filter((r) => r.s.tone !== 'other').at(-1);
+  const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
 
   const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -676,24 +677,19 @@ export function Plot({
         {!pinned && reading}
       </div>
       {pinned && <div className="ch-pin">{reading}</div>}
-      {legend && (() => {
-        const list = (
-          <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
-            {named.map((r) => (
-              <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
-                <i className={swatch(r)} />
-                <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link} title={r.s.linkTitle}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
-              </li>
-            ))}
-            {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
-            {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
-            {!row && how}
-          </ul>
-        );
-        // Under a one-row legend what explains the lines follows the names where it fits whole, and takes the
-        // next line where it does not: the names are never cut for it (charts.css).
-        return row && how ? <div className="ch-legends">{list}<ul className="ch-legend ch-keys" aria-label="How to read the lines">{how}</ul></div> : list;
-      })()}
+      {legend && (
+        <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
+          {named.map((r) => (
+            <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
+              <i className={swatch(r)} />
+              <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link} title={r.s.linkTitle}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+            </li>
+          ))}
+          {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
+          {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
+          {how}
+        </ul>
+      )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
       <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}${notes.map((t) => `. ${t}`).join('')}` : ''}</span>
       {table !== false && (
