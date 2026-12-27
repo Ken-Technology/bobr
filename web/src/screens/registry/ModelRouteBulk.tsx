@@ -9,6 +9,7 @@ import type { ApiObject, ModelSpec } from '../../api/types';
 import { howMany, sendWrites, specWrite } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
 import { count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
@@ -81,7 +82,7 @@ function VendorsDrawer({ picked, onClose, onApplied, r }: ActionProps<ApiObject>
     setIds({});
   };
   const v = code(vendor);
-  const idOf = (o: ApiObject) => ids[o.name] ?? o.name;
+  const idOf = (o: ApiObject) => lookup(ids, o.name) ?? o.name;
   const change = (o: ApiObject, m: ModelSpec): ModelSpec => (!vendor ? m
     : what === 'add' ? withVendorAdded(m, vendor, idOf(o).trim())
     : what === 'remove' ? withVendorRemoved(m, vendor)

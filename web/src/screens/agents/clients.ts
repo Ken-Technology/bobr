@@ -5,6 +5,7 @@
 // and what Connect an agent hands each one: its card in the grid, its config files and the sentences of its
 // sheet. A key made elsewhere (the CLI, the API) may hold any other slug.
 import type { Role4Key } from '../../api/types';
+import { lookup } from '../../lib/lookup';
 import type { IconName } from '../../ui/Icon';
 
 export const CLIENT_LABEL: Record<string, string> = {
@@ -16,9 +17,10 @@ export const CLIENT_LABEL: Record<string, string> = {
   'openai-sdk': 'OpenAI SDK',
 };
 
-// clientLabel is a client's words; an unknown one reads as its slug, and none as nothing.
+// clientLabel is a client's words; an unknown one reads as its slug, and none as nothing. The slug is any the
+// server takes, so the table is read by its own entries only: a client named constructor is that name.
 export function clientLabel(client: string | undefined): string | undefined {
-  return client ? CLIENT_LABEL[client] ?? client : undefined;
+  return client ? lookup(CLIENT_LABEL, client) ?? client : undefined;
 }
 
 // CLIENT_ICON is the icon before a client's words; a client bobr does not know has the plug of any connection.
@@ -27,7 +29,7 @@ const CLIENT_ICON: Record<string, IconName> = {
 };
 
 export function clientIcon(client: string): IconName {
-  return CLIENT_ICON[client] ?? 'plug';
+  return lookup(CLIENT_ICON, client) ?? 'plug';
 }
 
 // The presets of `bobr skills install --agent`, in their order: skillset.Agents in internal/skillset/skillset.go.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
+import { OVER } from '../screens/alerts/alerts';
 import { andList, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
 
 // withTZ runs f in time zone tz: the tests run on Node, which reads TZ again when it is set.
@@ -256,7 +257,7 @@ describe('describeChange', () => {
       expect(describeChange('alert', {measure: 'error_rate', window: '5m', condition: {op: '>', value: 0.05}}, {measure: 'error_rate', window: '15m', condition: {op: '>=', value: 0.1}, severity: 'critical', disabled: true, muted_until: '2026-12-20T00:00:00Z'})).toEqual([
         'Muted until Dec 20, 01:00.',
         'Changed the window to 15 minutes (was 5 minutes).',
-        'Changed the condition to at or above 10% (was above 5.0%).',
+        'Changed the condition to at or over 10% (was over 5.0%).',
         'Set the severity to critical.',
         'Turned the alert off.',
       ]);
@@ -428,9 +429,18 @@ describe('describeChange in the words of the forms', () => {
       'Created the alert.',
       'Set the measure to `cost_usd`.',
       'Set the window to `1h30m`.',
-      'Set the condition to above 50%.',
+      'Set the condition to over 50%.',
       'Set what it compares with to the window before.',
     ]);
+  });
+
+  it("says an alert's comparison in the alert form's words: over and under, never above and below", () => {
+    const alert = (op: string) => ({measure: 'error_rate', window: '5m', condition: {op, value: 0.05}});
+    const said = (from: string, to: string) => describeChange('alert', alert(from), alert(to));
+    expect(said('>', '<')).toEqual(['Changed the condition to under 5.0% (was over 5.0%).']);
+    expect(said('>=', '<=')).toEqual(['Changed the condition to at or under 5.0% (was at or over 5.0%).']);
+    // The words are the form's own table, so the review of a change and the sentence it was written in agree.
+    for (const op of ['>', '>=', '<', '<=']) expect(said(op === '>' ? '<' : '>', op)[0]).toContain(`to ${OVER[op]} 5.0%`);
   });
 
   it("says a vendor's and the project's upstream rules as the forms offer them", () => {

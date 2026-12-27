@@ -147,6 +147,31 @@ describe('eval actions', () => {
     expect(screen.queryByText(/^Added /)).toBeNull(); // no toast for a pick that failed
   });
 
+  it('says why when the datasets or the rubrics cannot be read, and tries again: no loading box for ever', async () => {
+    let fail = true;
+    const down = (path: string, body: unknown): FixtureRoute => ({
+      method: 'GET', path,
+      reply: () => (fail ? { status: 403, body: { error: { code: 'forbidden', message: 'This key may not read evals.' } } } : { body }),
+    });
+    const lists = [down('/admin/v1/eval/datasets', { datasets: [dataset('agent-gold', 'trace')] }), down('/admin/v1/objects/rubric', [rubric('agent-quality', 'trace')])];
+    const { user } = renderWithApp({ routes: [...lists, ...routes(), ...fixtures], hash: HASH });
+    for (const [name, pick] of [['Add trace to dataset', 'agent-gold'], ['Send to labels', 'agent-quality']]) {
+      fail = true;
+      await user.click(await action(name));
+      const menu = await screen.findByRole('dialog', { name });
+      expect(await within(menu).findByText('This key may not read evals.')).toBeTruthy();
+      expect(menu.querySelector('[aria-busy="true"]')).toBeNull();
+      expect(choices(menu)).toEqual([]);
+      expect(within(menu).queryByText(/yet/)).toBeNull(); // not "No trace datasets yet": the list was not read
+      fail = false;
+      await user.click(within(menu).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(choices(menu)).toEqual([pick]));
+      expect(within(menu).queryByText('This key may not read evals.')).toBeNull();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+    }
+  });
+
   it('is disabled on a sensitive trace', async () => {
     const secret: FixtureRoute = {
       method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: true } } }),

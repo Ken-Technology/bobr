@@ -35,7 +35,9 @@ function cx(...names: (string | false | undefined)[]): string {
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
 
-const VARIANT = { primary: 'pri', outline: 'out', ghost: 'gh' } as const;
+// danger is a ghost button in the failing red, for an action that takes something away for good (Revoke). A dialog's
+// filled red button is ConfirmDialog's own.
+const VARIANT = { primary: 'pri', outline: 'out', ghost: 'gh', danger: 'gh dng' } as const;
 
 // Button is the app's button. held holds it while another button of its form waits for the server
 // (Cancel while Save runs): it is aria-disabled, not disabled, so it keeps the focus, and a press, a
@@ -45,7 +47,7 @@ const VARIANT = { primary: 'pri', outline: 'out', ghost: 'gh' } as const;
 // cannot be disabled, so one that is disabled or held has no address, says aria-disabled and takes no press; a
 // held one keeps the focus, as a held button does.
 export function Button({ variant = 'outline', size = 'md', icon, className, type = 'button', held, onClick, children, href, newTab, ...rest }:
-  { variant?: 'primary' | 'outline' | 'ghost'; size?: 'md' | 'sm' | 'xs'; icon?: IconName; held?: boolean; href?: string; newTab?: boolean } & ButtonProps) {
+  { variant?: 'primary' | 'outline' | 'ghost' | 'danger'; size?: 'md' | 'sm' | 'xs'; icon?: IconName; held?: boolean; href?: string; newTab?: boolean } & ButtonProps) {
   const cls = cx('btn', VARIANT[variant], size !== 'md' && size, className);
   const inside = (
     <>
@@ -98,10 +100,12 @@ export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div {...rest} className={cx('card', className)} />;
 }
 
-// CardHeader is a card's title, with children on the right.
-export function CardHeader({ title, children, className, ...rest }: { title: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
+// CardHeader is a card's title, with children on the right. icon is drawn before the title, muted and outside the
+// heading, so the heading's name is the title alone.
+export function CardHeader({ title, icon, children, className, ...rest }: { title: ReactNode; icon?: IconName } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   return (
     <div {...rest} className={cx('card-h', className)}>
+      {icon && <Icon name={icon} size={16} />}
       <h2>{title}</h2>
       <span className="sp" />
       {children}
@@ -352,10 +356,28 @@ function seen(el: HTMLElement): boolean {
   return true;
 }
 
-// closedPanel is the modal panel that closed last and what had opened it. A modal panel drawn in its
-// place in the same update (a "Loading" panel that becomes the form) was opened from inside it, so it
-// takes over that opener: closing the form gives the focus back to the Edit button, not to a title gone.
-let closedPanel: { root: HTMLElement; opener: Element | null } | null = null;
+// picked is where the focus goes for a first field that is a radio: the group's checked radio, as Tab lands on it
+// and the arrow keys move from it. The group is the radios of one name in one form; a checked one nobody can see is
+// passed over, and a group with nothing checked keeps its first radio.
+function picked(field: HTMLElement | undefined, panel: HTMLElement): HTMLElement | undefined {
+  if (!(field instanceof HTMLInputElement) || field.type !== 'radio' || !field.name || field.checked) return field;
+  const on = Array.from(panel.querySelectorAll<HTMLInputElement>('.pbody input[type="radio"]:checked:not(:disabled)'))
+    .find((r) => r.name === field.name && r.form === field.form && seen(r));
+  return on ?? field;
+}
+
+// closedPanel is the modal panel that closed last, what had opened it and where that sat (above). A modal
+// panel drawn in its place in the same update (a "Loading" panel that becomes the form) was opened from
+// inside it, so it takes over that opener: closing the form gives the focus back to the Edit button, not to
+// a title gone.
+let closedPanel: { root: HTMLElement; opener: Element | null; path: Element[] } | null = null;
+
+// above is what el sits in now, nearest first: the note of where an opener was, read when it has left the page.
+function above(el: Element | null): Element[] {
+  const out: Element[] = [];
+  for (let n = el?.parentElement; n && n !== document.body; n = n.parentElement) out.push(n);
+  return out;
+}
 
 // openPanels holds the panels drawn now, modal or not, by the order they were first drawn in (panelSeq).
 // Escape closes only the newest, the one on top: a panel opened from another (a drawer from a drawer such
@@ -366,14 +388,32 @@ const openPanels: number[] = [];
 
 // landing is where the focus goes on a page when nothing else can take it back: the first row of its list (the
 // row itself when it takes the focus, else its link), or the page's heading, which takes the focus from a script
-// only.
+// only. A table that is not the kit's counts by its first row that is a stop for Tab, as Toast's landFocus
+// counts it, so the two never disagree about a page.
 function landing(page: ParentNode): HTMLElement | null {
-  const row = page.querySelector<HTMLElement>('.dtbl-row');
+  const row = page.querySelector<HTMLElement>('.dtbl-row') ?? page.querySelector<HTMLElement>('tbody tr[tabindex="0"]');
   const inRow = row?.matches('[tabindex]:not([tabindex="-1"])') ? row : row?.querySelector<HTMLElement>('a[href], button:not(:disabled)');
   if (inRow) return inRow;
   const heading = page.querySelector<HTMLElement>('.hdr .title, h1');
   if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
   return heading;
+}
+
+// STOP is what takes the focus by itself: a link, a button, a row that is a stop for Tab.
+const STOP = 'a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+// stand is where the focus goes when a modal panel closes and what opened it cannot take it back: it left
+// the page (a row deleted from the panel, a button the page no longer draws), or there was none (a panel
+// opened from its address). The nearest thing still in the page that the opener sat in and that takes the
+// focus is first: the row whose button left (path is above(opener) from when the panel opened). Then the
+// title of a modal panel still open, because the page behind one is inert and nothing on it can take the
+// focus. Then the page's landing: its first row, or its heading.
+function stand(path: Element[], page: ParentNode): HTMLElement | null {
+  for (let n = path.find((x) => x.isConnected) ?? null; n && n !== document.body; n = n.parentElement) {
+    if (n instanceof HTMLElement && n.matches(STOP) && !n.closest('[inert]')) return n;
+  }
+  const open = Array.from(document.querySelectorAll<HTMLElement>('.panel.modal')).filter((x) => !x.closest('[inert]')).pop();
+  return open ? open.querySelector<HTMLElement>('.ph-t') : landing(page);
 }
 
 // Panel floats over the page; Escape and its close button call onClose. Full screen on a phone.
@@ -384,19 +424,25 @@ function landing(page: ParentNode): HTMLElement | null {
 // modal makes it the drawer a create or edit form opens in (ObjectEditor's always is): a dialog over a
 // scrim, with the page behind it inert, so Tab and clicks stay inside; on a phone it covers the tab bar
 // too. Focus moves in on open, to the first field a person can see (one in a closed fold, hidden or
-// turned off is passed over) or, with initialFocus "title" or no such field, to the title, and goes
-// back to what opened it on close; a modal panel drawn in place of one that just closed (a loading panel
-// that becomes the form) gives it back to what opened that one. A press on the scrim calls onClose.
+// turned off is passed over; of a radio group it is the checked radio) or, with initialFocus "title" or
+// no such field, to the title, and goes back to what opened it on close; a modal panel drawn in place of
+// one that just closed (a loading panel that becomes the form) gives it back to what opened that one. When
+// what opened it has left the page by then (the row it deleted), or nothing opened it (its address did),
+// the focus goes to what is left of the opener's row, else to the page's first row or its heading, never to
+// the body (stand). A press on the scrim calls onClose.
 // Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details. It
 // starts under the page header (kit.css) and takes no focus on open. When it closes with the focus inside it, or
 // on nothing, the focus goes back to what opened it; a panel opened from its address has no opener, and the
 // focus goes to the page's first row, or to its heading on a page with no rows, never to the body. A focus
 // elsewhere on the page stays where it is.
-// Two props are for the kit's own panels. onKey hears every other key pressed while this panel is the
+// Three props are for the kit's own panels. onKey hears every other key pressed while this panel is the
 // one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
 // the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
-// fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar.
-export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, children, className, ...rest }: {
+// fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar. closeNamed is Sheet's
+// too: one of the actions is already a button named Close that does the same, so the panel's own close button
+// is for the pointer only. It is still drawn and still closes, out of the tab order and unnamed for a screen
+// reader, which then gets one Close and not two.
+export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, closeNamed, children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   actions?: ReactNode;
@@ -405,6 +451,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   initialFocus?: 'field' | 'title';
   onKey?(e: KeyboardEvent): void;
   actionsLast?: boolean;
+  closeNamed?: boolean;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const close = useRef(onClose);
@@ -414,7 +461,9 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   const root = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLElement>(null);
   const [opener] = useState(() => document.activeElement);
+  const [openerPath] = useState(() => above(opener));
   const openedBy = useRef<Element | null | undefined>(undefined);
+  const openedPath = useRef<Element[]>(openerPath);
   const [seq] = useState(() => ++panelSeq);
   useEffect(() => {
     openPanels.push(seq);
@@ -438,22 +487,33 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
     if (openedBy.current === undefined) {
       const replaced = closedPanel && opener && closedPanel.root.contains(opener) ? closedPanel : null;
       openedBy.current = replaced ? replaced.opener : opener;
+      openedPath.current = replaced ? replaced.path : openerPath;
     }
+    const page = el.closest('.view');
     const undo = inertOutside(el);
     const panel = el.querySelector<HTMLElement>('.panel')!;
     if (!panel.contains(document.activeElement)) {
       const t = panel.querySelector<HTMLElement>('.ph-t')!;
-      const field = initialFocus === 'field' ? Array.from(panel.querySelectorAll<HTMLElement>(`.pbody :is(${FIELD})`)).find(seen) : null;
+      const field = initialFocus === 'field' ? picked(Array.from(panel.querySelectorAll<HTMLElement>(`.pbody :is(${FIELD})`)).find(seen), panel) : null;
       (field ?? t).focus();
     }
     return () => {
       const by = openedBy.current ?? null;
-      closedPanel = { root: el, opener: by };
+      const path = openedPath.current;
+      closedPanel = { root: el, opener: by, path };
       undo();
-      if (by instanceof HTMLElement && by.isConnected) by.focus();
+      if (by instanceof HTMLElement && by !== document.body && by.isConnected) return by.focus();
+      // After the page is drawn without the panel, and after whatever it draws in its place (another panel,
+      // a dialog) has taken the focus: only a focus still on nothing is placed. A panel still drawn did not
+      // close (an effect run twice in development), and a page that left with it places its own.
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (el.isConnected || (now && now !== document.body) || (page && !page.isConnected)) return;
+        stand(path, page ?? document)?.focus({ preventScroll: true });
+      });
     };
     // initialFocus counts on open only.
-  }, [modal, opener]);
+  }, [modal, opener, openerPath]);
   // A layout effect, so its undo runs while the panel is still in the page and can tell where the focus is.
   useLayoutEffect(() => {
     const el = side.current;
@@ -479,7 +539,9 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
       <div className="ph">{heading}</div>
       <div className="pbody">{children}</div>
       <div className="ph-acts">{actions}</div>
-      <IconButton icon="x" label="Close" className="ph-x" onClick={() => close.current()} />
+      {closeNamed
+        ? <button type="button" className="ibtn ph-x" title="Close" aria-hidden="true" tabIndex={-1} onClick={() => close.current()}><Icon name="x" /></button>
+        : <IconButton icon="x" label="Close" className="ph-x" onClick={() => close.current()} />}
     </>
   ) : (
     <>

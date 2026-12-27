@@ -65,6 +65,8 @@
 .tcard.off:hover{background:var(--surface);box-shadow:var(--sh-card)}
 .tcard.scratch{align-items:center;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
 .tcard.scratch:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong)}
+/* the picked card (on): the one whose sheet is open over the grid. Violet says picked; the ring stays under the pointer. */
+.tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}
 .tcard.scratch .tcard-kind{background:transparent}
 
 /* ChartCard: the frame of a chart, on the well. The title and its one-line subtitle, then at the right the chart's

@@ -6,6 +6,7 @@
 // use, as the rest of CodeMirror does.
 import { useEffect, useRef, useState } from 'react';
 import { count, duration, money, percent } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
 import { Card, EmptyState, ErrorState, Field } from '../../ui/kit';
@@ -21,7 +22,7 @@ const ROLE_WORDS: Record<string, string> = { system: 'System', user: 'User', ass
 export function diffDocument(spec: PromptSpec): string {
   if (spec.type !== 'chat') return spec.text ?? '';
   return (spec.messages ?? [])
-    .map((m) => (m.placeholder !== undefined ? `Placeholder: ${m.placeholder}` : `${ROLE_WORDS[m.role ?? 'user'] ?? m.role}:\n${m.content ?? ''}`))
+    .map((m) => (m.placeholder !== undefined ? `Placeholder: ${m.placeholder}` : `${lookup(ROLE_WORDS, m.role ?? 'user') ?? m.role}:\n${m.content ?? ''}`))
     .join('\n\n');
 }
 
