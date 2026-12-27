@@ -316,7 +316,7 @@ export function SuitesPage(): ReactElement {
       } },
     // The row's menu ends its first line on a phone.
     { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right', phone: 'end',
-      cell: (o) => <MoreMenu label={`Actions for ${o.name}`} items={actionsOf(o)} /> },
+      cell: (o) => <MoreMenu label={`More for suite ${o.name}`} items={actionsOf(o)} /> },
   ];
   const cols = useColumns('suites', columns);
   // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.

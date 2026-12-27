@@ -328,16 +328,16 @@ describe('suites tab', () => {
     const { user } = at('#/suites');
     const quality = await findSuite('support-quality');
     // One small button a row, named for its suite: the row stays one line.
-    expect(within(quality).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Actions for support-quality']);
-    await user.click(within(quality).getByRole('button', { name: 'Actions for support-quality' }));
-    expect(within(screen.getByRole('menu', { name: 'Actions for support-quality' })).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Start a run', 'Edit']);
+    expect(within(quality).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['More for suite support-quality']);
+    await user.click(within(quality).getByRole('button', { name: 'More for suite support-quality' }));
+    expect(within(screen.getByRole('menu', { name: 'More for suite support-quality' })).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Start a run', 'Edit']);
     const header = screen.getByRole('navigation', { name: 'Evals' }).closest('header') ?? document.body;
     expect(within(header as HTMLElement).getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
   it('opens Edit and Start a run from the menu by keyboard, and gives the focus back to the menu button', async () => {
     const { user } = at('#/suites');
-    const more = within(await findSuite('support-quality')).getByRole('button', { name: 'Actions for support-quality' });
+    const more = within(await findSuite('support-quality')).getByRole('button', { name: 'More for suite support-quality' });
     more.focus();
     await user.keyboard('{Enter}');
     // The menu opens on its first row; the arrow moves to Edit.
@@ -348,7 +348,7 @@ describe('suites tab', () => {
     expect(editor.closest('td')).toBeNull();
     await user.click(within(editor).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'suite support-quality' })).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole('link', { name: 'support-quality' }).closest('tr') as HTMLElement).getByRole('button', { name: 'Actions for support-quality' })));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole('link', { name: 'support-quality' }).closest('tr') as HTMLElement).getByRole('button', { name: 'More for suite support-quality' })));
     await user.keyboard('{Enter}{Enter}');
     const run = await screen.findByRole('dialog', { name: 'Start a run' });
     // It opens on the row's suite, fixed.
@@ -522,7 +522,7 @@ describe('suites tab', () => {
     }
     // The row's menu stays, at the end of the first line.
     expect(cellOf(row, '').className).not.toContain('hide-phone');
-    expect(within(cellOf(row, '')).getByRole('button', { name: 'Actions for support-quality' })).toBeTruthy();
+    expect(within(cellOf(row, '')).getByRole('button', { name: 'More for suite support-quality' })).toBeTruthy();
     expect(await within(cellOf(row, 'Last result')).findByRole('link')).toBe(cellOf(row, 'Last result').querySelector('a.su-res'));
   });
 

@@ -70,7 +70,7 @@ function at(hash: string, extra: FixtureRoute[] = []) {
 // openSuite opens Edit on a suite's row of the Suites tab.
 async function openSuite(name: string, extra: FixtureRoute[] = []) {
   const app = at('#/suites', extra);
-  await app.user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  await app.user.click(await screen.findByRole('button', { name: `More for suite ${name}` }));
   await app.user.click(screen.getByRole('menuitem', { name: 'Edit' }));
   return { ...app, drawer: await screen.findByRole('dialog', { name: `suite ${name}` }) };
 }
@@ -137,12 +137,12 @@ describe('suite editor', () => {
     expect(await screen.findByRole('link', { name: 'support-quality' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
     // A row with no action the person may take has no menu.
-    expect(screen.queryByRole('button', { name: 'Actions for support-quality' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More for suite support-quality' })).toBeNull();
   });
 
   it('draws New suite and Edit for the change role', async () => {
     const { user } = at('#/suites', [asPerson('change')]);
-    await user.click(await screen.findByRole('button', { name: 'Actions for support-quality' }));
+    await user.click(await screen.findByRole('button', { name: 'More for suite support-quality' }));
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
@@ -340,7 +340,7 @@ describe('suite editor', () => {
     expect(location.hash).toBe('#/suites');
     expect(await screen.findByRole('link', { name: 'demo-suite' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Actions for demo-suite' }));
+    await user.click(screen.getByRole('button', { name: 'More for suite demo-suite' }));
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     const again = await screen.findByRole('dialog', { name: 'suite demo-suite' });
     await waitFor(() => expect(names(again)).toEqual(['pattern']));

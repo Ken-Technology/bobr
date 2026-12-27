@@ -227,7 +227,7 @@ describe('Start a run on the Suites tab', () => {
   it("is in each suite's menu for the role change and opens on that suite", async () => {
     const { user } = at('#/suites');
     const row = (await screen.findAllByText('support-smoke'))[0].closest('tr') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Actions for support-smoke' }));
+    await user.click(within(row).getByRole('button', { name: 'More for suite support-smoke' }));
     await user.click(screen.getByRole('menuitem', { name: 'Start a run' }));
     const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
     expect(within(dialog).getByText('support-smoke')).toBeTruthy();
