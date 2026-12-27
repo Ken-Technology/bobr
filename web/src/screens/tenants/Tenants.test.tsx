@@ -463,9 +463,12 @@ describe('tenants', () => {
     expect(document.querySelector('.hdr .crumb')?.getAttribute('href')).toBe('#/tenants');
     expect(crumbs.getByText('acme').getAttribute('aria-current')).toBe('page');
 
-    // The header: the tenant as calls name it, to copy; its state in words; what it has.
+    // The header: the tenant as calls name it, once; its state in words; what it has. A tenant has no id beyond
+    // its name, so no id chip says the title a second time.
     const header = document.querySelector('.hdr') as HTMLElement;
-    expect(within(header).getByRole('button', { name: 'Copy the id acme' })).toBeTruthy();
+    expect(within(header).getByRole('heading', { level: 1 }).textContent).toBe('acme');
+    expect(within(header).queryByRole('button', { name: /^Copy the id/ })).toBeNull();
+    expect(header.querySelector('.hdr-bar')?.textContent?.split('acme')).toHaveLength(2);
     await waitFor(() => expect(header.querySelector('.si-w')?.textContent).toBe('Active: 60 calls in 30 days'));
     expect((header.querySelector('.si-w') as HTMLElement).dataset.tone).toBe('ok');
     expect([...header.querySelectorAll('.hdr-facts .chip')].map((c) => c.textContent)).toEqual(['1 key', '0 stored picks', '0 overrides']);
@@ -500,8 +503,11 @@ describe('tenants', () => {
     const err = cellAt('Keys', keyRow('fake-k'), 'Last error');
     expect(err.querySelector('.si-w')?.textContent).toBe('auth, 2 h ago');
     expect((err.querySelector('.si-w') as HTMLElement).dataset.tone).toBe('fail');
-    // A phone row: the vendor, its hint and its calls, then the rest; only the claims and the creation are left off.
-    expect(table('Keys').classList.contains('brief')).toBe(false);
+    // The keys are the kit's short table in a card, as the picks, the overrides and the spend tables are. A phone
+    // row keeps its second line (tenants.css, tested in styles.test.ts): the vendor, its hint and its calls, then
+    // the rest; only the claims and the creation are left off.
+    expect(table('Keys').classList.contains('brief')).toBe(true);
+    expect(table('Keys').closest('.tn-rows2')).toBeTruthy();
     expect(cellAt('Keys', keyRow('fake-k'), 'Calls, 30 days').classList.contains('dtbl-aside')).toBe(true);
     const off = within(table('Keys')).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent);
     expect(off).toEqual(['Claims', 'Created']);
@@ -641,6 +647,9 @@ describe('tenants', () => {
     await waitFor(() => expect(pickCell(/^operation/, 'Stale')).toBe('Stale'));
     // Stale is amber, the kit's word and mark; a group's pick is never resolved.
     expect((cellAt('Stored picks', pickRow(/^operation/), 'Stale').querySelector('.si-w') as HTMLElement).dataset.tone).toBe('warn');
+    // The picks are the kit's short table too, and a phone row keeps its model and who set it on a second line.
+    expect(table('Stored picks').classList.contains('brief')).toBe(true);
+    expect(table('Stored picks').closest('.tn-rows2')).toBeTruthy();
     expect(pickCell(/^group/, 'Stale')).toBe('Not checked');
     expect(pickCell(/^operation/, 'Set')).toBe('by bo@example.com, Nov 10');
     expect(within(pickRow(/^operation/)).getByRole('link', { name: 'alt-1' }).getAttribute('href')).toBe('#/models/alt-1');

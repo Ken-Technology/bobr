@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ModelThinking } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
@@ -230,7 +231,7 @@ describe('model page', () => {
     // The kit's header hides its own icon and crumbs on a phone; the actions hide nothing.
     expect(header.querySelector('.acts')!.querySelector('.hide-phone, .only-phone')).toBeNull();
     await user.click(more);
-    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere']);
+    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere', 'Delete']);
     await user.click(within(header).getByRole('menuitem', { name: 'Duplicate' }));
     expect(await screen.findByRole('dialog', { name: /^Duplicate/ })).toBeTruthy();
   });
@@ -350,5 +351,77 @@ describe("a model's header", () => {
     // small-2 of the fixtures sets no max_output_tokens; large-1 sets one.
     await renderSettled({ routes: all, hash: '#/models/small-2' });
     expect(within(card('Capabilities')).getByText('Max output tokens').nextElementSibling?.textContent).toBe('Not set');
+  });
+});
+
+// The server's answer to a delete, without taking the model out of the demo the other tests read.
+const deleted = (kind: string, name: string): FixtureRoute => ({
+  method: 'DELETE', path: `/admin/v1/objects/${kind}/${name}`,
+  reply: () => ({ body: { object: null, change: { id: 700, project: 'demo', kind, name, version: 5, before: {}, after: null } } }),
+});
+const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+describe("Delete in the model page's More menu", () => {
+  it('asks in a red confirm with an optional note, deletes the version shown, says so in a toast and opens the list', async () => {
+    const { user, calls } = await renderSettled({ routes: [deleted('model', 'embed-1'), ...all], hash: '#/models/embed-1' });
+    await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
+    const item = screen.getByRole('menuitem', { name: 'Delete' });
+    // Last in the menu, and in red.
+    expect(screen.getAllByRole('menuitem').at(-1)).toBe(item);
+    expect(item.classList.contains('danger')).toBe(true);
+    await user.click(item);
+    const confirm = await screen.findByRole('dialog', { name: 'Delete model embed-1?' });
+    expect(confirm.querySelector('.dlg-text')?.textContent).toMatch(/^bobr keeps the deleted version in the change history, so it can be reverted/);
+    expect(confirm.querySelector('.dlg-text')?.textContent).toMatch(/An object that others still use is\s+not deleted\.$/);
+    const go = within(confirm).getByRole('button', { name: 'Delete model' });
+    expect(go.className).toBe('btn pri danger');
+    await user.type(within(confirm).getByLabelText('Note (optional)'), 'No longer served');
+    await user.click(go);
+    await waitFor(() => expect(window.location.hash).toBe('#/models'));
+    const sent = calls.filter((c) => c.method === 'DELETE');
+    expect(sent.map((c) => [c.path, c.headers['X-Bobr-Reason']])).toEqual([['/admin/v1/objects/model/embed-1', 'No longer served']]);
+    // It names the version the page shows, so a change made meanwhile is refused, not deleted with it.
+    expect(sent[0].query.get('expected_version')).toMatch(/^[1-9]\d*$/);
+    expect([...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent)).toEqual(['Deleted the model embed-1.']);
+    expect(screen.queryByRole('dialog', { name: 'Delete model embed-1?' })).toBeNull();
+  });
+
+  it('keeps the dialog open with what the server says when the model is still used, and Cancel deletes nothing', async () => {
+    const refused: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/model/large-1',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model large-1 is still used by operation support.reply' } } }),
+    };
+    const { user, calls } = await renderSettled({ routes: [refused, ...all], hash: '#/models/large-1' });
+    await user.click(screen.getByRole('button', { name: 'More for model large-1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete model large-1?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete model' }));
+    expect((await within(confirm).findByRole('alert')).textContent).toBe('model large-1 is still used by operation support.reply');
+    expect(window.location.hash).toBe('#/models/large-1');
+    expect(document.querySelector('.toasts .toast-m')).toBeNull();
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Delete model large-1?' })).toBeNull();
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'large-1' })).toBeTruthy();
+  });
+
+  it('refuses a note that cannot travel in a header before it sends anything', async () => {
+    const { user, calls } = await renderSettled({ routes: [deleted('model', 'embed-1'), ...all], hash: '#/models/embed-1' });
+    await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete model embed-1?' });
+    // A note travels in a request header, which holds 1,000 bytes.
+    fireEvent.change(within(confirm).getByLabelText('Note (optional)'), { target: { value: 'x'.repeat(1001) } });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete model' }));
+    expect((await within(confirm).findByRole('alert')).textContent).toMatch(/^Too long: a request header holds at most 1,000 bytes/);
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
+  });
+
+  it('offers a person who may only read no menu, so no Delete', async () => {
+    await renderSettled({ routes: [signedInAs('read'), ...all], hash: '#/models/embed-1' });
+    expect(screen.getByRole('heading', { level: 1, name: 'embed-1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^More for model/ })).toBeNull();
   });
 });

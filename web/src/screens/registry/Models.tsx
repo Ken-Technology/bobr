@@ -8,7 +8,7 @@ import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ago, count, dateShort, money, NONE } from '../../lib/format';
+import { ago, count, dateYear, money, NONE } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
@@ -30,12 +30,14 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import {
-  backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
+  aloneRename, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice,
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { ReplaceButton } from '../replace/links';
 import { replaceHref } from '../replace/replace';
 import { Changes } from './Changes';
+import { DeleteObjectDialog } from './DeleteObject';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
@@ -43,6 +45,7 @@ import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './M
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
+import { RenameSaid } from './RenameSaid';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
 import { useUsage } from './usage';
@@ -148,18 +151,13 @@ const COLUMNS: Column<ApiObject>[] = [
   { key: 'route', header: 'Route', phone: 'hide', cell: (o) => <RouteTags route={specOf<ModelSpec>(o).route} /> },
 ];
 
-// The list's sort is in the address, as the trace list's is: ?order=in, and ?order=-in for highest first. By name,
-// A to Z, is the list as it opens and takes no parameter.
-const SORTED = new Set(['name', 'in', 'out']);
+// The list's sort is in the address, written by the helper the Vendors and the Catalog lists use
+// (../catalog/listOrder.ts): ?order=in, and ?order=-in for highest first. By name, A to Z, is the list as it opens
+// and takes no parameter.
+const SORTS = ['name', 'in', 'out'];
 // KEEP is what the address holds beside the filter: it stays through a change of the filter and through its clear.
 const KEEP = ['order'];
 const BY_NAME: Sort = { key: 'name', dir: 'asc' };
-function sortOf(order: string | null): Sort {
-  const desc = !!order?.startsWith('-');
-  const key = desc ? order!.slice(1) : order ?? '';
-  return SORTED.has(key) ? { key, dir: desc ? 'desc' : 'asc' } : BY_NAME;
-}
-const orderOf = (s: Sort) => (s.key === BY_NAME.key && s.dir === BY_NAME.dir ? '' : `${s.dir === 'desc' ? '-' : ''}${s.key}`);
 
 // ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
 // the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
@@ -208,21 +206,15 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   // The rows are read when every list has answered; until then, and when a read failed, the list body says so.
   const read = !r.loading && r.error === undefined;
   const tools = useListTools({ path: 'models', rows: read ? r.models : undefined, fields, text: modelText, noun: ['model', 'models'], keep: KEEP });
-  const sort = sortOf(query.get('order'));
+  const sort = sortOf(query.get('order'), SORTS, BY_NAME);
   // A header press is a step of the history, as a filter is: Back gives the order before it.
-  const setSort = (next: Sort) => {
-    const q = new URLSearchParams(query);
-    q.delete('order');
-    const order = orderOf(next);
-    const rest = q.toString();
-    navigate(`${href('models')}${order || rest ? '?' : ''}${[order && `order=${order}`, rest].filter(Boolean).join('&')}`);
-  };
+  const setSort = (next: Sort) => navigate(orderHref(window.location.hash, orderOf(next, BY_NAME)));
   // In name order, as the table starts: the bar's actions list the ticked models in that order, as today.
   const rows = useMemo(() => [...tools.rows].sort((a, b) => byText(a.name, b.name)), [tools.rows]);
   const sel = useSelection(tools.scope, rows.map((o) => o.name));
   const picked = rows.filter((o) => sel.selected.has(o.name));
   const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload, dock: 'foot' });
-  // none: the project has no model. The header and the toolbar stay, as on every list; the list body says so.
+  // none: the project has no model. The toolbar stays, as on every list; the list body says so and holds the button.
   const none = read && r.models.length === 0;
   // The scope switch reads the type off the filter's terms and writes it back first, so the address reads
   // ?type=chat&vendor=fake-c; picking a type takes any other term of the type away.
@@ -232,11 +224,12 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
   );
   // A model is added from its catalog page (Add to project), so the page's one filled button goes there, with the
-  // plus every create button has. The empty list's own is an outline: the header holds the filled one.
+  // plus every create button has. A project with no model has it in the empty state, so the header does not offer
+  // it a second time: it comes to the header with the first model, as on the Traces list.
   return (
     <>
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
-        actions={canEdit ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
+        actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
       <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* A switch with All alone picks nothing: a project with no model has none. */}
@@ -259,7 +252,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         empty={{
           icon: 'model', title: 'No models yet',
           body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
-          action: canEdit ? <Button href={href('catalog')}>Add a model</Button> : undefined,
+          action: canEdit ? <Button variant="primary" icon="plus" href={href('catalog')}>Add a model</Button> : undefined,
         }}>
         <DataTable label="Models" rows={rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
           sort={sort} onSort={setSort} rowHref={(o) => href('models', o.name)}
@@ -319,20 +312,19 @@ function IncludedRows({ p }: { p: Price }) {
 }
 
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
-// A date-only "2026-11-20" read as UTC midnight shows the day before west of UTC: read it at noon.
-const noon = (d: string) => `${d}T12:00:00Z`;
-// releaseDay is a release date as the app writes a day, "Nov 20", with its year when that is not this one
-// ("Nov 20, 2025"): a model is often older than a year, and a phone has no tooltip to say which November.
+// releaseDay is a release date, stored as a day ("2026-11-20"), as the app writes a date with its year
+// (lib/format.ts dateYear): "Nov 20", and "Nov 20, 2025" when the year is not this one. A model is often older
+// than a year, and a phone has no tooltip to say which November. Read at noon UTC: midnight would show the day
+// before west of UTC.
 export function releaseDay(date: string, now: Date = new Date()): string {
-  const at = noon(date);
-  const year = new Date(at).getFullYear();
-  return year === now.getFullYear() ? dateShort(at) : `${dateShort(at)}, ${year}`;
+  return dateYear(`${date}T12:00:00Z`, now);
 }
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [editing, setEditing] = useState<'form' | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [routeOpen, setRouteOpen] = useState(false);
   const o = byName(r.models, name);
   const [renaming, setRenaming] = useState(false);
@@ -355,7 +347,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   // undone follows the name an undo gave back, else reads the lists again.
   const undone = (res: BulkResult) => {
     const back = renamedBack(res, 'model', name);
-    if (back) follow(back, backWords('model', name, back), res);
+    if (back) follow(back, renamedBackSaid('model', name, back), res);
     else r.reload();
   };
   // nowNamed is the model's name now when this address names a former name of it: the page opens there.
@@ -376,9 +368,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
   // The header is the page's name and state, as the operation and trace pages have theirs: the upstream state in
   // words, the catalog identity as the id chip, the facts on the kit's line under the bar, and for an editor the
-  // one filled button, Edit, after a More menu with the rest. The duplicate dialog rides with the header, so it
-  // stays open whatever the page under it draws: a reload that fails after the copy is made must not close it
-  // before it opens the copy's page.
+  // one filled button, Edit, after a More menu with the rest, which Delete ends. The duplicate dialog rides with
+  // the header, so it stays open whatever the page under it draws: a reload that fails after the copy is made must
+  // not close it before it opens the copy's page.
   const header = (
     <>
       <PageHeader
@@ -407,17 +399,28 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
               { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
               { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
               { key: 'replace', label: 'Replace everywhere', run: () => navigate(replaceHref({ from: [name] })) },
+              // Last and in red, as every menu ends with what cannot be taken back in a click.
+              { key: 'delete', label: 'Delete', danger: true, run: () => setDeleting(true) },
             ]} />
             <Button size="sm" variant="primary" onClick={() => setEditing('form')}>Edit</Button>
           </>
         )}
       />
       {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
+      {/* A deleted model has no page: the list opens, and the toast says what was deleted. A model something
+          still uses is refused, and the dialog says by what. */}
+      {deleting && o && (
+        <DeleteObjectDialog kind="model" noun="model" object={o} onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('models'));
+          }} />
+      )}
       {renaming && (
         <RenameDrawer target={{ kind: 'model', name }} onClose={() => setRenaming(false)}
           onRenamed={(to, res) => {
             setRenaming(false);
-            follow(to, renamedWords('model', name, to, res, 'under History'), res);
+            follow(to, renamedSaid('model', name, to), res);
           }} />
       )}
     </>
@@ -463,7 +466,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       {header}
       <div className="scroll">
         <div className="content">
-          {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
+          {/* What a rename did, in the one sentence the operation's page says it in: one made in a set with Undo all
+              for the set, one made alone with its own Undo. */}
+          {notice && (aloneRename(notice.result)
+            ? <RenameSaid message={notice.message} change={aloneRename(notice.result)!} where="under History" onUndone={(back) => follow(back, renamedBackSaid('model', name, back))} />
+            : <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />)}
           <UpstreamNotice name={name} />
           <div className="two rg-top">
             <Card>
@@ -504,7 +511,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
-              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('model', name, renamedTo)) : r.reload())} />
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, renamedBackSaid('model', name, renamedTo)) : r.reload())} />
           </div>
         </div>
       </div>

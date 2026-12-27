@@ -8,13 +8,14 @@ import { api, ApiError } from '../../api/client';
 import { ago, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
+import { DeleteObjectDialog } from '../registry/DeleteObject';
 import {
   byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, familyState, objectPath,
 } from './families';
@@ -126,7 +127,7 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
   );
 }
 
-type Open = { what: 'follow'; to: Follow } | { what: 'move' } | { what: 'revert'; last: Move };
+type Open = { what: 'follow'; to: Follow } | { what: 'move' } | { what: 'revert'; last: Move } | { what: 'delete' };
 
 export function FamilyPage({ name }: { name: string }) {
   const session = useSession();
@@ -152,7 +153,8 @@ export function FamilyPage({ name }: { name: string }) {
   // The family's state, as the list's mark and its words. The mark carries the name, so a screen reader says the
   // state once, and a phone keeps the mark and leaves the words out.
   const state = spec && status.data ? familyState(spec, status.data) : undefined;
-  // Revert is in the More menu at all times, off with its reason while the family has no move that stands.
+  // Revert is in the More menu at all times, off with its reason while the family has no move that stands. Delete
+  // ends the menu, in red.
   const revertable = last?.status === 'moved' ? last : undefined;
   // While the page shows an error it draws no dialog, so it offers no button that opens one.
   const header = (
@@ -191,7 +193,7 @@ export function FamilyPage({ name }: { name: string }) {
             hint: revertable ? `Back to ${revertable.from_model}` : undefined,
             disabled: !revertable, reason: 'The family has no move to revert.',
             run: () => revertable && setOpen({ what: 'revert', last: revertable }),
-          }]} />
+          }, { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => setOpen({ what: 'delete' }) }]} />
           <Button size="sm" variant="primary" onClick={() => setOpen({ what: 'move' })}>Move</Button>
         </>
       )}
@@ -296,6 +298,10 @@ export function FamilyPage({ name }: { name: string }) {
       )}
       {open?.what === 'move' && <MovePanel name={name} onClose={() => setOpen(null)} onDone={reloadAll} />}
       {open?.what === 'revert' && <RevertPanel name={name} last={open.last} onClose={() => setOpen(null)} onDone={reloadAll} />}
+      {/* A deleted family has no page: the list opens, and the toast says what was deleted. */}
+      {open?.what === 'delete' && (
+        <DeleteObjectDialog kind="family" noun="family" object={o} onClose={() => setOpen(null)} onDeleted={() => navigate(href('families'))} />
+      )}
     </>
   );
 }

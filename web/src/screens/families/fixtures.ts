@@ -207,6 +207,30 @@ export function familyRoutes(data: FamilyData = familyData(), writes: ApiRequest
       },
     },
     {
+      // A delete takes the family, its status and its moves away, as the server's does. It names the version it
+      // deletes: another one is a change made meanwhile, and is refused.
+      method: 'DELETE',
+      path: new RegExp(`^/admin/v1/objects/family/${NAME}$`),
+      reply: (req, m) => {
+        writes.push(req);
+        const name = m![1];
+        const o = find(name);
+        if (!o) return unknown(name);
+        const expected = req.query.get('expected_version');
+        if (expected !== null && Number(expected) !== o.version) return error(409, 'conflict', `family ${name} is at version ${o.version}, not ${expected}`);
+        const change = {
+          id: 190 + o.version, project: 'demo', kind: 'family', name, version: o.version + 1, before: o.spec, after: null,
+          reason: req.headers['X-Bobr-Reason'] ?? '', actor: PERSON, actor_kind: 'user', created_at: new Date().toISOString(),
+        };
+        if (req.query.get('dry_run') !== 'true') {
+          data.objects.splice(data.objects.indexOf(o), 1);
+          delete data.statuses[name];
+          delete data.moves[name];
+        }
+        return { body: { object: null, change } };
+      },
+    },
+    {
       method: 'GET',
       path: new RegExp(`^/admin/v1/families/${NAME}/status$`),
       reply: (_req, m) => (data.statuses[m![1]] ? { body: data.statuses[m![1]] } : unknown(m![1])),

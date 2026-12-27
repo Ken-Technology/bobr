@@ -420,8 +420,9 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const empty: ListEmpty = emptyGroup ? {
     icon: 'layers', title: 'No operations in this group yet',
     body: canEdit ? 'An operation added here takes what the group sets.' : 'A person with the change role adds one with New operation.',
-    // Named after its group: the header's New operation keeps that name alone. Outline: the header's is the filled one.
-    action: canEdit ? <Button aria-label={`New operation in ${shown}`} onClick={() => setCreating({ group: shown })}>New operation</Button> : undefined,
+    // Named after its group. Filled: the header's New operation would open the same form on the same group, so an
+    // empty group draws it here alone, as the Traces list keeps its one button in its empty state.
+    action: canEdit ? <Button variant="primary" icon="plus" aria-label={`New operation in ${shown}`} onClick={() => setCreating({ group: shown })}>New operation</Button> : undefined,
   } : {
     icon: 'ops', title: 'No operations yet',
     body: canEdit
@@ -438,7 +439,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
         actions={(canGroup || canEdit) && (
           <>
             {canGroup && <Button size="sm" onClick={() => setEditing({})}>New group</Button>}
-            {canEdit && <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating({ group: shown })}>New operation</Button>}
+            {canEdit && !emptyGroup && <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating({ group: shown })}>New operation</Button>}
           </>
         )}
       />

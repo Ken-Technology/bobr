@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A list's sort in the address, written the way the Traces list writes it: ?order=released is the column
-// ascending, ?order=-released descending, and the list's own first order is no parameter at all. The Vendors
-// list and the Catalog list read and write it here, so a reload, Back and a copied link keep the order.
+// ascending, ?order=-released descending, and the list's own first order is no parameter at all. The Models,
+// the Vendors and the Catalog lists read and write it here, so a reload, Back and a copied link keep the order.
 import type { Sort } from '../../ui/DataTable';
 
 // sortOf is the sort an address asks for: first for no order, or for one that names no column of keys.

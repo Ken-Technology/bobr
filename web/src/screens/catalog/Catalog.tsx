@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The catalog list, #/catalog, built the way the Traces list is (screens/traces/TraceList.tsx): the section header,
-// one toolbar (the catalog's scope, the search, Add filter, then columns and row height) and the list's body with
-// the table. The server filters the list and pages it by cursor, fifty identities at a time, so the address is the
-// state: each field's value under its key, the free text under q and the order under order. What changed in the
-// last week is one line above the toolbar that unfolds.
+// one toolbar (the search, Add filter, then columns and row height) and the list's body with the table. Families
+// and Review are tabs of Models beside Catalog (shell/sections.ts), the one way to them: the toolbar draws no
+// switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the
+// address is the state: each field's value under its key, the free text under q and the order under order. What
+// changed in the last week is one line above the toolbar that unfolds.
 //
 // The server orders the list and takes no order of a person's choosing, so Released and Context sort in the
 // browser, once the whole list is here (no page left to load): a sort of the fifty rows of one page would put
@@ -23,7 +24,7 @@ import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { filterHref, termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
-import { Button, Segmented } from '../../ui/kit';
+import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, readListText, toAddress } from '../../ui/listTools';
@@ -31,7 +32,7 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
-import { CATALOG_TABS, changeText, dayText, identityHref, notBuilt, retryable, subjectText } from './catalog';
+import { changeText, dayText, identityHref, notBuilt, retryable, subjectText } from './catalog';
 import { orderHref, orderOf, sortOf } from './listOrder';
 import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
 
@@ -214,8 +215,6 @@ export function CatalogList() {
       <SectionHeader tab="catalog" />
       <WeekChanges />
       <Toolbar label="Identities" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <Segmented<string> className="pk-hide" label="Catalog" value="catalog" options={CATALOG_TABS}
-          onChange={(v) => navigate(CATALOG_TABS.find((t) => t.value === v)!.href)} />
         <SearchField placeholder="Search the catalog" value={typed} error={refused} onCommit={commit} help={HELP}
           onChange={(text) => {
             setTyped(text);
