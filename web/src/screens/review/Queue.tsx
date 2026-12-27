@@ -4,26 +4,54 @@
 // The review queue: what bobr would not decide alone, open items first, each in the sentence the inbox
 // uses for it. An admin accepts an item, an editor rejects one or reopens a rejected unmatched id; each
 // asks for a reason. Every value of an item comes from outside bobr, so it is shown as text and cut; a name its details
-// hold is set in mono, and links to its page when it has one.
-import { Fragment, type ReactNode, useState } from 'react';
+// hold is set in mono, and links to its page when it has one. The whole queue arrives in one request, so the
+// browser searches and filters it.
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, EmptyState, ErrorState, Field, Pill, Status } from '../../ui/kit';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, Field, Pill } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
 import { NoteField } from '../../ui/NoteField';
+import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
+import { Toolbar } from '../../ui/Toolbar';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
   acceptable, acceptLabel, cut, detailsOf, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
-  sortItems, sourceOf, STATUS_WORDS, statusOf, subjectLabel, suggestionsOf, UNDO,
+  sortItems, sourceOf, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
 type Action = 'accept' | 'reject' | 'reopen';
 
 const LABELS: Record<Exclude<Action, 'accept'>, string> = { reject: 'Reject', reopen: 'Reopen' };
+
+// DONE starts the toast after each decision.
+const DONE: Record<Action, string> = { accept: 'Accepted', reject: 'Rejected', reopen: 'Reopened' };
+
+// QUEUE_FIELDS is what a person filters the queue by. KINDS are the kinds the API names (ReviewItem.kind).
+const KINDS: ReviewItem['kind'][] = ['unmatched', 'conflict', 'tie', 'hold', 'probe', 'guard'];
+export const QUEUE_FIELDS: ListField<ReviewItem>[] = [
+  { key: 'kind', label: 'Kind', values: KINDS, words: Object.fromEntries(KINDS.map((k) => [k, kindWords(k)])), get: (i) => i.kind },
+];
+
+// itemText is what the plain words of the search look in.
+const itemText = (i: ReviewItem) => [i.sentence, i.subject];
+
+const NOUN = ['review item', 'review items'] as const;
+
+// KEEP are the page's own parameters, which are no part of the filter and stay through a change of it.
+const KEEP = ['view', 'status', 'within', 'source'];
+
+// HELP is the search's typed forms: a kind is one of six words, so a prefix has no use here.
+const HELP = [SEARCH_FORMS.exact, SEARCH_FORMS.not];
 
 function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
@@ -226,8 +254,6 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
   );
 }
 
-const STATUS_TONE: Record<string, 'ok' | 'none'> = { accepted: 'ok' };
-
 // Item is one row of the queue, with its form when one is open.
 function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolean; editor: boolean; onDone(): void }) {
   const [form, setForm] = useState<Action | null>(null);
@@ -236,6 +262,8 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const buttons = (isOpen && ((admin && acceptable(item)) || editor)) || (reopenable && editor);
   const routed = routedLine(item);
   const label = subjectLabel(item);
+  // about is the item as its row names it under the sentence: "source demo", "family swift", or the bare id.
+  const about = [label.lead.toLowerCase(), cut(label.name)].filter(Boolean).join(' ');
   // The kit has no red pill: failing test calls are the screen's own red on a neutral one.
   const tone = kindTone(item.kind);
   return (
@@ -259,7 +287,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
           {routed && <div className="muted rv-line rv-routed">{routed}</div>}
           {!isOpen && (
             <div className="rv-res">
-              <Status tone={STATUS_TONE[item.status] ?? 'none'}>{STATUS_WORDS[item.status] ?? item.status}</Status>
+              <StatusMark value={item.status} of="review" size={14} word />
               {item.resolved_by && <span className="muted">by {cut(item.resolved_by)}</span>}
               {item.resolved_at && <span className="muted">{ago(item.resolved_at)}</span>}
             </div>
@@ -295,6 +323,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
           action={form}
           onDone={() => {
             setForm(null);
+            toast(`${DONE[form]} the review item about ${about}.`);
             onDone();
           }}
         />
@@ -303,37 +332,41 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   );
 }
 
-export function Queue({ query }: { query: URLSearchParams }) {
+// Queue is the list under the page's toolbar. lead is the two switches the page puts first in it.
+export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode }) {
   const session = useSession();
   const source = sourceOf(query);
   const list = useApi<ReviewList>('/admin/v1/catalog/review', { status: statusOf(query), ...(source ? { source } : {}) });
-  if (list.error) return <ErrorState error={list.error} onRetry={list.reload} />;
-  if (!list.data) return null;
-  const items = sortItems(list.data.items ?? []);
-  // A held source's inbox item opens the queue at that source's guard items.
-  const only = source && (
-    <p className="muted rv-plain rv-hint">
-      Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
-    </p>
-  );
-  if (!items.length) {
-    return (
-      <>
-        {only}
-        <EmptyState title="Nothing to review.">
-          bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.
-        </EmptyState>
-      </>
-    );
-  }
+  const items = useMemo(() => (list.data ? sortItems(list.data.items ?? []) : undefined), [list.data]);
+  const tools = useListTools({ path: 'review', rows: items, fields: QUEUE_FIELDS, text: itemText, noun: NOUN, keep: KEEP });
   const admin = can(session, 'admin');
   const editor = can(session, 'change');
   return (
     <>
-      {only}
-      <Card className="rv-list">
-        {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
-      </Card>
+      <Toolbar label="Review">
+        {lead}
+        <SearchField {...tools.search} placeholder="Search review items" help={HELP} />
+        <FilterBuilder {...tools.builder} />
+      </Toolbar>
+      {/* A held source's inbox item opens the queue at that source's guard items. */}
+      {source && (
+        <p className="muted rv-plain rv-hint rv-lead">
+          Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
+        </p>
+      )}
+      <ListBody label="Review items" loading={list.loading && !list.data} error={list.error} onRetry={list.reload} {...tools.body}
+        empty={{
+          icon: 'check-circle',
+          title: 'Nothing to review',
+          body: 'bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.',
+          action: statusOf(query) === 'all'
+            ? <Button href={href('catalog')}>Open the catalog</Button>
+            : <Button href={reviewHref(query, { status: 'all' })}>Show all items</Button>,
+        }}>
+        <div className="rv-list">
+          {tools.rows.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
+        </div>
+      </ListBody>
     </>
   );
 }
