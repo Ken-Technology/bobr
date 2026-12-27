@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { duration, money } from '../lib/format';
+import type { Filter } from './filter';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
 import { Panel } from './kit';
 
@@ -82,7 +84,7 @@ describe('FilterBuilder', () => {
 
     dialog = await open(user);
     await user.selectOptions(pick(dialog, 'Field'), 'cost');
-    expect([...pick(dialog, 'Operator').options].map((o) => o.textContent)).toEqual(['is', '>', '>=', '<', '<=']);
+    expect([...pick(dialog, 'Operator').options].map((o) => o.textContent)).toEqual(['is', '>', '≥', '<', '≤']);
     await user.selectOptions(pick(dialog, 'Operator'), 'gt');
     await user.type(within(dialog).getByRole('textbox', { name: 'Value' }), '0.01{Enter}');
     expect(text()).toBe('-status:ok cost:>0.01');
@@ -154,6 +156,98 @@ describe('FilterBuilder', () => {
     await user.click(within(group).getByRole('button', { name: 'Remove filter: status is Failed' }));
     expect(text()).toBe('tenant:"open refund');
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull(); // one chip left
+  });
+
+  // The fields as a screen passes them: sentence-case labels, a number written as its column writes it, and
+  // the value a person most often wants first.
+  const shown: FilterField[] = [
+    { key: 'status', label: 'Status', values: ['ok', 'error'], words: { ok: 'OK', error: 'Failed' }, first: 'error', negatable: true },
+    { key: 'duration', label: 'Duration', number: true, first: '1000', format: (v) => duration(Number(v)) },
+    { key: 'cost', label: 'Cost', number: true, format: (v) => money(Number(v)) },
+    { key: 'tier', label: 'Tier', values: ['0', '1'], format: (v) => `Tier ${v}` },
+    { key: 'text', label: 'Text', typed: true },
+  ];
+  function Shown({ start = '', inSearch }: { start?: string; inSearch?: (f: Filter) => boolean }) {
+    const [value, setValue] = useState(start);
+    return (
+      <>
+        <FilterBuilder fields={shown} value={value} onChange={setValue} inSearch={inSearch} />
+        <p data-testid="text">{value}</p>
+      </>
+    );
+  }
+
+  it('reads a chip as label, sign and the value as its column writes it', async () => {
+    const user = userEvent.setup();
+    render(<Shown start="duration:>=3000 cost:>0.01 cost:<=2 -status:ok tier:1" />);
+    expect(chips()).toEqual(['Duration ≥ 3.0 s', 'Cost > $0.01', 'Cost ≤ $2.00', 'Status is not OK', 'Tier is Tier 1']);
+    const chip = document.querySelector('.fchip')!;
+    expect([...chip.children].slice(0, 3).map((c) => [c.className, c.textContent])).toEqual([['fchip-k', 'Duration'], ['fchip-o', '≥'], ['', '3.0 s']]);
+    // The text keeps the number: the chip only writes it for a person.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Duration ≥ 3.0 s' }));
+    expect(text()).toBe('cost:>0.01 cost:<=2 -status:ok tier:1');
+  });
+
+  it('shows the labels as given, and offers a list of values as the chip writes them', async () => {
+    const user = userEvent.setup();
+    render(<Shown />);
+    const dialog = await open(user);
+    // A field that is only typed (or written by the search field) is not offered.
+    expect([...pick(dialog, 'Field').options].map((o) => o.textContent)).toEqual(['Status', 'Duration', 'Cost', 'Tier']);
+    await user.selectOptions(pick(dialog, 'Field'), 'tier');
+    expect([...pick(dialog, 'Value').options].map((o) => [o.value, o.textContent])).toEqual([['0', 'Tier 0'], ['1', 'Tier 1']]);
+    await user.selectOptions(pick(dialog, 'Field'), 'cost');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Value' }), 'x');
+    expect(within(dialog).getByRole('alert').textContent).toBe('Cost takes a number.');
+  });
+
+  it("opens on a field's first value: the failed ones, not the first of the list", async () => {
+    const user = userEvent.setup();
+    render(<Shown />);
+    let dialog = await open(user);
+    expect(pick(dialog, 'Value').value).toBe('error');
+    expect(code(dialog)).toBe('status:error');
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(text()).toBe('status:error');
+    // A field that is typed starts with its first value in the box, to change or to keep.
+    dialog = await open(user);
+    await user.selectOptions(pick(dialog, 'Field'), 'duration');
+    const value = within(dialog).getByRole('textbox', { name: 'Value' }) as HTMLInputElement;
+    expect(value.value).toBe('1000');
+    await user.selectOptions(pick(dialog, 'Operator'), 'gte');
+    expect(code(dialog)).toBe('duration:>=1000');
+    await user.type(value, '{Enter}');
+    expect(text()).toBe('status:error duration:>=1000');
+    // Opened again, it starts from the first value again, not from what was typed.
+    dialog = await open(user);
+    expect((within(dialog).getByRole('textbox', { name: 'Value' }) as HTMLInputElement).value).toBe('1000');
+    // A first value that is not in the list is no pick: the list's own first is.
+    await user.keyboard('{Escape}');
+  });
+
+  it('names the chip of a key that is only typed, and keeps a key it does not know as typed', () => {
+    render(<Shown start={'text:"order 1042" type:tool'} />);
+    expect(chips()).toEqual(['Text is order 1042', 'type:tool']);
+  });
+
+  it('draws no chip for the term the search field shows, and Clear all leaves that term', async () => {
+    const user = userEvent.setup();
+    const inSearch = (f: Filter) => f.key === 'text';
+    render(<Shown start={'status:error text:"order 1042" cost:>0.01'} inSearch={inSearch} />);
+    expect(chips()).toEqual(['Status is Failed', 'Cost > $0.01']);
+    // A chip is removed by its place in the text, whatever is not drawn before it.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Cost > $0.01' }));
+    expect(text()).toBe('status:error text:"order 1042"');
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull(); // one chip left
+  });
+
+  it('clears the chips and keeps what the search field holds', async () => {
+    const user = userEvent.setup();
+    render(<Shown start={'status:error text:"order 1042" cost:>0.01'} inSearch={(f) => f.key === 'text'} />);
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(text()).toBe('text:"order 1042"');
+    // Nothing left to show: no empty row of chips.
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
   });
 
   it('clears every term at once', async () => {
@@ -345,7 +439,11 @@ describe('FilterBuilder', () => {
     const sheet = await look();
     // One width whatever is typed: a typed value scrolls in its field, and the line that shows the filter as
     // text wraps inside the panel.
-    expect(sheet).toMatch(/\.fbld-pop\{[^}]*;width:min\(360px,calc\(100vw - 16px\)\)/);
+    expect(sheet).toMatch(/\.fbld-pop\{[^}]*;width:min\(458px,calc\(100vw - 16px\)\)/);
+    // Field, operator, value and Add share one line, as wide as the mock's: 132, 92 and 140 at least.
+    expect(sheet).toContain('.fbld .fbld-k{flex:0 0 132px}');
+    expect(sheet).toContain('.fbld .fbld-o{flex:1 1 92px}');
+    expect(sheet).toContain('.fbld .fbld-v{flex:1 1 140px}');
     expect(sheet).not.toContain('max-content');
     expect(sheet).toMatch(/\.fbld-code\{[^}]*overflow-wrap:anywhere/);
     expect(sheet).toContain('.fbld .input{width:auto;min-width:0}');

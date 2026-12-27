@@ -11,7 +11,7 @@ import type { components } from '../api/schema';
 
 export interface Facet {
   key: string; // the word before the colon, and the hash query parameter: "model"
-  label: string; // a lowercase noun for messages: "model"
+  label: string; // a noun, shown as given: lowercase in the client grammar's messages ("model"), sentence case for the filter builder ("Model")
   values?: string[]; // when set, the only values accepted, offered under the field
   words?: Record<string, string>; // each value's word, as a column shows it: offered and accepted in its place
   check?: (value: string) => string | undefined; // a message when the value is refused
