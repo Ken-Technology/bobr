@@ -131,8 +131,9 @@ function Said({ text, names }: { text: string; names: ReadonlyMap<string, Entity
 }
 
 // UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, the
-// kit's warning note, a sentence that names who did what ("fake-a changed the price of large-1."), with Review switch on a newer version for a person who may change the registry (Replace needs
-// it), and Open in inbox while an item waits, or for a retirement. Up to date draws nothing.
+// kit's warning note, a sentence that names who did what ("fake-a changed the price of large-1."), with Review
+// switch on a newer version for a person who may change the registry (Replace needs it), and Open in inbox while an
+// item waits, or for a retirement. Up to date draws nothing.
 export function UpstreamNotice({ name }: { name: string }): ReactElement | null {
   const canChange = can(useSession(), 'change');
   const s = useUpstreamStates()?.get(name);

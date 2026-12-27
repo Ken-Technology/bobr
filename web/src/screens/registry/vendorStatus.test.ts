@@ -56,6 +56,9 @@ describe('vendorStatus', () => {
     const one = vendorStatus(good, true, NOW, { holds: [hold('tk_1')] });
     expect([one.tone, one.word, one.why]).toEqual(['warn', '1 tenant key has no money', '1 tenant key has no money']);
     expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1'), hold('tk_2')] }).word).toBe('2 tenant keys have no money');
+    // billing is the only reason the server writes: a hold for another says held, not money.
+    expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1', { reason: 'other' })] }).word).toBe('1 tenant key is held');
+    expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1'), hold('tk_2', { reason: 'other' })] }).word).toBe('2 tenant keys are held');
     // A hold on another vendor is not this vendor's.
     expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1', { vendor: 'fake-b' })] }).value).toBe('ok');
   });

@@ -166,40 +166,39 @@ function useOwn(): (id: string) => Own {
 const IN = (p: Price) => [p.input];
 const OUT = (p: Price) => [p.output];
 
+// NAMED is how many vendors or models a row names: the rest are a count that names them in its tooltip, as the
+// vendor list counts a vendor's privacy claims, so the row fits a 1280px window however many of them an identity
+// has. The identity's page has every offer and every model.
+const NAMED = 2;
+
+// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the count.
+function tags(kind: 'vendor' | 'model', names: string[]) {
+  if (!names.length) return null;
+  const rest = names.slice(NAMED);
+  return (
+    <span className="ct-tags">
+      {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind={kind} name={n} variant="tag" />)}
+      {rest.length > 0 && (
+        <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${kind}${rest.length === 1 ? '' : 's'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
+      )}
+    </span>
+  );
+}
+
 // ownColumns are the columns of what the project has, between the family and the release date. A vendor and a
 // model are the kit's tags for their kinds, each a link, as the Models list draws a route's vendors and every list
 // a model. The price is the project's model's own, as the Models list writes it (rounded to the cent, a range when
 // two models of the identity bill differently): a plain number at the right. An identity the project has no model
 // of has no price here: its offers, a price for each vendor, are on its page. A phone row keeps the model on its
 // second line and leaves the vendors and the price to the identity's page.
-// NAMED is how many vendors a row names: the rest are a count that names them in its tooltip, as the vendor list
-// counts a vendor's privacy claims, so the row fits a 1280px window however many vendors list an identity. The
-// identity's page has every offer.
-const NAMED = 2;
-
 function ownColumns(own: (id: string) => Own): Column<CatalogModel>[] {
   const rate = (m: CatalogModel, pick: (p: Price) => (number | undefined)[]) =>
     rateSpan(own(m.id).models.flatMap((o) => listPrices(specOf<ModelSpec>(o)).prices).filter((p) => !included(p)), pick) ?? null;
   return [
     { key: 'vendors', header: 'Vendors', phone: 'hide', help: 'The vendors of this project whose own list has the identity now.',
-      cell: (m) => {
-        const vendors = own(m.id).vendors;
-        if (!vendors.length) return null;
-        const rest = vendors.slice(NAMED);
-        return (
-          <span className="ct-tags">
-            {vendors.slice(0, NAMED).map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}
-            {rest.length > 0 && (
-              <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${rest.length === 1 ? 'vendor' : 'vendors'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
-            )}
-          </span>
-        );
-      } },
+      cell: (m) => tags('vendor', own(m.id).vendors) },
     { key: 'model', header: 'Your model', phone: 'line', phoneLabel: false,
-      cell: (m) => {
-        const models = own(m.id).models;
-        return models.length ? <span className="ct-tags">{models.map((o) => <EntityLink key={o.name} kind="model" name={o.name} variant="tag" />)}</span> : null;
-      } },
+      cell: (m) => tags('model', own(m.id).models.map((o) => o.name)) },
     { key: 'in', header: 'In, per 1M', align: 'right', phone: 'hide', help: PRICE_HELP, cell: (m) => rate(m, IN) },
     { key: 'out', header: 'Out, per 1M', align: 'right', phone: 'hide', cell: (m) => rate(m, OUT) },
   ];

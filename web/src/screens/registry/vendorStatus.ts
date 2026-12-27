@@ -46,7 +46,10 @@ export function vendorStatus(check: VendorList | undefined, loaded: boolean, now
   const text = check ? vendorState(check, now).text : undefined;
   if (check && check.failures > 0) return { value: 'failed', tone: 'fail', label: text, word: 'Model list check failing', why: 'Model list check failing' };
   if (holds.length) {
-    const word = holds.length === 1 ? '1 tenant key has no money' : `${count(holds.length)} tenant keys have no money`;
+    // billing is the only reason the server writes; a hold for another says held, as the operator key's does.
+    const money = holds.every((h) => h.reason === 'billing');
+    const one = holds.length === 1;
+    const word = `${one ? '1 tenant key' : `${count(holds.length)} tenant keys`} ${money ? (one ? 'has no money' : 'have no money') : (one ? 'is held' : 'are held')}`;
     return { value: undefined, tone: 'warn', label: `${word}: their calls skip this vendor.`, word, why: word };
   }
   if (more.waiting) {

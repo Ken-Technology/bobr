@@ -152,9 +152,9 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The adapter in plain text, as a kind is on every list, where it runs, and the host of its base URL, on one line. A long host is cut, and
-      // under 1440px, where the row has no room for it, it is left to the cell's tooltip and the vendor's page
-      // (vendors-bulk.css), and the header then says Adapter alone.
+      // The adapter in plain text, as a kind is on every list, where it runs, and the host of its base URL, on one
+      // line. A long host is cut, and under 1440px, where the row has no room for it, it is left to the cell's
+      // tooltip and the vendor's page (vendors-bulk.css), and the header then says Adapter alone.
       key: 'adapter', header: <>Adapter <span className="vb-hosth">and host</span></>, label: 'Adapter and host', width: TIGHT, phone: 'line', phoneLabel: false,
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
@@ -204,7 +204,8 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     },
     {
       // The last change and, on its line, what became of it: one that waits on a person says so in plain text that
-      // opens the inbox. The row's mark is amber for it, so the words carry no color of their own. Newest first on the first press; a vendor bobr saw nothing at comes last.
+      // opens the inbox. The row's mark is amber for it, so the words carry no color of their own. Newest first on
+      // the first press; a vendor bobr saw nothing at comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
       cell: (o) => {

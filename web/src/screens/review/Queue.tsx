@@ -5,9 +5,10 @@
 // status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. An admin
 // accepts an item, an editor rejects one or reopens a rejected unmatched id; each asks for a reason in a form under
 // the row. A row's two buttons say what each does to that item ("Run without guards", "Keep the current price"), and
-// where accepting would move a price more than ten times, the one that keeps the guard is the outlined one. One form is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an
-// item comes from outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has
-// one, and an id is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
+// where accepting would move a price more than ten times, the one that keeps the guard is the outlined one. One form
+// is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an item comes from
+// outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has one, and an id
+// is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago, count } from '../../lib/format';
