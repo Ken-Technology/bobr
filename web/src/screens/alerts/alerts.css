@@ -57,9 +57,10 @@
 .al .al-chart.al-msg{margin:0;padding:24px 0;text-align:center}
 .al .al-chart .al-note{margin-top:10px}
 /* The threshold is named in the legend under the plot (AlertChart.tsx), not on its line, where a series crosses
-   it: its swatch there is the dashed red line it is drawn with. The legend's list and its other swatches are the
-   kit's. */
+   it: its swatch there is the dashed line it is drawn with, red for a critical alert and amber for a warning, as
+   the plot draws the line. The legend's list and its other swatches are the kit's. */
 .al .al-chart i.al-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 4px,transparent 4px 7px)}
+.al .al-chart i.al-thr-k.al-thr-warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 4px,transparent 4px 7px)}
 /* under the preview's card: how often the rule would have fired, in the sheet's own heading and line */
 .al .al-fired-h{margin-top:20px}
 .al .al-fired-l{display:inline-flex;margin:0}

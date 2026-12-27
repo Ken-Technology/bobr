@@ -266,7 +266,7 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
           </EmptyState>
         )} />
       {adding !== undefined && (
-        <AddChart editing={adding.chart} address={address} views={views} onClose={() => setAdding(undefined)}
+        <AddChart editing={adding.chart} dashboard={label} address={address} views={views} onClose={() => setAdding(undefined)}
           onSave={(chart) => (adding.chart
             ? put(replaced(adding.chart, adding.at, chart), `Saved the chart ${chart.title}.`)
             : put(added(chart), `Added the chart ${chart.title}.`)).then(leave)} />

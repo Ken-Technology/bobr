@@ -503,6 +503,9 @@ describe('alert panel', () => {
     // drawn, and the plot's own label, which would sit on it, has no words.
     expect(card.querySelector('.ch-thr line')).not.toBeNull();
     expect(card.querySelector('.ch-thr text')!.textContent).toBe('');
+    // This alert is critical: its threshold is the plot's red, with no amber on the line or its swatch.
+    expect(card.querySelector('.ch-thr line')!.getAttribute('style')).toBeNull();
+    expect(card.querySelector('i.al-thr-k')!.className).toBe('al-thr-k');
     // A screen reader still gets it, in the caption of the chart's table.
     expect(card.querySelector('caption')!.textContent).toBe('error rate over the last 24 hours, with the threshold at 50%');
     const legend = p.getByRole('list', { name: 'Legend' });
