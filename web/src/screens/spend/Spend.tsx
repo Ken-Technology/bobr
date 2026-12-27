@@ -6,6 +6,9 @@
 // GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
 // is on two vendors' rows, so the count comes from the total. For the current month, a card under the figures lists
 // the budgets near a limit (NearLimit.tsx).
+// The daily chart is the kit's chart card, as the dashboards draw one: a title, a line under it, an expand control
+// that opens the same spend large on the Overview dashboard, and the legend under the plot. In the running month it
+// draws the days up to today, and today, a day still open, as the kit draws an open bucket.
 // Under the header is one toolbar: the month (previous, a menu of the last twelve, next) where a list has its range,
 // then the filter, built from the two keys the report takes. Both live in the address. The breakdown is the kit's
 // table in a card, with its columns menu and row height beside the dimension it is split by.
@@ -16,17 +19,21 @@ import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { ChartCard } from '../../ui/ChartCard';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
-import { type Filters, filtersFrom } from '../../ui/filter';
+import { type Filters, filtersFrom, termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Button, Card, CardHeader, Icon, IconButton, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { fromAddress, toAddress } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
 import { Toolbar } from '../../ui/Toolbar';
+import { adhocHref } from '../dashboards/adhoc';
+import { DEFAULT_RANGE } from '../dashboards/address';
 import { QUICKSTART } from '../quickstart/Quickstart';
 import { Chart } from './Chart';
 import { NearLimit } from './NearLimit';
@@ -242,7 +249,6 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const unpriced = curTotal ? curTotal.unpriced_calls : sum(cur, (r) => r.unpriced_calls ?? 0);
 
   const key = selected;
-  const page = key === undefined ? undefined : PAGE[by];
   const curDays = dailyCost(cur, month, key);
   const prevDays = dailyCost(prev, prevMonth, key);
   // The projection reads only the days that ended: today's running total moves with every load, a day that ended
@@ -291,29 +297,8 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
       )}
       {isCurrent && <NearLimit />}
 
-      <Card>
-        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: {page ? <EntityLink kind={page} name={key} preview={false} /> : <span className="mono">{key}</span>}</>}>
-          <div className="spend-legend">
-            <span><i />{month.name}</span>
-            <span><i className="prev" />{prevMonth.name}</span>
-          </div>
-        </CardHeader>
-        <Chart
-          days={month.days}
-          current={today === undefined ? curDays : curDays.slice(0, today)}
-          previous={prevDays}
-          label={(d) => short(month, d)}
-          previousLabel={(d) => short(prevMonth, d)}
-          monthName={month.name}
-          previousName={prevMonth.name}
-          today={today}
-          ariaLabel={`Daily spend${key === undefined ? '' : ` of ${key}`}, ${month.long} against ${prevMonth.long}`}
-          onOpen={key !== undefined && !opens(by) ? undefined : (d) => {
-            const since = new Date(month.start.getTime() + (d - 1) * DAY);
-            navigate(callsLink(since, new Date(since.getTime() + DAY), key === undefined ? filters : { ...filters, [by]: key }));
-          }}
-        />
-      </Card>
+      <DailyChart month={month} prevMonth={prevMonth} today={today} now={now} by={by} selected={key} filters={filters}
+        current={curDays} previous={prevDays} />
 
       <div className="spend-gap" />
 
@@ -339,6 +324,51 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         )}
       />
     </>
+  );
+}
+
+// HOUR is an hour in milliseconds.
+const HOUR = 3_600_000;
+
+// DailyChart is the month day by day against the month before, in the kit's chart card. A past month draws all its
+// days; the running month draws the days up to today, and today is open: the kit joins it with a dashed segment
+// and says "so far". The month before is the same days, the dashed gray line. A day opens its calls, by a press on
+// the plot or the reading's link, of the key on the chart when the call list filters by its dimension. The key is
+// named in the card's header as its record's tag, or as a plain chip when it has no page (a caller, a variant).
+// The card writes no total: the month's is the page's headline, and a key's is its row of the breakdown.
+function DailyChart({ month, prevMonth, today, now, by, selected: key, filters, current, previous }: {
+  month: Month; prevMonth: Month; today?: number; now: Date; by: By; selected?: string; filters: Filters; current: number[]; previous: number[];
+}) {
+  const cur = today === undefined ? current : current.slice(0, today);
+  const page = key === undefined ? undefined : PAGE[by];
+  const canOpen = key === undefined || opens(by);
+  const scoped = key === undefined ? filters : { ...filters, [by]: key };
+  const dayLink = (d: number) => {
+    const since = new Date(month.start.getTime() + (d - 1) * DAY);
+    return callsLink(since, new Date(since.getTime() + DAY), scoped);
+  };
+  // Expand opens the same spend large on the Overview dashboard: the month up to now, the page's filter and the key.
+  const until = new Date(Math.min(month.end.getTime(), Math.floor(now.getTime() / HOUR) * HOUR + HOUR)).toISOString().replace(/\.\d+Z$/, 'Z');
+  const where = Object.entries(scoped).filter(([, v]) => v).map(([k, v]) => termOf({ key: k, op: 'eq', values: [v] })).join(' ');
+  return (
+    <ChartCard className="sp-daily" title="Daily spend" subtitle={`${month.name} against ${prevMonth.name}, per day`}
+      expandHref={adhocHref({ name: 'overview', range: DEFAULT_RANGE, since: isoMidnight(month.start), until, where }, { measure: 'cost_usd', by })}
+      actions={key === undefined ? undefined : page ? <EntityLink kind={page} name={key} variant="tag" /> : <Chip outline>{key}</Chip>}>
+      <Chart
+        days={month.days}
+        start={month.start}
+        current={cur}
+        previous={previous}
+        label={(d) => short(month, d)}
+        previousLabel={(d) => short(prevMonth, d)}
+        monthName={month.name}
+        previousName={prevMonth.name}
+        today={today}
+        ariaLabel={`Daily spend${key === undefined ? '' : ` of ${key}`}, ${month.long} against ${prevMonth.long}`}
+        dayHref={canOpen ? dayLink : undefined}
+        onOpen={canOpen ? (d) => navigate(dayLink(d)) : undefined}
+      />
+    </ChartCard>
   );
 }
 
@@ -376,12 +406,9 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
   const columns: Column<KeyTotal>[] = [
     { key: 'name', header: dim.label, hideable: false,
       cell: (t) => (plain(t) ? <span className="muted">{t.others ? 'Others' : `No ${by}`}</span> : (
-        <span className="sp-nm">
-          {/* The row's own name is plain text, not a tag: a link to its page for a record that has one (EntityLink's
-              text variant, its default), and words for a caller and a variant, which have none. */}
-          {page ? <EntityLink kind={page} name={t.key} className="sp-key" title={t.key} /> : <span className="sp-key" title={t.key}>{t.key}</span>}
-          <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="sp-pick" aria-pressed={t.key === selected} onClick={() => onKey(t.key)} />
-        </span>
+        // The row's own name is plain text, not a tag: a link to its page for a record that has one (EntityLink's
+        // text variant, its default), and words for a caller and a variant, which have none.
+        page ? <EntityLink kind={page} name={t.key} className="sp-key" title={t.key} /> : <span className="sp-key" title={t.key}>{t.key}</span>
       )) },
     { key: 'calls', header: 'Calls', align: 'right', width: '112px', phone: 'line', phoneLabel: true,
       cell: (t) => (plain(t) || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>) },
@@ -393,6 +420,13 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
       } },
     { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '104px', phone: 'line', phoneLabel: true,
       cell: (t) => (t.others ? null : change(t.cost, before.get(t.key) ?? 0)) },
+    // The button that shows a key on the daily chart has a column of its own, so the header says what the icon does.
+    // A phone row has no header: there the button says it itself (sp-pick's words).
+    { key: 'chart', header: 'Chart', align: 'right', width: '80px', phone: 'line', phoneLabel: false,
+      cell: (t) => (plain(t) ? <span /> : (
+        <Button size="sm" variant="ghost" icon="chart" className="sp-pick" aria-label={`Show ${t.key} on the chart`} title={`Show ${t.key} on the chart`}
+          aria-pressed={t.key === selected} onClick={() => onKey(t.key)}><span className="sp-pick-w">Chart</span></Button>
+      )) },
   ];
   const cols = useColumns('spend', columns);
   // The footer counts the keys: the others row and a row with no key are rows, not keys. ListBody says its count

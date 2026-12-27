@@ -200,11 +200,11 @@ describe('agents, API keys and people', () => {
     expect((await screen.findByRole('dialog', { name: 'support-bot' })).textContent).toContain('Active: made its first calls');
   });
 
-  it('draws every role as one outlined chip, a link to Access, with the tenant and the grants in its card', async () => {
+  it('draws every role as one soft tag, never ringed like a button, a link to Access, with the tenant and the grants in its card', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']) {
       const chips = [...cell(name, 'Role').querySelectorAll('.chip')];
-      expect(chips.map((c) => [c.tagName, c.getAttribute('href'), c.classList.contains('ol')])).toEqual([['A', '#/access', true]]);
+      expect(chips.map((c) => [c.tagName, c.getAttribute('href'), c.className])).toEqual([['A', '#/access', 'chip sm']]);
       expect(cell(name, 'Role').querySelectorAll('.pill')).toHaveLength(0);
     }
     // The grants are in the chip's card, in words.

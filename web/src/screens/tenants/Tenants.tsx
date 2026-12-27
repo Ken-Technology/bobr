@@ -31,7 +31,7 @@ import { SendCall } from '../calls/SendCall';
 import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
 import { quotaAction, removeQuotaAction } from '../keys/QuotaDrawer';
 import {
-  isNotBuilt, type Pick, refusal, since30, STATE_WORD, summarize, type TenantKeyItem, type TenantRow, type TenantState, tenantState, useAll, useStale,
+  isNotBuilt, type Pick, refusal, since30, SPEND_WORD, STATE_WORD, summarize, type TenantKeyItem, type TenantRow, type TenantState, tenantState, useAll, useStale,
 } from './tenants';
 
 // Listed is a row of the list: the tenant with its quota and the state its mark draws. quotas says whether the
@@ -44,12 +44,11 @@ const num = (n?: number) => n ?? -1;
 const tenantOf = (r: TenantRow) => r.tenant;
 const NOUN = ['tenant', 'tenants'] as const;
 
-// counted is a count with what is wrong with some of it in a chip: "1 failing" in red, "1 stale" in amber. The
-// number comes first for a reader and a phone's line; on a wide screen the sheet puts it at the cell's right edge,
-// so the numbers of a column line up.
-function counted(n: number, flagged: number, word: string, tone: 'fail' | 'warn', title: string): ReactNode {
+// counted is a count, with how many of it have something wrong before it in quiet words: "1 failing of 3", "1 stale
+// of 2". The row's mark has the color, so these have none, and the count ends the cell, so a column's numbers line up.
+function counted(n: number, flagged: number, word: string, title: string): ReactNode {
   if (!flagged) return count(n);
-  return <span className="tn-cnt">{count(n)} <Chip size="sm" tone={tone} title={title}>{count(flagged)} {word}</Chip></span>;
+  return <span className="tn-cnt"><span className="tn-flag" title={title}>{count(flagged)} {word} of</span> {count(n)}</span>;
 }
 
 // columns are the list's columns. keysKnown and picksKnown say whether those reads answered.
@@ -62,16 +61,18 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean }): Column<Listed>
     // keeping the privacy chip after it whole.
     { key: 'tenant', header: 'Tenant', hideable: false, phone: 'title', cell: tenantOf, sort: (a, b) => (a.tenant < b.tenant ? -1 : a.tenant > b.tenant ? 1 : 0),
       after: (r) => r.privacy && <Chip size="sm" title="An override for this tenant sets a privacy requirement">privacy</Chip> },
-    { key: 'cost', header: 'Spend, 30 days', align: 'right', phone: 'end', sortFirst: 'desc', cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
-    { key: 'operator', header: 'Operator', align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
-    { key: 'paid', header: 'Tenant keys', align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
+    // The three numbers have one name each, here and on the tenant's page (tenants.ts, SPEND_WORD): what the
+    // tenant spent, the part the operator's keys paid and the part its own keys paid. Keys is a count.
+    { key: 'cost', header: SPEND_WORD.all, align: 'right', phone: 'end', sortFirst: 'desc', cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
+    { key: 'operator', header: SPEND_WORD.operator, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
+    { key: 'paid', header: SPEND_WORD.tenant, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
     // The quota's bar and words say what they are, so a phone's line takes no label.
     { key: 'quota', header: 'Quota', phone: 'line', phoneLabel: false, sortFirst: 'desc',
       cell: (r) => (r.quotas ? <QuotaCell q={r.quota} /> : undefined), sort: (a, b) => (a.quota?.share ?? -1) - (b.quota?.share ?? -1) },
     { key: 'keys', header: 'Keys', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.keys - b.keys,
-      cell: (r) => (o.keysKnown ? counted(r.keys, r.failingKeys, 'failing', 'fail', 'Its last call on the key failed') : undefined) },
+      cell: (r) => (o.keysKnown ? counted(r.keys, r.failingKeys, 'failing', 'Its last call on the key failed') : undefined) },
     { key: 'picks', header: 'Picks', align: 'right', phone: 'line', sortFirst: 'desc', sort: (a, b) => a.picks - b.picks,
-      cell: (r) => (o.picksKnown ? counted(r.picks, r.stalePicks, 'stale', 'warn', "The operation no longer allows the pick's model") : undefined) },
+      cell: (r) => (o.picksKnown ? counted(r.picks, r.stalePicks, 'stale', "The operation no longer allows the pick's model") : undefined) },
   ];
 }
 
@@ -83,7 +84,7 @@ const FIELDS: ListField<Listed>[] = [
   { key: 'status', label: 'Status', values: STATES, words: STATE_WORD, first: 'failing', negatable: true, many: true, get: (r) => r.state.state },
   { key: 'quota', label: 'Quota', values: ['set', 'none'], words: { set: 'Set', none: 'No quota' }, get: (r) => (r.quotas ? (r.quota ? 'set' : 'none') : undefined) },
   { key: 'privacy', label: 'Privacy', values: ['required', 'none'], words: { required: 'Required', none: 'Not required' }, get: (r) => (r.privacy ? 'required' : 'none') },
-  { key: 'spend', label: 'Spend, 30 days', number: true, format: (v) => money(Number(v)), get: (r) => r.costUSD },
+  { key: 'spend', label: SPEND_WORD.all, number: true, format: (v) => money(Number(v)), get: (r) => r.costUSD },
   { key: 'keys', label: 'Keys', number: true, get: (r) => r.keys },
   { key: 'picks', label: 'Picks', number: true, get: (r) => r.picks },
 ];
