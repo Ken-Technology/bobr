@@ -179,9 +179,9 @@ describe('families', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     await within(drawer).findByText(/dry run/);
     expect(reviewLines(drawer)).toEqual([
-      'Created the family.',
-      'Set the catalog family to acme/swift.',
-      'Set the model it runs to small-1.',
+      'Creates the family.',
+      'Sets the catalog family to acme/swift.',
+      'Sets the model it runs to small-1.',
       'Now follows each new release that passes the checks.',
     ]);
     const spec = { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' };

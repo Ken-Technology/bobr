@@ -55,7 +55,7 @@ describe('datasets bulk actions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(list.textContent).toContain('from-prod');
-    expect(list.textContent).toContain('Deleted the dataset.');
+    expect(list.textContent).toContain('Deletes the dataset.');
     expect(dialog.textContent).toContain('Deleting cannot be undone: its cases close for good, and a new dataset of this name starts empty.');
     expect(dialog.textContent).not.toContain('undone in one step');
     const apply = within(dialog).getByRole('button', { name: 'Delete dataset' });
@@ -110,7 +110,7 @@ describe('datasets bulk actions', () => {
     await user.type(field, 'Hard refund questions');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Changed the description to "Hard refund questions" (was "Replies taken from production calls").');
+    expect(list.textContent).toContain('Changes the description to "Hard refund questions" (was "Replies taken from production calls").');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
 
     expect((await said()).textContent).toContain('Set the description of 1 dataset.');
@@ -146,7 +146,7 @@ describe('datasets bulk actions', () => {
     expect(dialog.textContent).toContain('Suites that name one of them: support-pairwise, support-quality, support-smoke. Their runs fail until each names another dataset.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Deleted the dataset.');
+    expect(list.textContent).toContain('Deletes the dataset.');
     expect(list.textContent).toContain('Its 40 cases (34 dev, 6 held out) close for good.');
     expect(dialog.textContent).toContain(DELETE_MANY);
     await user.click(within(dialog).getByRole('button', { name: 'Delete 2 datasets' }));
@@ -188,7 +188,7 @@ describe('datasets bulk actions', () => {
     await user.type(within(dialog).getByLabelText('Description'), 'Invented support questions');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Changed the description to "Invented support questions" (was "Replies taken from production calls").');
+    expect(list.textContent).toContain('Changes the description to "Invented support questions" (was "Replies taken from production calls").');
     expect(dialog.textContent).toContain('Already as asked, left as is: support-gold.');
     expect(dialog.textContent).toContain(EDIT_NOTE);
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
@@ -214,7 +214,7 @@ describe('datasets bulk actions', () => {
     await user.clear(field);
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Cleared the description (was "Replies taken from production calls").');
+    expect(list.textContent).toContain('Clears the description (was "Replies taken from production calls").');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const status = await said();
     expect(status.textContent).toContain('Cleared the description of 1 dataset.');

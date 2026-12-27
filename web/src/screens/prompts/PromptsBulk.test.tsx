@@ -38,7 +38,7 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'support/reply-systemMoved staging to v3 (was v2).',
+      'support/reply-systemMoves staging to v3 (was v2).',
       'support/tonePut staging on v1.',
     ]);
     expect(within(review).getAllByText('staging').every((s) => s.className === 'mono')).toBe(true);
@@ -66,8 +66,8 @@ describe('prompts bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'onboarding/welcomeRemoved staging (was v3).',
-      'support/reply-systemRemoved staging (was v2).',
+      'onboarding/welcomeRemoves staging (was v3).',
+      'support/reply-systemRemoves staging (was v2).',
     ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt_labels', name: 'onboarding/welcome', patch: { labels: { staging: null } } },
@@ -172,9 +172,9 @@ describe('prompts bulk', () => {
     const apply = await within(drawer).findByRole('button', { name: 'Delete 2 prompts' });
     expect(apply.className).toContain('danger');
     expect([...within(drawer).getByRole('list', { name: 'What changes' }).querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'notes/oldpromptDeleted the prompt.',
-      'onboarding/welcomepromptDeleted the prompt.',
-      'onboarding/welcomeprompt labelsRemoved staging (was v3).',
+      'notes/oldpromptDeletes the prompt.',
+      'onboarding/welcomepromptDeletes the prompt.',
+      'onboarding/welcomeprompt labelsRemoves staging (was v3).',
     ]);
     expect(JSON.parse(seen[0].body!).writes).toEqual([
       { kind: 'prompt', name: 'notes/old', delete: true, expected_version: 1 },

@@ -9,7 +9,7 @@ import { ApiError, type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, Principal } from '../api/types';
 import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
-import { describeChange } from '../lib/describeChange';
+import { asReview, describeChange } from '../lib/describeChange';
 import { patch } from '../lib/objects';
 import { SessionProvider } from '../session/session';
 import { navigate, useRoute } from '../shell/route';
@@ -153,7 +153,7 @@ const reviewLines = () => [...document.querySelectorAll('.oe-lines li')].map((l)
 // outside waitFor: work out the lines first, then wait for them.
 function linesFor(before: Spec | null, after: Spec): string[] {
   const { container, unmount } = render(
-    <>{describeChange('budget', before, after).map((l, i) => <p key={i}><ChangeLine text={l} /></p>)}</>,
+    <>{asReview(describeChange('budget', before, after)).map((l, i) => <p key={i}><ChangeLine text={l} /></p>)}</>,
     { container: document.createElement('div') },
   );
   const out = [...container.querySelectorAll('p')].map((p) => p.textContent ?? '');

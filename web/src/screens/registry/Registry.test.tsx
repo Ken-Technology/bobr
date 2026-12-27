@@ -9,7 +9,7 @@ import { renderWithApp } from '../../test/render';
 import { unfold } from '../../test/unfold';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
 import { SettingsRows } from './Settings';
 
@@ -78,8 +78,6 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
   ];
 }
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
-// ChangeLine draws as mono taken out.
 // showColumns ticks columns of the operations list that start hidden (Thinking, Type) in its columns menu.
 async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
   await user.click(screen.getByRole('button', { name: /^Columns/ }));
@@ -88,8 +86,11 @@ async function showColumns(user: UserEvent, ...columns: string[]): Promise<void>
   await user.keyboard('{Escape}');
 }
 
+// said is what the history says for a change, as describeChange words it, with the backticks ChangeLine draws
+// as mono taken out; reviewed is what the review says for it before it is saved.
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
   describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+const reviewed = (...change: Parameters<typeof said>) => asReview(said(...change));
 
 describe('registry', () => {
   it('shows what an operation runs, inherited values named by their source', async () => {
@@ -479,7 +480,7 @@ describe('registry: screens', () => {
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     const after = { members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } };
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('settings', { members: { 'ana@example.com': 'admin' } }, after));
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(reviewed('settings', { members: { 'ana@example.com': 'admin' } }, after));
     await user.type(within(drawer).getByLabelText('Note (optional)'), 'add bo');
     await user.click(within(drawer).getByRole('button', { name: 'Save project settings' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -1223,7 +1224,7 @@ describe('registry: editing', () => {
     await within(drawer).findByText(/dry run/);
     const before = OBJECTS.operation[1].spec as { settings: Record<string, unknown> };
     const after = { ...before, settings: { ...before.settings, max_tokens: 1024 } };
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('operation', before, after));
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(reviewed('operation', before, after));
     expect(writes[0].query.get('dry_run')).toBe('true');
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -1367,7 +1368,7 @@ describe('registry: demo fixtures', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Set the max tokens to 777.']);
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Sets the max tokens to 777.']);
     const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/objects/operation/support.classify');
     expect(puts()).toHaveLength(1);
     expect(puts()[0].query.get('dry_run')).toBe('true');
@@ -1396,13 +1397,13 @@ describe('registry: demo fixtures', () => {
     await within(drawer).findByText(/dry run/);
     const after = JSON.parse(calls.filter((c) => c.method === 'PUT').at(-1)!.body!).spec;
     const before = { ...after, settings: { ...after.settings, max_tokens: 1024 } };
-    const lines = said('operation', before, after);
+    const lines = reviewed('operation', before, after);
     expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(lines);
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
     const entry = document.querySelector('.chg') as HTMLElement;
-    for (const l of lines) expect(entry.textContent).toContain(l);
+    for (const l of said('operation', before, after)) expect(entry.textContent).toContain(l);
 
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));

@@ -340,7 +340,7 @@ describe('Settings > History', () => {
     await user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
     const dialog = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(list).getByText('Lowered the input price to $0.20 (was $0.25).')).toBeTruthy();
+    expect(within(list).getByText('Lowers the input price to $0.20 (was $0.25).')).toBeTruthy();
     expect(within(dialog).getByText(/goes back to how it was before this change\.$/).textContent)
       .toBe('The model small-1 goes back to how it was before this change.');
     expect(within(dialog).queryByText(/changed again after this change/)).toBeNull();
