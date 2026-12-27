@@ -26,11 +26,13 @@ const callHref = (c: CallRow) => href('calls', c.call_id || c.id || '');
 
 // A call outside any trace, as the calls list draws one: the status mark, the operation (the row's title
 // and its link), when it started, the model as a tag, and the cost of this one call as a chip.
+// tl-tag keeps the tag the kit's chip: list.css gives every other link in a cell the colour of its text.
 const CALL_COLUMNS: Column<CallRow>[] = [
   { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, cell: (c) => <StatusMark value={c.status} /> },
   { key: 'operation', header: 'Operation', cell: (c) => c.operation },
   { key: 'started', header: 'Started (UTC)', phone: 'end', cell: (c) => (c.started_at ? <span className="tl-muted">{utcStamp(c.started_at)}</span> : null) },
-  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, cell: (c) => (c.model ? <EntityLink kind="model" name={c.model} variant="tag" /> : null) },
+  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
+    cell: (c) => (c.model ? <EntityLink kind="model" name={c.model} variant="tag" className="tl-tag" /> : null) },
   { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (c) => <CostChip usd={c.cost_usd ?? 0} /> },
 ];
 

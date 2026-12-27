@@ -7,10 +7,11 @@
    the tags). The sessions and users lists are the kit's too; a session's and a user's page draw the kit's tiles,
    facts, message cards and a table in a card, and this sheet only spaces them. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
-/* the tabs of the header and the row under it keep the kit's colours, and a linked name its look; the trace open
-   beside the list (.trp, TracePeek.tsx) keeps its links as its own page draws them */
-.tl a:not(.tab):not(.ent):not(.chip):not(.trp a){color:inherit;text-decoration:none}
-.tl td a:not(.ent):not(.chip):hover{text-decoration:underline}
+/* the tabs of the header keep the kit's colours, a linked name its look, and an entity's tag in a cell (tl-tag, a
+   kit chip that is a link) the chip's; the trace open beside the list (.trp, TracePeek.tsx) keeps its links as
+   its own page draws them */
+.tl a:not(.tab):not(.ent):not(.tl-tag):not(.trp a){color:inherit;text-decoration:none}
+.tl td a:not(.ent):not(.tl-tag):hover{text-decoration:underline}
 .tl .tl-wait{min-height:120px}
 .tl > .empty{padding-bottom:64px}
 .tl .tl-muted{color:var(--muted)}
