@@ -737,6 +737,9 @@ describe('the demo fixture of task 20', () => {
     const stored = views[0];
     expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: stored.updated_at }))
       .toEqual([409, "view team-board is the project's shared view, not your own: send the write with shared=true"]);
+    // With any other updated_at the view read there was one's own, and that one was deleted.
+    expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: '2026-11-19T08:00:00Z' }))
+      .toEqual([409, 'view team-board was deleted since it was read']);
 
     // A delete that names another updated_at than the stored one is refused; the right one deletes and answers the view.
     expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: first.updated_at! }))
@@ -765,14 +768,19 @@ describe('the demo fixture of task 20', () => {
       return error ? [reply.status ?? 200, error.message] : reply.body;
     };
     const projects = "view team is the project's shared view, not your own: send the delete with shared=true";
-    // The person has no Team and the project has one: GET at this address answers the project's, so 409, with or
-    // without the updated_at of a view of their own that is gone since.
+    // The person has no Team and the project has one: GET at this address answers the project's, so 409, with no
+    // updated_at or with the one the project's view has.
     expect(await call('/admin/v1/views/team')).toEqual([409, projects]);
     expect(await call('/admin/v1/views/team', { expected_updated_at: at })).toEqual([409, projects]);
+    // Any other updated_at was read of a view of their own, deleted since: gone, and no word of the project's.
+    expect(await call('/admin/v1/views/team', { expected_updated_at: '2026-11-21T09:00:00Z' })).toEqual([404, 'view team not found']);
     // A name neither has: the server's 404, in its words, at either address.
     expect(await call('/admin/v1/views/nope')).toEqual([404, 'view nope not found']);
     expect(await call('/admin/v1/views/nope', { expected_updated_at: at })).toEqual([404, 'view nope not found']);
     expect(await call('/admin/v1/views/nope', { shared: 'true' })).toEqual([404, 'view nope not found']);
+    // An updated_at that is empty is no time: nothing is deleted on the word of a client that lost the one it read.
+    expect(await call('/admin/v1/views/team', { shared: 'true', expected_updated_at: '' }))
+      .toEqual([400, 'expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z']);
     // A preset is not stored, so it is no shared view to send the person on to: its name with no view of their own is 403.
     expect(await call('/admin/v1/views/cost-by-operation')).toEqual([403, 'presets cannot be deleted']);
     expect(await call('/admin/v1/views/cost-by-operation', { shared: 'true' })).toEqual([403, 'presets cannot be deleted']);

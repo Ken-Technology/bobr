@@ -755,12 +755,15 @@ function viewProblem(input: ViewInput): string {
 // expected_updated_at a view that is no longer the one that was read, and with expected_absent a view that is
 // stored. Each write stores a later updated_at. A DELETE takes shared and expected_updated_at in its query, as the
 // app sends them, refuses, 409, a view that is no longer the one that was read and one of the project's that the
-// person has none of, answers the server's 404 for a name neither has, and answers the view it deleted.
+// person has none of, answers the server's 404 for a name neither has and for a view of the person's own that was
+// deleted since it was read, and answers the view it deleted.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
   const isBoard = (page: string) => page === 'dashboard';
   const moved = (name: string) => conflict(`view ${name} was changed by another write since it was read`);
+  // sameTime says the updated_at a write names is the one v is stored with.
+  const sameTime = (readAt: string, v: SavedView) => Date.parse(readAt) === Date.parse(v.updated_at ?? '');
   return [
     {
       method: 'GET',
@@ -789,7 +792,9 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         if (was && input.expected_absent) {
           return conflict(`view ${name} exists already: a write with expected_absent only creates; read the view, or pick another name`);
         }
-        if (!was && input.expected_updated_at && views.some((v) => v.name === name && v.owner === '')) {
+        // The person's own view is not there. Read at their address with the updated_at of the project's shared one
+        // of the name, it was that one. With any other it was a view of their own, deleted since.
+        if (!was && input.expected_updated_at && owner !== '' && views.some((v) => v.name === name && v.owner === '' && sameTime(input.expected_updated_at, v))) {
           return conflict(`view ${name} is the project's shared view, not your own: send the write with shared=true`);
         }
         if (!was && input.expected_updated_at) return conflict(`view ${name} was deleted since it was read`);
@@ -799,7 +804,7 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         if (was && !isBoard(was.page) && isBoard(input.page)) {
           return conflict(`view ${name} is a view of the ${was.page} page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first`);
         }
-        if (was && input.expected_updated_at && Date.parse(input.expected_updated_at) !== Date.parse(was.updated_at ?? '')) return moved(name);
+        if (was && input.expected_updated_at && !sameTime(input.expected_updated_at, was)) return moved(name);
         // Never the updated_at it replaces, also under a test's stopped clock: the next writer's check needs it to move.
         const at = Math.max(Date.now(), was?.updated_at ? Date.parse(was.updated_at) + 1 : 0);
         const view: SavedView = {
@@ -817,21 +822,25 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
         const owner = m![2] || req.query.get('shared') === 'true' ? '' : ME;
-        const readAt = req.query.get('expected_updated_at') ?? '';
-        if (readAt && !(RFC3339.test(readAt) && !Number.isNaN(Date.parse(readAt)))) {
+        // null when the address names none. One that is empty is no time, as any other text that is none.
+        const readAt = req.query.get('expected_updated_at');
+        if (readAt !== null && !(RFC3339.test(readAt) && !Number.isNaN(Date.parse(readAt)))) {
           return invalid('expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z');
         }
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be deleted');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
-        // The store's TakeView, in its order and its words: the person's own view that is not there while the
-        // project stores one of the name is 409, which names shared=true. A preset is not stored, so it is no such
-        // view: its name is 403. Any other name that is not there is the server's 404.
-        if (i < 0 && owner !== '' && views.some((v) => v.name === name && v.owner === '' && !isPreset(name))) {
+        // The store's TakeView, in its order and its words. The person's own view is not there while the project
+        // stores one of the name: with no updated_at, or with that shared view's, the view meant is the project's,
+        // 409 with a sentence that names shared=true. With any other updated_at it was a view of the person's own,
+        // deleted since: the server's 404, as for a name neither has. A preset is not stored, so it is no such
+        // shared view: its name is 403.
+        const projects = (v: SavedView) => v.name === name && v.owner === '' && !isPreset(name) && (readAt === null || sameTime(readAt, v));
+        if (i < 0 && owner !== '' && views.some(projects)) {
           return conflict(`view ${name} is the project's shared view, not your own: send the delete with shared=true`);
         }
         if (i < 0 && isPreset(name)) return forbidden('presets cannot be deleted');
         if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `view ${name} not found` } } };
-        if (readAt && Date.parse(readAt) !== Date.parse(views[i].updated_at ?? '')) return moved(name);
+        if (readAt !== null && !sameTime(readAt, views[i])) return moved(name);
         const [view] = views.splice(i, 1);
         return { body: { name, deleted: true, view } };
       },
