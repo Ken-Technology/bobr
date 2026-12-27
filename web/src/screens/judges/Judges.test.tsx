@@ -430,6 +430,7 @@ describe('judges list on the toolbar', () => {
     expect(empty.querySelector('.empty-i')).toBeTruthy();
     expect(empty.textContent).toContain('A judge grades answers with a rubric, so an eval can score what code cannot check.');
     expect(within(empty).getByRole('button', { name: 'New judge' }).className).toContain('pri');
+    expect(within(empty).getByRole('button', { name: 'New judge' }).classList.contains('sm')).toBe(false);
     expect(screen.getAllByRole('button', { name: 'New judge' })).toHaveLength(1);
     expect(screen.queryByRole('toolbar', { name: 'Judges' })).toBeNull();
     expect(screen.queryByText('No judges match')).toBeNull();
@@ -439,6 +440,8 @@ describe('judges list on the toolbar', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     await row('helpful');
     expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New judge']);
+    // In the header it is the small button every list's header has.
+    expect(screen.getByRole('button', { name: 'New judge' }).classList.contains('sm')).toBe(true);
   });
 
   it('docks the bar of the ticked judges under the list', async () => {

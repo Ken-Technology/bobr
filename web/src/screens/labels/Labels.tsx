@@ -20,16 +20,18 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { MessageCard } from '../../ui/MessageCard';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { Transcript } from '../../ui/Transcript';
+import { TurnCards } from '../calls/CallParts';
 import { parseRequest } from '../calls/capture';
-import { EditRubricLink, NewRubricButton, RubricEditor } from '../judges/RubricEditor';
+import { EditRubricLink, RubricEditor } from '../judges/RubricEditor';
 import {
   agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, judgeNeeds, type Marks, NO_TALLY, type NextAnswer,
-  type NextBody, progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
+  type NextBody, progress, type Queue, type Queues, reasonText, rubricSpec, type SubmitAnswer, type SubmitBody, tally, type Tally,
 } from './labels';
 
 const QUEUES = '/admin/v1/eval/labels';
@@ -57,12 +59,13 @@ function JudgeNeeds({ queue }: { queue: Queue }) {
 // NewRubric is the list's one filled button: it opens the editor on a new rubric and, once saved, that rubric's
 // queue. The editor is drawn inside a header or the empty state (a sheet has no portal), so .rb-host gives it back
 // the page's alignment and text size, as RubricEditor's own buttons do, and .lb-host the page's text colour,
-// which the empty state mutes.
-function NewRubric() {
+// which the empty state mutes. header draws it at the size of a list header's button, as every list's create button
+// is; in the empty state it is the page's one action, at the full size.
+function NewRubric({ header }: { header?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New rubric</Button>
+      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New rubric</Button>
       {open && (
         <div className="rb-host lb-host">
           <RubricEditor onClose={() => setOpen(false)} onSaved={(o) => {
@@ -82,10 +85,11 @@ const QUEUE_FIELDS: ListField<Queue>[] = [
 ];
 const queueText = (q: Queue) => [q.rubric, ...q.judges.map((j) => j.judge)];
 
-// The rubric first: a queue has no status to draw, so there is no status mark. Work left is not a warning; it is
-// the plain number under To label. On a phone the counts keep their labels on the second line.
+// The rubric first, as the row's link (rowHref): a queue is worked on, so its row opens its page, as an
+// experiment's and a dataset's do. A queue has no status to draw, so there is no status mark. Work left is not a
+// warning; it is the plain number under To label. On a phone the counts keep their labels on the second line.
 const QUEUE_COLUMNS: Column<Queue>[] = [
-  { key: 'rubric', header: 'Rubric', hideable: false, cell: (q) => <a className="ent lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a> },
+  { key: 'rubric', header: 'Rubric', hideable: false, cell: (q) => q.rubric },
   { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.pending) },
   { key: 'done', header: 'Done', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.done) },
   { key: 'judges', header: 'Judges that need labels', phone: 'line', phoneLabel: false, cell: (q) => (q.judges.length ? <JudgeNeeds queue={q} /> : null) },
@@ -115,7 +119,7 @@ export function LabelQueues() {
   const idle = !!queues && open.length === 0;
   const empty: ListEmpty = none ? {
     icon: 'label', title: 'No label queues yet',
-    body: `A rubric says what people and judges mark, and its queue shows here once answers are sent to it to label.${mayCreate ? '' : ' Someone with the change role creates a rubric here.'}`,
+    body: `A rubric says what people and judges mark, and its queue shows here once answers are sent to it to label.${mayCreate ? '' : ' A person with the change role creates a rubric here.'}`,
     action: mayCreate ? <NewRubric /> : undefined,
   } : {
     icon: 'label', title: 'Nothing to label',
@@ -124,7 +128,7 @@ export function LabelQueues() {
   };
   return (
     <div className="lb-page">
-      <SectionHeader tab="labels" actions={mayCreate && !none ? <NewRubric /> : undefined} />
+      <SectionHeader tab="labels" actions={mayCreate && !none ? <NewRubric header /> : undefined} />
       {!idle && !only && !!queues && (
         <Toolbar label="Label queues" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search label queues" help />
@@ -133,7 +137,8 @@ export function LabelQueues() {
       )}
       <ListBody label="Label queues" density={density} loading={(!data && !error) || !!only} error={error} onRetry={reload}
         {...tools.body} count={idle ? 0 : tools.count} filtered={!idle && tools.filtered} empty={empty}>
-        <DataTable label="Label queues" rows={tools.rows} columns={cols.columns} rowKey={(q) => q.rubric} stickyHeader density={density} />
+        <DataTable label="Label queues" rows={tools.rows} columns={cols.columns} rowKey={(q) => q.rubric} rowHref={(q) => href('labels', q.rubric)}
+          stickyHeader density={density} />
       </ListBody>
     </div>
   );
@@ -326,12 +331,12 @@ export function LabelSession({ rubric }: { rubric: string }) {
       <EmptyState
         icon="label"
         title={`No rubric named ${rubric}`}
-        action={<a className="link" href={href('labels')}>All label queues</a>}
+        action={<Button href={href('labels')}>All label queues</Button>}
       />
     );
   } else if (view === 'refused') {
     body = (
-      <EmptyState icon="label" title="Only people label." action={<a className="link" href={href('labels')}>All label queues</a>}>
+      <EmptyState icon="label" title="Only people label" action={<Button href={href('labels')}>All label queues</Button>}>
         Sign in as a person with change rights. On a server with no sign-in, use an admin key.
       </EmptyState>
     );
@@ -341,8 +346,8 @@ export function LabelSession({ rubric }: { rubric: string }) {
     body = (
       <EmptyState
         icon="check"
-        title={`Nothing left to label in ${rubric}.`}
-        action={<a className="link" href={href('labels')}>Back to Labels</a>}
+        title={`Nothing left to label in ${rubric}`}
+        action={<Button href={href('labels')}>All label queues</Button>}
       >
         {queue && queue.judges.length > 0 ? <JudgeNeeds queue={queue} /> : undefined}
       </EmptyState>
@@ -419,8 +424,8 @@ export function LabelSession({ rubric }: { rubric: string }) {
             <span className="muted hide-phone">Judge agrees with you</span>
             <span className="muted only-phone">Judge agrees</span>
             <Chip title={agree.title}>{agree.text}</Chip>
+            {/* New rubric is the Labels list's button: a session works on one rubric, which it edits here. */}
             <EditRubricLink name={rubric} onSaved={spec.reload} onDeleted={() => navigate(href('labels'))} />
-            <NewRubricButton />
           </span>
         )}
       />
@@ -451,17 +456,20 @@ function Progress({ queue, n: pinned }: { queue: Queue; n?: number }) {
   );
 }
 
-// A system prompt longer than this, or of more than two lines, folds to two lines.
+// A system prompt longer than this, or of more than two lines, starts folded to one line.
 const FOLD = 180;
 
+// InputCard is what the answer was asked: the request's messages as the message cards the trace and call pages
+// draw (a card per turn, a tool call's arguments as rows, thinking folded away), the system prompt first and
+// folded when it is long, so the question a person labels by is in view. A request that is no JSON is shown as
+// it is, in a code card. Keyed by the item, so the next one starts folded again.
 function InputCard({ input }: { input: Item['input'] }) {
-  const [all, setAll] = useState(false);
   const parsed = parseRequest(JSON.stringify(input));
   if ('raw' in parsed) {
     return (
       <Card className="lb-in">
         <CardHeader title="Input" />
-        <div className="lb-turns"><div className="lb-text">{parsed.raw}{parsed.cut && <span className="muted"> (cut)</span>}</div></div>
+        <div className="lb-turns"><MessageCard role="request" text={parsed.raw} format="code" meta={parsed.cut ? 'cut' : undefined} /></div>
       </Card>
     );
   }
@@ -471,34 +479,19 @@ function InputCard({ input }: { input: Item['input'] }) {
     <Card className="lb-in">
       <CardHeader title="Input" />
       <div className="lb-turns">
-        {system && (
-          <div className="lb-turn lb-sys">
-            <div className="lb-role">System</div>
-            <div className={cx('lb-text', fold && !all && 'lb-fold')}>{system}</div>
-            {fold && <button type="button" className="lb-more" onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
-          </div>
-        )}
-        {parsed.turns.filter((t) => t.role !== 'System').map((t, i) => (
-          <div key={i} className="lb-turn">
-            <div className="lb-role">
-              {t.role}
-              {t.kind === 'tool_call' && <> - tool call <span className="mono">{t.name}</span></>}
-              {t.kind === 'tool_result' && ' - tool result'}
-              {t.kind === 'thinking' && ' - thinking'}
-            </div>
-            <div className={cx('lb-text', (t.kind === 'tool_call' || t.kind === 'tool_result') && 'mono')}>{t.text}</div>
-          </div>
-        ))}
+        {system && <MessageCard role="System" text={system} fold={fold} />}
+        <TurnCards turns={parsed.turns.filter((t) => t.role !== 'System')} />
       </div>
     </Card>
   );
 }
 
+// OutputCard is the answer to label, as the message card of the model's turn, then where it came from.
 function OutputCard({ item }: { item: Item }) {
   return (
     <Card className="lb-out">
       <CardHeader title="Output" />
-      <div className="lb-text lb-output">{item.output}</div>
+      <div className="lb-turns lb-output"><MessageCard role="Assistant" text={item.output} /></div>
       <div className="lb-meta">
         {item.call_id && <span>call <a className="ent mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
         {!item.call_id && item.run_id && (
@@ -513,8 +506,9 @@ function OutputCard({ item }: { item: Item }) {
   );
 }
 
-// CriterionRow is one criterion's question and choices. judge is undefined before submit, the
-// judge's choice after it, and "" when the judge gave no answer.
+// CriterionRow is one criterion's question and choices. A picked choice is drawn as a selection, in violet, whatever
+// its score: green and red say passing and failing, and a choice a person picks is neither. judge is undefined
+// before submit, the judge's choice after it, and "" when the judge gave no answer.
 function CriterionRow({ criterion, current, mark, judge, locked, onPick }: {
   criterion: Criterion;
   current: boolean;
@@ -536,7 +530,7 @@ function CriterionRow({ criterion, current, mark, judge, locked, onPick }: {
             <button
               key={c.key}
               type="button"
-              className={cx('lb-choice', on && `lb-${scoreTone(c.score)}`)}
+              className={cx('lb-choice', on && 'on')}
               aria-pressed={on}
               disabled={locked}
               onClick={() => onPick(c.key)}
