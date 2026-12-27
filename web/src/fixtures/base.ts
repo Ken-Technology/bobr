@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The base fixtures: sign-in, and the server's status with its default breaker. ?fixture= in the page's
-// query picks a state: signed-out (the server answers 401) and key (key sign-in; a key starting "bobr_"
-// is accepted). The default is signed in through single sign-on.
+// query picks a state: signed-out (the server answers 401), key (key sign-in; a key starting "bobr_"
+// is accepted) and empty (signed in, and every list answers no rows: ./empty). The default is signed in
+// through single sign-on.
 import type { Health, Principal, Status } from '../api/types';
 import type { ApiRequest } from '../api/client';
 import type { FixtureRoute } from './transport';
