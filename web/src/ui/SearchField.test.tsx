@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { SearchField } from './SearchField';
@@ -44,6 +44,9 @@ describe('SearchField', () => {
     const pick = screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement;
     expect(pick.value).toBe('input');
     expect(pick.parentElement?.className).toBe('srch-field pk-hide');
+    // The picker reads as the pick and a chevron, as wide as its word; the select lies over it.
+    expect(pick.parentElement?.firstElementChild?.textContent).toBe('Input');
+    expect(pick.parentElement?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
     await user.selectOptions(pick, 'name');
     expect(onField).toHaveBeenCalledWith('name');
     expect(screen.getByRole('textbox', { name: 'Search traces' })).toBeTruthy();
@@ -57,7 +60,7 @@ describe('SearchField', () => {
     expect(alert.className).toBe('field-err srch-err');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(input.getAttribute('aria-describedby')).toBe(alert.id);
-    expect(input.closest('label')?.className).toBe('srch err');
+    expect(input.closest('.srch')?.className).toBe('srch err');
   });
 
   it('passes other props to the input', async () => {
@@ -99,6 +102,98 @@ describe('SearchField', () => {
     // The rule for both comes last: the three have one weight, so the last one wins.
     expect(sheet.indexOf(both)).toBeGreaterThan(sheet.indexOf('.srch.err{'));
     expect(sheet.indexOf(both)).toBeGreaterThan(sheet.indexOf('.srch:focus-within{'));
+  });
+
+  it('sends a settled value apart from the keystrokes: on Enter, and on leaving the field when it changed', async () => {
+    const user = userEvent.setup();
+    const typed: string[] = [];
+    const onCommit = vi.fn();
+    const onKeyDown = vi.fn();
+    const onBlur = vi.fn();
+    function Screen() {
+      const [text, setText] = useState('');
+      return (
+        <>
+          <SearchField value={text} placeholder="Search traces" onChange={(t) => { typed.push(t); setText(t); }} onCommit={onCommit}
+            onKeyDown={onKeyDown} onBlur={onBlur} />
+          <button type="button">Elsewhere</button>
+        </>
+      );
+    }
+    render(<Screen />);
+    const input = screen.getByRole('textbox', { name: 'Search traces' });
+    await user.type(input, 'ref');
+    // Each keystroke is a change, none of them a commit.
+    expect(typed).toEqual(['r', 're', 'ref']);
+    expect(onCommit).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onCommit.mock.calls).toEqual([['ref']]);
+    // Leaving with what Enter already sent says nothing new.
+    await user.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    await user.type(input, 'und');
+    await user.tab();
+    expect(onCommit.mock.calls).toEqual([['ref'], ['refund']]);
+    // Enter always commits, also what it sent before: a person asks for the list again.
+    await user.type(input, '{Enter}');
+    expect(onCommit).toHaveBeenCalledTimes(3);
+    // The caller's own handlers still hear the keys and the blur.
+    expect(onKeyDown).toHaveBeenCalled();
+    expect(onBlur).toHaveBeenCalled();
+  });
+
+  it('follows its value when the address changes under it, and commits nothing for a change it did not make', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const { rerender } = render(<SearchField value="refund" field="name" fields={[{ value: 'name', label: 'Name' }, { value: 'text', label: 'Text' }]}
+      placeholder="Search traces" onChange={() => undefined} onCommit={onCommit} />);
+    const input = screen.getByRole('textbox', { name: 'Search traces' }) as HTMLInputElement;
+    // A saved view or Back: the screen passes what the address holds now, the text and the pick.
+    rerender(<SearchField value="order 1042" field="text" fields={[{ value: 'name', label: 'Name' }, { value: 'text', label: 'Text' }]}
+      placeholder="Search traces" onChange={() => undefined} onCommit={onCommit} />);
+    expect(input.value).toBe('order 1042');
+    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('text');
+    await user.click(input);
+    await user.tab();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('explains the typed grammar behind an info button, with the keys the screen lists as typed only', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Bound />);
+    // No help asked for: a plain search field has no button.
+    expect(screen.queryByRole('button', { name: 'Search help' })).toBeNull();
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search traces"
+      help={<>Typed only: <code>type:</code> and <code>meta.&lt;key&gt;:</code></>} />);
+    const button = screen.getByRole('button', { name: 'Search help' });
+    expect([button.className, button.getAttribute('aria-haspopup'), button.parentElement!.className]).toEqual(['srch-q', 'dialog', 'pop-wrap srch-help pk-hide']);
+    await user.click(button);
+    const panel = screen.getByRole('dialog', { name: 'Search help' });
+    expect(panel.className).toBe('pop end');
+    const rows = [...panel.querySelectorAll('.srch-gram > div')].map((r) => [r.querySelector('dt')!.textContent, r.querySelector('dd')!.textContent]);
+    expect(rows).toEqual([
+      ['key:value', 'Only rows with that value'],
+      ['-key:value', 'Leaves those rows out'],
+      ['key:val*', 'Values that start with val'],
+    ]);
+    expect(within(panel).getByText(/Typed only:/).textContent).toBe('Typed only: type: and meta.<key>:');
+    // Escape closes it and gives the focus back to the button; the field keeps its text.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    // help as true is the grammar alone.
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search traces" help />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-more')).toBeNull();
+  });
+
+  it('keeps the help out of the label, so a press in it does not land in the field', () => {
+    render(<SearchField value="" onChange={() => undefined} placeholder="Search traces" help />);
+    const input = screen.getByRole('textbox', { name: 'Search traces' });
+    const box = input.closest('.srch')!;
+    expect(box.tagName).toBe('DIV');
+    expect(input.closest('label')!.className).toBe('srch-in');
+    expect(screen.getByRole('button', { name: 'Search help' }).closest('label')).toBeNull();
   });
 
   it('has classes of its own: the settings form owns sf', async () => {

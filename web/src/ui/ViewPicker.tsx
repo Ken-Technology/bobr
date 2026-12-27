@@ -7,6 +7,15 @@
 // the list, and onSave and onDelete do the request and reject with what the server said. It hides what the role
 // cannot do (deleting or sharing needs canChange) and what no one can (deleting a preset). Only Calls, Traces and
 // the dashboards have saved views.
+//
+// With no view open the button reads the default view's name, which the screen passes as defaultLabel ("All
+// traces"); with onDefault the menu lists that view first, and picking it calls onDefault. A person types a
+// plain name, "Failed traces": the picker writes it as the name the store keeps (viewSlug, "failed-traces")
+// and shows it back as words (viewWords). taken is asked with that name before a save and refuses it with the
+// sentence it answers: a name another page's view has. dirty says the page was changed since its view was
+// opened: the view stays lit, with the word "changed" on the button and on its row, and the menu offers Save
+// changes, which writes over the open view without asking its name again (the person's own, or a shared one
+// with canChange, never a preset), and Save as new. Beside an open peek the button is hidden (class pk-hide).
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
@@ -21,15 +30,16 @@ interface Props {
   canChange: boolean;
   current?: string; // the open view's name
   dirty?: boolean; // the page was changed since that view was opened
+  defaultLabel?: string; // the name of the view the page shows with none open: "All traces"
+  onDefault?(): void; // opens that view; with it the menu lists the default view first
+  taken?(name: string): string | undefined; // why a name cannot be saved: another page's view has it
   error?: unknown; // the list did not load
   onPick(name: string, shared: boolean): void;
   onSave?(name: string, shared: boolean): Promise<void>;
   onDelete?(name: string, shared: boolean): Promise<void>;
 }
 
-// The name rule of a stored object, as the registry's forms have it.
-const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
-const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
+const NO_NAME = 'Give the view a name with a letter or a digit in it.';
 
 const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -40,12 +50,28 @@ export function viewWords(name: string): string {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
+// viewSlug is what a person typed as the name the store keeps: 1 to 128 characters of a-z, 0-9, dot, dash and
+// underscore that start with a letter or a digit. Capitals become small letters, an accent is dropped, and
+// anything else between two kept characters is one dash: "Failed, last 24 hours" is "failed-last-24-hours". A
+// name that already follows the rule is kept as it is. '' when the text has no letter and no digit.
+export function viewSlug(text: string): string {
+  return text.trim().toLowerCase()
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 128)
+    .replace(/-+$/, '');
+}
+
 // Save is the form that keeps the page as a view.
-function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views' | 'me' | 'canChange'> & {
+function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 'views' | 'me' | 'canChange' | 'taken'> & {
   onSave(name: string, shared: boolean): Promise<void>; close(): void; back(): void;
 }) {
   const form = useRef<HTMLFormElement>(null);
-  const [name, setName] = useState('');
+  const [typed, setTyped] = useState('');
+  // The name the store keeps, and the words it is shown as everywhere after the save.
+  const name = viewSlug(typed);
+  const words = viewWords(name);
   const [shared, setShared] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [replace, setReplace] = useState(false);
@@ -55,14 +81,18 @@ function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views'
   // means the shared one of the two never opens for the caller.
   const mine = (v: View) => v.owner !== '' && v.owner === me;
   const hides = views.some((v) => v.name === name && (shared ? mine(v) : v.owner === ''));
-  const hint = !hides ? undefined : shared
-    ? `A view of yours is named ${name}: it will open in place of this one for you.`
-    : `A shared view is named ${name}: yours will open in its place for you.`;
+  // A name that cannot be kept as typed (a comma, a capital inside it) says how it will read.
+  const reads = name !== '' && words.toLowerCase() !== typed.trim().toLowerCase() ? `It will read "${words}".` : undefined;
+  const hint = !hides ? reads : shared
+    ? `A view of yours is named ${words}: it will open in place of this one for you.`
+    : `A shared view is named ${words}: yours will open in its place for you.`;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (!NAME.test(name)) return setProblem(BAD_NAME);
+    if (name === '') return setProblem(NO_NAME);
+    const why = taken?.(name);
+    if (why) return setProblem(why);
     // A name taken in the same group asks before it replaces that view.
     if (!replace && views.some((v) => v.name === name && (shared ? v.owner === '' : mine(v)))) return setReplace(true);
     setBusy(true);
@@ -89,8 +119,8 @@ function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views'
     <form ref={form} className="views-save" aria-label="Save view" onSubmit={submit} noValidate>
       <div className="pop-lbl">Save current as a view</div>
       <Field label="Name" error={problem} hint={hint}>
-        <input className="input mono" value={name} placeholder="my-costs" autoFocus autoCapitalize="off" autoComplete="off" spellCheck={false}
-          onChange={(e) => edit(() => setName(e.target.value))} />
+        <input className="input" value={typed} placeholder="Failed traces" autoFocus autoComplete="off"
+          onChange={(e) => edit(() => setTyped(e.target.value))} />
       </Field>
       {canChange && (
         <label className="views-check">
@@ -100,7 +130,7 @@ function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views'
       )}
       {message && <p className="views-err" role="alert">{message}</p>}
       <div className="views-foot">
-        {replace && <span title={name}>Replace {name}?</span>}
+        {replace && <span title={name}>Replace {words}?</span>}
         <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
       </div>
@@ -109,7 +139,7 @@ function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views'
 }
 
 // Body is the popover's content: the two groups, or the save form.
-function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, close }: Props & { close(): void }) {
+function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, taken, error, onPick, onSave, onDelete, close }: Props & { close(): void }) {
   const box = useRef<HTMLDivElement>(null);
   // What the focus goes back to when a question or the form closes: a row's id, or "save".
   const back = useRef<string>(undefined);
@@ -121,6 +151,9 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
   const mine = views.filter((v) => v.owner !== '' && v.owner === me);
   // A name in both groups opens as the person's own.
   const currentShared = current !== undefined && !mine.some((v) => v.name === current);
+  const open = current === undefined ? undefined : (currentShared ? shared : mine).find((v) => v.name === current);
+  // Save changes writes over the open view: the person's own, or a shared one with the role for it, never a preset.
+  const overwrite = !!dirty && !!onSave && !!open && !open.preset && (!currentShared || canChange);
 
   // A button that had the focus and is gone (a closed question, the form's Cancel, a deleted row) leaves the focus
   // on the page, out of the popover: it goes back to where it came from, else to the open view's row.
@@ -131,7 +164,22 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
     (from ?? p.querySelector<HTMLElement>('[data-autofocus]') ?? p.querySelector<HTMLElement>('button'))?.focus();
   }, [ask, saving, views]);
 
-  if (saving && onSave) return <div className="views"><Save views={views} me={me} canChange={canChange} onSave={onSave} close={close} back={() => setSaving(false)} /></div>;
+  if (saving && onSave) return <div className="views"><Save views={views} me={me} canChange={canChange} taken={taken} onSave={onSave} close={close} back={() => setSaving(false)} /></div>;
+
+  const saveChanges = async () => {
+    if (busy || !onSave || current === undefined) return;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await onSave(current, currentShared);
+      // The popover may have been closed while the request ran: then the focus stays where the person put it.
+      if (box.current) close();
+    } catch (e) {
+      setMessage(messageOf(e, 'The view was not saved.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const remove = async (v: View, isShared: boolean) => {
     setBusy(true);
@@ -162,11 +210,12 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
         ) : (
           <div key={id} className="views-row">
             <button type="button" className={on ? 'menu-row on' : 'menu-row'} aria-current={on || undefined} data-autofocus={on ? '' : undefined}
-              title={v.name} onClick={() => {
+              aria-label={on && dirty ? `${viewWords(v.name)}, changed` : undefined} title={v.name} onClick={() => {
                 close();
                 onPick(v.name, isShared);
               }}>
               <span className="views-name">{viewWords(v.name)}</span>
+              {on && dirty && <small className="views-chg">changed</small>}
               {on && <Icon name="check" size={14} className="tick" />}
             </button>
             {onDelete && deletable && !v.preset && (
@@ -186,18 +235,38 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
     <div className="views" ref={box}>
       {(message || error !== undefined) && <p className="views-err" role="alert">{message ?? messageOf(error, 'The views did not load.')}</p>}
       <div className="views-list">
+        {defaultLabel && onDefault && (
+          <div className="views-row">
+            <button type="button" className={current === undefined ? 'menu-row on' : 'menu-row'} aria-current={current === undefined || undefined}
+              aria-label={current === undefined && dirty ? `${defaultLabel}, changed` : undefined}
+              data-autofocus={current === undefined ? '' : undefined} title={defaultLabel} onClick={() => {
+                close();
+                onDefault();
+              }}>
+              <span className="views-name">{defaultLabel}</span>
+              {current === undefined && dirty && <small className="views-chg">changed</small>}
+              {current === undefined && <Icon name="check" size={14} className="tick" />}
+            </button>
+          </div>
+        )}
         {group('Presets and shared', shared, true, canChange, 'No shared views.')}
         {group('Yours', mine, false, true, 'Save the page to keep a view of your own.')}
       </div>
       {onSave && (
         <>
           <div className="pop-sep" role="separator" />
+          {overwrite && (
+            <button type="button" className="menu-row" onClick={saveChanges}>
+              <Icon name="check" size={14} />
+              Save changes
+            </button>
+          )}
           <button type="button" className="menu-row" data-back="save" onClick={() => {
             back.current = 'save';
             setSaving(true);
           }}>
             <Icon name="plus" size={14} />
-            Save current as a view
+            {dirty && open ? 'Save as new' : 'Save current as a view'}
           </button>
         </>
       )}
@@ -206,14 +275,14 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
 }
 
 export function ViewPicker(p: Props): ReactElement {
-  const text = p.current === undefined ? 'Views' : viewWords(p.current);
+  // The open view's words, else the default view's name. A screen that passes neither keeps the word Views.
+  const text = p.current !== undefined ? viewWords(p.current) : p.defaultLabel;
   return (
-    <Popover label="Saved views" role="dialog" button={(b) => (
-      <button type="button" className="btn out pick" {...b}
-        aria-label={p.current === undefined ? 'Views' : `View: ${text}${p.dirty ? ', edited' : ''}`}>
+    <Popover label="Saved views" role="dialog" className="pk-hide" button={(b) => (
+      <button type="button" className="btn out pick" {...b} aria-label={text === undefined ? 'Views' : `View: ${text}${p.dirty ? ', changed' : ''}`}>
         <Icon name="layers" size={14} />
-        <span className="pick-v">{text}</span>
-        {p.dirty && <span className="pick-dirty" />}
+        <span className="pick-v">{text ?? 'Views'}</span>
+        {p.dirty && text !== undefined && <span className="pick-dirty">changed</span>}
         <Icon name="chev" size={14} className="pick-chev" />
       </button>
     )}>

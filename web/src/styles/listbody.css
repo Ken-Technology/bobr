@@ -1,0 +1,59 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ListBody (ui/ListBody.tsx): the box a list scrolls in, with what stands in the list's place while it loads, when
+   it failed and when it holds nothing, and the footer that counts the rows and loads more. */
+.lbody{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto}
+/* the list keeps its own height; the footer takes the foot of the box when the list is shorter than it */
+.lbody > *{flex:none}
+.lbody > .empty{flex:1 0 auto}
+
+/* the footer: the count at the left, Load more at the right. Its top line is drawn over the last row's own, so a
+   list that ends at the footer has one line there, and a shorter one keeps the line under its last row. */
+.lbody-foot{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:auto;padding:10px 16px 10px 20px;box-shadow:0 -1px 0 var(--line);background:var(--surface);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lbody-foot > .btn{margin-left:auto}
+/* a later page that failed: the reason beside the count, in the text's color, then Try again */
+.lbody-bad{min-width:0;color:var(--text-2)}
+/* a list that did not load: the icon's square is red, as the failing mark is everywhere */
+.lbody-err .empty-i{background:var(--red-bg);box-shadow:none;color:var(--red)}
+
+/* loading: a tinted band where the table's header will be, then rows shaped like its rows: the status mark, the
+   name, three measures and the time at the right */
+.lbody-sk{display:block}
+.lbody-skh{height:36px;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.lbody-skr{display:flex;align-items:center;gap:10px;height:44px;padding:0 16px 0 20px;border-bottom:1px solid var(--line)}
+.lbody-skr:last-child{border-bottom:0}
+.lbody-sk.compact .lbody-skr{height:36px}
+.lbody-sk1,.lbody-sk2{display:contents}
+.lbody-b{display:block;flex:none;width:48px;height:10px;border-radius:5px;background:var(--track);animation:lbody-pulse 1.2s ease-in-out infinite alternate}
+.lbody-b.dot{width:16px;height:16px;border-radius:99px}
+.lbody-b.end{order:3;width:40px;margin-left:auto}
+.lbody-sk1 > .lbody-b:first-child{margin-right:60px}
+@keyframes lbody-pulse{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){
+  .lbody-b{animation:none}
+}
+/* dark: the band is the table header's tint there */
+.dark .lbody-skh{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+
+@media (min-width:768px){
+  /* the footer stays at the foot of the box while the rows scroll under it */
+  .lbody-foot{position:sticky;bottom:0;left:0}
+  .lbody:has(> .lbody-foot){scroll-padding-bottom:48px}
+  .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}
+}
+
+/* a phone: the footer ends the list, and a skeleton row is a table row's two lines */
+@media (max-width:767px){
+  .lbody-foot{padding-left:16px}
+  .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child{border-bottom:1px solid var(--line)}
+  .lbody-skh{height:45px;background:transparent;border-top:0}
+  .lbody-skr{display:block;position:relative;height:auto;padding:11px 16px 12px 44px}
+  .lbody-b.dot{position:absolute;top:13px;left:16px}
+  .lbody-sk1{display:flex;align-items:center;height:21px}
+  .lbody-sk1 > .lbody-b:first-child{margin-right:0}
+  .lbody-sk2{display:flex;align-items:center;gap:8px;height:22px;margin-top:6px}
+  .lbody-sk.compact .lbody-skr{height:auto;padding-top:8px;padding-bottom:8px}
+  .lbody-sk.compact .lbody-b.dot{top:10px}
+  .lbody-sk.compact .lbody-sk2{margin-top:4px}
+}

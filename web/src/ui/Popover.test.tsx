@@ -53,7 +53,7 @@ describe('Popover', () => {
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
     await user.click(button);
     const panel = screen.getByRole('dialog', { name: 'Columns' });
-    expect([panel.className, panel.parentElement!.className]).toEqual(['pop end up', 'pop-wrap mine']);
+    expect([panel.className, panel.parentElement!.className]).toEqual(['pop end flip', 'pop-wrap mine']);
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search columns' }));
   });
 
@@ -317,7 +317,7 @@ describe('Popover: where it opens', () => {
     render(menu());
     const button = screen.getByRole('button', { name: 'Sort' });
     await user.click(button);
-    expect(screen.getByRole('menu').className).toBe('pop up');
+    expect(screen.getByRole('menu').className).toBe('pop flip');
     await user.click(button);
     lay({ top: 100, bottom: 130 }, 200);
     await user.click(button);
@@ -359,14 +359,14 @@ describe('Popover: where it opens', () => {
     lay({ top: 500, bottom: 530 }, 200);
     vi.stubGlobal('innerHeight', 600);
     act(() => void window.dispatchEvent(new Event('resize')));
-    expect(panel.className).toBe('pop up');
+    expect(panel.className).toBe('pop flip');
     vi.stubGlobal('innerHeight', 768);
     act(() => void window.dispatchEvent(new Event('resize')));
     expect(panel.className).toBe('pop');
     // Its content grows (a form takes the place of a list) past the room under the button.
     lay({ top: 500, bottom: 530 }, 400);
     act(() => grown!());
-    expect(panel.className).toBe('pop up');
+    expect(panel.className).toBe('pop flip');
     await user.click(button);
     expect(gone).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();

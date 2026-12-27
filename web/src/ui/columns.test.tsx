@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useColumns } from './columns';
+import { useColumns, useDensity } from './columns';
 import type { Column } from './DataTable';
 
 interface Row { name: string }
@@ -116,5 +116,28 @@ describe('useColumns', () => {
       result.current.menu.onToggle('state');
     });
     expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'cost']);
+  });
+});
+
+describe('useDensity', () => {
+  it('is comfortable at first, keeps the pick in localStorage under the list, and leaves other lists alone', () => {
+    const { result } = renderHook(() => useDensity('d-first'));
+    const other = renderHook(() => useDensity('d-other'));
+    expect(result.current[0]).toBe('comfortable');
+    act(() => result.current[1]('compact'));
+    expect(result.current[0]).toBe('compact');
+    expect(localStorage.getItem('bobr-density:d-first')).toBe('"compact"');
+    expect(other.result.current[0]).toBe('comfortable');
+    // A second table of the list, mounted later, has the same height.
+    expect(renderHook(() => useDensity('d-first')).result.current[0]).toBe('compact');
+    act(() => result.current[1]('comfortable'));
+    expect(result.current[0]).toBe('comfortable');
+  });
+
+  it('reads a stored value that is no row height as comfortable', () => {
+    localStorage.setItem('bobr-density:d-odd', '"tiny"');
+    expect(renderHook(() => useDensity('d-odd')).result.current[0]).toBe('comfortable');
+    localStorage.setItem('bobr-density:d-bad', '{not json');
+    expect(renderHook(() => useDensity('d-bad')).result.current[0]).toBe('comfortable');
   });
 });

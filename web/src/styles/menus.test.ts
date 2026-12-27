@@ -28,6 +28,19 @@ describe('menus.css: a popover holds what is in it', () => {
     expect(css).toMatch(/\.pop\{[^}]*max-width:min\(360px,calc\(100vw - 24px\)\)/);
   });
 
+  it("cuts a picker button's value at 160px, but never a custom range's dates", async () => {
+    const css = await sheet('menus.css');
+    expect(css).toContain('.btn.pick .pick-v{max-width:160px;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.btn.pick .pick-v.whole{max-width:none}');
+  });
+
+  it('opens above its button with a class of its own: up is the upstream screen\'s root', async () => {
+    const css = await sheet('menus.css');
+    expect(css).toContain('.pop.flip{top:auto;bottom:calc(100% + 6px)}');
+    expect(css).not.toMatch(/\.up\b/);
+    expect(await sheet('menu.css')).not.toMatch(/\.up\b/);
+  });
+
   it('draws no ring around the panel when it holds the focus itself', async () => {
     expect(await sheet('menus.css')).toContain('.pop:focus{outline:none}');
   });

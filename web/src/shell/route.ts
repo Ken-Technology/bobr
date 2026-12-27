@@ -240,9 +240,12 @@ export function useRoute(): Route {
   return useMemo(() => parseHash(hash), [hash]);
 }
 
-// navigate goes to to, a "#/..." link.
+// navigate goes to to, a "#/..." link. While a guard is up, screens keep the page they drew from here on,
+// as popstate has it: a browser fires popstate inside the assignment, but where it comes a task later
+// (jsdom) a caller that also changes its own state would draw the next page before the guard is asked.
 export function navigate(to: string): void {
   location.hash = to;
+  if (guards.length && location.hash !== seen) held = true;
 }
 
 // replaceHash goes to to without a new history entry, so Back skips the address it replaces. It is the

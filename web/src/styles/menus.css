@@ -5,7 +5,7 @@
 .pop-wrap{position:relative;display:inline-flex;flex:none}
 .pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:220px;max-width:min(360px,calc(100vw - 24px));padding:6px;border-radius:12px;background:var(--raised);box-shadow:var(--sh-menu);animation:pop-in 160ms var(--ease) backwards}
 .pop.end{left:auto;right:0}
-.pop.up{top:auto;bottom:calc(100% + 6px)}
+.pop.flip{top:auto;bottom:calc(100% + 6px)}
 /* the panel takes the focus itself on a press on a part of it that takes none: a box, not a control, so no ring */
 .pop:focus{outline:none}
 @keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
@@ -23,6 +23,8 @@
 .btn.pick{padding:0 8px 0 10px;font-weight:500}
 .btn.pick > svg:first-child{color:var(--muted)}
 .btn.pick .pick-v{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+/* a custom range's dates are never cut: the chip shows them short and whole (RangeChip) */
+.btn.pick .pick-v.whole{max-width:none}
 .btn.pick .pick-chev{margin-left:-1px;color:var(--faint)}
 /* RangeChip's custom range: the caller's fields in a row that wraps. It asks for the width of two date fields and a
    button on one line; in a panel narrower than that (a small phone) the two fields keep one line and the button

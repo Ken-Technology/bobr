@@ -1,44 +1,97 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "table": DataTable in each state the refreshed lists use.
+// The kit page's group "table": DataTable in each state the refreshed lists use, and ListBody, the body every
+// list is drawn in. The specimens follow the rules the product's lists follow: the status leads, a measure of
+// one call (duration, tokens, cost) is a chip, a total over a period is a plain number at the right, and a record
+// beside the name (the model) is an outlined tag that is its link.
 import { type ReactNode, useState } from 'react';
-import { count, duration, money } from '../lib/format';
+import { count, dateShort, duration, money, percent, utcTime } from '../lib/format';
+import { CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type Sort } from './DataTable';
+import { Button, Icon, Segmented } from './kit';
+import { ListBody } from './ListBody';
 import { StatusIcon } from './StatusIcon';
 
-interface Run { id: string; name: string; state: 'ok' | 'fail'; model: string; ms: number; usd: number; calls: number }
+interface Run { id: string; name: string; state: 'ok' | 'fail' | 'warn'; model: string; ms: number; tokens: number; usd: number; steps: number; at: string }
 
 const RUNS: Run[] = [
-  { id: 'tr_8f3a61c2', name: 'invoke_agent support-bot', state: 'ok', model: 'large-1', ms: 820, usd: 0.0042, calls: 3 },
-  { id: 'tr_41c09d77', name: 'invoke_agent docs-bot', state: 'fail', model: 'small-1', ms: 5500, usd: 0.031, calls: 7 },
-  { id: 'tr_2b7e0a15', name: 'support.reply', state: 'ok', model: 'large-1', ms: 1400, usd: 0.012, calls: 1 },
-  { id: 'tr_9d10c3f8', name: 'search.rerank', state: 'ok', model: 'small-2', ms: 210, usd: 0.0007, calls: 1 },
+  { id: 'tr_8f3a61c2', name: 'invoke_agent support-bot', state: 'warn', model: 'large-1', ms: 3700, tokens: 5700, usd: 0.03, steps: 6, at: '2026-12-27T00:40:42Z' },
+  { id: 'tr_41c09d77', name: 'invoke_agent shop-search', state: 'ok', model: 'small-2', ms: 1100, tokens: 568, usd: 0.0096, steps: 5, at: '2026-12-26T23:55:10Z' },
+  { id: 'tr_2b7e0a15', name: 'invoke_agent docs-bot', state: 'fail', model: 'large-1', ms: 5500, tokens: 1200, usd: 0.01, steps: 5, at: '2026-12-26T18:40:03Z' },
+  { id: 'tr_9d10c3f8', name: 'support.reply', state: 'ok', model: 'large-1', ms: 1400, tokens: 920, usd: 0.012, steps: 1, at: '2026-12-26T17:10:27Z' },
 ];
 
 const id = (r: Run) => r.id;
+const WORD = { ok: 'Success', fail: 'Error', warn: 'Recovered' } as const;
+
+// ModelTag is a model beside a name: an outlined tag, and the whole tag is the link to the model.
+function ModelTag({ model }: { model: string }) {
+  return <a className="chip dtbl-tag" href={`#/models/${model}`}><Icon name="model" size={12} /><span className="mono">{model}</span></a>;
+}
 
 const STATE: Column<Run> = {
   key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true,
-  cell: (r) => <StatusIcon tone={r.state} label={r.state === 'ok' ? 'Success' : 'Error'} />,
+  cell: (r) => <StatusIcon tone={r.state} label={WORD[r.state]} />,
 };
 const NAME: Column<Run> = { key: 'name', header: 'Name', cell: (r) => r.name, sort: (a, b) => a.name.localeCompare(b.name) };
-const MODEL: Column<Run> = { key: 'model', header: 'Model', cell: (r) => r.model, mono: true };
-const TOOK: Column<Run> = { key: 'ms', header: 'Took', cell: (r) => duration(r.ms), sort: (a, b) => a.ms - b.ms, align: 'right', keep: true, phoneAside: true };
-const COST: Column<Run> = { key: 'usd', header: 'Cost', cell: (r) => money(r.usd), sort: (a, b) => a.usd - b.usd, align: 'right' };
-const CALLS: Column<Run> = { key: 'calls', header: 'Calls', cell: (r) => count(r.calls), align: 'right', hidePhone: true };
-const ALL = [STATE, NAME, MODEL, TOOK, COST, CALLS];
+// Started is the one cell beside the name on a phone, and the one column kept beside a peek.
+const STARTED: Column<Run> = { key: 'at', header: 'Started (UTC)', cell: (r) => <span className="muted">{utcTime(r.at, false)}</span>, sort: (a, b) => a.at.localeCompare(b.at), keep: true, phone: 'end' };
+const TOOK: Column<Run> = { key: 'ms', header: 'Duration', cell: (r) => <DurationChip ms={r.ms} slowMs={5000} />, sort: (a, b) => a.ms - b.ms };
+const TOKENS: Column<Run> = { key: 'tokens', header: 'Tokens', cell: (r) => <TokensChip n={r.tokens} /> };
+const COST: Column<Run> = { key: 'usd', header: 'Cost', cell: (r) => <CostChip usd={r.usd} />, sort: (a, b) => a.usd - b.usd };
+const STEPS: Column<Run> = { key: 'steps', header: 'Steps', cell: (r) => count(r.steps), align: 'right', phone: 'line', phoneLabel: true };
+const MODEL: Column<Run> = { key: 'model', header: 'Model', cell: (r) => <ModelTag model={r.model} />, phone: 'hide' };
+const ALL = [STATE, NAME, STARTED, TOOK, TOKENS, COST, STEPS, MODEL];
+// BRIEF is the columns of a list in half a page.
+const BRIEF = [STATE, NAME, STARTED, TOOK];
+const NEWEST: Sort = { key: 'at', dir: 'desc' };
 
-// LONG is a run whose name is wider than the list beside a peek.
-const LONG: Run = { id: 'tr_5e2f7b90', name: 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy', state: 'ok', model: 'large-1', ms: 2600, usd: 0.018, calls: 4 };
+// An operation over a period: its totals are plain numbers at the right, red only when one is the row's problem.
+interface Op { name: string; state: 'ok' | 'fail'; model: string; p50: number; calls: number; errors: number; usd: number }
 
-// GROUPED puts Took and Cost under one shared header and Model and Calls under another; only Took is kept beside a peek.
-const GROUPED: Column<Run>[] = [STATE, NAME, { ...TOOK, group: 'This run' }, { ...COST, group: 'This run' }, { ...MODEL, group: 'Served by' }, { ...CALLS, group: 'Served by' }];
+const OPS: Op[] = [
+  { name: 'support.reply', state: 'ok', model: 'large-1', p50: 4100, calls: 1204, errors: 0.048, usd: 1142.33 },
+  { name: 'support.classify', state: 'ok', model: 'small-1', p50: 420, calls: 648, errors: 0.003, usd: 236.53 },
+  { name: 'agents.review', state: 'fail', model: 'large-1', p50: 3900, calls: 24, errors: 0.083, usd: 172.75 },
+];
+
+const OP_COLUMNS: Column<Op>[] = [
+  { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (o) => <StatusIcon tone={o.state} label={o.state === 'ok' ? 'Healthy' : 'Failing'} /> },
+  { key: 'name', header: 'Name', cell: (o) => o.name, sort: (a, b) => a.name.localeCompare(b.name) },
+  { key: 'model', header: 'Model', cell: (o) => <ModelTag model={o.model} /> },
+  { key: 'p50', header: 'Median', cell: (o) => <DurationChip ms={o.p50} /> },
+  { key: 'calls', header: 'Calls, 24 h', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls, phoneLabel: true },
+  { key: 'errors', header: 'Errors', cell: (o) => <span className={o.errors > 0.05 ? 'dtbl-bad' : undefined}>{percent(o.errors)}</span>, align: 'right', phoneLabel: true },
+  { key: 'usd', header: 'Spend, 7 d', cell: (o) => money(o.usd), align: 'right', sort: (a, b) => a.usd - b.usd, phone: 'end' },
+];
+
+// LONG is a run whose name is wider than its column, and wider than the list beside a peek.
+const LONG: Run = { id: 'tr_5e2f7b90', name: 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy-for-returning-customers', state: 'ok', model: 'large-1', ms: 2600, tokens: 2400, usd: 0.018, steps: 4, at: '2026-12-26T16:25:00Z' };
+
+// MANY is enough rows to scroll a short list.
+const MANY: Run[] = Array.from({ length: 12 }, (_, i) => ({ ...RUNS[i % RUNS.length], id: `tr_${i}`, at: new Date(Date.parse('2026-12-27T01:00:00Z') - i * 2_700_000).toISOString() }));
+
+// day is the group a run falls in: its UTC day, as the list's Started column is in UTC.
+const day = (r: Run) => dateShort(`${r.at.slice(0, 10)}T12:00:00`);
+
+// GROUPED puts Duration and Cost under one shared header and Tokens and Steps under another; only Started is kept beside a peek.
+const GROUPED: Column<Run>[] = [STATE, NAME, STARTED, { ...TOOK, group: 'This run' }, { ...COST, group: 'This run' }, { ...TOKENS, group: 'Its steps' }, { ...STEPS, group: 'Its steps' }];
 
 function It({ note, children }: { note: string; children: ReactNode }) {
   return (
     <div className="kit-it grow">
       <div className="kit-frame">{children}</div>
+      <small>{note}</small>
+    </div>
+  );
+}
+
+// Tall is a frame with a height, as a page gives its list: what is inside scrolls.
+function Tall({ note, height = 264, children }: { note: string; height?: number; children: ReactNode }) {
+  return (
+    <div className="kit-it grow">
+      <div className="kit-frame" style={{ display: 'flex', flexDirection: 'column', height }}>{children}</div>
       <small>{note}</small>
     </div>
   );
@@ -50,7 +103,7 @@ function Picking() {
   const [open, setOpen] = useState(RUNS[2].id);
   return (
     <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" selected={selected} onSelect={setSelected}
-      onRowClick={(r) => setOpen(r.id)} activeKey={open} rowHref={(r) => `#/kit/table?trace=${r.id}`} footer={`${count(RUNS.length)} traces`} />
+      onRowClick={(r) => setOpen(r.id)} activeKey={open} rowHref={(r) => `#/kit/table?trace=${r.id}`} />
   );
 }
 
@@ -61,31 +114,121 @@ function ServerOrder() {
   return <DataTable rows={RUNS} columns={cols} rowKey={id} label="Traces" serverSort sort={sort} onSort={setSort} />;
 }
 
+// Density switches the row height, as a list's layout control does.
+function Density() {
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('compact');
+  return (
+    <>
+      <div style={{ padding: '8px 12px' }}>
+        <Segmented<'comfortable' | 'compact'> label="Row height" value={density} onChange={setDensity} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
+      </div>
+      <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" density={density} sort={NEWEST} groupBy={day} />
+    </>
+  );
+}
+
+// OpenRow walks the open row down a list that scrolls, as J and K do beside a peek: the row stays in view, under
+// the sticky header.
+function OpenRow() {
+  const [at, setAt] = useState(0);
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, padding: '8px 12px', flex: 'none' }}>
+        <Button size="sm" disabled={at === 0} onClick={() => setAt(at - 1)}>Previous</Button>
+        <Button size="sm" disabled={at === MANY.length - 1} onClick={() => setAt(at + 1)}>Next</Button>
+      </div>
+      <div className="peek-layout">
+        <div className="peek-list">
+          <DataTable rows={MANY} columns={ALL} rowKey={id} label="Traces" stickyHeader onRowClick={(r) => setAt(MANY.indexOf(r))} activeKey={MANY[at].id} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+// More loads a page at a time into a list with a known total.
+function More() {
+  const [shown, setShown] = useState(4);
+  const [busy, setBusy] = useState(false);
+  const left = MANY.length - shown;
+  const more = () => {
+    setBusy(true);
+    window.setTimeout(() => {
+      setShown((n) => Math.min(MANY.length, n + 4));
+      setBusy(false);
+    }, 600);
+  };
+  return (
+    <ListBody label="Traces" count={shown} total={MANY.length} noun={['trace', 'traces in the last 24 hours']} busy={busy}
+      onMore={left > 0 ? more : undefined} moreLabel={`Load ${count(Math.min(4, left))} more`}>
+      <DataTable rows={MANY.slice(0, shown)} columns={ALL} rowKey={id} label="Traces" stickyHeader />
+    </ListBody>
+  );
+}
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'DataTable',
     render: () => (
       <>
         <div className="kit-row">
-          <It note="tinted header, 44px rows, a status icon first, the name a real link, a sort on Name, Took and Cost">
-            <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" sort={{ key: 'ms', dir: 'desc' }} rowHref={(r) => `#/kit/table?trace=${r.id}`} />
+          <It note="a list of calls: the status leads, the name is a real link, duration, tokens and cost are chips (red over the slow threshold), the model is an outlined tag that links to it, the sorted column has its arrow. On a phone: status, name and Started on the first line, the chips and Steps on the second">
+            <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" sort={NEWEST} rowHref={(r) => `#/kit/table?trace=${r.id}`} />
           </It>
         </div>
         <div className="kit-row">
-          <It note="rowHref gives an address for the two agent runs only: the other rows have no link, no pointer and no hover">
-            <DataTable rows={RUNS} columns={[STATE, NAME, MODEL, TOOK]} rowKey={id} label="Traces" rowHref={(r) => (r.name.startsWith('invoke_agent') ? `#/kit/table?trace=${r.id}` : '')} />
+          <It note="a list of records over a period: the totals (calls, error rate, spend) are plain numbers at the right, red only when one is the row's problem; the median of one call is still a chip">
+            <DataTable rows={OPS} columns={OP_COLUMNS} rowKey={(o) => o.name} label="Operations" sort={{ key: 'usd', dir: 'desc' }} rowHref={(o) => `#/operations/${o.name}`} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="rowHref gives an address for the agent runs only: the other row has no link, no pointer and no hover">
+            <DataTable rows={RUNS} columns={[STATE, NAME, STARTED, TOOK]} rowKey={id} label="Traces" rowHref={(r) => (r.name.startsWith('invoke_agent') ? `#/kit/table?trace=${r.id}` : '')} />
           </It>
         </div>
       </>
     ),
   },
   {
-    title: 'DataTable: selection, an open row, a footer',
+    title: 'DataTable: selection, an open row',
     render: () => (
       <div className="kit-row">
-        <It note="one row ticked, one open (violet edge); a click opens in place, Ctrl+click on the name opens its address">
+        <It note="one row ticked, one open (violet edge); a click opens in place, Ctrl+click on the name opens its address. On a phone select all shares its line with the sort buttons">
           <Picking />
         </It>
+      </div>
+    ),
+  },
+  {
+    title: 'DataTable: group rows, row height, a long value',
+    render: () => (
+      <>
+        <div className="kit-row">
+          <It note="groupBy gives each row its day: a muted row above each run of rows with the same value">
+            <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" sort={NEWEST} groupBy={day} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note='density="compact": 36px rows in place of 44px, for the list a person set to compact'>
+            <Density />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="a text value is one line, cut with an ellipsis inside its column (320px for the name, 260px for another, or the column's maxWidth: 140px here on Trace); the tooltip holds all of it, and the other columns stay on screen">
+            <DataTable rows={[LONG, RUNS[1]]} rowKey={id} label="Traces"
+              columns={[STATE, NAME, { key: 'id', header: 'Trace', cell: (r) => `${r.id}-${r.id}-${r.id}`, mono: true, maxWidth: '140px' }, STARTED, TOOK, TOKENS, COST, MODEL]} />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
+    title: 'DataTable: a header that stays, an open row that stays in view',
+    render: () => (
+      <div className="kit-row">
+        <Tall note="stickyHeader, inside the box that scrolls the list (here a PeekLayout's list; a ListBody is one too): the header stays while the rows scroll. A screen turns it on with the stickyHeader prop and nothing else. Previous and Next move the open row, which is scrolled into view under the header, and never the page">
+          <OpenRow />
+        </Tall>
       </div>
     ),
   },
@@ -99,8 +242,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
         </div>
         <div className="kit-row">
-          <It note="subRows: a row of its own under the second row, across the table">
-            <DataTable rows={RUNS.slice(0, 3)} columns={[STATE, NAME, TOOK]} rowKey={id} label="Traces"
+          <It note="subRows: a row of its own under the failed row, across the table">
+            <DataTable rows={RUNS.slice(0, 3)} columns={[STATE, NAME, STARTED, TOOK]} rowKey={id} label="Traces"
               subRows={(r) => r.state === 'fail' && <div style={{ padding: '10px 20px 12px 46px' }}>The model call timed out after {duration(r.ms)}.</div>} />
           </It>
         </div>
@@ -116,11 +259,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <div className="kit-frame">
               <div className="peek-layout" data-peek="">
                 <div className="peek-list">
-                  <DataTable rows={[RUNS[0], LONG, ...RUNS.slice(1)]} columns={ALL} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[0].id} />
+                  <DataTable rows={[RUNS[0], LONG, ...RUNS.slice(1)]} columns={ALL} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[0].id} groupBy={day} />
                 </div>
               </div>
             </div>
-            <small>beside a peek: only the status, the name and the kept column (Took); a long name is cut, its tooltip holds all of it</small>
+            <small>beside a peek: only the status, the name and the kept column (Started); a long name is cut, its tooltip holds all of it; the group rows stay</small>
           </div>
           <div className="kit-it" style={{ flex: '0 1 340px' }}>
             <div className="kit-frame">
@@ -130,24 +273,68 @@ export const kit: { title: string; render(): ReactNode }[] = [
                 </div>
               </div>
             </div>
-            <small>beside a peek with grouped headers: the group of the kept column stays, the other goes</small>
+            <small>beside a peek with grouped headers: a group with no kept column goes, with its columns</small>
           </div>
           <div className="kit-it grow">
             <div className="card">
-              <DataTable rows={RUNS.slice(0, 2)} columns={[NAME, MODEL, COST]} rowKey={id} label="Traces" />
+              <DataTable rows={RUNS.slice(0, 2)} columns={[STATE, NAME, TOOK, COST]} rowKey={id} label="Traces" />
             </div>
             <small>the first thing in a card: no line above, the card's corners, 16px at the left</small>
           </div>
         </div>
         <div className="kit-row">
-          <It note="no rows: the default says No and the label">
-            <DataTable rows={[]} columns={ALL} rowKey={id} label="Traces" />
-          </It>
-          <It note="no rows: a label that does not start with a plain word keeps its capitals">
-            <DataTable rows={[]} columns={ALL} rowKey={id} label="API keys" />
+          <It note="no rows, used without a ListBody: the default says No and the label">
+            <DataTable rows={[]} columns={BRIEF} rowKey={id} label="Traces" />
           </It>
           <It note="no rows: the caller's own line">
-            <DataTable rows={[]} columns={ALL} rowKey={id} label="Traces" empty="No traces match the filter." />
+            <DataTable rows={[]} columns={BRIEF} rowKey={id} label="Traces" empty="No traces match the filter." />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
+    title: 'ListBody: loading, empty, filtered to nothing, an error',
+    render: () => (
+      <>
+        <div className="kit-row">
+          <It note="loading: skeleton rows shaped like the table's rows, under a band where its header will be (rows: 8 unless said, 4 here)">
+            <ListBody label="Traces" loading rows={4} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="empty: the kit's EmptyState, with an icon, a title, one sentence and one action">
+            <ListBody label="Traces" count={0} empty={{ icon: 'pulse', title: 'No traces yet', body: 'Send a call through the gateway and its trace shows here.', action: <Button variant="primary" icon="plus">Send a call</Button> }} />
+          </It>
+          <It note="filtered to nothing: the way forward is to clear the filters (onClear)">
+            <ListBody label="Traces" count={0} filtered onClear={() => undefined} />
+          </It>
+          <It note="an error: what the server said, and Try again (onRetry)">
+            <ListBody label="Traces" error="The server answered 503. Nothing was changed." onRetry={() => undefined} />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
+    title: 'ListBody: the footer',
+    render: () => (
+      <>
+        <div className="kit-row">
+          <Tall height={300} note="the total is known: the count and the range at the left, Load more with its number at the right. The footer stays at the foot while the rows scroll under it, and the header at the top; the button is held, with the focus still on it, while a page loads">
+            <More />
+          </Tall>
+        </div>
+        <div className="kit-row">
+          <It note="no total from the server: what is loaded so far">
+            <ListBody label="Traces" count={30} onMore={() => undefined}>
+              <DataTable rows={RUNS.slice(0, 2)} columns={BRIEF} rowKey={id} label="Traces" />
+            </ListBody>
+          </It>
+          <It note="a later page failed: the rows stay, the footer says why and offers Try again">
+            <ListBody label="Traces" count={30} error="The server answered 503." onRetry={() => undefined}>
+              <DataTable rows={RUNS.slice(0, 2)} columns={BRIEF} rowKey={id} label="Traces" />
+            </ListBody>
           </It>
         </div>
       </>

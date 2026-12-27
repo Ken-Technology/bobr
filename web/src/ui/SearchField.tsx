@@ -1,45 +1,103 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type InputHTMLAttributes, useId } from 'react';
+import { type InputHTMLAttributes, type ReactNode, useId, useRef } from 'react';
 import { Icon } from './kit';
+import { Popover } from './Popover';
 import '../styles/toolbar.css';
 
+// What a list's filter text takes, as the help panel writes it: the server's term form (ui/filter.ts).
+const GRAMMAR: [string, string][] = [
+  ['key:value', 'Only rows with that value'],
+  ['-key:value', 'Leaves those rows out'],
+  ['key:val*', 'Values that start with val'],
+];
+
 // SearchField is a list's search box: a magnifier, an optional picker of what the text searches (fields, field,
-// onField) and the field, named by its placeholder. It is controlled: each change goes to onChange. error
-// turns the box red and reads under it; in a Toolbar the message takes a line of its own. Beside a peek the
-// picker is hidden. Extra props go to the input (onKeyDown to apply on Enter): an id replaces the field's own,
-// and an aria-describedby is read before the error.
-export function SearchField({ value, onChange, placeholder, fields, field, onField, error, id: given, 'aria-describedby': described, ...rest }: {
+// onField) and the field, named by its placeholder. It is controlled, so it shows what value says, also when the
+// address changes under it: each keystroke goes to onChange, and onCommit gets the settled text, on Enter and
+// when the focus leaves the field with a text it did not come in with. A screen replaces the address on the
+// first and adds a step to the history on the second. error turns the box red and reads under it; in a Toolbar
+// the message takes a line of its own. help adds an info button at the field's end whose panel explains the
+// typed grammar (key:value, a leading - to leave out, a trailing * for a prefix) and then shows help itself: the
+// keys the screen takes only typed. help as true is the grammar alone. Beside a peek the picker and the help are
+// hidden. Extra props go to the input: an id replaces the field's own, an aria-describedby is read before the
+// error, and onKeyDown, onFocus and onBlur are called before the field's own.
+export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, error, help, id: given,
+  'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
   onChange(text: string): void;
+  onCommit?(text: string): void;
   placeholder: string;
   fields?: { value: string; label: string }[];
   field?: string;
   onField?(v: string): void;
   error?: string;
+  help?: ReactNode;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'placeholder'>) {
   const own = useId();
   const id = given ?? own;
   const errId = `${id}-err`;
+  const input = useRef<HTMLInputElement>(null);
+  // The text the field came in with, or the one last committed: leaving with it says nothing new.
+  const settled = useRef(value);
+  const commit = (text: string) => {
+    settled.current = text;
+    onCommit?.(text);
+  };
+  const picked = fields?.find((f) => f.value === field) ?? fields?.[0];
+  const helped = help !== undefined && help !== null && help !== false && help !== '';
   return (
     <>
-      {/* htmlFor points at the input, so a click on the magnifier focuses it and not the picker. */}
-      <label className={error ? 'srch err' : 'srch'} htmlFor={id}>
-        <Icon name="search" size={14} />
-        {fields && fields.length > 0 && (
-          <span className="srch-field pk-hide">
-            <select aria-label="Search in" value={field ?? fields[0].value} onChange={(e) => onField?.(e.target.value)}>
-              {fields.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-            </select>
-            <Icon name="chev" size={12} />
-          </span>
+      {/* A press on the box's own padding lands in the field, as one on the magnifier does. */}
+      <div className={error ? 'srch err' : 'srch'} onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        input.current?.focus();
+      }}>
+        {/* htmlFor points at the input, so a click on the magnifier focuses it and not the picker. */}
+        <label className="srch-in" htmlFor={id}>
+          <Icon name="search" size={14} />
+          {fields && picked && (
+            <span className="srch-field pk-hide">
+              <span aria-hidden="true">{picked.label}</span>
+              <Icon name="chev" size={12} />
+              <select aria-label="Search in" value={picked.value} onChange={(e) => onField?.(e.target.value)}>
+                {fields.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              </select>
+            </span>
+          )}
+          <input type="text" autoComplete="off" spellCheck={false} aria-label={placeholder} {...rest} ref={input} id={id} value={value}
+            placeholder={placeholder} aria-invalid={error ? true : undefined}
+            aria-describedby={[described, error ? errId : undefined].filter(Boolean).join(' ') || undefined}
+            onChange={(e) => onChange(e.target.value)}
+            onFocus={(e) => {
+              onFocus?.(e);
+              settled.current = value;
+            }}
+            onKeyDown={(e) => {
+              onKeyDown?.(e);
+              if (e.key === 'Enter' && !e.defaultPrevented) commit(value);
+            }}
+            onBlur={(e) => {
+              onBlur?.(e);
+              if (value !== settled.current) commit(value);
+            }} />
+        </label>
+        {helped && (
+          <Popover label="Search help" role="dialog" align="end" className="srch-help pk-hide" button={(b) => (
+            <button type="button" className="srch-q" aria-label="Search help" title="Search help" {...b}><Icon name="info" size={14} /></button>
+          )}>
+            <div className="srch-tip">
+              <div className="pop-lbl" role="presentation">Typed filters</div>
+              <dl className="srch-gram">
+                {GRAMMAR.map(([term, says]) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
+              </dl>
+              {help !== true && <div className="srch-more">{help}</div>}
+            </div>
+          </Popover>
         )}
-        <input type="text" autoComplete="off" spellCheck={false} aria-label={placeholder} {...rest} id={id} value={value}
-          placeholder={placeholder} aria-invalid={error ? true : undefined}
-          aria-describedby={[described, error ? errId : undefined].filter(Boolean).join(' ') || undefined}
-          onChange={(e) => onChange(e.target.value)} />
-      </label>
+      </div>
       {error && <div id={errId} className="field-err srch-err" role="alert">{error}</div>}
     </>
   );

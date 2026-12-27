@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, screen } from '@testing-library/react';
 import { renderWithApp } from '../test/render';
 import type { FixtureRoute } from '../fixtures/transport';
 
@@ -12,6 +12,35 @@ describe('sign-in', () => {
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
     expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/me', '/healthz']);
+  });
+
+  it("follows the device's theme while it shows, as the app does once signed in", async () => {
+    // A device whose setting changes while the page is open.
+    const state = { light: false, listeners: new Set<() => void>() };
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      get matches() {
+        return query === '(prefers-color-scheme: light)' && state.light;
+      },
+      addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
+    })));
+    try {
+      document.documentElement.className = 'dark';
+      renderWithApp({ search: '?fixture=signed-out' });
+      await screen.findByRole('link', { name: 'Continue with single sign-on' });
+      act(() => {
+        state.light = true;
+        state.listeners.forEach((fn) => fn());
+      });
+      expect(document.documentElement.className).toBe('light');
+      act(() => {
+        state.light = false;
+        state.listeners.forEach((fn) => fn());
+      });
+      expect(document.documentElement.className).toBe('dark');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('explains a refused account', async () => {

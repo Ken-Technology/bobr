@@ -11,10 +11,20 @@ import '../styles/filterbuilder.css';
 // FilterField is one field the builder offers. A plain Facet is one: it takes "is" and one value. ops lists
 // the operators it takes instead (default: eq, and the four comparisons too when number is set). negatable
 // adds "is not" and "does not start with". number takes a number only. many joins a second exact value to
-// the first as key:a,b; a field without it replaces the value it has.
-export type FilterField = Facet & { ops?: Filter['op'][]; negatable?: boolean; number?: boolean; many?: boolean };
+// the first as key:a,b; a field without it replaces the value it has. Its label is shown as given, in the
+// field list, on a chip and in a refusal: a screen passes it in sentence case ("Duration"). format writes a
+// value for a person, in the chips and in the list of values, as the list's column writes it: "3.0 s" for
+// 3000, "$0.01" for 0.01; the filter text keeps the value itself. first is the value the panel starts on: the
+// pick of a list of values (the failed ones, not the first of the list), or the text in the value box. typed
+// marks a key that is only typed, or written by the page's search field: it names its chips and is not in the
+// field list.
+export type FilterField = Facet & {
+  ops?: Filter['op'][]; negatable?: boolean; number?: boolean; many?: boolean;
+  format?: (value: string) => string; first?: string; typed?: boolean;
+};
 
-const WORD: Record<Filter['op'], string> = { eq: 'is', prefix: 'starts with', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+// The word or the sign a chip and the operator list show; the text keeps >= and <=.
+const WORD: Record<Filter['op'], string> = { eq: 'is', prefix: 'starts with', gt: '>', gte: '≥', lt: '<', lte: '≤' };
 const NOT: Partial<Record<Filter['op'], string>> = { eq: 'is not', prefix: 'does not start with' };
 // The filter icon comes with another change; until ICONS has it the button shows the plus.
 const ADD = ('filter' in ICONS ? 'filter' : 'plus') as string as IconName;
@@ -39,25 +49,36 @@ function wordsOf(term: string, fields: FilterField[]): { key: string; op: string
   return {
     key: field.label,
     op: f.negate ? NOT[f.op] ?? `not ${WORD[f.op]}` : WORD[f.op],
-    value: f.values.map((v) => field.words?.[v] ?? (v === '' ? '(empty)' : v)).join(' or '),
+    value: f.values.map((v) => shownValue(field, v)).join(' or '),
   };
 }
+
+// shownValue is a value as a person reads it: the field's own writing of it, else its word, else itself.
+function shownValue(field: FilterField, v: string): string {
+  return v === '' ? '(empty)' : field.format?.(v) ?? field.words?.[v] ?? v;
+}
+
+// startOf is the text the value box of a field starts with: its first value, for a field without a list.
+const startOf = (f: FilterField | undefined): string => (f && !f.values ? f.first ?? '' : '');
 
 // FilterBuilder is the "Add filter" button of a list's toolbar, the small panel it opens (field, operator,
 // value, and the same filter as text) and the row of chips that shows every term of the filter text. value is
 // that text in the server's term form and onChange gets the new text; the builder keeps nothing else. It
 // returns the button and the chips row as two siblings: in a Toolbar the chips take a line of their own.
 // Beside a peek both are hidden. label names the button and the panel, and the chips too when it is not the
-// default, so two builders on a page read apart.
+// default, so two builders on a page read apart. A chip reads as the field's label, the operator's word or
+// sign and the value as the field writes it: "Duration ≥ 3.0 s". inSearch says which terms the page's search
+// field already shows: they draw no chip, and Clear all leaves them in the text.
 //
 // By keyboard: Escape closes the panel wherever the focus is and gives the focus back to the button, and the
 // panel closes when the focus leaves it and the button. After a chip is removed the focus is on the next
 // chip's remove button, or on the button when there is none; after Clear all it is on the button.
-export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }: {
+export function FilterBuilder({ fields, value, onChange, label = 'Add filter', inSearch }: {
   fields: FilterField[];
   value: string;
   onChange(text: string): void;
   label?: string;
+  inSearch?(term: Filter): boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Where the panel hangs when the button's left edge would push it out of the window: from the button's right
@@ -130,10 +151,13 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
     (removes?.[at] ?? button.current ?? removes?.[removes.length - 1])?.focus();
   }, [value]);
 
-  const field = fields.find((f) => f.key === key) ?? fields[0];
+  // The fields the panel offers: a key that is only typed names its chips and is not picked here.
+  const offered = fields.filter((f) => !f.typed);
+  const field = offered.find((f) => f.key === key) ?? offered[0];
   const ops = field ? choices(field) : [];
   const op = ops.find((o) => o.id === opId) ?? ops[0];
-  const val = field?.values ? (field.values.includes(text) ? text : field.values[0] ?? '') : text.trim();
+  const firstOf = (vs: string[]) => (field?.first !== undefined && vs.includes(field.first) ? field.first : vs[0] ?? '');
+  const val = field?.values ? (field.values.includes(text) ? text : firstOf(field.values)) : text.trim();
   const numeric = !!field?.number || (!!op && op.op !== 'eq' && op.op !== 'prefix');
   const why = !field || val === '' ? undefined : numeric && !isFilterNumber(val) ? `${field.label} takes a number.` : field.check?.(val);
   const draft: Filter | undefined = !field || !op || val === '' || why ? undefined
@@ -156,9 +180,14 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
   };
 
   const terms = splitTerms(value);
+  // The chips to draw, each with its place in the text: a term the search field shows has none.
+  const drawn = terms.map((t, i) => ({ t, i })).filter(({ t }) => {
+    const f = inSearch ? parseTerm(t) : undefined;
+    return !(f && inSearch?.(f));
+  });
   return (
     <>
-      {fields.length > 0 && (
+      {offered.length > 0 && (
         <span ref={wrap} className="fbld-wrap pk-hide" onBlur={(e) => {
           // The focus going to something outside closes the panel, so it never stays open behind the focus. A
           // press on a part of it that takes no focus sends the focus nowhere (no relatedTarget): not leaving.
@@ -166,7 +195,11 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
           if (open && to instanceof Node && !wrap.current?.contains(to)) shut();
         }}>
           <button ref={button} type="button" className="btn gh" aria-haspopup="dialog" aria-expanded={open}
-            onClick={() => (open ? shut() : setOpen(true))}>
+            onClick={() => {
+              if (open) return shut();
+              setText(startOf(field));
+              setOpen(true);
+            }}>
             <Icon name={ADD} size={14} />
             {label}
           </button>
@@ -174,11 +207,11 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
             <div ref={pop} className={side === 'end' ? 'fbld-pop end' : 'fbld-pop'} style={typeof side === 'number' ? { left: side } : undefined}
               role="dialog" aria-label={label}>
               <form className="fbld" onSubmit={add}>
-                <Select className="fbld-k" aria-label="Field" value={field.key} options={fields.map((f) => ({ value: f.key, label: f.label }))}
-                  onChange={(k) => { setKey(k); setOpId(''); setText(''); }} />
+                <Select className="fbld-k" aria-label="Field" value={field.key} options={offered.map((f) => ({ value: f.key, label: f.label }))}
+                  onChange={(k) => { setKey(k); setOpId(''); setText(startOf(offered.find((f) => f.key === k))); }} />
                 <Select className="fbld-o" aria-label="Operator" value={op.id} options={ops.map((o) => ({ value: o.id, label: o.word }))} onChange={setOpId} />
                 {field.values ? (
-                  <Select className="fbld-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: field.words?.[v] ?? v }))}
+                  <Select className="fbld-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: shownValue(field, v) }))}
                     onChange={setText} />
                 ) : (
                   <input className="input fbld-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined} autoComplete="off"
@@ -194,9 +227,9 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
           )}
         </span>
       )}
-      {terms.length > 0 && (
+      {drawn.length > 0 && (
         <div ref={chips} className="tb-chips pk-hide" role="group" aria-label={label === 'Add filter' ? 'Filters' : `Filters: ${label}`}>
-          {terms.map((t, i) => {
+          {drawn.map(({ t, i }, at) => {
             const w = wordsOf(t, fields);
             return (
               <span key={`${i}:${t}`} className="fchip">
@@ -204,13 +237,19 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
                 {w ? <><span className="fchip-k">{w.key}</span>{' '}<span className="fchip-o">{w.op}</span>{' '}<b title={w.value}>{w.value}</b></>
                   : <code className="mono" title={`Shown as typed: ${t}`}>{t}</code>}
                 <button type="button" className="fchip-x" aria-label={`Remove filter: ${w ? `${w.key} ${w.op} ${w.value}` : t}`}
-                  onClick={() => { focusAt.current = i; onChange(withoutTerm(value, i)); }}>
+                  onClick={() => { focusAt.current = at; onChange(withoutTerm(value, i)); }}>
                   <Icon name="x" size={12} />
                 </button>
               </span>
             );
           })}
-          {terms.length > 1 && <Button variant="ghost" size="xs" onClick={() => { focusAt.current = -1; onChange(''); }}>Clear all</Button>}
+          {drawn.length > 1 && (
+            <Button variant="ghost" size="xs" onClick={() => {
+              focusAt.current = -1;
+              // What the search field shows is its own to clear.
+              onChange(terms.filter((_, i) => !drawn.some((d) => d.i === i)).join(' '));
+            }}>Clear all</Button>
+          )}
         </div>
       )}
     </>

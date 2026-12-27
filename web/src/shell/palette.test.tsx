@@ -25,10 +25,11 @@ describe('the palette pages', () => {
     expect(of('Calls').map(([label]) => label)).toEqual(['Traces', 'Batch', 'Cache']);
   });
 
-  it('give every item its own key and the icon of its section', () => {
+  it("give every item its own key, and a tab its own icon where it has one, else its section's", () => {
     const items = pageItems(admin);
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
-    expect(items.find((i) => i.label === 'Alerts')?.icon).toBe('chart');
+    const icon = (label: string) => items.find((i) => i.label === label)?.icon;
+    expect([icon('Inbox'), icon('API keys'), icon('Alerts'), icon('Dashboards'), icon('Vendors')]).toEqual(['inbox', 'key', 'bell', 'chart', 'model']);
   });
 });
 
@@ -54,20 +55,27 @@ describe('the palette groups', () => {
     expect(groupsOf([], pages, found).map((g) => g.key)).toEqual(['pages', 'model']);
   });
 
-  it('give a viewed page the section it is in as its hint and icon', () => {
+  it('give a viewed object its kind as its hint and icon, and a viewed page the section it is in', () => {
     const items = recentItems([
       { href: '#/vendors/fake-a', label: 'fake-a', at: 2 },
       { href: '#/operations/support.reply', label: 'support.reply', at: 1 },
+      // An agent opens its calls: the pick said what it is.
+      { href: '#/calls?q=caller%3Asupport-bot', label: 'support-bot', at: 1, kind: 'Agent' },
+      { href: '#/traces/t/abc', label: 'invoke_agent support-bot', at: 1 },
+      { href: '#/alerts', label: 'Alerts', at: 1, kind: 'Monitoring' },
       { href: '#/nowhere/x', label: 'x', at: 0 },
       { href: '#/inbox', label: 'Inbox', at: 0 },
     ]);
     expect(items.map((i) => [i.label, i.hint, i.icon, i.href])).toEqual([
-      ['fake-a', 'Models', 'model', '#/vendors/fake-a'],
-      ['support.reply', 'Operations', 'ops', '#/operations/support.reply'],
+      ['fake-a', 'Vendor', 'vendor', '#/vendors/fake-a'],
+      ['support.reply', 'Operation', 'ops', '#/operations/support.reply'],
+      ['support-bot', 'Agent', 'bot', '#/calls?q=caller%3Asupport-bot'],
+      ['invoke_agent support-bot', 'Trace', 'calls', '#/traces/t/abc'],
+      ['Alerts', 'Monitoring', 'bell', '#/alerts'],
       ['x', undefined, undefined, '#/nowhere/x'],
       // A section picked by its own name says it once.
-      ['Inbox', undefined, 'bell', '#/inbox'],
+      ['Inbox', undefined, 'inbox', '#/inbox'],
     ]);
-    expect(new Set(items.map((i) => i.key)).size).toBe(4);
+    expect(new Set(items.map((i) => i.key)).size).toBe(7);
   });
 });

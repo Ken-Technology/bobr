@@ -1,0 +1,179 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/client';
+import { Button } from './kit';
+import { ListBody } from './ListBody';
+
+// sheet reads listbody.css without its comments: jsdom applies no stylesheet.
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/listbody.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+const ROWS = <ul aria-label="Traces"><li>invoke_agent support-bot</li></ul>;
+
+describe('ListBody', () => {
+  it('draws the list, and nothing else when it is told nothing', () => {
+    const { container } = render(<ListBody>{ROWS}</ListBody>);
+    expect(screen.getByRole('list', { name: 'Traces' })).toBeTruthy();
+    expect(container.querySelector('.lbody')!.getAttribute('aria-busy')).toBeNull();
+    expect(container.querySelector('.lbody-foot')).toBeNull();
+  });
+
+  it('draws skeleton rows while the first page loads: eight, or as many as asked', () => {
+    const { container, rerender } = render(<ListBody label="Traces" loading count={0}>{ROWS}</ListBody>);
+    expect(container.querySelector('.lbody')!.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('status', { name: 'Loading traces' })).toBeTruthy();
+    expect(container.querySelectorAll('.lbody-skr')).toHaveLength(8);
+    // the list is not drawn, nor an empty state or a footer
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(container.querySelector('.empty')).toBeNull();
+    expect(container.querySelector('.lbody-foot')).toBeNull();
+    rerender(<ListBody loading rows={3} density="compact">{ROWS}</ListBody>);
+    expect(container.querySelectorAll('.lbody-skr')).toHaveLength(3);
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
+    expect(container.querySelector('.lbody-sk.compact')).not.toBeNull();
+  });
+
+  it('shapes a skeleton row like a table row: a 36px header band, 44px rows, and two lines on a phone', async () => {
+    const css = await sheet();
+    expect(css).toContain('.lbody-skh{height:36px;');
+    expect(css).toContain('.lbody-skr{display:flex;align-items:center;gap:10px;height:44px;');
+    expect(css).toContain('.lbody-sk.compact .lbody-skr{height:36px}');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.lbody-skr{display:block;position:relative;height:auto;padding:11px 16px 12px 44px}');
+    // It does not pulse for someone who asked for less motion.
+    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\s*\.lbody-b\{animation:none\}/);
+  });
+
+  it('says what went wrong when the first page fails, with a button that tries again', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const { container, rerender } = render(<ListBody label="Traces" error={new ApiError(503, 'unavailable', 'The server answered 503.')} onRetry={onRetry} count={0}>{ROWS}</ListBody>);
+    expect(screen.getByText('Traces did not load').className).toBe('empty-t');
+    expect(screen.getByText('The server answered 503.')).toBeTruthy();
+    expect(container.querySelector('.empty.lbody-err .empty-i')).not.toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // A message given as text is said as it is; anything else is not shown to a person.
+    rerender(<ListBody error="Full-text search is off for this project.">{ROWS}</ListBody>);
+    expect(screen.getByText('This did not load')).toBeTruthy();
+    expect(screen.getByText('Full-text search is off for this project.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    rerender(<ListBody error={new TypeError('x is undefined')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Something went wrong.')).toBeTruthy();
+    expect(screen.queryByText('x is undefined')).toBeNull();
+  });
+
+  it('draws the empty state when no row is loaded: an icon, a title, one sentence and one action', () => {
+    const { container } = render(
+      <ListBody label="Traces" count={0} empty={{ icon: 'pulse', title: 'No traces yet', body: 'Send a call through the gateway and its trace shows here.', action: <Button variant="primary">Send a call</Button> }}>
+        {ROWS}
+      </ListBody>,
+    );
+    expect(screen.getByText('No traces yet').className).toBe('empty-t');
+    expect(screen.getByText('Send a call through the gateway and its trace shows here.')).toBeTruthy();
+    expect(container.querySelector('.empty .empty-i svg')).not.toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Send a call']);
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(container.querySelector('.lbody-foot')).toBeNull();
+  });
+
+  it('says nothing matches when the list is filtered to nothing, with a button that clears the filters', async () => {
+    const user = userEvent.setup();
+    const onClear = vi.fn();
+    const { rerender } = render(<ListBody label="Traces" count={0} filtered onClear={onClear} empty={{ title: 'No traces yet' }}>{ROWS}</ListBody>);
+    expect(screen.getByText('No traces match').className).toBe('empty-t');
+    expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+    // A label that does not start with a plain word keeps its capitals; with none the title names nothing.
+    rerender(<ListBody label="API keys" count={0} filtered>{ROWS}</ListBody>);
+    expect(screen.getByText('No API keys match')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<ListBody count={0} filtered>{ROWS}</ListBody>);
+    expect(screen.getByText('No matches')).toBeTruthy();
+  });
+
+  it('leaves an empty list to the list itself when it was given no empty state', () => {
+    render(<ListBody count={0}>{ROWS}</ListBody>);
+    expect(screen.getByRole('list', { name: 'Traces' })).toBeTruthy();
+  });
+
+  it('counts the rows in a footer: "30 loaded", or "14 of 32 traces" when the total is known', () => {
+    const { container, rerender } = render(<ListBody label="Traces" count={30}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    expect(said()).toBe('30 loaded');
+    expect(screen.getByRole('list')).toBeTruthy();
+    rerender(<ListBody label="Traces" count={14} total={32}>{ROWS}</ListBody>);
+    expect(said()).toBe('14 of 32 traces');
+    // every row is here: the total alone, one of them in the singular
+    rerender(<ListBody label="Traces" count={32} total={32}>{ROWS}</ListBody>);
+    expect(said()).toBe('32 traces');
+    rerender(<ListBody noun={['trace', 'traces in the last 24 hours']} count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 trace');
+    rerender(<ListBody noun={['trace', 'traces in the last 24 hours']} count={1250} total={3200}>{ROWS}</ListBody>);
+    expect(said()).toBe('1,250 of 3,200 traces in the last 24 hours');
+    // no name for the rows: the numbers alone
+    rerender(<ListBody count={14} total={32}>{ROWS}</ListBody>);
+    expect(said()).toBe('14 of 32');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('loads more from the footer, and holds the button without losing the focus while a page is on its way', async () => {
+    const user = userEvent.setup();
+    const onMore = vi.fn();
+    const { rerender } = render(<ListBody count={14} total={32} onMore={onMore} moreLabel="Load 18 more">{ROWS}</ListBody>);
+    const more = screen.getByRole('button', { name: 'Load 18 more' });
+    more.focus();
+    await user.keyboard('{Enter}');
+    expect(onMore).toHaveBeenCalledTimes(1);
+    rerender(<ListBody count={14} total={32} onMore={onMore} moreLabel="Load 18 more" busy>{ROWS}</ListBody>);
+    const held = screen.getByRole('button', { name: 'Loading' });
+    expect(held).toBe(more);
+    expect(held.getAttribute('aria-disabled')).toBe('true');
+    expect(held.hasAttribute('disabled')).toBe(false);
+    expect(document.activeElement).toBe(held);
+    await user.keyboard('{Enter}');
+    await user.click(held);
+    expect(onMore).toHaveBeenCalledTimes(1);
+    // the rows stay while the next page loads
+    expect(screen.getByRole('list')).toBeTruthy();
+    rerender(<ListBody count={30} onMore={onMore}>{ROWS}</ListBody>);
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+  });
+
+  it('keeps the rows when a later page fails, and says so in the footer with a way to try again', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    const onMore = vi.fn();
+    const { container } = render(<ListBody label="Traces" count={30} error={new ApiError(503, 'unavailable', 'The server answered 503.')} onRetry={onRetry} onMore={onMore}>{ROWS}</ListBody>);
+    expect(screen.getByRole('list')).toBeTruthy();
+    expect(container.querySelector('.lbody-foot [role="alert"]')!.textContent).toBe('The server answered 503.');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onMore).not.toHaveBeenCalled();
+  });
+
+  it('is the box its list scrolls in: the footer stays at its foot on a wide screen and ends the list on a phone', async () => {
+    const css = await sheet();
+    expect(css).toContain('.lbody{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto}');
+    const wide = css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'));
+    expect(wide).toContain('.lbody-foot{position:sticky;bottom:0;left:0}');
+    // A row brought into view (DataTable's open row) stops above the footer.
+    expect(wide).toContain('.lbody:has(> .lbody-foot){scroll-padding-bottom:48px}');
+    // The footer's top line is drawn over the last row's own line: one line where they meet.
+    expect(css).toMatch(/\.lbody-foot\{[^}]*min-height:48px;[^}]*box-shadow:0 -1px 0 var\(--line\)/);
+    expect(wide).toContain('.lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).not.toContain('sticky');
+  });
+});
