@@ -78,6 +78,13 @@
 .pr-varform{display:flex;flex-direction:column;gap:12px}
 
 @media (max-width:767px){
+  /* A phone card of the list has one shape: the name with its calls, then its lines in one order, each a label
+     right before its value as on the Operations card, not in a column of its own: Folder and Newest share the
+     first, Labels have the second and Used by the third. A card with no folder, label or use leaves that out. */
+  .pr .dtbl[aria-label="Prompts"] .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-items:baseline;column-gap:6px;margin-right:8px}
+  .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-badges):not(.dtbl-nil){order:5;flex:0 0 100%}
+  .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-used):not(.dtbl-nil){order:6;flex:0 0 100%}
+  .pr .dtbl[aria-label="Prompts"] .dtbl-row > :is(td:has(.pr-badges),td:has(.pr-used)){align-items:center;margin-right:0}
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
   .pr .pr-cell-name{max-width:100%}
   .pr .pr-hused{margin-left:0}
