@@ -14,7 +14,7 @@ import { andList, code } from '../../lib/describeChange';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { Select } from '../../ui/form';
-import { Field } from '../../ui/kit';
+import { Field, Icon } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
 import { type Rule, RULE_WORDS, RULES, ruleOf, ruleSentence, withVendorRules } from '../upstream/rules';
 import { type Registry, specOf } from './registry';
@@ -236,8 +236,9 @@ export function RotateKeyDrawer({ vendor, secret, onClose, onDone }: {
       onClose={onClose}
       onApplied={done}
     >
-      <p className="vb-warn">
-        Storing a new key cannot be undone. bobr sends it to <span className="mono">{vendor}</span> from then on and keeps no copy of the old one.
+      <p className="note warn">
+        <Icon name="warn" size={14} />
+        <span>Storing a new key cannot be undone. bobr sends it to <span className="mono">{vendor}</span> from then on and keeps no copy of the old one.</span>
       </p>
       <Field label="New key" hint={`Stored sealed in the secret ${secret}. It is never shown again.`}>
         <input className="input mono" type="password" autoComplete="new-password" spellCheck={false} value={value}

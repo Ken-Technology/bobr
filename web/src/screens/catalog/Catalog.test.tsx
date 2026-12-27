@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
+import { dayText } from './catalog';
 import { diffAnswer, fixtures, identityAnswer, modelsAnswer } from './fixtures';
 
 const MODELS = '/admin/v1/catalog/models';
@@ -18,7 +19,11 @@ const diffReply = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GE
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
 // listed is the identities of the list's rows, in order.
 const listed = () => screen.getAllByRole('link', { name: /^[a-z]+\/[a-z]+-\d$/ }).map((a) => a.textContent);
-const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
+// cells is what a row of the kit's table says: its name, then each value; an empty one is the table's dash.
+const cells = (row: HTMLElement) => [...row.querySelectorAll('th, td')].map((c) => c.querySelector('.dtbl-v, .dtbl-n, .dtbl-link')?.textContent ?? c.textContent);
+// OFFER_PHONE is where an offer's row puts its name and its status on a phone: the name is the row's title, the
+// status the cell at the end of the first line.
+const OFFER_PHONE = (row: HTMLElement) => [row.querySelector('th')!.className.replace(/dtbl-title|dtbl-cut|\s/g, ''), row.querySelectorAll('td')[6].className];
 // rowOf is the table row of an identity.
 const rowOf = (id: string) => within(screen.getByRole('table', { name: 'Identities' })).getByRole('link', { name: id }).closest('tr')!;
 // loaded is what the list's footer counts.
@@ -43,8 +48,12 @@ describe('catalog list', () => {
     const row = rowOf('nimbus/cirrus-1');
     expect(within(row).getByRole('img', { name: 'Preview' })).toBeTruthy();
     expect(within(row).getByText('Preview')).toBeTruthy();
-    expect([...row.querySelectorAll('.dtbl-v')].map((v) => v.textContent)).toEqual(['nimbus/cirrus', '2026-10-02', '128k']);
-    expect(within(row).getByRole('link', { name: 'nimbus/cirrus' }).getAttribute('href')).toBe('#/catalog?family=nimbus%2Fcirrus');
+    // The release date is written as the app writes a date, the stored day in its hover.
+    expect([...row.querySelectorAll('.dtbl-v')].map((v) => v.textContent)).toEqual(['nimbus/cirrus', dayText('2026-10-02'), '128k']);
+    expect(within(row).getByText(dayText('2026-10-02')).getAttribute('title')).toBe('2026-10-02');
+    // A catalog family is a link in the code font to the catalog filtered by it, as the Families list draws one.
+    const family = within(row).getByRole('link', { name: 'nimbus/cirrus' });
+    expect([family.getAttribute('href'), family.className]).toEqual(['#/catalog?family=nimbus%2Fcirrus', 'ent mono']);
     const ga = rowOf('acme/swift-1');
     expect(within(ga).getByRole('img', { name: 'Available' })).toBeTruthy();
     expect(within(ga).queryByText('Available')).toBeNull();
@@ -163,7 +172,7 @@ describe('catalog list', () => {
   it('opens an identity from anywhere on its row', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     await screen.findByRole('link', { name: 'acme/swift-1' });
-    await user.click(within(rowOf('acme/swift-2')).getByText('2026-06-01'));
+    await user.click(within(rowOf('acme/swift-2')).getByText(dayText('2026-06-01')));
     await waitFor(() => expect(window.location.hash).toBe('#/catalog/acme/swift-2'));
   });
 
@@ -287,15 +296,77 @@ describe('catalog list', () => {
   });
 });
 
+describe('the order of the catalog list', () => {
+  const sortButton = (name: string) => within(screen.getByRole('columnheader', { name: new RegExp(`^${name}`) })).getByRole('button');
+  // sorted is the header the table sorts by, and which way.
+  const sorted = () => [...document.querySelectorAll('.ct-list th[aria-sort]')]
+    .filter((th) => th.getAttribute('aria-sort') !== 'none').map((th) => [th.textContent, th.getAttribute('aria-sort')]);
+
+  it('sorts by Released and by Context once the whole list is loaded, and writes the order in the address', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    // The server's order first: no order in the address and no sorted header.
+    expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
+    expect(sorted()).toEqual([]);
+    // The newest release first on the first press, as a time sorts on the Traces list.
+    await user.click(sortButton('Released'));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?order=-released'));
+    expect(listed()).toEqual(['acme/swift-4', 'acme/swift-3', 'nimbus/cirrus-1', 'acme/swift-2', 'acme/swift-1']);
+    expect(sorted()).toEqual([['Released', 'descending']]);
+    await user.click(sortButton('Released'));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?order=released'));
+    expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'nimbus/cirrus-1', 'acme/swift-3', 'acme/swift-4']);
+    // The largest context first.
+    await user.click(sortButton('Context'));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?order=-context'));
+    expect(listed().at(-1)).toBe('nimbus/cirrus-1');
+    // The identity and the family have no sort: the server's order is theirs.
+    expect(within(screen.getByRole('columnheader', { name: 'Identity' })).queryByRole('button')).toBeNull();
+  });
+
+  it('opens in the order the address names, keeps it when the filter changes, and reads an order it does not know as none', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog?order=-released&lab=acme' });
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    expect(listed()).toEqual(['acme/swift-4', 'acme/swift-3', 'acme/swift-2', 'acme/swift-1']);
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Lab is acme' }));
+    await screen.findByRole('link', { name: 'nimbus/cirrus-1' });
+    expect(window.location.hash).toBe('#/catalog?order=-released');
+    expect(listed()[0]).toBe('acme/swift-4');
+    cleanup();
+    renderWithApp({ routes: fixtures, hash: '#/catalog?order=-name' });
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
+  });
+
+  it('offers no sort while a page is still to load: the browser cannot order what it does not have', async () => {
+    const paged: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 2) }) };
+    const { user } = renderWithApp({ routes: [paged, ...fixtures], hash: '#/catalog?order=-released' });
+    await screen.findByRole('link', { name: 'acme/swift-2' });
+    expect(within(screen.getByRole('columnheader', { name: 'Released' })).queryByRole('button')).toBeNull();
+    // The rows keep the server's order, whatever the address asks for.
+    expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2']);
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('link', { name: 'nimbus/cirrus-1' });
+    // The last page is here: the list is whole, the order of the address applies and the headers sort.
+    expect(listed()).toEqual(['acme/swift-4', 'acme/swift-3', 'nimbus/cirrus-1', 'acme/swift-2', 'acme/swift-1']);
+    expect(sortButton('Released')).toBeTruthy();
+  });
+});
+
 describe("the week's changes", () => {
   it('shows what changed this week', async () => {
     const now = Date.now();
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const strip = await screen.findByRole('region', { name: 'Changed since last week' });
-    // Folded at first: one line, so the list keeps its height.
-    const fold = await within(strip).findByRole('button', { name: '5 changes' });
+    // Folded at first: one line, so the list keeps its height. It is the kit's folding section: its title is the
+    // button, and a chip beside it says how many changes it holds.
+    const fold = await within(strip).findByRole('button', { name: 'Changed since last week' });
+    expect(fold.className).toBe('fsec-tg');
     expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(within(strip).queryByRole('listitem')).toBeNull();
+    expect(document.getElementById(fold.getAttribute('aria-describedby')!)?.textContent).toBe('5 changes');
+    expect(within(strip).queryAllByRole('listitem').filter((li) => li.closest('[hidden]') === null)).toHaveLength(0);
     await user.click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     const [ask] = asked(calls, DIFF);
@@ -314,12 +385,14 @@ describe("the week's changes", () => {
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
     // The button folds the lines again.
     await user.click(fold);
-    expect(within(strip).queryByRole('listitem')).toBeNull();
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(strip.querySelector('.fsec-body')?.hasAttribute('hidden')).toBe(true);
 
     cleanup();
     const again = renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
     const eleven = await screen.findByRole('region', { name: 'Changed since last week' });
-    await again.user.click(await within(eleven).findByRole('button', { name: '11 changes' }));
+    expect(await within(eleven).findByText('11 changes')).toBeTruthy();
+    await again.user.click(within(eleven).getByRole('button', { name: 'Changed since last week' }));
     expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
     expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
@@ -348,7 +421,9 @@ describe("the week's changes", () => {
     const diff = diffReply(() => ({ status: 500, body: { error: { code: 'internal', message: 'the catalog store is down' } } }));
     renderWithApp({ routes: [diff, ...fixtures], hash: '#/catalog' });
     const strip = await screen.findByRole('region', { name: 'Changed since last week' });
-    expect(await within(strip).findByText('the catalog store is down')).toBeTruthy();
+    // The kit's red line, said to a screen reader.
+    const said = await within(strip).findByText('the catalog store is down');
+    expect([said.className, said.getAttribute('role')]).toEqual(['field-err', 'alert']);
     expect(await screen.findByRole('link', { name: 'acme/swift-1' })).toBeTruthy();
   });
 });
@@ -363,6 +438,12 @@ describe('one identity', () => {
     // The one status mark with its word, the status as stored on hover.
     expect((await within(header).findByText('Available')).getAttribute('title')).toBe('ga');
     expect(within(header).getByText('Available').querySelector('.si')?.getAttribute('data-tone')).toBe('ok');
+    // Under the bar, the kit's line of facts: the catalog family, a chip that opens the catalog filtered by it,
+    // then when it was released and its context window.
+    const facts = [...header.querySelectorAll('.hdr-facts .chip')];
+    expect(facts.map((c) => c.textContent)).toEqual(['acme/swift', `Released${dayText('2026-11-20')}`, 'Context200k']);
+    expect([facts[0].getAttribute('href'), facts[0].getAttribute('aria-label')]).toEqual(['#/catalog?family=acme%2Fswift', 'Catalog family acme/swift']);
+    expect(facts[1].getAttribute('title')).toBe('2026-11-20');
   });
 
   it('draws every status as the mark, never as a dot, and no link in violet', async () => {
@@ -405,9 +486,14 @@ describe('one identity', () => {
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
     expect(rows).toHaveLength(3);
-    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.30', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
-    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
-    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
+    // The kit's table: a value an offer does not have is its dash.
+    expect(table.tagName).toBe('TABLE');
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.30', '200k', 'low, medium, high', 'Available', '–', 'A catalog file']);
+    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '–', '200k', '–', 'Available', '–', 'A catalog file']);
+    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '–', '200k', '–', 'Available', '–', 'A catalog file']);
+    // On a phone the provider names the row, the status ends its first line and every other value is on the second.
+    expect(OFFER_PHONE(rows[0])).toEqual(['', 'dtbl-aside']);
     // The status as stored is on the hover.
     expect(within(rows[0]).getByText('Available').getAttribute('title')).toBe('ga');
     expect(calls.some((c) => c.path === '/admin/v1/catalog/models/acme/swift-3')).toBe(true);
@@ -430,13 +516,12 @@ describe('one identity', () => {
     renderWithApp({ routes: [route, ...fixtures], hash: '#/catalog/acme/swift-2' });
     const table = await screen.findByRole('table', { name: 'Offers' });
     const [, a, b] = within(table).getAllByRole('row');
-    expect(cells(a)[8]).toBe('2026-12-14, successor acme/swift-3');
+    expect(cells(a)[8]).toBe(`${dayText('2026-12-14')}, successor acme/swift-3`);
     // The day is the first line, never cut; the successor is the second, cut where the column is narrow, with the
-    // whole of it on the hover, the way the table cuts a long cell.
-    const retires = within(a).getAllByRole('cell')[8].firstElementChild as HTMLElement;
-    expect(retires.className).toBe('ct-ret');
+    // whole of it and the day as stored on the hover, the way the table cuts a long cell.
+    const retires = a.querySelector('.ct-ret') as HTMLElement;
     expect(retires.getAttribute('title')).toBe('2026-12-14, successor acme/swift-3');
-    expect([...retires.children].map((c) => [c.textContent, c.className])).toEqual([['2026-12-14, ', ''], ['successor acme/swift-3', 'ct-cut']]);
+    expect([...retires.children].map((c) => [c.textContent, c.className])).toEqual([[`${dayText('2026-12-14')}, `, ''], ['successor acme/swift-3', 'ct-cut']]);
     expect(within(a).queryByRole('link')).toBeNull();
     expect(within(b).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('https://fake-b.example.com/pricing');
   });
@@ -447,13 +532,14 @@ describe('one identity', () => {
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/catalog.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const phone = css.indexOf('@media (max-width:767px)');
     const wide = css.slice(0, phone);
-    // At 1280px the card is 1004px wide, less with a scrollbar beside the page: the rows ask for 960px, not 1120px.
-    expect(/\.ct \.ct-offers > \.ct-tr\{min-width:(\d+)px\}/.exec(wide)![1]).toBe('960');
-    expect(wide).toContain('.ct .ct-offers{overflow-x:auto}');
-    // Retires is two lines whatever its width: the day, then the successor on one line with an ellipsis.
+    // The table is the kit's now, so no rule here lays out a row of its own or asks for a least width.
+    expect(css).not.toMatch(/ct-tr|ct-offer|min-width:\d+px/);
+    // Retires is two lines whatever its width: the day, then the successor on one line with an ellipsis, in a
+    // column held to 190px, so the ten columns fit the 1004px card.
+    expect(wide).toContain('.ct .ct-ret{display:block;max-width:190px}');
     expect(wide).toContain('.ct .ct-ret > *{display:block}');
     expect(wide).toContain('.ct .ct-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
-    // A phone's card has the room: nothing is cut there.
+    // A phone's row has the room: nothing is cut there.
     expect(css.slice(phone)).toContain('.ct .ct-cut{white-space:normal}');
   });
 
@@ -462,7 +548,14 @@ describe('one identity', () => {
     const family = await screen.findByRole('link', { name: 'acme/swift' });
     expect(family.getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
     const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(fact('Released')).toBe('2026-11-20');
+    expect(family.className).toBe('ent mono');
+    // A date is written as the app writes one, the stored day in its hover; a value the catalog does not have
+    // is the dash every empty value shows.
+    expect(fact('Released')).toBe(dayText('2026-11-20'));
+    expect(screen.getByText('Released', { selector: 'dt' }).nextElementSibling?.querySelector('[title]')?.getAttribute('title')).toBe('2026-11-20');
+    // The facts are the kit's key and value rows, two lists side by side on the page.
+    expect(document.querySelector('dl.ct-facts')).toBeNull();
+    expect([...document.querySelectorAll('.ct-kv2 > dl')].map((dl) => dl.className)).toEqual(['kv plain', 'kv plain']);
     expect(fact('Open weights')).toBe('No');
     expect(fact('Input modalities')).toBe('text, image');
     expect(fact('Output modalities')).toBe('text');
@@ -486,7 +579,7 @@ describe('one identity', () => {
     expect(items.map((li) => within(li).getByRole('link').textContent)).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4']);
     expect(items.map((li) => li.getAttribute('aria-current'))).toEqual([null, null, 'true', null]);
     expect(within(items[2]).getByText('this model')).toBeTruthy();
-    expect(within(items[0]).getByText('2025-12-01')).toBeTruthy();
+    expect(within(items[0]).getByText(dayText('2025-12-01')).getAttribute('title')).toBe('2025-12-01');
     expect(within(timeline).getAllByText('this model')).toHaveLength(1);
   });
 
@@ -504,11 +597,19 @@ describe('one identity', () => {
     expect(screen.queryByRole('link', { name: 'large-1' })).toBeNull();
   });
 
-  it("shows the server's message for an unknown identity", async () => {
+  it('says an identity the catalog does not have as every page says a missing object, not in the server\'s words', async () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog/acme/nope' });
-    expect(await screen.findByText('catalog model acme/nope does not exist')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+    // An icon, a title with no period, one sentence and the way back.
+    const box = (await screen.findByText('No catalog model named acme/nope')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i svg')).toBeTruthy();
+    expect(box.querySelector('.empty-b')?.textContent).toBe('The catalog does not list it, or the address is mistyped.');
+    const back = within(box).getByRole('link', { name: 'All of the catalog' });
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/catalog', 'btn out']);
+    expect(screen.queryByText(/does not exist/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    // No identity, so the header has no status, no facts and no action.
+    const header = screen.getByRole('heading', { level: 1, name: 'acme/nope' }).closest('header')!;
+    expect(header.querySelector('.hdr-facts, .si-w, .acts button')).toBeNull();
   });
 
   it('offers Try again on an identity only when asking again can help', async () => {

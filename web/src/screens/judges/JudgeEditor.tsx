@@ -21,9 +21,10 @@ import { type FormContext, ObjectEditor, useFormProblem } from '../../ui/ObjectE
 import { ModelPicker, ModelsPicker, ObjectPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import {
-  canGrade, describeJudge, gradeProblem, judgeNotice, judgeProblem, type JudgeKind, KINDS, panelLevels, rubricLine, templateVars,
+  canGrade, describeJudge, gradeProblem, judgeMissing, judgeNotice, judgeProblem, type JudgeKind, KINDS, panelLevels, rubricLine, templateVars,
 } from './judge';
 import type { JudgeSpec, RubricSpec } from './judges';
+import { Missing } from './Missing';
 import './judge-form.css';
 
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
@@ -49,7 +50,8 @@ const TEMPLATES: { value: Template; label: string; hint: string }[] = [
 const rubricHint = (o: ApiObject) => rubricLine(o.spec as unknown as RubricSpec);
 
 // judgeReady says a new judge's required fields are filled: its rubric, and the model or the panel that grades.
-const judgeReady = (d: JudgeSpec) => !!d.rubric && (!!d.runner || !!d.model || !!d.panel?.length);
+// judgeMissing (judge.ts) names the ones that are not, which the form says in words while the button is held.
+const judgeReady = (d: JudgeSpec) => judgeMissing(d).length === 0;
 
 // JudgeEditor creates a judge (no object, no name) or edits a stored one: object, or name, which it reads
 // first, with a loading panel of the same name meanwhile. onSaved gets the saved judge; Delete is offered
@@ -132,6 +134,8 @@ function JudgeForm({ draft, set, ctx }: FormProps) {
 
   return (
     <div className="jf-form" ref={root}>
+      {/* A new judge says what Review and create still waits for, where a person reads it. */}
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...judgeMissing(draft)]} />}
       <Section title="Rubric">
         <Field label="Rubric" hint="The questions the judge answers. People label with the same rubric." data-field="rubric" error={errorFor('rubric')}>
           <ObjectPicker kind="rubric" value={draft.rubric || null} hint={rubricHint} noneText="No rubrics yet"
@@ -288,15 +292,16 @@ function PanelThinking({ id, panel, value, onChange }: {
 }
 
 // NewJudgeButton opens the drawer on a new judge, for a role that may write judges, and opens the new judge's
-// page once it is saved.
-export function NewJudgeButton(): ReactElement | null {
+// page once it is saved. header draws it at the size of a list header's button, as every list's create button is;
+// in an empty state it is the page's one action, at the full size.
+export function NewJudgeButton({ header }: { header?: boolean } = {}): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, editRole('judge'))) return null;
   const close = () => setOpen(false);
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>New judge</Button>
+      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New judge</Button>
       {open && (
         <JudgeEditor onClose={close} onSaved={(o) => {
           close();

@@ -52,7 +52,8 @@ describe('add a catalog model to the project', () => {
     const button = screen.getByRole('button', { name: 'Add to project' });
     expect(button.closest('header')).toBeTruthy();
     expect(button.className).toBe('btn pri sm');
-    expect(button.querySelector('svg')).toBeNull();
+    // It makes a model, so it has the plus every create button has (New operation, New vendor, Add a model).
+    expect(button.querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('main').querySelectorAll('.btn.pri')).toHaveLength(1);
   });
 

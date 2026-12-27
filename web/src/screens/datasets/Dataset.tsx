@@ -1,37 +1,42 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A dataset's page at #/datasets/<name>: its counts, its cases with the held-out ones marked, and
-// a sheet that adds cases from a .jsonl file. CallEval puts a call's scores and "Add to dataset" in the call
-// viewer. Case text, captured text and score comments come from outside callers: they are only ever
-// React text, never markup, a link or an image source, and never logged.
+// A dataset's page at #/datasets/<name>: its counts, its cases with the held-out ones marked (the open ones
+// in the address, ?case=<id>), a sheet that adds cases from a .jsonl file and the drawer that edits its
+// description. CallEval puts a call's scores and "Add to dataset" in the call viewer. Case text, captured
+// text and score comments come from outside callers: they are only ever React text, never markup, a link
+// or an image source, and never logged.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components, operations } from '../../api/schema';
 import type { CallRow, CaptureText } from '../../api/types';
-import { count, dateShort, twoDecimals } from '../../lib/format';
+import { count, dateShort, NONE, twoDecimals } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, replaceHash, useRoute } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { useColumns } from '../../ui/columns';
 import { ColumnsMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { Section } from '../../ui/form';
+import { Section, Select } from '../../ui/form';
 import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
+import { MessageCard } from '../../ui/MessageCard';
 import { NoteField } from '../../ui/NoteField';
+import { SetApplied } from '../../ui/SetApplied';
 import { Sheet } from '../../ui/Sheet';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ValueRows } from '../../ui/ValueRows';
+import { TurnCards } from '../calls/CallParts';
 import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { SUBJECTS } from '../evals/suite';
 import { headerProblem } from '../registry/registry';
+import { EditDescriptionDrawer } from './DatasetsBulk';
 import './datasets.css';
 
 type S = components['schemas'];
@@ -55,7 +60,6 @@ const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'bobr did not answer. Try again.');
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${count(n)} ${many}`);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
 // seesHoldout reports whether the session may see held-out cases: a signed-in person of any role,
 // or an admin key. Held-out cases decide gates, so a key below admin sees their counts only.
@@ -84,23 +88,23 @@ function isLabels(v: unknown): v is Label[] {
 function labelText(l: Label): string {
   const at = l.labeler.indexOf('@');
   const who = at > 0 ? l.labeler.slice(0, at) : l.labeler;
-  const choices = Object.entries(l.choices).map(([name, key]) => `${name} = ${String(key)}`).join(', ') || '-';
+  const choices = Object.entries(l.choices).map(([name, key]) => `${name} = ${String(key)}`).join(', ') || NONE;
   const codes = Array.isArray(l.codes) && l.codes.length ? ` (codes: ${l.codes.join(', ')})` : '';
   return `${who}: ${choices}${codes}`;
 }
 
 // expectedText is the expected answer on one line: a string as it is, labels as "ana: helpful = yes"
-// joined by "; ", any other value in words (valueLine), and "-" for none.
+// joined by "; ", any other value in words (valueLine), and nothing for none: the table draws its dash there.
 function expectedText(v: unknown): string {
-  if (v === undefined || v === null) return '-';
+  if (v === undefined || v === null) return '';
   if (isLabels(v)) return oneLine(v.map(labelText).join('; '));
   return oneLine(valueLine(v, Infinity));
 }
 
 // Expected is the expected answer whole: a string as it is, each person's labels on a line, any other
-// value as rows (ValueRows), and "-" for none.
+// value as rows (ValueRows), and the dash for none.
 function Expected({ v }: { v: unknown }) {
-  if (v === undefined || v === null) return <dd className="muted">-</dd>;
+  if (v === undefined || v === null) return <dd className="muted">{NONE}</dd>;
   if (isLabels(v)) return <dd className="ds-pre">{v.map(labelText).join('\n')}</dd>;
   if (typeof v === 'string') return <dd className="ds-pre">{v}</dd>;
   return <dd><ValueRows value={v} /></dd>;
@@ -131,36 +135,23 @@ function Facts({ d, holdout }: { d: DatasetInfo; holdout: boolean }) {
   );
 }
 
-// Turns is a request's or a response's turns, each under its role, or its text as it is.
-function Turns({ parsed }: { parsed: Parsed }) {
-  if ('raw' in parsed) return <div className="ds-pre">{parsed.raw}{parsed.cut && <span className="muted"> (cut)</span>}</div>;
-  if (!parsed.turns.length) return <span className="muted">-</span>;
-  return (
-    <div className="ds-turns">
-      {parsed.turns.map((t, i) => (
-        <div key={i}>
-          <div className="ds-role">
-            {t.role}
-            {t.kind === 'tool_call' && <> - tool call <span className="mono">{t.name}</span></>}
-            {t.kind === 'tool_result' && ' - tool result'}
-            {t.kind === 'thinking' && ' - thinking'}
-          </div>
-          <div className={cx('ds-pre', (t.kind === 'tool_call' || t.kind === 'tool_result') && 'mono')}>{t.text}</div>
-        </div>
-      ))}
-    </div>
-  );
+// Turns is a request's or a response's turns as the message cards the trace and call pages draw (a tool call's
+// arguments as rows, thinking folded away), or its text as it is in a code card.
+function Turns({ parsed, part }: { parsed: Parsed; part: 'request' | 'response' }) {
+  if ('raw' in parsed) return <div className="ds-turns"><MessageCard role={part} text={parsed.raw} format="code" meta={parsed.cut ? 'cut' : undefined} /></div>;
+  if (!parsed.turns.length) return <span className="muted">{NONE}</span>;
+  return <div className="ds-turns"><TurnCards turns={parsed.turns} /></div>;
 }
 
 // CaseDetail is a case in full under its row: the whole input, the expected answer and the recorded output.
 function CaseDetail({ c }: { c: Case }) {
   return (
     <dl className="ds-detail">
-      <div><dt>Input</dt><dd><Turns parsed={parseRequest(JSON.stringify(c.input ?? null))} /></dd></div>
+      <div><dt>Input</dt><dd><Turns part="request" parsed={parseRequest(JSON.stringify(c.input ?? null))} /></dd></div>
       <div><dt>Expected</dt><Expected v={c.expected} /></div>
       <div>
         <dt>Output</dt>
-        <dd>{c.recorded ? <Turns parsed={parseResponse(JSON.stringify(c.recorded))} /> : <span className="muted">-</span>}</dd>
+        <dd>{c.recorded ? <Turns part="response" parsed={parseResponse(JSON.stringify(c.recorded))} /> : <span className="muted">{NONE}</span>}</dd>
       </div>
     </dl>
   );
@@ -171,8 +162,9 @@ function CaseDetail({ c }: { c: Case }) {
 const CASE_NOUN: [string, string] = ['case', 'cases'];
 
 // Cases is the table of a dataset's cases, a page at a time. A click on a row, or on its id, opens the case in
-// full under it; a click on its call link only follows the link. reloads counts the writes the page made, and
-// onAdd opens the sheet that adds cases, for who may.
+// full under it; a click on its call link only follows the link. The open cases are the address's ?case=<id>,
+// one for each, so a link to the page opens them again and a reload keeps them; opening one adds no history
+// entry. reloads counts the writes the page made, and onAdd opens the sheet that adds cases, for who may.
 function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolean; reloads: number; onAdd?(): void }) {
   const name = d.name;
   const [side, setSide] = useState<Side>('all');
@@ -183,7 +175,9 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
   // moreError is why a later page did not load; like more, it counts only for the first page it followed.
   const [moreError, setMoreError] = useState<{ base: CasePage; error: unknown }>();
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const address = useRoute().query;
+  const asked = address.getAll('case').join('\n');
+  const open = useMemo<ReadonlySet<string>>(() => new Set(asked ? asked.split('\n') : []), [asked]);
   const { reload } = first;
   useEffect(() => {
     if (reloads) reload();
@@ -209,11 +203,15 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
   };
   const failedMore = moreError && moreError.base === base ? moreError.error : undefined;
 
-  const toggle = useCallback((id: string) => setOpen((was) => {
-    const now = new Set(was);
+  const toggle = useCallback((id: string) => {
+    const now = new Set(open);
     if (!now.delete(id)) now.add(id);
-    return now;
-  }), []);
+    const q = new URLSearchParams(address);
+    q.delete('case');
+    for (const c of now) q.append('case', c);
+    const rest = q.toString();
+    replaceHash(`${href('datasets', name)}${rest ? `?${rest}` : ''}`);
+  }, [open, address, name]);
   const columns = useMemo<Column<Case>[]>(() => [
     {
       key: 'case', header: 'Case', cell: (c) => (
@@ -264,7 +262,8 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
 }
 
 // AddFile is the sheet that sends a .jsonl file's text to putCases as it is: Check as a dry run, Add for real.
-// After an add it closes and a toast says what was written.
+// After an add it closes and a toast says what was written. Its buttons stand as a run's do: Cancel, the dry
+// run, then the filled one.
 function AddFile({ name, onClose, onAdded }: { name: string; onClose(): void; onAdded(): void }) {
   const [file, setFile] = useState<File | null>(null);
   const [reason, setReason] = useState('');
@@ -308,8 +307,12 @@ function AddFile({ name, onClose, onAdded }: { name: string; onClose(): void; on
 
   return (
     <Sheet title="Add cases from a file" onClose={onClose}
-      more={<Button disabled={busy} onClick={() => void send(true)}>Check</Button>}
-      primary={<Button variant="primary" disabled={busy} onClick={() => void send(false)}>Add</Button>}
+      primary={
+        <>
+          <Button disabled={busy} onClick={() => void send(true)}>Check</Button>
+          <Button variant="primary" disabled={busy} onClick={() => void send(false)}>Add</Button>
+        </>
+      }
       footer={failure
         ? <p className="ds-say ds-bad" role="alert">{failure}</p>
         : answer && <span className="ds-say" role="status">{answer}</span>}>
@@ -334,12 +337,15 @@ export function DatasetPage({ name }: { name: string }) {
   const ds = useApi<DatasetInfo>(`/admin/v1/eval/datasets/${encodeURIComponent(name)}`);
   const [adding, setAdding] = useState(false);
   const [reloads, setReloads] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState<{ message: string; result: Parameters<Parameters<typeof EditDescriptionDrawer>[0]['onApplied']>[0] }>();
   const d = ds.data;
+  // A labels dataset is written only by its label queue: it has neither button.
   const canAdd = d?.kind === 'cases' && can(session, 'change');
 
   let body;
   if (is404(ds.error)) {
-    body = <EmptyState title={`No dataset named ${name}`} action={<a className="link" href="#/datasets">All datasets</a>} />;
+    body = <EmptyState icon="table" title={`No dataset named ${name}`} action={<Button href={href('datasets')}>All datasets</Button>} />;
   } else if (ds.error) {
     body = <ErrorState error={ds.error} onRetry={ds.reload} />;
   } else if (d) {
@@ -357,7 +363,12 @@ export function DatasetPage({ name }: { name: string }) {
         icon="table" title={name} label={name}
         crumbs={[{ label: 'Datasets', href: '#/datasets' }]}
         status={d && <Chip size="sm" outline>{d.kind}</Chip>}
-        actions={canAdd && <Button variant="primary" onClick={() => setAdding(true)}>Add from a file</Button>}
+        actions={canAdd && (
+          <>
+            <Button size="sm" onClick={() => setEditing(true)}>Edit description</Button>
+            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>Add from a file</Button>
+          </>
+        )}
       />
       <div className="scroll">
         <div className="content">{body}</div>
@@ -369,6 +380,19 @@ export function DatasetPage({ name }: { name: string }) {
             setReloads((n) => n + 1);
           }} />
       )}
+      {editing && canAdd && d && (
+        <EditDescriptionDrawer picked={[d]}
+          onClose={() => {
+            setEditing(false);
+            ds.reload();
+          }}
+          onApplied={(result, message) => {
+            setEditing(false);
+            setEdited({ result, message });
+            ds.reload();
+          }} />
+      )}
+      {edited && <SetApplied message={edited.message} result={edited.result} onClose={() => setEdited(undefined)} onUndone={ds.reload} />}
     </>
   );
 }
@@ -379,7 +403,7 @@ function ScoreRow({ s }: { s: Score }) {
   let shown;
   if (s.state === 'grader_error') shown = <StatusMark value={s.state} word />;
   else if (s.state === 'unscored') shown = <span className="muted">unscored</span>;
-  else shown = <span className="ds-sv">{s.choice ?? (s.value != null ? twoDecimals(s.value) : '-')}</span>;
+  else shown = <span className="ds-sv">{s.choice ?? (s.value != null ? twoDecimals(s.value) : NONE)}</span>;
   const source = s.source === 'judge'
     ? ['judge', s.judge, s.judge_version != null && `v${s.judge_version}`].filter(Boolean).join(' ')
     : s.source;
@@ -531,9 +555,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
     >
       <div className="ds-fields">
         <Field label="Dataset">
-          <select className="input" value={name} onChange={(e) => setPicked(e.target.value)}>
-            {options.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
-          </select>
+          <Select value={name} options={options.map((d) => ({ value: d.name, label: d.name }))} onChange={setPicked} />
         </Field>
         <NoteField value={reason} onChange={setReason} error={problem} />
       </div>

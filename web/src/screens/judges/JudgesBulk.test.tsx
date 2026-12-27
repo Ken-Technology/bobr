@@ -29,7 +29,7 @@ afterEach(() => {
   Object.assign(calibrations, copy.calibrations);
 });
 
-const box = (re: RegExp) => screen.findByRole('checkbox', { name: re });
+const box = (name: string) => screen.findByRole('checkbox', { name });
 const bar = () => screen.getByRole('group', { name: 'Selected judges' });
 const judge = (name: string) => (judgeObjects as JudgeObject[]).find((j) => j.name === name);
 // toastWith is the toast that says this. The list's footer count is a status too, so the role alone names two:
@@ -43,8 +43,8 @@ const toastWith = (text: string) => waitFor(() => {
 describe('judges bulk edits', () => {
   it('sets max tokens and temperature on two judges in one change set, each a new uncalibrated version', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select helpful'));
+    await user.click(await box('Select tone'));
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
 
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
@@ -79,8 +79,8 @@ describe('judges bulk edits', () => {
     (judgeObjects as JudgeObject[]).push(panel);
     (calibrations as Record<string, unknown>).jury = { judge: 'jury', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select jury v/));
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select jury'));
+    await user.click(await box('Select tone'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
@@ -100,7 +100,7 @@ describe('judges bulk edits', () => {
   it('holds the review back when no ticked judge takes the edit', async () => {
     (judgeObjects as JudgeObject[])[0] = { ...judgeObjects[0], spec: { rubric: 'helpful', kind: 'classify', runner: 'cli/one' } } as JudgeObject;
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
+    await user.click(await box('Select helpful'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · helpful' });
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
@@ -111,8 +111,8 @@ describe('judges bulk edits', () => {
 
   it('takes Rename for two judges', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select helpful'));
+    await user.click(await box('Select tone'));
     const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
     expect(rename.disabled).toBe(false);
     expect(rename.title).toBe('');
@@ -120,7 +120,7 @@ describe('judges bulk edits', () => {
 
   it('renames one judge with the suite that names it, as one change set', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
+    await user.click(await box('Select helpful'));
     await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
     const dialog = screen.getByRole('dialog', { name: 'Rename · judge helpful' });
     await user.clear(within(dialog).getByLabelText('New name'));
@@ -142,8 +142,8 @@ describe('judges bulk edits', () => {
     (judgeObjects as JudgeObject[]).push({ ...(judgeObjects[1] as JudgeObject), name: 'spare' });
     (calibrations as Record<string, unknown>).spare = { judge: 'spare', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select tone v/));
-    await user.click(await box(/^Select spare v/));
+    await user.click(await box('Select tone'));
+    await user.click(await box('Select spare'));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
     expect(dialog.textContent).toContain('Deletes spare, tone.');
@@ -159,8 +159,8 @@ describe('judges bulk edits', () => {
     (judgeObjects as JudgeObject[]).splice(0, judgeObjects.length, tone, { ...tone, name: 'spare' });
     (calibrations as Record<string, unknown>).spare = { judge: 'spare', version: 1, status: 'uncalibrated', reason: '', calibration: null, history: [] };
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select spare v/));
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select spare'));
+    await user.click(await box('Select tone'));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
@@ -179,8 +179,8 @@ describe('judges bulk edits', () => {
 
   it('undoes a bulk edit in one step from the banner', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select helpful'));
+    await user.click(await box('Select tone'));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit settings · 2 judges' });
     await user.type(within(dialog).getByLabelText('Max tokens'), '400');
@@ -197,7 +197,7 @@ describe('judges bulk edits', () => {
 
   it("names one judge's scores as its own in the delete drawer", async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select tone v/));
+    await user.click(await box('Select tone'));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete tone' });
     expect(dialog.textContent).toContain('Deletes tone. Its scores and calibrations stay.');
@@ -206,7 +206,7 @@ describe('judges bulk edits', () => {
   it("shows the server's refusal of a judge a suite still names", async () => {
     const used: FixtureRoute = { method: 'POST', path: '/admin/v1/change-sets', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'judge helpful is still used by suite support-quality' } } }) };
     const { user } = renderWithApp({ routes: [used, ...routes], hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
+    await user.click(await box('Select helpful'));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete helpful' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
@@ -216,8 +216,8 @@ describe('judges bulk edits', () => {
 
   it('refuses in the demo, as the server does, to delete a judge a suite names', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
-    await user.click(await box(/^Select helpful v/));
-    await user.click(await box(/^Select helpful-pair v/));
+    await user.click(await box('Select helpful'));
+    await user.click(await box('Select helpful-pair'));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 2 judges' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
