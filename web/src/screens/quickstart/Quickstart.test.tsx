@@ -100,6 +100,9 @@ describe('the quickstart sheet', () => {
     // It is the kit's outline button as a link, never a violet link.
     expect([agent.getAttribute('href'), agent.classList.contains('link'), agent.classList.contains('out')]).toEqual(['#/agents?connect=', false, true]);
     expect(group.querySelectorAll('label svg')).toHaveLength(5);
+    // The picks are the kit's pills: an icon and a label, no radio dot, and no rule of the sheet's own restyles them.
+    expect(group.className).toBe('rcards rcards-row rcards-pill');
+    expect(css).not.toMatch(/radiogroup|rcard/);
     await waitFor(() => expect(code(s)).toContain('"model": "large-1"'));
     expect(code(s)).toContain(`curl ${location.origin}/v1/chat/completions`);
     expect(code(s)).toContain('-H "X-Bobr-Operation: support.reply"');
