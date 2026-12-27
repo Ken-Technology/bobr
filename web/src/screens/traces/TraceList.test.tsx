@@ -609,6 +609,58 @@ describe('trace list', () => {
     expect(search().value).toBe('');
   });
 
+  it('refuses a key left with its colon and no value: said under the field, nothing applied, nothing written to the address', async () => {
+    atEnd();
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    const listed = () => calls.filter((c) => c.path === '/admin/v1/traces').length;
+    const asked = listed();
+    const steps = history.length;
+    const unchanged = () => {
+      expect(location.hash).toBe('#/traces');
+      expect(history.length).toBe(steps);
+      expect(listed()).toBe(asked);
+      expect(screen.queryByText('No traces match')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
+    };
+    const pickKey = async (name: RegExp) => {
+      await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+      await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name }));
+    };
+    // Picked from the key menu, then Enter.
+    await pickKey(/^Status/);
+    expect(search().value).toBe('status:');
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Status needs a value.');
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    expect(search().value).toBe('status:');
+    unchanged();
+    // Typing takes the line away; leaving the field with the key alone says it again.
+    await user.clear(search());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pickKey(/^Tool/);
+    await user.tab();
+    expect((await screen.findByRole('alert')).textContent).toBe('Tool needs a value.');
+    expect(search().value).toBe('tool:');
+    unchanged();
+    // A key that is only typed, the server's short key, a metadata key and a key to leave out: the same.
+    for (const [typed, says] of [['type:', 'Step type needs a value.'], ['env:', 'Environment needs a value.'], ['meta.plan:', 'meta.plan needs a value.'],
+      ['-user:', 'User needs a value.'], ['refund status:', 'Status needs a value.']]) {
+      await user.click(search());
+      await user.clear(search());
+      await user.type(search(), `${typed}{Enter}`);
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(search().value).toBe(typed);
+      unchanged();
+    }
+    // With its value the term is a filter like any other.
+    await user.clear(search());
+    await user.type(search(), 'status:error{Enter}');
+    expect(hashQuery().get('q')).toBe('status:error');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search().value).toBe('');
+  });
+
   it('a term half typed waits for Enter: a pause neither filters by it nor takes it out of the field', async () => {
     atEnd();
     const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
@@ -1271,6 +1323,31 @@ describe('trace list', () => {
     answer();
     expect(await screen.findByText('Traces did not load')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
+  });
+
+  it('says a range the server refuses in the list\'s place, with a way to reset it: never the first-run state', async () => {
+    // Date.parse reads a day alone; the server takes RFC 3339 only.
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { traces: [T1, T2] } }),
+    };
+    const { calls, user } = renderWithApp({ routes: [strict, viewsRoute([])], hash: '#/traces?since=2026-11-20&order=-cost_usd' });
+    const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    expect(within(state).queryByRole('link', { name: 'Send a call' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
+    // Said once, in the list's place; and the page does not ask whether the project has any trace.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search traces' }).hasAttribute('aria-invalid')).toBe(false);
+    expect(calls.filter((c) => c.path === '/admin/v1/traces' && c.query.get('limit') === '1')).toHaveLength(0);
+    // The reset keeps the order, and lists the last 24 hours.
+    const reset = within(state).getByRole('link', { name: 'Reset the range' });
+    expect(reset.getAttribute('href')).toBe('#/traces?order=-cost_usd');
+    await user.click(reset);
+    expect(await screen.findByRole('table', { name: 'Traces' })).toBeTruthy();
+    expect(screen.queryByText('This range was refused')).toBeNull();
   });
 
   it('says when the filter matches nothing, with a button that clears it and keeps the range', async () => {

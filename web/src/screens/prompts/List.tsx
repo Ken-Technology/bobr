@@ -21,21 +21,20 @@ import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
-import { bindingText, LabelPills } from './Detail';
+import { Bound } from './Bound';
+import { LabelPills } from './Detail';
 import { PromptParts } from './PromptParts';
 import { promptActions } from './PromptsBulk';
-import type { PromptBinding, PromptStats, PromptSummary, Summaries } from './shared/types';
+import type { PromptStats, PromptSummary, Summaries } from './shared/types';
 
 // folderOf is the path before a prompt's last segment: "support/billing" for support/billing/refund.
 const folderOf = (name: string) => name.split('/').slice(0, -1).join('/');
@@ -46,31 +45,6 @@ const NOUN = ['prompt', 'prompts'] as const;
 // what the plain words search, as the route's q did: the name and the description
 const promptText = (p: PromptSummary) => [p.name, p.description];
 const byName = (a: PromptSummary, b: PromptSummary) => a.name.localeCompare(b.name);
-
-// TAGGED are the kinds that bind a prompt and have a page: the kit's tag links to it. Any other kind is named in a plain tag.
-const TAGGED = ['operation', 'group', 'experiment'] as const;
-const SHOWN = 2;
-
-// Bound names what binds a prompt as tags: the first two, then how many more. The count is a link to the prompt's
-// Used by tab, which lists them all: their names are in its tooltip too, but a phone and a keyboard have no hover.
-function Bound({ name, bindings }: { name: string; bindings: PromptBinding[] }) {
-  // One tag per name: a prompt one operation binds at two labels is named once.
-  const own = [...new Map(bindings.map((b) => [bindingText(b), b])).values()];
-  const rest = own.slice(SHOWN).map(bindingText);
-  return (
-    <span className="pr-used">
-      {own.slice(0, SHOWN).map((b) => {
-        const kind = TAGGED.find((k) => k === b.kind);
-        return kind
-          ? <EntityLink key={bindingText(b)} kind={kind} name={b.name} variant="tag">{b.variant ? `${b.name} (${b.variant})` : undefined}</EntityLink>
-          : <Chip key={bindingText(b)} outline>{bindingText(b)}</Chip>;
-      })}
-      {rest.length > 0 && (
-        <Chip href={`${href('prompts', name)}?tab=bindings`} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open Used by`}>+{rest.length}</Chip>
-      )}
-    </span>
-  );
-}
 
 // callsOf sums a prompt's calls over its versions in the stats' default window, the last 7 days;
 // null when the request fails.
@@ -193,13 +167,15 @@ export function List() {
       key: 'changed', header: 'Last change', phone: 'hide',
       cell: (p) => <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>,
     },
-    { key: 'bound', header: 'Used by', phone: 'hide', cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} /> : null) },
+    { key: 'bound', header: 'Used by', phoneLabel: true, cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} /> : null) },
     {
       key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'end', phoneLabel: false,
       cell: (p) => {
         const c = lookup(calls, p.name);
         if (c === null) return ''; // the stats did not load: the table draws its dash
-        return <span title={`Calls of ${p.name} in the last 7 days`}>{c === undefined ? '' : count(c)}</span>;
+        if (c === undefined) return <span title={`Calls of ${p.name} in the last 7 days`} />;
+        // A phone row has no column header to say what the number is: the words stand beside it there.
+        return <span title={`Calls of ${p.name} in the last 7 days`}>{count(c)}<span className="only-phone pr-unit">{c === 1 ? ' call, 7 days' : ' calls, 7 days'}</span></span>;
       },
     },
   ], [calls]);

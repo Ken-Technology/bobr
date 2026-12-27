@@ -29,7 +29,7 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 	}
 	rows, _ := st.Pool().Query(ctx, `SELECT version FROM schema_migrations ORDER BY version`)
 	versions, err := pgx.CollectRows(rows, pgx.RowTo[int32])
-	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 4, 5, 100, 101, 102, 300, 400, 401, 402, 500, 501, 502, 503, 504, 505, 600, 606, 609, 610, 700, 800, 900, 901, 902, 903, 904, 905, 1000, 1001, 1011, 1012, 1020, 1021, 1022, 1100, 1101, 1102, 1103, 1104, 1105, 1120, 1140, 1180, 1190, 1200, 1210}) {
+	if err != nil || !slices.Equal(versions, []int32{1, 2, 3, 4, 5, 100, 101, 102, 300, 400, 401, 402, 500, 501, 502, 503, 504, 505, 600, 606, 609, 610, 700, 800, 900, 901, 902, 903, 904, 905, 1000, 1001, 1011, 1012, 1020, 1021, 1022, 1100, 1101, 1102, 1103, 1104, 1105, 1120, 1140, 1180, 1190, 1200, 1210, 1220}) {
 		t.Fatalf("schema_migrations: %v %v", versions, err)
 	}
 	rows, _ = st.Pool().Query(ctx, `SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`)
@@ -44,7 +44,7 @@ func TestMigrateTwiceIsANoOp(t *testing.T) {
 		"export_health", "family_moves", "inbox_items", "ingest_stats", "notices", "picks", "projects", "prompt_archive", "registry_change_sets", "registry_changes", "registry_former_names", "registry_objects",
 		"response_cache", "review_items", "schema_migrations", "secrets", "spans", "tenant_keys", "test_spend_days",
 		"test_spend_runs", "trace_comments", "trace_media", "trace_search_projects", "trace_text_dirty", "trace_text_index",
-		"traces", "traces_dirty", "vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings", "verdict_daily", "views"}
+		"traces", "traces_dirty", "traces_summary_scan", "vendor_bills", "vendor_capacity", "vendor_holds", "vendor_listings", "verdict_daily", "views"}
 	if err != nil || !slices.Equal(tables, want) {
 		t.Fatalf("tables %v (%v), want %v", tables, err, want)
 	}

@@ -384,11 +384,23 @@ describe('inbox', () => {
     expect(read({ state: 'undone', kind: 'alert' })).toEqual({ tone: 'off', word: 'Undone' });
   });
 
-  it("ends a row with its group and its time, under the sentence and its lines", async () => {
+  it("ends a row with its group, what made it ask and its time, under the sentence and its lines", async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const what = (await findTitle(LARGE)).parentElement as HTMLElement;
     const sub = what.lastElementChild as HTMLElement;
-    expect([what.className, sub.className, sub.textContent]).toEqual(['ib-what', 'ib-sub', 'Models · 5 h ago']);
+    // A price change asks because of the upstream rule for price changes: the row names it and links where it is set.
+    expect([what.className, sub.className, sub.textContent]).toEqual(['ib-what', 'ib-sub', 'Models · Rule: Price changes · 5 h ago']);
+    const rule = within(sub).getByRole('link', { name: 'Price changes' });
+    expect([rule.getAttribute('href'), rule.className]).toEqual(['#/upstream', 'ent']);
+    // A firing alert's row names the alert, and a refused key the check that found it.
+    const subOf = (kind: string) => (byTitle(titleOf(kind)).parentElement as HTMLElement).lastElementChild as HTMLElement;
+    expect(subOf('alert').textContent).toMatch(/^Quality · Alert: [\w.-]+ · /);
+    expect(within(subOf('alert')).getByRole('link').getAttribute('href')).toMatch(/^#\/alerts\//);
+    expect(subOf('vendor_key').textContent).toMatch(/^Vendors · Check: Vendor keys · /);
+    // Every row names one.
+    const subs = [...document.querySelectorAll('.ib-list .ib-sub')];
+    expect(subs.length).toBeGreaterThan(5);
+    expect(subs.filter((x) => !x.querySelector('.ib-src'))).toEqual([]);
     const time = sub.querySelector('time')!;
     expect([time.className, time.textContent, Number.isNaN(Date.parse(time.getAttribute('datetime')!))]).toEqual(['ib-when', '5 h ago', false]);
     expect(document.querySelector('.ib-at')).toBeNull();

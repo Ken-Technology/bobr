@@ -532,7 +532,28 @@ describe('SettingsForm: help under its field, and one word for unset', () => {
   it('draws a field as its label, its control, what it is, then where its value comes from', () => {
     render(<Harness level="operation" inherited={{}} admin />);
     const parts = [...fieldOf('max_tokens').children].map((el) => (el.tagName === 'LABEL' ? 'label' : el.className.split(' ')[0]));
-    expect(parts).toEqual(['label', 'numf', 'sf-what', 'sf-src']);
+    expect(parts).toEqual(['label', 'numf', 'sf-what', 'sf-from']);
+  });
+
+  it('clears a field with a button that says Clear, beside the line for where the value comes from and not in it', () => {
+    render(<Harness start={{ model: 'large-1' }} level="operation" inherited={{}} admin />);
+    const clear = screen.getByRole('button', { name: 'Clear Model' });
+    expect(clear.textContent).toBe('Clear');
+    // The line describes the control, so a word that is no part of it would be read with it.
+    const control = screen.getByRole('combobox', { name: 'Model' });
+    const said = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
+    expect(said).toContain('Set here');
+    expect(said).not.toContain('Clear');
+  });
+
+  it('says in one line what the eval gate is, and what each choice does behind a help mark', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const field = fieldOf('eval_gate');
+    expect(field.querySelector('.sf-what')?.textContent).toBe('Whether evals must pass before a production move.');
+    fireEvent.focus(within(field).getByText('About Eval gate').closest('[tabindex]')!);
+    const tip = screen.getByRole('tooltip').textContent!;
+    expect(tip).toContain('Advisory shows what the evals say and never refuses the move.');
+    expect(tip).toContain('Lowering the gate needs the admin role.');
   });
 
   it('says Not set for a value nobody set: as a choice, as a placeholder, and before the colon under the field', () => {
@@ -572,6 +593,14 @@ describe('SettingsForm with fold: the blocks most levels leave alone start close
     // A closed fold keeps its fields drawn, so nothing typed is lost and a problem still finds its field.
     expect(fieldOf('max_tokens')).toBeTruthy();
     expect(document.querySelector('.sf-block')).toBeNull();
+  });
+
+  it('says beside a closed fold\'s title what is inside it', () => {
+    render(<Harness fold level="operation" inherited={{}} admin />);
+    expect(FOLDS.map((t) => toggle(t).closest('.fsec')!.querySelector('.sf-in')?.textContent)).toEqual([
+      'Max tokens, temperature and the stored prompt.', 'Saved answers for repeated requests, and prompt-cache plans.',
+      'Capture and the eval gate.', 'Vendor rules, regions, model picks, tenant keys and the flex lane.',
+    ]);
   });
 
   it('opens a fold that holds a value set here, and a closed one says how many it holds', async () => {

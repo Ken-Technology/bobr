@@ -302,10 +302,10 @@ describe('project settings form on Settings > General', () => {
     expectFormFirst(form);
     expect(within(form).queryByLabelText('Name')).toBeNull();
     expect(within(form).queryByLabelText('Spec')).toBeNull();
-    // Every section but the two the sheet of Members and roles holds, in the order they had in one sheet.
+    // Every section but the two the sheet of Members and roles holds: the open ones first, then the folded ones.
     expect([...form.querySelectorAll(':scope > .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual([
       'Defaults for every operation', 'Capture and retention', 'Config change webhook',
-      'A/B experiments', 'Tests and evals', 'Batch jobs', 'Model catalog', 'Prompt rules', 'Cache limits',
+      'Tests and evals', 'A/B experiments', 'Batch jobs', 'Model catalog', 'Prompt rules', 'Cache limits',
     ]);
 
     // Every section's problems at once: the line over the form shows the first, and each field is marked.

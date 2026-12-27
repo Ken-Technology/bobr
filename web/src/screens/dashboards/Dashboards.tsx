@@ -40,7 +40,7 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
         ...stored.map((s) => ({ name: s.name, label: viewWords(s.name), href: link(s.name), own: true })),
       ]}
       end={list.data && (
-        <NewDashboard views={views} me={me} canShare={can(session, 'change')} onMade={(name) => {
+        <NewDashboard views={views} me={me} canShare={can(session, 'change')} onChanged={list.reload} onMade={(name) => {
           list.reload();
           navigate(link(name));
         }} />

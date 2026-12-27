@@ -5,8 +5,8 @@
 .exp-page{display:flex;flex:1;min-height:0;flex-direction:column}
 .exp-page code{font-size:12.5px}
 
-/* the line under the header, banners and report state lines */
-.exp-page .exp-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
+/* the header's facts, banners and report state lines */
+.exp-page .exp-ended{min-width:0;margin-left:4px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .exp-page .exp-banner{margin:0 0 12px;padding:10px 14px;border-radius:10px;font-size:13.5px;font-weight:500}
 .exp-page .exp-banner.exp-bad{background:var(--red-bg);color:var(--red)}
 .exp-page .exp-banner.exp-warn{background:var(--amber-bg);color:var(--amber)}
@@ -43,8 +43,6 @@
 .exp-page .exp-bar{display:block;flex:none;overflow:visible}
 .exp-page .exp-zero{stroke:var(--muted);stroke-width:1}
 .exp-page .exp-ci{fill:var(--faint)}
-.exp-page .exp-better .exp-ci{fill:var(--green)}
-.exp-page .exp-worse .exp-ci{fill:var(--red)}
 .exp-page .exp-dot{fill:var(--text);stroke:var(--surface);stroke-width:1.5}
 
 /* the forms on a sheet: Start and Replay */

@@ -56,6 +56,7 @@ func init() {
 			{Name: "calls", Kind: ArgBool, Help: "count one row per call (its last attempt) instead of one row per attempt"},
 			{Name: "page", Kind: ArgString, Default: "analytics", Help: "the page the view opens in the web app: analytics, calls or traces"},
 			{Name: "shared", Kind: ArgBool, Help: "save it for the whole project, not only you; needs the change role"},
+			{Name: "expected-updated-at", Kind: ArgString, Help: "save only over the view you read: its updated_at, as bobr view show --json prints it; refused when the view was saved or deleted since"},
 		},
 		Build: buildViewSave,
 		// It replaces a saved view of the same name, a shared one too, so its MCP tool is destructive.
@@ -107,6 +108,8 @@ func viewShared(v Values) url.Values {
 // buildViewSave builds the PUT of a view from the flags given: a --since that is a duration is sent as the view's
 // window, so the view keeps covering that long back from now; an RFC 3339 --since is sent as a fixed since. --until
 // is sent as a fixed time, so it is refused beside a duration --since: the window would move past it.
+// --expected-updated-at is sent as the write's expected_updated_at: the server then replaces only the view that was
+// read, and its refusal says what stood in the way.
 func buildViewSave(v Values) (Request, error) {
 	q := core.QuerySpec{
 		Measures: commaList(v.String("measure")),
@@ -147,9 +150,18 @@ func buildViewSave(v Values) (Request, error) {
 		}
 	}
 	body := struct {
-		Page  string         `json:"page"`
-		Query core.QuerySpec `json:"query"`
-	}{v.String("page"), q}
+		Page              string         `json:"page"`
+		Query             core.QuerySpec `json:"query"`
+		ExpectedUpdatedAt *time.Time     `json:"expected_updated_at,omitempty"`
+	}{Page: v.String("page"), Query: q}
+	if v.Has("expected-updated-at") {
+		at, err := time.Parse(time.RFC3339Nano, v.String("expected-updated-at"))
+		if err != nil {
+			return Request{}, fmt.Errorf("--expected-updated-at takes the updated_at of the view as bobr view show --json prints it, like 2026-11-24T10:20:00.123456Z, got %q",
+				v.String("expected-updated-at"))
+		}
+		body.ExpectedUpdatedAt = &at
+	}
 	return Request{Method: "PUT", Path: viewPath(v), Query: viewShared(v), Body: body}, nil
 }
 
