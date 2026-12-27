@@ -39,3 +39,14 @@
   .dash-tab::after{content:"";position:absolute;inset:-7px -4px}
   .dash-body{padding:6px 16px 40px}
 }
+
+/* a chart opened large: the plot's card, its series, the calls behind it. The peek's body pads itself. */
+.dash-pk-body{display:flex;flex-direction:column;gap:28px;min-width:0}
+.dash-pk-sec{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dash-pk-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;min-height:28px}
+.dash-pk-h h2{margin:0;color:var(--text);font-size:14px;font-weight:600;white-space:nowrap}
+/* the line beside a heading; it takes the room, so what follows it sits at the right */
+.dash-pk-sub{flex:1 1 0;min-width:0;overflow:hidden;color:var(--muted);font-size:12.5px;text-overflow:ellipsis;white-space:nowrap}
+/* a series' name beside its swatch, the kit's own dot in the color of the series' line */
+.dash-pk-name{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.dash-pk-all{font-weight:600}

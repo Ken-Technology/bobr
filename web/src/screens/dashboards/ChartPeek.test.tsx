@@ -1,0 +1,202 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiRequest } from '../../api/client';
+import type { CallRow } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import type { QuerySpec } from '../analytics/analytics';
+import { analyticsFixtures } from '../analytics/fixtures';
+
+const call = (n: number, operation: string): CallRow => ({
+  id: `row-${n}`, call_id: `call-${n}`, operation, model: 'small-1', vendor: 'fake-a', status: 'ok', attempt: 1, tier: 0,
+  started_at: `2026-11-24T0${n}:00:00Z`, latency_ms: 400 + n, cost_usd: 0.01 * n,
+});
+// calls answers the call list with two calls, or none when the filter names the operation "nothing".
+const calls: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/calls',
+  reply: (req) => ({ body: { calls: (req.query.get('q') ?? '').includes('nothing') ? [] : [call(1, 'support.reply'), call(2, 'search.embed')], next_cursor: '' } }),
+};
+const routes = (): FixtureRoute[] => [calls, ...analyticsFixtures()];
+const queries = (sent: ApiRequest[]): QuerySpec[] => sent.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
+const listed = (sent: ApiRequest[]) => sent.filter((c) => c.path === '/admin/v1/calls').map((c) => Object.fromEntries(c.query));
+// The open chart: the one named region of the page. Its three tables are found by name, never as "the table".
+const panel = () => screen.getByRole('complementary', { name: /./ });
+const peek = () => within(panel());
+const series = () => within(peek().getByRole('table', { name: 'Series' }));
+const lines = () => series().getAllByRole('row').slice(1);
+const heads = (table: { getAllByRole(role: string): HTMLElement[] }) => table.getAllByRole('columnheader').map((h) => h.textContent);
+const WINDOW = { since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z' };
+const e = encodeURIComponent;
+
+describe('a chart opened large', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-24T10:20:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('opens from a card, over its dashboard', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?range=30d' });
+    expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
+    const expand = screen.getByRole('link', { name: 'Expand Cost per call' });
+    expect(expand.getAttribute('href')).toBe('#/dashboards/cost-and-tokens?range=30d&chart=cost_per_call_usd');
+    await user.click(expand);
+    expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
+    // The dashboard stays drawn under it.
+    expect(screen.getAllByRole('heading', { level: 3, name: 'Wasted cost' })).toHaveLength(1);
+  });
+
+  it('draws the plot, the series against the window before, and the calls behind it', async () => {
+    const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    // Two queries for the grid, two for the open chart: its plot and its table, the two that compare.
+    expect(queries(sent)).toHaveLength(4);
+    expect(queries(sent).filter((q) => q.compare).map((q) => [q.measures, q.by, q.interval, q.compare, q.order])).toEqual([
+      [['cost_usd'], ['operation'], 'day', 'previous', '-cost_usd'], [['cost_usd'], ['operation'], undefined, 'previous', '-cost_usd'],
+    ]);
+    const all = `#/calls?q=&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
+    expect(peek().getByText('By operation, per day')).toBeTruthy();
+    expect(peek().getByRole('img', { name: 'Cost' })).toBeTruthy();
+    // The card's total is the kit's header value, a link to the calls behind the chart.
+    const total = panel().querySelector<HTMLAnchorElement>('a.cc-v')!;
+    expect(total.textContent).toMatch(/^\$[\d,.]+$/);
+    expect(total.getAttribute('href')).toBe(all);
+    // The table under the plot names the series, each beside its swatch, so the plot draws no legend of its own.
+    expect(peek().queryByRole('list', { name: 'Legend' })).toBeNull();
+    expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
+    expect(lines()).toHaveLength(10);
+    expect(within(lines()[0]).getByRole('link', { name: 'support.reply' }).getAttribute('href'))
+      .toBe(`#/calls?q=${e('operation:support.reply')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`);
+    // The swatch is the kit's, in the color of the series' line: by its place, and gray for the folded rest.
+    expect(lines()[0].querySelector('i.ch-sw')!.className).toContain('ch-s1');
+    expect(lines().at(-2)!.textContent).toContain('Others');
+    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-other');
+    expect(lines().at(-1)!.textContent).toContain('All calls');
+    expect(lines().at(-1)!.textContent).toContain('100%');
+    expect(lines().at(-1)!.querySelector('i.ch-sw')).toBeNull();
+    expect(peek().getByText('The top 8 and the rest')).toBeTruthy();
+    // The calls are the first of what "See all calls" opens.
+    expect(listed(sent)).toEqual([{ q: '', ...WINDOW, limit: '20' }]);
+    expect(peek().getByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
+    expect(peek().getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(all);
+    const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
+    expect(found.getAllByRole('row').slice(1)).toHaveLength(2);
+    // The headers and the cells are the call list's own columns.
+    expect(heads(found)).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Cost', 'Model', 'Vendor']);
+    expect(found.getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/calls/call-1');
+    // The plot's own table of values is there for a screen reader, named by the chart.
+    expect(peek().getByRole('table', { name: 'Cost' })).toBeTruthy();
+  });
+
+  it('opens a call from its row', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
+    await user.click(found.getAllByRole('row')[2]);
+    expect(location.hash).toBe('#/calls/call-2');
+  });
+
+  it('narrows the plot and the calls to a line of the table, and to what the named keys leave for Others', async () => {
+    const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    const value = (row: HTMLElement) => within(row).getAllByText(/^\$/, { selector: '.dtbl-v' })[0];
+    await user.click(value(lines()[1]));
+    expect(lines()[1].getAttribute('aria-current')).toBe('true');
+    const key = within(lines()[1]).getAllByRole('link')[0].textContent!;
+    expect(panel().querySelector('path[data-series].ch-selected')!.getAttribute('data-series')).toBe(key);
+    expect(await peek().findByRole('heading', { level: 2, name: `Calls behind ${key}` })).toBeTruthy();
+    expect(listed(sent).at(-1)).toEqual({ q: `operation:${key}`, ...WINDOW, limit: '20' });
+    // The same line again is every line.
+    await user.click(value(lines()[1]));
+    expect(await peek().findByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
+    expect(panel().querySelector('path.ch-selected')).toBeNull();
+    await user.click(value(lines().at(-2)!));
+    expect(await peek().findByRole('heading', { level: 2, name: 'Calls behind Others' })).toBeTruthy();
+    expect(listed(sent).at(-1)!.q).toMatch(/^-operation:[a-z.,-]+$/);
+    expect(listed(sent).at(-1)!.q.split(',')).toHaveLength(8);
+    // The last line is the whole window: it chooses nothing.
+    await user.click(value(lines().at(-1)!));
+    expect(await peek().findByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
+  });
+
+  it('lists the slow calls behind a latency chart', async () => {
+    const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/latency?chart=latency_p95_ms' });
+    expect(listed(sent).at(-1)!.q).toMatch(/^latency:>=\d+$/);
+    // A percentile has no share of a whole: the column is not drawn.
+    expect(heads(series())).toEqual(['Model', 'Total', 'Before', 'Against the 7 days before']);
+  });
+
+  it('draws a chart that is not split against the window before, and its table as the whole window', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards?chart=cost_usd' });
+    const legend = within(peek().getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]);
+    expect(legend).toEqual(['Last 7 days', 'Previous 7 days']);
+    expect(panel().querySelector('path[data-series="_before"]')).toBeTruthy();
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0].textContent).toContain('All calls');
+  });
+
+  it('compares with a week earlier and ranks by change, in the address, and the switch keeps the focus', async () => {
+    const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    await user.click(within(peek().getByRole('group', { name: 'Compare' })).getByRole('button', { name: 'Week earlier' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_usd&compare=week');
+    expect(await peek().findByRole('columnheader', { name: 'Against a week earlier' })).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe('Week earlier');
+    expect(queries(sent).filter((q) => q.compare).slice(-2).map((q) => q.compare)).toEqual(['week', 'week']);
+    await user.click(within(peek().getByRole('group', { name: 'Order' })).getByRole('button', { name: 'Change' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_usd&compare=week&order=change');
+    expect(queries(sent).filter((q) => q.compare).slice(-2).map((q) => q.order)).toEqual(['delta:cost_usd', 'delta:cost_usd']);
+  });
+
+  it('names the earlier window "A week earlier" in the legend of a chart that is not split', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards?chart=cost_usd&compare=week' });
+    const legend = within(peek().getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]);
+    expect(legend).toEqual(['Last 7 days', 'A week earlier']);
+  });
+
+  it('steps to the next chart, copies its link, and closes back to the dashboard', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?group=vendor&chart=cost_usd&compare=week' });
+    expect(peek().getByText('1 of 6')).toBeTruthy();
+    expect(peek().getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);
+    await user.click(peek().getByRole('button', { name: 'Next' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor&chart=cost_per_call_usd');
+    expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
+    await user.click(peek().getByRole('button', { name: 'Copy link' }));
+    expect(await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Copied the link to this chart.')).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe(location.href);
+    await user.click(peek().getByRole('button', { name: 'Close' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');
+    expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
+  });
+
+  it('has the range in its own bar, and stays open when the range changes', async () => {
+    const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    // The dashboard's bar and the open chart's bar each have the chip: on a phone the chart covers the dashboard's.
+    expect(screen.getAllByRole('button', { name: 'Time range: Last 7 days' })).toHaveLength(2);
+    await user.click(peek().getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(peek().getByRole('menuitemradio', { name: 'Last 24 hours' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?range=24h&chart=cost_usd');
+    expect(await peek().findByText('By operation, per hour')).toBeTruthy();
+    expect(await peek().findByRole('columnheader', { name: 'Against the 24 hours before' })).toBeTruthy();
+    expect(listed(sent).at(-1)).toEqual({ q: '', since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', limit: '20' });
+  });
+
+  it('says when no call is behind the chart, with the way to the list', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/vendors?chart=calls&where=-caller%3Anothing' });
+    expect(peek().getByText('No calls behind this chart')).toBeTruthy();
+    expect(peek().getByText('No call of the range matches what the chart counts.')).toBeTruthy();
+    expect(peek().getByRole('link', { name: 'Open the call list' }).getAttribute('href')).toContain(e('-caller:nothing'));
+  });
+
+  it('says when the range has nothing, and lists no calls', async () => {
+    const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=errors', search: '?fixture=empty' });
+    expect(peek().getByText('No calls in this range')).toBeTruthy();
+    expect(peek().queryByRole('table')).toBeNull();
+    expect(listed(sent)).toEqual([]);
+  });
+
+  it('opens nothing for a chart the dashboard does not have', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=nope' });
+    expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(6);
+  });
+});

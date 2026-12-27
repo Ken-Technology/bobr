@@ -1,0 +1,167 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// A chart opened large, over its dashboard: the plot in its card, its series as a table that compares each with
+// an earlier window, and the calls behind it. A line of the table chosen narrows the plot and the calls to it.
+import { type ReactElement, type ReactNode, useState } from 'react';
+import type { CallList } from '../../api/types';
+import { count, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { href, navigate } from '../../shell/route';
+import { ChartCard } from '../../ui/ChartCard';
+import { seriesClass } from '../../ui/charts/LineChart';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Icon, Segmented } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { Peek } from '../../ui/Peek';
+import { toast } from '../../ui/Toast';
+import { formatValue, OTHER } from '../analytics/analytics';
+import { groupCalls } from '../calls/calls';
+import { callColumns, callId } from '../calls/columns';
+import { traceMeasure } from '../traces/list';
+import { DashChart } from './DashChart';
+import { subtitleOf } from './DashGrid';
+import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
+import { type Scope, shapeOf } from './plan';
+import type { ChartDef, Dashboard } from './presets';
+import { useDashboard } from './useDashboard';
+
+// The call list's columns the peek keeps, in the list's order.
+const CALL_COLUMNS = ['status', 'operation', 'started', 'duration', 'cost', 'model', 'vendor'];
+const LISTED = 20;
+const callHref = (id: string) => href('calls', id);
+
+// copyLink puts the open chart's address on the clipboard and says so, or says it could not.
+function copyLink() {
+  const done = () => toast('Copied the link to this chart.');
+  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  if (!clipboard?.writeText) failed();
+  else clipboard.writeText(location.href).then(done, failed);
+}
+
+export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, onClose, onPrev, onNext, position, byLabel, words, controls, actions }: {
+  dashboard: Pick<Dashboard, 'lead'>;
+  chart: ChartDef;
+  scope: Scope;
+  now: Date;
+  open: Open;
+  onOpen(o: Open): void; // the person changed how it compares or ranks
+  onClose(): void;
+  onPrev?(): void;
+  onNext?(): void;
+  position?: string; // "2 of 6"
+  byLabel?: string;
+  words?: [now: string, before: string]; // how a comparison's legend names the range and the window before it
+  controls?: ReactNode; // drawn over the plot
+  actions?: ReactNode; // drawn in the peek's bar: the range chip, and what a chart of its own adds
+}): ReactElement {
+  const [picked, setPicked] = useState<string>();
+  const p = peekRequests(d, c, scope, open);
+  const { answerOf, reload } = useDashboard(p.requests);
+  const series = answerOf(p.series);
+  const table = answerOf(p.table);
+  // The open chart always compares, so a chart that is not split has the line of the earlier window.
+  const shape = series.data && shapeOf(c, { ...scope, compare: true }, series.data, p.buckets);
+  const none = series.data !== undefined && series.data.rows.length === 0;
+  const failed = series.error !== undefined && series.error !== null;
+  const rows = table.data && !none ? seriesRows(c, scope, table.data) : [];
+  const row = rows.find((r) => !r.all && r.key === picked);
+  // What is behind the whole chart, and behind what is listed now: the chosen line's, else the chart's.
+  const whole = shape && !none ? behind(c, shape, scope) : undefined;
+  const list = shape && !none && row ? behind(c, shape, scope, { key: row.key, value: row.value }) : whole;
+  const calls = useApi<CallList>(list?.query ? '/admin/v1/calls' : null, list?.query && { ...list.query, limit: LISTED });
+  const found = groupCalls(calls.data?.calls ?? []);
+  const format = (v: number) => (shape ? formatValue(v, shape.unit) : '');
+  // A split chart, and a chart of several measures, is named by the table under it: each line beside its swatch.
+  const split = shape !== undefined && (shape.by !== undefined || (c.query.measures?.length ?? 0) > 1);
+  // swatch is the color class of a line of the table: its series' in the plot, by its place there.
+  const swatch = (key: string): string | undefined => {
+    const i = shape && split ? shape.lines.findIndex((l) => l.key === key) : -1;
+    return shape && i >= 0 ? seriesClass(shape.lines[i], i) : undefined;
+  };
+  // The keys the answer names, when it folded the rest into Others.
+  const top = rows.some((r) => r.key === OTHER) ? rows.filter((r) => !r.all && r.key !== OTHER).length : 0;
+  const by = shape?.by ? (byLabel ?? shape.by.replace(/_/g, ' ')) : 'series';
+  const every: Column<SeriesRow>[] = [
+    { key: 'key', header: by[0].toUpperCase() + by.slice(1),
+      cell: (r) => {
+        const sw = r.all ? undefined : swatch(r.key);
+        return (
+          <span className="dash-pk-name">
+            {sw && <i className={`ch-sw ${sw}`} aria-hidden="true" />}
+            {r.all ? <b className="dash-pk-all">{r.label}</b>
+              : shape ? <a className="ent" href={behind(c, shape, scope, { key: r.key, value: r.value }).href}>{r.label}</a>
+                : r.label}
+          </span>
+        );
+      } },
+    // A period total: a plain number at the right, and at the end of the name's line on a phone.
+    { key: 'value', header: 'Total', align: 'right', phone: 'end', cell: (r) => (r.all ? <b className="dash-pk-all">{format(r.value)}</b> : format(r.value)) },
+    { key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: true, cell: (r) => (r.share === null ? null : percent(r.share)) },
+    { key: 'previous', header: 'Before', align: 'right', phone: 'hide', cell: (r) => (r.previous === undefined ? null : format(r.previous)) },
+    { key: 'change', header: against(scope, open), align: 'right', phone: 'line', phoneLabel: true, cell: (r) => r.change || null },
+  ];
+  // A ratio, a percentile and a chart of several measures have no share of a whole.
+  const columns = every.filter((col) => col.key !== 'share' || rows.some((r) => r.share !== null));
+
+  return (
+    <Peek title={c.title} size="wide" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} actions={actions} onCopyLink={copyLink}>
+      <div className="dash-pk-body">
+        {controls}
+        <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
+          empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+          total={shape && c.type !== 'number' ? format(shape.total) : undefined} totalHref={whole?.href}>
+          {shape && (
+            <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}
+              words={open.compare === 'week' ? [words?.[0] ?? 'This window', 'A week earlier'] : words}
+              legend={split && !table.error ? false : undefined} />
+          )}
+        </ChartCard>
+
+        {/* The head stays while the next answer loads, so the switch a person pressed keeps the focus. */}
+        {!none && !failed && (
+          <section className="dash-pk-sec" aria-label="Series">
+            <div className="dash-pk-h">
+              <h2>Series</h2>
+              <span className="dash-pk-sub">{top > 0 ? `The top ${count(top)} and the rest` : ''}</span>
+              <Segmented size="sm" label="Compare" value={open.compare} onChange={(compare) => onOpen({ ...open, compare })}
+                options={[{ value: 'previous', label: 'Window before' }, { value: 'week', label: 'Week earlier' }]} />
+              <Segmented size="sm" label="Order" value={open.order} onChange={(order) => onOpen({ ...open, order })}
+                options={[{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }]} />
+            </div>
+            <ListBody className="card" label="Series" loading={table.loading} rows={4} error={table.error} onRetry={reload}>
+              <DataTable label="Series" rows={rows} columns={columns} rowKey={(r) => (r.all ? ' all' : r.key)}
+                activeKey={row?.key} onRowClick={(r) => setPicked(r.all || r.key === picked ? undefined : r.key)} />
+            </ListBody>
+          </section>
+        )}
+
+        {list && (
+          <section className="dash-pk-sec" aria-label={list.traces ? 'Traces behind this chart' : 'Calls behind this chart'}>
+            <div className="dash-pk-h">
+              <h2>{list.traces ? 'Traces' : 'Calls'} behind {row ? row.label : 'this chart'}</h2>
+              <span className="dash-pk-sub">{calls.data?.next_cursor ? `The first ${count(found.length)}` : ''}</span>
+              <a className="qlink" href={list.href}>{list.traces ? 'See the traces' : 'See all calls'}<Icon name="chevr" size={14} /></a>
+            </div>
+            {!list.traces && (
+              // The call list's cells take their look from the rules under its page's class (screens/calls/calls.css).
+              <div className="calls-page dash-pk-calls">
+                {/* count is given only as 0, for the empty state: a count over 0 would draw the list's footer. */}
+                <ListBody className="card" label="Calls behind this chart" noun={['call', 'calls']} loading={calls.loading} rows={5} error={calls.error} onRetry={calls.reload}
+                  count={found.length === 0 ? 0 : undefined}
+                  empty={{ icon: 'calls', title: 'No calls behind this chart', body: 'No call of the range matches what the chart counts.',
+                    link: { label: 'Open the call list', href: list.href } }}>
+                  {/* A call's name is its own link (the column's), so the row opens the call by a press, as the call list's rows do. */}
+                  <DataTable label="Calls behind this chart" rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
+                    onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
+                    columns={callColumns({ now, href: callHref }).filter((col) => CALL_COLUMNS.includes(col.key))} />
+                </ListBody>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </Peek>
+  );
+}

@@ -56,7 +56,7 @@ const when = (iso: string, i: Interval) => (i === 'hour' ? `${dateShort(iso)}, $
 const header = (by: string) => by[0].toUpperCase() + by.slice(1).replace(/_/g, ' ');
 
 // words is how a comparison names the range and the window before it in the legend: ["Last 7 days", "Previous 7 days"].
-export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, words }: {
+export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, words, selected, legend, links = true }: {
   chart: ChartDef;
   shape: Shape;
   scope: Scope;
@@ -64,6 +64,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   now: Date;
   height?: number;
   words?: [now: string, before: string];
+  selected?: string; // a series' key: it is drawn on top, the others faded
+  legend?: boolean; // false leaves the plot's legend out, where a table under the plot names the series
+  links?: boolean; // false draws no link and opens nothing on a press: a preview inside a form
 }): ReactElement {
   const format = (v: number) => formatValue(v, shape.unit);
   if (c.type === 'line') {
@@ -90,21 +93,21 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
     return (
       <Plot label={c.title} height={height} series={series} buckets={buckets} format={format} axis={(v) => axisText(v, shape.unit)}
         tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)}
-        legend={shape.by !== undefined || series.length > 1}
+        legend={legend ?? (shape.by !== undefined || series.length > 1)} selected={selected} links={links}
         tooltipHref={(p) => drillFor(c, shape, scope, { bucket: p.bucket })}
         tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : 'View calls')}
-        onPoint={(key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket }))} />
+        onPoint={links ? (key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket })) : undefined} />
     );
   }
   // A number, and a bar list or a table with nothing to split by, is the one value of the range.
   if (c.type === 'number' || !shape.by) return <p className="dash-num">{format(shape.total)}</p>;
   const by = shape.by;
-  const rows = shape.rows.map((r) => ({ ...r, href: drillFor(c, shape, scope, { key: r.key }) }));
+  const rows = shape.rows.map((r) => ({ ...r, href: links ? drillFor(c, shape, scope, { key: r.key }) : undefined }));
   // A model's id is set in the code face, as the lists set it; "Others" is a word.
   if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: by === 'model' && r.key !== OTHER }))} />;
   return (
     <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
-      { key: 'key', header: header(by), cell: (r) => <a className="ent" href={r.href}>{r.label}</a> },
+      { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href}>{r.label}</a> : r.label) },
       // A period total: a plain number at the right, and at the end of the name's line on a phone.
       { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => format(r.value) },
     ]} />
