@@ -21,10 +21,16 @@ describe('traces.css: a trace beside its list', () => {
     const css = await sheet();
     // The kit draws the facts in one box that is whole or gone (styles/peek.css). Here the box is not a box, so
     // each fact is laid out by the line itself, which wraps what does not fit onto a line that is not shown.
-    expect(css).toContain('.trp .pk-meta > span{display:contents}');
-    expect(css).toContain('.trp .pk-meta .trp-fact{flex:none;margin-left:8px}');
+    expect(css).toContain('.trp :has(> .trp-fact){display:contents}');
+    expect(css).toContain('.trp .trp-fact{flex:none;margin-left:8px}');
     // No rule hides a fact by the window's width: what fits is shown.
     expect(css).not.toMatch(/\.trp-fact[^{}]*\{[^}]*display:none/);
+    // On a phone the line of facts is as tall as they need, and a long fact is cut inside it.
+    const phone = block(css, '@media (max-width:767px)');
+    expect(phone).toContain('.trp :has(> * > .trp-fact){height:auto}');
+    expect(phone).toContain('.trp .trp-fact{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}');
+    // The kit's own names for the box and the line are the kit's: this sheet does not take them.
+    expect(css).not.toContain('.pk-meta');
   });
 
   it('a tree row keeps its cost at 1280px: the steps column is wide enough for four chips', async () => {
