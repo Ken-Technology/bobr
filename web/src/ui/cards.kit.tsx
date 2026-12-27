@@ -62,6 +62,25 @@ function Radios() {
   );
 }
 
+type How = 'curl' | 'sdk' | 'agent';
+
+function RadioRow() {
+  const [how, setHow] = useState<How>('curl');
+  return (
+    <RadioCards<How>
+      label="How do you call?"
+      layout="row"
+      value={how}
+      onChange={setHow}
+      options={[
+        { value: 'curl', title: 'curl', hint: 'From a terminal.', icon: 'terminal' },
+        { value: 'sdk', title: 'An SDK', hint: 'Python or TypeScript, with the client you already use.' },
+        { value: 'agent', title: 'An agent', hint: 'Over MCP.', icon: 'bot', disabled: 'Connect an agent first.' },
+      ]}
+    />
+  );
+}
+
 function Templates() {
   const [picked, setPicked] = useState('nothing yet');
   return (
@@ -145,8 +164,30 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Snippet with one file, one value not filled in',
     render: () => <Snippet label="MCP config" tabs={[{ value: 'mcp', label: 'Any MCP client', filename: '.mcp.json', code: '{ "url": "{{base_url}}/mcp", "key": "{{secret}}" }' }]} values={VALUES} />,
   },
+  {
+    title: 'Snippet shown once: the chip beside the copy button, and the key marked in amber',
+    render: () => <Snippet label="Send a call with the new key" once="key" tabs={[
+      { value: 'curl', label: 'curl', code: CURL },
+      { value: 'python', label: 'Python', code: PYTHON, filename: 'quickstart.py' },
+    ]} values={{ ...VALUES, key: 'bobr_sk_example_key' }} />,
+  },
   { title: 'RadioCards: picked with its fields, plain, off with its reason', render: () => <Radios /> },
+  { title: 'RadioCards in a row: equal widths at desktop width, stacked on a phone', render: () => <RadioRow /> },
   { title: 'TemplateGrid with from scratch', render: () => <Templates /> },
+  {
+    title: 'TemplateGrid: a template that cannot be used says why, and a scratch card with a second line and its own icon',
+    render: () => (
+      <TemplateGrid
+        label="Start from a template"
+        templates={[
+          { key: 'chat', title: 'Chat reply', hint: 'Answers a person in a few sentences.', icon: 'prompt' },
+          { key: 'judge', title: 'Judge', hint: 'Scores an answer from 1 to 5.', icon: 'check', disabled: true, reason: 'No model of this project lists the type evaluation.' },
+        ]}
+        onPick={() => undefined}
+        scratch={{ label: 'Empty operation', hint: 'Every field as bobr starts it.', icon: 'ops', onPick: () => undefined }}
+      />
+    ),
+  },
   {
     title: 'TemplateGrid alone',
     render: () => <TemplateGrid label="Start from a template" templates={[{ key: 'chat', title: 'Chat reply', hint: 'Answers a person in a few sentences.', icon: 'prompt' }, { key: 'classify', title: 'Classifier', hint: 'Picks one label, with no thinking and a cache.', icon: 'label' }]} onPick={() => undefined} />,

@@ -98,4 +98,23 @@ describe('cards.css', () => {
     const css = await sheet('cards.css');
     expect(css.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g) ?? []).toEqual([]);
   });
+  it('lays radio cards asked for in a row side by side, equal in width and height, and stacks them on a phone', async () => {
+    const css = await sheet('cards.css');
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(wide).toContain('.rcards-row{flex-direction:row;align-items:stretch}');
+    expect(wide).toContain('.rcards-row > .rcard{display:flex;flex:1 1 0;flex-direction:column;min-width:0}');
+    // The whole card takes the press, down to the foot of a taller card beside it.
+    expect(wide).toContain('.rcards-row .rcard-h{flex:1}');
+    expect(phone).toContain('.rcards-row{flex-direction:column}');
+  });
+
+  it('draws a snippet\'s shown-once value in amber, and keeps its chip beside the copy button on a phone', async () => {
+    const css = await sheet('cards.css');
+    expect(css).toContain('.snip-code mark.once{background:var(--amber-bg);color:var(--amber)}');
+    expect(css).toContain('.snip-once{flex:none}');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.snip-once{position:absolute;top:9px;right:40px}');
+    expect(phone).toContain('.snip-h:has(> .snip-once){padding-right:130px}');
+  });
 });

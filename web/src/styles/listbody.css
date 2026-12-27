@@ -14,6 +14,9 @@
 .lbody-foot > .btn{flex:none;margin-left:auto}
 /* the count is one line: in a narrow footer the reason beside it wraps, never "30" over "loaded" */
 .lbody-foot > [role="status"]{flex:none;white-space:nowrap}
+/* the page's own part of the footer (ListBody footer), after the count: totals, a count per state. It wraps
+   inside itself when the footer is narrow. */
+.lbody-more{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 /* a later page that failed: the reason beside the count, in the text's color, then Try again */
 .lbody-bad{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 /* a list that did not load: the icon's square is red, as the failing mark is everywhere */

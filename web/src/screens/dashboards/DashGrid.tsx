@@ -1,0 +1,56 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The grid of a dashboard: one card per chart, two in a row. A card names its chart, shows the value of the
+// range at the right of its header as a link to the calls behind it, and has a control that opens it large.
+import type { ReactElement, ReactNode } from 'react';
+import { ChartCard } from '../../ui/ChartCard';
+import { formatValue } from '../analytics/analytics';
+import { traceMeasure } from '../traces/list';
+import { DashChart, drillFor } from './DashChart';
+import { groupOf, type Plan, type Scope, shapeOf } from './plan';
+import type { ChartDef } from './presets';
+import type { Answer } from './useDashboard';
+
+// subtitleOf says how a chart is split and bucketed: "By operation, per day", "Per hour", "In this range".
+// byLabel is the page's word for the grouping when it has a better one than the dimension's name.
+export function subtitleOf(c: ChartDef, scope: Scope, byLabel?: string): string {
+  const by = (c.query.measures?.length ?? 0) > 1 || c.type === 'number' ? undefined : groupOf(c, scope);
+  const per = c.type === 'line' ? `per ${scope.interval}` : 'in this range';
+  return by ? `By ${byLabel ?? by.replace(/_/g, ' ')}, ${per}` : per[0].toUpperCase() + per.slice(1);
+}
+
+export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor, byLabel, cardActions, words }: {
+  charts: ChartDef[];
+  scope: Scope;
+  plan: Plan;
+  answerOf(id: string): Answer;
+  reload(): void;
+  now: Date;
+  expandFor(c: ChartDef): string;
+  byLabel?: string;
+  cardActions?(c: ChartDef): ReactNode;
+  words?: [now: string, before: string]; // the comparison's two names, for DashChart
+}): ReactElement {
+  return (
+    <div className="cgrid dash-grid">
+      {charts.map((c) => {
+        const a = answerOf(plan.of[c.key]);
+        const shape = a.data && shapeOf(c, scope, a.data, plan.buckets);
+        const none = a.data !== undefined && a.data.rows.length === 0;
+        return (
+          <ChartCard key={c.key} title={c.title} subtitle={subtitleOf(c, scope, byLabel)} span={c.span} expandHref={expandFor(c)}
+            loading={a.loading} error={a.error} onRetry={reload}
+            empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+            // The value of the range, in the card's own header slot, a link to the calls behind the chart. A number
+            // card says its value once, large, in its body.
+            total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}
+            totalHref={shape ? drillFor(c, shape, scope) : undefined}
+            actions={cardActions?.(c)}>
+            {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={now} words={words} />}
+          </ChartCard>
+        );
+      })}
+    </div>
+  );
+}
