@@ -101,7 +101,7 @@ Settings is a page of its own. While one of its tabs is open, the shell draws th
 
 Search, in the sidebar and under Ctrl+K or Cmd+K, is `ShellPalette` (`web/src/shell/palette.tsx`) over the kit's `CommandPalette`. It lists the pages the person viewed last, every section and tab they see, and the project's operations, models, vendors, agents (for an admin), prompts and budgets by name. The lists are read only while it is open. A new tab is listed by itself; a new kind of object adds a line to `KINDS` there.
 
-Recently viewed is the last eight pages, kept in the browser per project and person (`web/src/shell/recent.ts`) and emptied on sign-out. An object's page is kept once whatever its query says; a list is told apart by its query.
+Recently viewed is the last eight pages, kept in the browser per project and person (`web/src/shell/recent.ts`); signing out empties the list of the person who signs out and no other. An object's page is kept once whatever its query says; a list is told apart by its query.
 
 ## The sections
 

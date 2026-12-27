@@ -843,15 +843,23 @@ describe('shell', () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual(['bobr-recent:demo:bo%40example.com']);
   });
 
-  it('forgets Recently viewed on sign-out', async () => {
+  it("forgets the signer's own Recently viewed on sign-out, and leaves every other person's and project's on the browser", async () => {
     found.screen = { path: 'operations', render: () => <Viewed /> };
     const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    // Lists other people left on this browser, and Ana's own in another project (the render starts from an empty
+    // store): signing out of this project as Ana is no reason to lose them.
+    const others = {
+      'bobr-recent:demo:bo%40example.com': JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: Date.now() }]),
+      'bobr-recent:other:ana%40example.com': JSON.stringify([{ href: '#/vendors/fake-a', label: 'fake-a', at: Date.now() }]),
+    };
+    for (const [key, list] of Object.entries(others)) localStorage.setItem(key, list);
     await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
     await user.click(await screen.findByRole('button', { name: 'Account' }));
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
     expect(recent('demo', ANA)).toEqual([]);
-    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
+    expect(Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:')).map((k) => [k, localStorage.getItem(k)]))).toEqual(others);
+    expect(recent('demo', 'bo@example.com').map((r) => r.href)).toEqual(['#/models/large-1']);
   });
 
   it('keeps Recently viewed when the session ends: the person who signs back in finds their own list, and so does anyone else', async () => {
