@@ -259,7 +259,7 @@ describe('shell', () => {
       return (
         <>
           {/* The buttons are the page's header: its own state stands under it, in place of its body (./gone.ts). */}
-          <header>
+          <header className="hdr">
             <button type="button" onClick={to('empty')}>Empty</button>
             <button type="button" onClick={to('gone')}>Gone</button>
           </header>
@@ -336,7 +336,7 @@ describe('shell', () => {
       };
       return (
         <>
-          <header>
+          <header className="hdr">
             <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'))}>Fail</button>
             <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'))}>Miss</button>
             <button type="button" onClick={to(undefined, true)}>Words</button>

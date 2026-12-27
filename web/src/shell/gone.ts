@@ -15,9 +15,10 @@
 
 // GONE is the mark.
 const GONE = '.empty[data-gone]';
-// FRAME is what a page draws around its body and says nothing of the object with: the header, a row of tabs, a
-// toolbar, a panel's head.
-const FRAME = 'header, nav, [role="navigation"], [role="tablist"], [role="toolbar"], .ph';
+// FRAME is what a page draws around its body and says nothing of the object with: the page's header (the kit's
+// PageHeader), a row of tabs, a toolbar, a panel's head. A heading inside the page is not one: a block's own
+// heading over a state makes the state that block's.
+const FRAME = '.hdr, nav, [role="navigation"], [role="tablist"], [role="toolbar"], .ph';
 // PEEK is the panel that shows an object beside its list.
 const PEEK = '.peek';
 

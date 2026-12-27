@@ -58,6 +58,8 @@ describe('a state that says something is not there', () => {
       `<header class="hdr"><h1>invoke_agent support-bot</h1></header><div class="steps"><button>plan</button></div><section aria-label="Step"><div class="tags"><span>chat</span></div>${STATE}</section>`,
       // A block of a page under its own heading.
       `<header class="hdr"><h1>support-bot</h1></header><section><div class="blk-h"><h2>Recent traces</h2></div><div class="card">${STATE}</div></section>`,
+      // A card with a header of its own: that header is the card's, not the page's.
+      `<header class="hdr"><h1>support-bot</h1></header><section class="card"><header><h2>Quota</h2></header>${STATE}</section>`,
       // A peek whose object is there, with a part of it that is not.
       `<div class="peek-layout"><div class="peek-side"></div><aside class="panel peek"><div class="ph"><h2>Call</h2></div><div class="pbody"><p>support.reply</p>${STATE}</div></aside></div>`,
     ]) {

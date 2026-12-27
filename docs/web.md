@@ -51,6 +51,8 @@ A screen that is not a tab names its tab in `ScreenDef.nav`. While it is open, t
 export const screens: ScreenDef[] = [{ path: 'drift', nav: 'evals', render: (_rest, query) => <DriftPage query={query} /> }];
 ```
 
+`nav` may be a function of the route, for a screen whose tab depends on the address. A sheet with an address of its own (`#/quickstart`) lights the page it was opened over, and names that page's path in `over`: the shell then keeps the page as it is under the sheet, so opening and closing the sheet does not draw the page anew or read its lists again. Such a screen's `render` draws the page first, as the page's own screen does, and the sheet after it.
+
 One object's page (a budget, an operation, an agent, a trace) keeps its own header, with crumbs back to its list.
 
 ## The header
@@ -101,7 +103,7 @@ Settings is a page of its own. While one of its tabs is open, the shell draws th
 
 Search, in the sidebar and under Ctrl+K or Cmd+K, is `ShellPalette` (`web/src/shell/palette.tsx`) over the kit's `CommandPalette`. It lists the pages the person viewed last, every section and tab they see, and the project's operations, models, vendors, agents (for an admin), prompts and budgets by name. The lists are read only while it is open. A new tab is listed by itself; a new kind of object adds a line to `KINDS` there.
 
-Recently viewed is the last eight pages, kept in the browser per project and person (`web/src/shell/recent.ts`); signing out empties the list of the person who signs out and no other. An object's page is kept once whatever its query says; a list is told apart by its query.
+Recently viewed is the last eight pages, kept in the browser per project and person (`web/src/shell/recent.ts`); signing out empties the list of the person who signs out and no other. An object's page is kept once whatever its query says; a list is told apart by its query. A page whose object is not there leaves the list: the page marks the state that says so (`EmptyState gone`, which `ErrorState` sets for a 404), and the shell counts the mark when it stands in place of the page's body, under its header (`web/src/shell/gone.ts`). The same mark after something of the page is a part's (a trace's step that is no longer stored), and the page stays.
 
 ## The sections
 
