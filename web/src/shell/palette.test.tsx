@@ -11,13 +11,13 @@ describe('the palette pages', () => {
   it('list every section, opening its first tab', () => {
     expect(pageItems(admin).filter((i) => !i.hint).map((i) => [i.label, i.href])).toEqual([
       ['Inbox', '#/inbox'], ['Agents', '#/keys'], ['Operations', '#/operations'], ['Models', '#/models'], ['Calls', '#/calls'],
-      ['Monitoring', '#/analytics'], ['Evals', '#/evals'], ['Spend', '#/spend'], ['Settings', '#/settings'],
+      ['Monitoring', '#/dashboards'], ['Evals', '#/evals'], ['Spend', '#/spend'], ['Settings', '#/settings'],
     ]);
   });
 
   it('list each tab under its own name, with its section beside it', () => {
     const of = (section: string) => pageItems(admin).filter((i) => i.hint === section).map((i) => [i.label, i.href]);
-    expect(of('Monitoring')).toEqual([['Dashboards', '#/analytics'], ['Alerts', '#/alerts']]);
+    expect(of('Monitoring')).toEqual([['Dashboards', '#/dashboards'], ['Alerts', '#/alerts']]);
     expect(of('Operations')).toEqual([['Prompts', '#/prompts'], ['Experiments', '#/experiments']]);
     expect(of('Agents')).toEqual([['API keys', '#/keys']]);
     expect(of('Settings').map(([label]) => label)).toEqual(['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']);

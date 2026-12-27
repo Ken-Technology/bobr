@@ -1,0 +1,112 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// One chart of a dashboard, drawn from its shape: a line plot, stacked bars, a bar list, a number or a table.
+// Every name and number on it leads to the calls behind it. The card around it, the expanded chart and the
+// preview of a chart being made all draw this.
+import type { ReactElement } from 'react';
+import { dateShort, timeOfDay } from '../../lib/format';
+import { navigate } from '../../shell/route';
+import { axisText } from '../../ui/charts/axis';
+import { BarChart } from '../../ui/charts/BarChart';
+import { BarList } from '../../ui/charts/BarList';
+import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
+import { DataTable } from '../../ui/DataTable';
+import { type Filter, parseTerm, splitTerms } from '../../ui/filter';
+import { drillHref, formatValue, type Interval, lastOpen, OTHER } from '../analytics/analytics';
+import { traceDrillHref, traceMeasure } from '../traces/list';
+import { type Scope, type Shape, whereOf } from './plan';
+import type { ChartDef } from './presets';
+
+// BEFORE is the key of the comparison line, the window before. It is no key of the answer, so nothing drills by it.
+export const BEFORE = '_before';
+
+// drillFor is the list behind a chart: its calls, or its traces for a trace measure. key narrows it to one
+// line or row, bucket to one point's bucket. The Others line lists what the named keys leave.
+export function drillFor(c: ChartDef, shape: Shape, scope: Scope, at: { key?: string; bucket?: string } = {}): string {
+  const key = at.key === BEFORE ? undefined : at.key;
+  const measures = c.query.measures?.length ? c.query.measures : ['calls'];
+  // A chart of several measures has a series per measure: its key is a measure, not a value of a dimension.
+  const many = measures.length > 1;
+  const measure = many && key ? key : measures[0];
+  const keyed = !many && shape.by !== undefined && key !== undefined;
+  const where = whereOf(c, scope);
+  const o = {
+    by: keyed ? [shape.by!] : [],
+    keys: keyed ? [key!] : [],
+    measure,
+    since: scope.since,
+    until: scope.until,
+    ...(at.bucket ? { bucket: { start: at.bucket, interval: scope.interval } } : {}),
+  };
+  if (traceMeasure(measure)) return traceDrillHref({ ...o, filters: splitTerms(where).map(parseTerm).filter((f): f is Filter => f !== undefined) });
+  const named = [...shape.lines, ...shape.rows].map((x) => x.key).filter((k) => k !== OTHER);
+  return drillHref({ ...o, where, others: [...new Set(named)] });
+}
+
+// day is a UTC day bucket as "Nov 23": dateShort reads local time, so it gets the local midnight of that UTC date.
+function day(iso: string): string {
+  const d = new Date(iso);
+  return dateShort(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString());
+}
+// tick is an x label, "14:00" for an hour in local time and "Nov 23" for a day; when is the reading's time.
+const tick = (iso: string, i: Interval) => (i === 'hour' ? timeOfDay(iso).slice(0, 5) : day(iso));
+const when = (iso: string, i: Interval) => (i === 'hour' ? `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}` : day(iso));
+// A dimension as a column's header: "cache_status" is "Cache status".
+const header = (by: string) => by[0].toUpperCase() + by.slice(1).replace(/_/g, ' ');
+
+// words is how a comparison names the range and the window before it in the legend: ["Last 7 days", "Previous 7 days"].
+export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, words }: {
+  chart: ChartDef;
+  shape: Shape;
+  scope: Scope;
+  buckets: string[];
+  now: Date;
+  height?: number;
+  words?: [now: string, before: string];
+}): ReactElement {
+  const format = (v: number) => formatValue(v, shape.unit);
+  if (c.type === 'line') {
+    const measures = c.query.measures ?? [];
+    // The measures of one chart that add up are the parts of its total: stacked bars, each part with its sum.
+    const stacked = measures.length > 1 && shape.additive;
+    // One line with the window before beside it: named by its time, on a faint area, the dashed line after it.
+    const compared = shape.before !== undefined && shape.lines.length === 1;
+    const series = shape.lines.map((l): LineSeries => ({
+      ...l,
+      ...(compared ? { label: words?.[0] ?? 'This window', fill: true } : {}),
+      ...(stacked ? { value: format(l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
+      // The name in the legend leads to the series' calls over the range, its row in the tooltip to its calls in that bucket.
+      link: drillFor(c, shape, scope, { key: l.key }),
+      href: (p) => drillFor(c, shape, scope, { key: l.key, bucket: p.bucket }),
+    }));
+    if (compared) {
+      series.push({
+        key: BEFORE, label: words?.[1] ?? 'The window before', tone: 'compare', points: shape.before!,
+        ...(shape.previous === undefined ? {} : { value: format(shape.previous) }),
+      });
+    }
+    const Plot = stacked ? BarChart : LineChart;
+    return (
+      <Plot label={c.title} height={height} series={series} buckets={buckets} format={format} axis={(v) => axisText(v, shape.unit)}
+        tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)}
+        legend={shape.by !== undefined || series.length > 1}
+        tooltipHref={(p) => drillFor(c, shape, scope, { bucket: p.bucket })}
+        tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : 'View calls')}
+        onPoint={(key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket }))} />
+    );
+  }
+  // A number, and a bar list or a table with nothing to split by, is the one value of the range.
+  if (c.type === 'number' || !shape.by) return <p className="dash-num">{format(shape.total)}</p>;
+  const by = shape.by;
+  const rows = shape.rows.map((r) => ({ ...r, href: drillFor(c, shape, scope, { key: r.key }) }));
+  // A model's id is set in the code face, as the lists set it; "Others" is a word.
+  if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: by === 'model' && r.key !== OTHER }))} />;
+  return (
+    <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
+      { key: 'key', header: header(by), cell: (r) => <a className="ent" href={r.href}>{r.label}</a> },
+      // A period total: a plain number at the right, and at the end of the name's line on a phone.
+      { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => format(r.value) },
+    ]} />
+  );
+}

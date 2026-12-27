@@ -4,7 +4,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fillSnippet, Snippet } from './Snippet';
+import { copyByField, fillSnippet, Snippet } from './Snippet';
+import kitSource from './kit.tsx?raw';
+import snippetSource from './Snippet.tsx?raw';
 
 const CURL = 'curl {{base_url}}/v1/chat/completions -H "Authorization: Bearer {{key}}" -d \'{"model":"{{model}}"}\'';
 const TABS = [
@@ -183,6 +185,43 @@ describe('Snippet', () => {
         unmount();
       }
     });
+  });
+
+  it('marks code that is shown once: a chip beside the copy button, which the button is described by', () => {
+    render(<Snippet label="Send a call" tabs={[TABS[0]]} values={VALUES} once />);
+    const group = screen.getByRole('group', { name: 'Send a call' });
+    const chip = within(group).getByText('Shown once');
+    expect(chip.className).toBe('chip warn sm snip-once');
+    const copy = within(group).getByRole('button', { name: 'Copy code' });
+    expect(chip.nextElementSibling).toBe(copy);
+    expect(copy.getAttribute('aria-describedby')).toBe(chip.id);
+    // once alone marks no value: every filled value is drawn as before.
+    expect([...group.querySelectorAll('mark')].map((m) => m.className)).toEqual(['', '']);
+  });
+
+  it('marks the one value that is shown once in amber when once names it, as the design\'s key step does', () => {
+    render(<Snippet label="Send a call" tabs={[TABS[0]]} values={VALUES} once="key" />);
+    const group = screen.getByRole('group', { name: 'Send a call' });
+    expect(within(group).getByText('Shown once')).toBeTruthy();
+    expect([...group.querySelectorAll('mark')].map((m) => [m.textContent, m.className])).toEqual([['http://127.0.0.1:8080', ''], ['BOBR_KEY', 'once']]);
+    // What is copied is the same text.
+    expect(group.querySelector('pre')!.textContent).toContain('Bearer BOBR_KEY');
+  });
+
+  it('draws no chip without once', () => {
+    render(<Snippet label="Send a call" tabs={[TABS[0]]} values={VALUES} />);
+    expect(screen.queryByText('Shown once')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy code' }).hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('shares one copyByField with the kit\'s id chip: neither file keeps a copy of its own', () => {
+    expect(typeof copyByField).toBe('function');
+    for (const source of [kitSource, snippetSource]) {
+      expect(source).not.toMatch(/function copyByField/);
+      expect(source).toMatch(/from '\.\/copyByField'/);
+    }
+    // Both call sites of the kit's id chip use it: with no clipboard, and when the clipboard refuses.
+    expect(kitSource.match(/copyByField\(value\)/g)).toHaveLength(2);
   });
 
   it('fills text the same way for a caller', () => {

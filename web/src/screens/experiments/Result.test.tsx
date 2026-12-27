@@ -57,7 +57,7 @@ describe('experiment result', () => {
   it('shows the numbers the sentence reads', async () => {
     open('#/experiments/reply-thinking');
     const res = await result();
-    for (const t of ['-60 ms', 'interval -180 ms to +60 ms', '-2.7%', 'interval -8.1% to +2.7%', 'About 3,100', 'units per arm']) {
+    for (const t of ['-60 ms', 'interval -180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();

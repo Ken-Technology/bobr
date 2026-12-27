@@ -39,12 +39,15 @@ function byKeyboard(el: Element | null): el is HTMLElement {
   }
 }
 
-// InLayout says a peek is drawn inside a PeekLayout, where it may cover its list and needs a way back.
+// InLayout says a peek is the one a PeekLayout draws beside its list, where it may cover the list and needs a way
+// back. A peek drawn inside the layout's list or toolbar is not that one: it floats.
 const InLayout = createContext(false);
 
 // Peek draws inside a PeekLayout beside the list: size md is 452px and the list keeps the rest, wide takes
 // the rest and the list narrows to its kept columns. Below 1150px it covers the list, and its bar starts
-// with a back chevron that closes it. Outside a PeekLayout it floats over the page as a side Panel does.
+// with a back chevron that closes it. Outside a PeekLayout (or inside its list) it floats over the page as a
+// side Panel does, over a scrim that dims the page area and closes the peek on a press; on a phone it is the
+// whole screen and has no scrim.
 // The bar reads, from the left: previous and next (with K and J beside them), position ("2 of 14"),
 // status (a StatusIcon), the title, idChip (an id as text is drawn as a copy chip; a node is drawn as it
 // is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with
@@ -130,7 +133,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   };
   const moves = Boolean(onPrev || onNext || position);
   const has = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== '';
-  return (
+  const panel = (
     <Panel
       {...rest}
       aria-labelledby={rest['aria-labelledby'] ?? titleId}
@@ -174,6 +177,16 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
       {children}
     </Panel>
   );
+  if (inLayout) return panel;
+  return (
+    <>
+      <div className="pk-scrim" aria-hidden="true" onMouseDown={(e) => {
+        e.preventDefault();
+        onClose();
+      }} />
+      {panel}
+    </>
+  );
 }
 
 // PeekLayout is a toolbar, a list (children) and the detail beside it (peek). While a peek is open its root
@@ -185,13 +198,14 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
 export function PeekLayout({ peek, toolbar, children }: { peek?: ReactNode; toolbar?: ReactNode; children: ReactNode }): ReactElement {
   const open = peek !== undefined && peek !== null && peek !== false;
   const bar = toolbar !== undefined && toolbar !== null && toolbar !== false;
-  const list = <div className="peek-list">{children}</div>;
+  // Only the peek slot is the layout's peek: one drawn in the list or the toolbar floats.
+  const list = <div className="peek-list"><InLayout.Provider value={false}>{children}</InLayout.Provider></div>;
   // The peek is a child of the layout's own element, with nothing between them: React takes a removed child
   // out before it updates its siblings, so a closing peek still finds the row the list marks as shown.
   return (
     <InLayout.Provider value={true}>
       <div className="peek-layout" data-peek={open ? '' : undefined}>
-        {bar ? <div className="peek-side"><div className="peek-tb">{toolbar}</div>{list}</div> : list}
+        {bar ? <div className="peek-side"><div className="peek-tb"><InLayout.Provider value={false}>{toolbar}</InLayout.Provider></div>{list}</div> : list}
         {open && peek}
       </div>
     </InLayout.Provider>

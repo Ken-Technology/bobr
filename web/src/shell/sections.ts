@@ -70,7 +70,7 @@ export const SECTIONS: Section[] = [
   {
     key: 'monitoring', label: 'Monitoring', icon: 'chart', group: 3,
     tabs: [
-      { path: 'analytics', label: 'Dashboards' },
+      { path: 'dashboards', label: 'Dashboards' },
       { path: 'alerts', label: 'Alerts', icon: 'bell' },
     ],
   },

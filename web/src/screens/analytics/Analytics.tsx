@@ -143,7 +143,7 @@ export function Analytics({ query }: { query: URLSearchParams }) {
   return (
     <div className="an">
       <SectionHeader
-        tab="analytics"
+        tab="dashboards"
         actions={
           <>
             <button type="button" className="an-views" aria-haspopup="dialog" aria-expanded={menu === 'views'} onClick={() => toggle('views')}>

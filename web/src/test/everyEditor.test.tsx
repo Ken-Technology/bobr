@@ -181,6 +181,9 @@ const PATHS: Path[] = [
       await within(drawer).findByLabelText('Note (optional)');
       return drawer;
     } },
+
+  // The quickstart: web/src/screens/quickstart (QuickstartSheet), which its own address opens over Calls.
+  { screen: 'quickstart', name: 'send your first call', route: '#/quickstart', open: () => dialog('Send your first call') },
 ];
 
 describe('every create and edit path opens on a form', () => {
