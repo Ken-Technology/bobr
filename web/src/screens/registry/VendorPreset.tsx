@@ -1,15 +1,18 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Add a vendor from a preset: the preset fills the panel, the person edits it, and Continue opens the vendor
-// form (VendorEditor) with the spec built from it and the name fixed. Nothing is written until the person
-// reviews it there.
+// New vendor: a sheet that opens on the presets the server ships, a card each, with "Empty vendor" beside them.
+// The picked preset fills the fields, the person edits them, and Continue opens the vendor form (VendorEditor)
+// with the spec built from them and the name fixed. Nothing is written until the person reviews it there.
 import './vendor-forms.css';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { paths } from '../../api/schema';
 import type { VendorSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
-import { Button, EmptyState, ErrorState, Field, Panel } from '../../ui/kit';
+import { NOT_SET } from '../../ui/form';
+import { Button, EmptyState, Field, type IconName } from '../../ui/kit';
+import { Sheet } from '../../ui/Sheet';
+import { TemplateGrid } from '../../ui/TemplateGrid';
 import { NAME } from './registry';
 
 type Json<P extends keyof paths, M extends 'get' | 'post'> = paths[P][M] extends {
@@ -26,11 +29,11 @@ const NO_REGION = 'A region is needed for this auth or platform.';
 const DIALECT: Record<keyof Dialect, [string, string][]> = {
   thinking: ['reasoning_effort', 'reasoning', 'thinking_type', 'enable_thinking', 'chat_template_kwargs', 'none'].map((v) => [v, v]),
   stream_usage: ['include_usage', 'always', 'none'].map((v) => [v, v]),
-  cost_field: [['', 'None'], ['openrouter', 'openrouter']],
+  cost_field: [['', NOT_SET], ['openrouter', 'openrouter']],
   image_options: ['top_level', 'provider_options'].map((v) => [v, v]),
   image_api: ['images', 'chat'].map((v) => [v, v]),
   image_inputs: ['image_url', 'url'].map((v) => [v, v]),
-  speed: [['', 'None'], ['provider_options', 'provider_options']],
+  speed: [['', NOT_SET], ['provider_options', 'provider_options']],
   upstream: ['as_asked', 'stream'].map((v) => [v, v]),
 };
 const DIALECT_LABEL: Record<keyof Dialect, string> = {
@@ -120,36 +123,96 @@ export function buildSpec(name: string, f: PresetForm, preset: Dialect = {}): { 
   return { spec };
 }
 
-// VendorPresetPanel starts a vendor from one of the presets the server ships. Continue hands the vendor's name
-// and its spec to onContinue, which opens the vendor form on them.
-export function VendorPresetPanel({ onClose, onContinue }: { onClose(): void; onContinue(name: string, spec: VendorSpec): void }) {
+// presetCard is a preset as a card of the picker: its name, then the adapter when the name does not say it and
+// the call types it serves. A preset of a server on this machine gets the terminal, every other the vendor icon.
+export function presetCard(p: Preset): { key: string; title: string; hint: string; icon: IconName } {
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(p.base_url);
+  return {
+    key: p.name, title: p.name,
+    hint: [p.adapter === p.name ? '' : `${p.adapter} adapter`, p.types.join(', ')].filter(Boolean).join(' · ') || 'No call types',
+    icon: local ? 'terminal' : 'vendor',
+  };
+}
+
+// VendorPresetPanel is the New vendor sheet. It is one sheet through both steps: the presets as cards, then the
+// picked preset's fields with Back and Continue in the sheet's bar. Continue hands the vendor's name and its spec
+// to onContinue, which opens the vendor form on them. onScratch is "Empty vendor": the caller closes the sheet
+// and opens the plain form. It is offered in every state, so the plain form never waits on the presets.
+export function VendorPresetPanel({ onClose, onContinue, onScratch }: {
+  onClose(): void; onContinue(name: string, spec: VendorSpec): void; onScratch(): void;
+}) {
   const presets = useApi<Json<'/admin/v1/presets', 'get'>>('/admin/v1/presets');
   const adapters = useApi<Json<'/admin/v1/adapters', 'get'>>('/admin/v1/adapters');
   const error = presets.error ?? adapters.error;
+  // picked is the preset whose fields show; before a pick the cards do.
+  const [picked, setPicked] = useState<string>();
+  // go is the fields' Continue. PresetFields sets it on every draw: the button sits in the sheet's bar.
+  const go = useRef<() => void>(() => undefined);
+  const scratch = <Button onClick={onScratch}>Empty vendor</Button>;
+  // fields: the picked preset's form is what the sheet shows.
+  const fields = picked !== undefined && !error && !!presets.data?.length && !!adapters.data;
+  let body: ReactNode = null;
+  if (error) {
+    body = (
+      <EmptyState icon="warn" title="The presets did not load" role="alert"
+        action={(
+          <>
+            <Button icon="sync" onClick={() => { presets.reload(); adapters.reload(); }}>Try again</Button>
+            {scratch}
+          </>
+        )}>
+        Try again, or add the vendor with its own adapter and address.
+      </EmptyState>
+    );
+  } else if (presets.data?.length === 0) {
+    body = (
+      <EmptyState icon="vendor" title="The server lists no presets" action={scratch}>
+        Add the vendor with its own adapter and address instead.
+      </EmptyState>
+    );
+  } else if (presets.data && adapters.data) {
+    body = picked === undefined ? (
+      <div className="vb-presets">
+        <p className="vf-about">Pick the provider, and bobr fills in its address, its auth and its call types. Nothing is saved until you review it.</p>
+        <TemplateGrid label="Start from a preset" templates={presets.data.map(presetCard)} onPick={setPicked}
+          scratch={{ label: 'Empty vendor', hint: 'Set the adapter, the address and the auth yourself.', onPick: onScratch }} />
+      </div>
+    ) : <PresetFields presets={presets.data} adapters={adapters.data} start={picked} go={go} onContinue={onContinue} />;
+  }
   return (
-    <Panel title="Add a vendor from a preset" onClose={onClose} className="rg-editor">
-      {error ? <ErrorState error={error} onRetry={() => { presets.reload(); adapters.reload(); }} />
-        : presets.data?.length === 0 ? <EmptyState title="The server lists no presets." />
-        : presets.data && adapters.data && <PresetFields presets={presets.data} adapters={adapters.data} onContinue={onContinue} />}
-    </Panel>
+    <Sheet title="New vendor" onClose={onClose} size="wide" initialFocus="title" className="rg-editor"
+      cancelLabel={fields ? 'Back' : 'Cancel'} onCancel={fields ? () => setPicked(undefined) : undefined}
+      primary={fields ? <Button variant="primary" onClick={() => go.current()}>Continue</Button> : undefined}>
+      {body}
+    </Sheet>
   );
 }
 
-function PresetFields({ presets, adapters, onContinue }: { presets: Preset[]; adapters: AdapterInfo[]; onContinue(name: string, spec: VendorSpec): void }) {
-  const [chosen, setChosen] = useState(presets[0]?.name ?? '');
+// PresetFields is the picked preset's form. start is the preset the fields open on; the Preset select can still
+// switch. go is where it leaves its Continue for the sheet's button.
+function PresetFields({ presets, adapters, start, go: leave, onContinue }: {
+  presets: Preset[]; adapters: AdapterInfo[]; start: string; go: { current: () => void }; onContinue(name: string, spec: VendorSpec): void;
+}) {
+  const [chosen, setChosen] = useState(start);
   const [name, setName] = useState('');
-  const [form, setForm] = useState<PresetForm>(() => formOf(presets[0]));
+  const [form, setForm] = useState<PresetForm>(() => formOf(presets.find((p) => p.name === start) ?? presets[0]));
   // problem is what stopped the last Continue, shown only while the name and the form are as they were then.
   const [problem, setProblem] = useState<{ message: string; at: string } | null>(null);
+  // The card that was pressed is gone: the Name field takes the focus it held.
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    nameField.current?.focus();
+  }, []);
   const preset = presets.find((p) => p.name === chosen);
-  if (!preset) return null;
   const info = adapters.find((a) => a.name === form.adapter);
   const now = JSON.stringify([name, form]);
-  const go = () => {
+  leave.current = () => {
+    if (!preset) return;
     const built = buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect);
     if ('problem' in built) setProblem({ message: built.problem, at: now });
     else onContinue(name, built.spec);
   };
+  if (!preset) return null;
   const shown = shownOf(form);
   const auths = [...new Set([preset.auth || 'header', ...(info?.auth ?? [])])];
   const edit = (patch: Partial<PresetForm>) => setForm((f) => ({ ...f, ...patch }));
@@ -169,18 +232,19 @@ function PresetFields({ presets, adapters, onContinue }: { presets: Preset[]; ad
   );
 
   return (
-    <div className="rg-form">
+    <div className="rg-form vb-pform">
+      {problem?.at === now && <p className="field-err" role="alert">{problem.message}</p>}
       <div className="vf-group">
         {select('Preset', chosen, presets.map((p) => [p.name, p.adapter === p.name ? p.name : `${p.name} (${p.adapter})`]), (v) => {
           setChosen(v);
           setForm(formOf(presets.find((p) => p.name === v)!));
         })}
         <p className="vf-about">
-          Types: {preset.types.join(', ') || 'none'}. Docs: <a href={preset.docs_url} target="_blank" rel="noreferrer">{preset.docs_url}</a>
+          Types: {preset.types.join(', ') || 'none'}. Docs: <a className="link" href={preset.docs_url} target="_blank" rel="noreferrer">{preset.docs_url}</a>
         </p>
       </div>
       <Field label="Name" hint="The vendor's name, also the name of the secret that holds its key">
-        <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+        <input ref={nameField} className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
       </Field>
       {text('Base URL', 'base_url', {
         placeholder: 'https://',
@@ -206,10 +270,6 @@ function PresetFields({ presets, adapters, onContinue }: { presets: Preset[]; ad
         </div>
       )}
       <p className="vf-note">The vendor's key is a stored secret: pick it or store a new one in the Key field of the next step.</p>
-      {problem?.at === now && <p className="field-err" role="alert">{problem.message}</p>}
-      <div className="rg-acts">
-        <Button variant="primary" onClick={go}>Continue</Button>
-      </div>
     </div>
   );
 }

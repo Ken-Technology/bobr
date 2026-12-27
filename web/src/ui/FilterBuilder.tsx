@@ -7,6 +7,7 @@ import { type Facet, type Filter, isFilterNumber, parseTerm, splitTerms, termOf,
 import { Select } from './form';
 import { ICONS } from './icons';
 import { Button, Icon, type IconName } from './kit';
+import { roomOf } from './Popover';
 import '../styles/filterbuilder.css';
 
 // FilterField is one field the builder offers. A plain Facet is one: it takes "is" and one value. ops lists
@@ -94,9 +95,13 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
   inSearch?(term: Filter): boolean;
 }) {
   const [open, setOpen] = useState(false);
-  // Where the panel hangs when the button's left edge would push it out of the window: from the button's right
-  // edge ('end'), or, where that leaves the window too (a phone), this many pixels from the button's left edge.
+  // Where the panel hangs when the button's left edge would push it out of its room: from the button's right
+  // edge ('end'), or, where that leaves the room too (a phone), this many pixels from the button's left edge.
+  // max is the widest it may be in a room narrower than the window (a peek's body), and up says it is drawn
+  // above the button, where the room under it is too short and the room above is longer.
   const [side, setSide] = useState<'end' | number>();
+  const [max, setMax] = useState<number>();
+  const [up, setUp] = useState(false);
   const [key, setKey] = useState('');
   const [opId, setOpId] = useState('');
   const [text, setText] = useState('');
@@ -111,17 +116,29 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
   const shut = () => {
     setOpen(false);
     setSide(undefined);
+    setMax(undefined);
+    setUp(false);
     setText('');
   };
 
-  // place keeps the panel inside the window. Its width does not depend on where it hangs, so the button's box
-  // and that width say where it fits.
+  // place keeps the panel inside its room: the window, or what the boxes around the button that scroll or clip
+  // leave of it (a peek's body, a sheet's form), where the window's own edges would let it be cut. Its width
+  // does not depend on where it hangs, so the button's box and that width say where it fits; in a room
+  // narrower than the window it is at most the room less 8px a side. It opens above the button when the room
+  // under it is too short and there is more above.
   const place = () => {
     if (!pop.current || !wrap.current) return;
     const width = document.documentElement.clientWidth;
-    const panel = pop.current.getBoundingClientRect().width;
+    const room = roomOf(wrap.current);
+    const widest = width > 0 && room.right - room.left < width ? Math.max(0, room.right - room.left - 16) : undefined;
+    const panel = Math.min(pop.current.getBoundingClientRect().width, widest ?? Infinity);
     const host = wrap.current.getBoundingClientRect();
-    setSide(width <= 0 || host.left + panel <= width - 8 ? undefined : host.right - panel >= 8 ? 'end' : 8 - host.left);
+    setSide(width <= 0 || host.left + panel <= room.right - 8 ? undefined : host.right - panel >= room.left + 8 ? 'end' : room.left + 8 - host.left);
+    setMax(widest);
+    // A panel with no height is not laid out (a test's page): it stays under the button.
+    const need = pop.current.offsetHeight + 14;
+    const below = room.bottom - host.bottom;
+    setUp(pop.current.offsetHeight > 0 && need > below && host.top - room.top > below);
   };
 
   useEffect(() => {
@@ -153,6 +170,10 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
     place();
     pop.current?.querySelector('select')?.focus();
   }, [open]);
+  // A panel held to a width wraps its fields, so it is taller: which side it opens on is read again.
+  useLayoutEffect(() => {
+    if (open && max !== undefined) place();
+  }, [open, max]);
 
   // Removing a chip takes its button, and the focus with it, out of the page. The focus moves only when it is
   // on nothing: a screen that changes the text later finds it where the person put it.
@@ -220,8 +241,10 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
             {drawn.length > 0 && <span className="fbld-n" aria-hidden="true">{count(drawn.length)}</span>}
           </button>
           {open && field && op && (
-            <div ref={pop} className={side === 'end' ? 'fbld-pop end' : 'fbld-pop'} style={typeof side === 'number' ? { left: side } : undefined}
-              role="dialog" aria-label={label}>
+            <div ref={pop} className={side === 'end' ? 'fbld-pop end' : 'fbld-pop'} role="dialog" aria-label={label}
+              style={typeof side === 'number' || max !== undefined || up
+                ? { left: typeof side === 'number' ? side : undefined, maxWidth: max, ...(up ? { top: 'auto', bottom: 'calc(100% + 6px)' } : undefined) }
+                : undefined}>
               <form className="fbld" onSubmit={add}>
                 <Select className="fbld-k" aria-label="Field" value={field.key} options={offered.map((f) => ({ value: f.key, label: f.label }))}
                   onChange={(k) => { setKey(k); setOpId(''); setText(startOf(offered.find((f) => f.key === k))); }} />

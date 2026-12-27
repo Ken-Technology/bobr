@@ -53,19 +53,20 @@ export function lanesOf(job: Job): { lane: string; rows: number }[] {
     .map(([lane, t]) => ({ lane, rows: t.rows }));
 }
 
-// about is a time still to go in rough words: "about 30 min", "about 9 h", "about 3 days".
-function about(ms: number): string {
+// left is a time still to go in rough words: "30 min", "9 h", "3 days".
+function left(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `about ${minutes} min`;
+  if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `about ${hours} h`;
-  return `about ${Math.round(hours / 24)} days`;
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} days`;
 }
 
 // etaOf projects a running job's finish from the rows done so far, started_at + elapsed x total / done,
 // and says how long is left. It is undefined for a job that is not running, has not started, has no row
-// done yet, or has every row done.
-export function etaOf(job: Job, now: Date): string | undefined {
+// done yet, or has every row done. The short form, for a table cell under a header that explains it,
+// leaves out "about".
+export function etaOf(job: Job, now: Date, form: 'long' | 'short' = 'long'): string | undefined {
   if (job.state !== 'running' || !job.started_at) return undefined;
   const { done, total } = doneOf(job);
   if (done <= 0 || done >= total) return undefined;
@@ -73,7 +74,8 @@ export function etaOf(job: Job, now: Date): string | undefined {
   const elapsed = now.getTime() - start;
   if (!(elapsed > 0)) return undefined;
   const finish = start + (elapsed * total) / done;
-  return about(finish - now.getTime());
+  const words = left(finish - now.getTime());
+  return form === 'short' ? words : `about ${words}`;
 }
 
 // Bar is one chunk on the timeline, in milliseconds since the epoch; open is a chunk with no end yet,

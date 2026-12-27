@@ -212,7 +212,7 @@ export function batchData(now: Date): { jobs: Job[]; running: Explain; escalated
   };
 }
 
-// batchRoutes answers the list (filtered by state, two jobs a page with a cursor), each job, and each
+// batchRoutes answers the list (filtered by state and operation, two jobs a page with a cursor), each job, and each
 // explain, from data.
 export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] {
   const explains = [data.running, data.escalated, data.completed];
@@ -223,7 +223,8 @@ export function batchRoutes(data: ReturnType<typeof batchData>): FixtureRoute[] 
       path: '/admin/v1/batch/jobs',
       reply: (req) => {
         const state = req.query.get('state');
-        const jobs = data.jobs.filter((j) => !state || j.state === state);
+        const operation = req.query.get('operation');
+        const jobs = data.jobs.filter((j) => (!state || j.state === state) && (!operation || j.operation === operation));
         const from = Number(req.query.get('cursor') ?? 0);
         const page: JobPage = { jobs: jobs.slice(from, from + PAGE) };
         if (from + PAGE < jobs.length) page.next_cursor = String(from + PAGE);

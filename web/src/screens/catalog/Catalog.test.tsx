@@ -18,6 +18,10 @@ const notFound = (message: string) => ({ status: 404, body: { error: { code: 'no
 // listed is the identities of the list's rows, in order.
 const listed = () => screen.getAllByRole('link', { name: /^[a-z]+\/[a-z]+-\d$/ }).map((a) => a.textContent);
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
+// rowOf is the table row of an identity.
+const rowOf = (id: string) => within(screen.getByRole('table', { name: 'Identities' })).getByRole('link', { name: id }).closest('tr')!;
+// loaded is what the list's footer counts.
+const loaded = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
 
 describe('catalog list', () => {
   it('opens as Models > Catalog > Identities', async () => {
@@ -25,12 +29,32 @@ describe('catalog list', () => {
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
     expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Catalog' })).getByRole('link', { name: 'Identities' }).getAttribute('aria-current')).toBe('page');
+    // The catalog's three parts are the toolbar's scope switch, not a second row of tabs.
+    expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
+    const scope = within(screen.getByRole('toolbar', { name: 'Identities' })).getByRole('group', { name: 'Catalog' });
+    expect(within(scope).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual(
+      [['Identities', 'true'], ['Families', 'false'], ['Review', 'false']],
+    );
     await screen.findByRole('link', { name: 'acme/swift-4' });
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
     expect(screen.getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
-    const row = screen.getByRole('link', { name: 'nimbus/cirrus-1' }).parentElement!;
-    expect(row.textContent).toBe('nimbus/cirrus-1nimbus/cirrus2026-10-02Preview128k');
+    // The status is a mark first in the row, its word the mark's name. A row that is not Available says so in a chip too.
+    const row = rowOf('nimbus/cirrus-1');
+    expect(within(row).getByRole('img', { name: 'Preview' })).toBeTruthy();
+    expect(within(row).getByText('Preview')).toBeTruthy();
+    expect([...row.querySelectorAll('.dtbl-v')].map((v) => v.textContent)).toEqual(['nimbus/cirrus', '2026-10-02', '128k']);
+    expect(within(row).getByRole('link', { name: 'nimbus/cirrus' }).getAttribute('href')).toBe('#/catalog?family=nimbus%2Fcirrus');
+    const ga = rowOf('acme/swift-1');
+    expect(within(ga).getByRole('img', { name: 'Available' })).toBeTruthy();
+    expect(within(ga).queryByText('Available')).toBeNull();
+    // An identity is the row's link, in the code font; a long one is cut by the table, whole in its tooltip.
+    const name = within(ga).getByRole('rowheader');
+    expect(name.classList.contains('mono')).toBe(true);
+    expect(name.getAttribute('title')).toBe('acme/swift-1');
+    // The chip is outside the link, so the link is named by the identity alone.
+    expect(within(row).getByRole('link', { name: 'nimbus/cirrus-1' }).textContent).toBe('nimbus/cirrus-1');
+    // The list creates nothing: no filled button on the page.
+    expect(screen.getByRole('main').querySelector('.btn.pri')).toBeNull();
   });
 
   it('sends the search and the filters from the address', async () => {
@@ -38,7 +62,11 @@ describe('catalog list', () => {
     await screen.findByRole('link', { name: 'acme/swift-1' });
     expect(Object.fromEntries(asked(calls, MODELS)[0])).toEqual({ q: 'swift', lab: 'acme', status: 'ga', limit: '50' });
     expect(screen.queryByRole('link', { name: 'nimbus/cirrus-1' })).toBeNull();
-    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('lab:acme status:ga swift');
+    // The free text is in the search field; each field's value is a chip of the filter builder.
+    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('swift');
+    const bar = screen.getByRole('toolbar', { name: 'Identities' });
+    expect(within(bar).getByRole('button', { name: 'Remove filter: Lab is acme' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Remove filter: Status is Available' })).toBeTruthy();
   });
 
   it('writes a new search into the address', async () => {
@@ -52,6 +80,149 @@ describe('catalog list', () => {
     expect(last.get('provider')).toBe('fake-a');
     expect(last.get('q')).toBe('swift');
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4']);
+    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('swift');
+  });
+
+  it('opens another part of the catalog from the scope switch', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(within(screen.getByRole('group', { name: 'Catalog' })).getByRole('button', { name: 'Families' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/families'));
+  });
+
+  it('asks the server when the search is settled, not while it is typed', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.type(screen.getByLabelText('Search the catalog'), 'cirrus');
+    expect(window.location.hash).toBe('#/catalog');
+    expect(asked(calls, MODELS)).toHaveLength(1);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?q=cirrus'));
+    await waitFor(() => expect(listed()).toEqual(['nimbus/cirrus-1']));
+    expect(asked(calls, MODELS)).toHaveLength(2);
+    expect(asked(calls, MODELS).at(-1)!.get('q')).toBe('cirrus');
+  });
+
+  it('removes a field from the address when its chip is removed', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog?q=swift&lab=acme&status=ga' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Status is Available' }));
+    await waitFor(() => expect(window.location.hash).not.toContain('status='));
+    expect(window.location.hash).toContain('lab=acme');
+    expect(window.location.hash).toContain('q=swift');
+    await waitFor(() => expect(asked(calls, MODELS).at(-1)!.get('status')).toBeNull());
+  });
+
+  it('takes a status by its word, and says under the field why a term is refused', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    const field = screen.getByLabelText('Search the catalog');
+    await user.type(field, 'status:beta{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Status takes Available, Preview, Deprecated or Retired.');
+    expect(window.location.hash).toBe('#/catalog');
+    for (const loose of ['-lab:acme', 'lab:a,b', 'lab:ac*', 'lab:a lab:b']) {
+      await user.clear(field);
+      await user.type(field, `${loose}{Enter}`);
+      expect((await screen.findByRole('alert')).textContent).toBe('The catalog filters by one exact value, such as lab:acme.');
+      expect(window.location.hash).toBe('#/catalog');
+    }
+    await user.clear(field);
+    await user.type(field, 'status:Preview{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog?status=preview'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((field as HTMLInputElement).value).toBe('');
+    await waitFor(() => expect(listed()).toEqual(['nimbus/cirrus-1']));
+  });
+
+  it('searches a word before a colon that is no field as text', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.type(screen.getByLabelText('Search the catalog'), 'color:red{Enter}');
+    await waitFor(() => expect(asked(calls, MODELS).at(-1)!.get('q')).toBe('color:red'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('color:red');
+  });
+
+  it('hides a column from the columns menu and remembers it', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    const table = screen.getByRole('table', { name: 'Identities' });
+    expect(within(table).getByRole('columnheader', { name: 'Family' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = screen.getByRole('dialog', { name: 'Columns' });
+    await user.click(within(menu).getByRole('checkbox', { name: 'Family' }));
+    expect(within(table).queryByRole('columnheader', { name: 'Family' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:catalog')).toContain('family');
+    // The status and the identity are listed, ticked, and cannot be hidden.
+    expect((within(menu).getByRole('checkbox', { name: 'Identity' }) as HTMLInputElement).disabled).toBe(true);
+    expect((within(menu).getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+  });
+
+  it('opens an identity from anywhere on its row', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(within(rowOf('acme/swift-2')).getByText('2026-06-01'));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog/acme/swift-2'));
+  });
+
+  it('counts the rows loaded in the footer', async () => {
+    const paged: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 2) }) };
+    const { user } = renderWithApp({ routes: [paged, ...fixtures], hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-2' });
+    expect(loaded()).toBe('2 loaded');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    expect(loaded()).toBe('4 loaded');
+    // With every page here the footer says what the rows are.
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('link', { name: 'nimbus/cirrus-1' });
+    expect(loaded()).toBe('5 identities');
+  });
+
+  it('names in its help only the typed filter the server takes', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = screen.getByRole('dialog', { name: 'Search help' });
+    expect([...help.querySelectorAll('dt')].map((t) => t.textContent)).toEqual(['key:value']);
+  });
+
+  it('keeps the rows when a later page fails, and asks for that page again', async () => {
+    let down = true;
+    const paged: FixtureRoute = {
+      method: 'GET', path: MODELS,
+      reply: (req) => (req.query.get('cursor') && down
+        ? { status: 503, body: { error: { code: 'unavailable', message: 'the catalog store is down' } } }
+        : { body: modelsAnswer(req.query, 2) }),
+    };
+    const { calls, user } = renderWithApp({ routes: [paged, ...fixtures], hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-2' });
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(document.querySelector('.lbody-foot [role="alert"]')?.textContent).toBe('the catalog store is down'));
+    expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2']);
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('link', { name: 'acme/swift-4' });
+    const asks = asked(calls, MODELS);
+    expect(asks.at(-1)!.get('cursor')).toBe(asks.at(-2)!.get('cursor'));
+  });
+
+  it('reads a status as the whole app does: a retired identity is off, not a warning', async () => {
+    const retired: FixtureRoute = {
+      method: 'GET', path: MODELS,
+      reply: (req) => {
+        const answer = modelsAnswer(req.query);
+        return { body: { ...answer, models: answer.models.map((m) => (m.id === 'acme/swift-1' ? { ...m, status: 'retired' } : m)) } };
+      },
+    };
+    renderWithApp({ routes: [retired, ...fixtures], hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    const tone = (id: string, word: string) => within(rowOf(id)).getByRole('img', { name: word }).getAttribute('data-tone');
+    expect(tone('acme/swift-1', 'Retired')).toBe('off');
+    expect(within(rowOf('acme/swift-1')).getByText('Retired')).toBeTruthy();
+    expect(tone('acme/swift-2', 'Available')).toBe('ok');
+    expect(tone('nimbus/cirrus-1', 'Preview')).toBe('warn');
   });
 
   it('loads more with the cursor', async () => {
@@ -90,44 +261,64 @@ describe('catalog list', () => {
   it('says when the catalog is empty and when nothing matches', async () => {
     const empty: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 50, []) }) };
     renderWithApp({ routes: [empty, ...fixtures], hash: '#/catalog' });
-    expect(await screen.findByText('The catalog is empty.')).toBeTruthy();
-    const box = screen.getByText('The catalog is empty.').closest('.empty') as HTMLElement;
-    expect(box.textContent).toContain(
-      'The catalog fills when bobr checks its sources. Someone with the change role checks them now with Check everything now under Settings > Upstream changes.',
-    );
-    expect(within(box).getByRole('link', { name: 'Settings > Upstream changes' }).getAttribute('href')).toBe('#/upstream');
+    const box = (await screen.findByText('The catalog is empty')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('The catalog fills when bobr checks its sources, and someone with the change role can check them now.');
+    const upstream = within(box).getByRole('link', { name: 'Open Upstream changes' });
+    expect(upstream.getAttribute('href')).toBe('#/upstream');
+    // The way forward is another page, not a create: an outline button, and no filled one.
+    expect(upstream.className).toBe('btn out');
+    expect(screen.getByRole('main').querySelector('.btn.pri')).toBeNull();
     expect(box.textContent).not.toContain('bobr catalog');
+    // The toolbar, and with it the way to Families and Review, stays over an empty catalog.
+    expect(screen.getByRole('group', { name: 'Catalog' })).toBeTruthy();
     cleanup();
-    renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
-    expect(await screen.findByText('Nothing in the catalog matches.')).toBeTruthy();
-    expect(screen.queryByText('The catalog is empty.')).toBeNull();
-    // Clear search empties the query and lists the whole catalog again.
-    const clear = screen.getByRole('link', { name: 'Clear search' });
-    expect(clear.getAttribute('href')).toBe('#/catalog');
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
+    const none = (await screen.findByText('No identities match')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i')).toBeTruthy();
+    expect(screen.queryByText('The catalog is empty')).toBeNull();
+    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('nothing-like-it');
+    // Clear filters empties the search and the fields and lists the whole catalog again.
+    await user.click(within(none).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/catalog'));
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('');
   });
 });
 
 describe("the week's changes", () => {
   it('shows what changed this week', async () => {
     const now = Date.now();
-    const { calls } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const strip = await screen.findByRole('region', { name: 'Changed since last week' });
+    // Folded at first: one line, so the list keeps its height.
+    const fold = await within(strip).findByRole('button', { name: '5 changes' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(within(strip).queryByRole('listitem')).toBeNull();
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
     const [ask] = asked(calls, DIFF);
     const since = Date.parse(ask.get('since')!);
     expect(since).toBeGreaterThanOrEqual(now - WEEK);
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
+    // A line's link is plain, not violet.
+    expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).className).toBe('ent');
     expect(within(strip).getByText('fake-a/swift-3 input price: $3.00 to $2.40')).toBeTruthy();
     expect(within(strip).getByText('fake-a/swift-3 output price: $15.00 to $12.00')).toBeTruthy();
     expect(within(strip).queryByRole('link', { name: /fake-a\/swift-3/ })).toBeNull(); // an offer has no page
     expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
     expect(within(strip).queryByText(/more$/)).toBeNull();
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
+    // The button folds the lines again.
+    await user.click(fold);
+    expect(within(strip).queryByRole('listitem')).toBeNull();
 
     cleanup();
-    renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
+    const again = renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
     const eleven = await screen.findByRole('region', { name: 'Changed since last week' });
+    await again.user.click(await within(eleven).findByRole('button', { name: '11 changes' }));
     expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
     expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
@@ -162,6 +353,47 @@ describe("the week's changes", () => {
 });
 
 describe('one identity', () => {
+  it('opens under Models / Catalog, with its status beside the id', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
+    const nav = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByRole('link', { name: 'Catalog' }).getAttribute('href')).toBe('#/catalog');
+    expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('acme/swift-3');
+    const header = screen.getByRole('heading', { level: 1, name: 'acme/swift-3' }).closest('header')!;
+    // The one status mark with its word, the status as stored on hover.
+    expect((await within(header).findByText('Available')).getAttribute('title')).toBe('ga');
+    expect(within(header).getByText('Available').querySelector('.si')?.getAttribute('data-tone')).toBe('ok');
+  });
+
+  it('draws every status as the mark, never as a dot, and no link in violet', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-2' });
+    const table = await screen.findByRole('table', { name: 'Offers' });
+    expect(within(table).getAllByText('Deprecated').every((s) => s.querySelector('.si[data-tone="warn"]'))).toBe(true);
+    const main = screen.getByRole('main');
+    expect(main.querySelector('.st')).toBeNull();
+    expect(main.querySelector('.link, .ct-link, .pill.vi')).toBeNull();
+    expect(within(table).getByRole('link', { name: 'fake-b' }).className).toBe('ent');
+  });
+
+  it('gives an identity without offers a way forward', async () => {
+    const bare: FixtureRoute = {
+      method: 'GET', path: `${MODELS}/acme/swift-3`,
+      reply: () => ({ body: { ...identityAnswer('acme/swift-3')!, offers: [] } }),
+    };
+    renderWithApp({ routes: [bare, ...fixtures], hash: '#/catalog/acme/swift-3' });
+    const box = (await screen.findByText('No offers')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('No vendor offers this model in the catalog.');
+    expect(within(box).getByRole('link', { name: 'Open Upstream changes' }).getAttribute('href')).toBe('#/upstream');
+  });
+
+  it('says what an address that is no identity should be', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme' });
+    const box = (await screen.findByText('Not a catalog identity')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('A catalog model is <lab>/<model>, such as acme/swift-3.');
+    expect(within(box).getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+  });
+
   it("shows an identity's offers side by side", async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
     const table = await screen.findByRole('table', { name: 'Offers' });
@@ -235,7 +467,10 @@ describe('one identity', () => {
 
   it("links the project's models that are this identity", async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
-    expect((await screen.findByRole('link', { name: 'large-1' })).getAttribute('href')).toBe('#/models/large-1');
+    const model = await screen.findByRole('link', { name: 'large-1' });
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    // A model of the project is an entity tag, not a bare link in the code font.
+    expect(model.classList.contains('chip')).toBe(true);
     expect(screen.queryByText(/bobr model import/)).toBeNull();
 
     await user.click(within(screen.getByRole('list', { name: 'Family timeline' })).getByRole('link', { name: 'acme/swift-4' }));

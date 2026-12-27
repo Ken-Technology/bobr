@@ -3,8 +3,8 @@
 
 // The pure part of the Batch targets screen: names, order and the numbers each lane shows.
 import type { components } from '../../api/schema';
-import { count, duration, percent } from '../../lib/format';
-import type { Facet } from '../../ui/filter';
+import { count, duration } from '../../lib/format';
+import type { ListField } from '../../ui/listTools';
 
 type S = components['schemas'];
 export type Target = S['TargetView'];
@@ -12,11 +12,21 @@ export type TargetList = S['BatchTargetList'];
 
 export const TARGETS_PATH = '/admin/v1/batch/targets';
 
-// TARGET_FACETS are the route's two filters; both take any text.
-export const TARGET_FACETS: Facet[] = [
-  { key: 'model', label: 'model' },
-  { key: 'vendor', label: 'vendor' },
+// TARGET_FIELDS are what a person filters the targets by. The list is loaded whole, so the browser filters it.
+export const TARGET_FIELDS: ListField<Target>[] = [
+  { key: 'model', label: 'Model', get: (t) => t.model },
+  { key: 'vendor', label: 'Vendor', get: (t) => t.target.vendor },
+  { key: 'lane', label: 'Lane', values: ['batch', 'flex', 'sync'], get: (t) => t.target.lane },
+  { key: 'source', label: 'Source', values: ['measured', 'prior'], words: { measured: 'Measured', prior: 'Prior' }, get: (t) => sourceOf(t) },
 ];
+
+// sourceOf is where a target's numbers come from: measured, or the priors it plans with until then.
+export function sourceOf(t: Target): 'measured' | 'prior' {
+  return t.stats.source === 'measured' ? 'measured' : 'prior';
+}
+
+// targetText is what the plain words search: the name, the model and the vendor's own name for the model.
+export const targetText = (t: Target) => [targetName(t), t.model, t.target.vendor_model];
 
 const LANES = ['batch', 'flex', 'sync'];
 
@@ -94,25 +104,4 @@ export function span(msecs: number): string {
   if (s < 59.5) return duration(msecs);
   if (s < 3570) return one(s / 60, 'min');
   return one(s / 3600, 'h');
-}
-
-// facts are a target's numbers as a phone shows them under its name, the ones the answer carries:
-// "p50 31 s", "p95 48 s", "cancel 1.5 min", "3.0% row failures", "busy 6.0%", "2 of 10 in flight",
-// "12 samples".
-export function facts(t: Target): string[] {
-  const out: string[] = [];
-  const { p50, p95 } = times(t);
-  const cancel = cancelMs(t);
-  const fail = failRate(t);
-  const busy = busyRate(t);
-  const fl = inFlight(t);
-  const n = num(t.stats.samples);
-  if (p50 !== undefined) out.push(`p50 ${span(p50)}`);
-  if (p95 !== undefined) out.push(`p95 ${span(p95)}`);
-  if (cancel !== undefined) out.push(`cancel ${span(cancel)}`);
-  if (fail !== undefined) out.push(`${percent(fail)} row failures`);
-  if (busy !== undefined) out.push(`busy ${percent(busy)}`);
-  if (fl) out.push(`${fl.text} in flight`);
-  if (n !== undefined) out.push(`${count(n)} ${n === 1 ? 'sample' : 'samples'}`);
-  return out;
 }

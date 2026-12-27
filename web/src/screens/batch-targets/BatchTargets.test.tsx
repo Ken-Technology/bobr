@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
 import { findScreen } from '../../shell/screens';
 import { renderWithApp } from '../../test/render';
+import { entityHref } from '../../ui/EntityLink';
 import { fixtures, target, targetsAnswer } from './fixtures';
 import { TARGETS_PATH, type Target } from './targets';
 import { PHONE } from '../../lib/usePhone';
@@ -14,21 +16,25 @@ const HASH = '#/batch-targets';
 const answer = (targets: Target[]): FixtureRoute => ({ method: 'GET', path: TARGETS_PATH, reply: () => ({ body: { targets } }) });
 // row is the table row of a target, found by its "vendor@lane".
 const row = async (name: string) => (await screen.findByText(name)).closest('tr')!;
-const cells = (tr: HTMLElement) => within(tr).getAllByRole('cell').map((c) => c.textContent ?? '');
-// cell is the text of the column headed head in tr.
+// cell is the text of the column headed head in tr. A cell also holds its header as a phone row's label, so
+// the value is read from the table's value box; the title cell has none.
 const cell = (tr: HTMLElement, head: string) => {
   const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
   const i = heads.indexOf(head);
   expect(i, `no column ${head} in ${heads.join(', ')}`).toBeGreaterThanOrEqual(0);
-  return cells(tr)[i];
+  const td = tr.children[i];
+  return (td.querySelector('.dtbl-v') ?? td).textContent ?? '';
 };
+// names are the targets in the order drawn.
+const names = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
+// asked is what the route was asked, one query string a request.
+const asked = (calls: { path: string; query: URLSearchParams }[]) => calls.filter((c) => c.path === TARGETS_PATH).map((c) => c.query.toString());
 
 describe('batch targets', () => {
   it('shows measured and prior targets', async () => {
     renderWithApp({ routes: fixtures, hash: HASH });
     const a = await row('fake-a@batch');
-    expect(cell(a, 'Source')).toBe('measured');
-    expect(within(a).getByText('measured').className).toContain('ok');
+    expect(cell(a, 'Source')).toBe('Measured');
     expect(cell(a, 'Samples')).toBe('12');
     expect(cell(a, 'p95')).toBe('48 s');
     expect(cell(a, 'p50')).toBe('31 s');
@@ -36,35 +42,81 @@ describe('batch targets', () => {
     expect(cell(a, 'Cancel')).toBe('1.5 min');
     expect(cell(a, 'In flight')).toBe('2 of 10');
     expect(cell(a, 'Lane')).toBe('batch');
-    expect(cell(a, 'Model')).toBe('small-1');
-    expect(cell(a, 'Target')).toBe('fake-a@batcha-small-1');
+    expect(cell(a, 'Vendor model')).toBe('a-small-1');
+    expect(cell(a, 'Target')).toBe('fake-a@batch');
+    // The model is a tag that opens the model.
+    expect(within(a).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe(entityHref('model', 'small-1'));
+    // A target has no status: the source is a tag, not a status mark.
+    expect(within(a).queryByRole('img')).toBeNull();
     const b = await row('fake-b@batch');
-    expect(cell(b, 'Source')).toBe('prior');
-    expect(within(b).getByText('prior').className).not.toContain('ok');
+    expect(cell(b, 'Source')).toBe('Prior');
     expect(cell(b, 'p95')).toBe('24 h');
     // Sorted: model, then batch, flex, sync, then vendor.
-    const names = screen.getAllByRole('row').slice(1).map((r) => cells(r)[0].split('@')[0] + '@' + cells(r)[2]);
-    expect(names).toEqual(['fake-a@batch', 'fake-b@batch', 'fake-a@flex', 'fake-a@sync']);
+    expect(names()).toEqual(['fake-a@batch', 'fake-b@batch', 'fake-a@flex', 'fake-a@sync']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['Target', 'Model', 'Vendor model', 'Lane', 'p50', 'p95', 'Cancel', 'Row failures', 'In flight', 'Samples', 'Source']);
+    expect(screen.getByText(/A target plans with its priors until it has 10 samples/)).toBeTruthy();
+    expect(screen.getByText('4 targets')).toBeTruthy();
+    const bar = within(screen.getByRole('toolbar', { name: 'Batch targets' }));
+    expect(bar.getByRole('button', { name: 'Columns' })).toBeTruthy();
+    expect(bar.getByRole('button', { name: /^Row height/ })).toBeTruthy();
+    // Nothing can be created here, so no button is the filled one.
+    expect(document.querySelector('.btn.pri')).toBeNull();
   });
 
-  it('the filter asks the route', async () => {
+  it('a filter narrows the loaded targets, in the address, and asks the route nothing', async () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: HASH });
     await row('fake-b@batch');
-    await user.type(screen.getByLabelText('Filter targets'), 'model:small-1{Enter}');
-    await waitFor(() => expect(window.location.hash).toBe('#/batch-targets?model=small-1'));
-    await waitFor(() => {
-      const asked = calls.filter((c) => c.path === TARGETS_PATH).map((c) => `${c.path}?${c.query.toString()}`);
-      expect(asked.at(-1)).toBe('/admin/v1/batch/targets?model=small-1');
-    });
-    await row('fake-a@sync');
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Add filter' }));
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Field' }), 'vendor');
+    await user.type(panel.getByRole('textbox', { name: 'Value' }), 'fake-b');
+    await user.click(panel.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/batch-targets?vendor=fake-b'));
+    await waitFor(() => expect(names()).toEqual(['fake-b@batch']));
+    expect(screen.getByText('1 of 4 targets')).toBeTruthy();
+    expect(asked(calls).every((q) => q === '')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Vendor is fake-b' }));
+    expect(window.location.hash).toBe('#/batch-targets');
+    await waitFor(() => expect(names()).toHaveLength(4));
   });
 
-  it('sends the filters in the address', async () => {
+  it('a filter typed into the search field becomes a chip', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    await row('fake-b@batch');
+    await user.type(screen.getByRole('textbox', { name: 'Search targets' }), 'model:small-1{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/batch-targets?model=small-1'));
+    expect(screen.getByRole('button', { name: 'Remove filter: Model is small-1' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Search targets' }) as HTMLInputElement).value).toBe('');
+    expect(names()).toHaveLength(4);
+  });
+
+  it('the lane and the source are filters too', async () => {
+    renderWithApp({ routes: fixtures, hash: `${HASH}?lane=flex` });
+    await row('fake-a@flex');
+    expect(names()).toEqual(['fake-a@flex']);
+    expect(screen.getByRole('button', { name: 'Remove filter: Lane is flex' })).toBeTruthy();
+    cleanup();
+
+    renderWithApp({ routes: fixtures, hash: `${HASH}?source=prior` });
+    await row('fake-b@batch');
+    expect(names()).not.toContain('fake-a@batch');
+    expect(screen.getByRole('button', { name: 'Remove filter: Source is Prior' })).toBeTruthy();
+  });
+
+  it('an old link with a vendor opens filtered, and a model the server does not know is no error', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: `${HASH}?vendor=fake-b` });
     await row('fake-b@batch');
     expect(screen.queryByText('fake-a@batch')).toBeNull();
-    expect(calls.filter((c) => c.path === TARGETS_PATH).map((c) => c.query.toString())).toEqual(['vendor=fake-b']);
-    expect((screen.getByLabelText('Filter targets') as HTMLInputElement).value).toBe('vendor:fake-b');
+    expect(asked(calls).every((q) => q === '')).toBe(true);
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Vendor is fake-b' })).toBeTruthy();
+    cleanup();
+
+    const { user } = renderWithApp({ routes: fixtures, hash: `${HASH}?model=no-such-model` });
+    const box = (await screen.findByText('No targets match')).closest('.empty') as HTMLElement;
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/batch-targets');
+    await row('fake-a@batch');
   });
 
   it('lights Calls in the sidebar and Batch in the header', async () => {
@@ -80,13 +132,14 @@ describe('batch targets', () => {
     expect(findScreen('batch-targets')?.nav).toBe('batch');
   });
 
-  it('the Jobs tab links to the jobs list', async () => {
-    renderWithApp({ routes: fixtures, hash: HASH });
+  it('the scope switch opens the jobs list, and no second row of tabs is left', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
     await row('fake-a@batch');
-    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('#/batch');
-    const tab = screen.getByRole('link', { name: 'Targets' });
-    expect(tab.getAttribute('href')).toBe('#/batch-targets');
-    expect(tab.getAttribute('aria-current')).toBe('page');
+    const scope = within(screen.getByRole('group', { name: 'Scope' }));
+    expect(scope.getByRole('button', { name: 'Targets' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('link', { name: 'Jobs' })).toBeNull(); // the sub-tabs row is gone
+    await user.click(scope.getByRole('button', { name: 'Jobs' }));
+    expect(window.location.hash).toBe('#/batch');
   });
 
   it('not built', async () => {
@@ -107,39 +160,61 @@ describe('batch targets', () => {
       reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The targets could not be read.' } } }),
     };
     renderWithApp({ routes: [broken], hash: HASH });
-    expect(await screen.findByText('The targets could not be read.')).toBeTruthy();
+    expect(await screen.findByText(/The targets could not be read\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('empty', async () => {
     renderWithApp({ routes: [answer([])], hash: HASH });
-    expect(await screen.findByText('No targets yet')).toBeTruthy();
-    expect(screen.getByText('Targets come from models whose route has flex or batch entries.')).toBeTruthy();
+    const box = (await screen.findByText('No targets yet')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Targets come from models whose route has flex or batch entries.');
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(within(box).getByRole('link', { name: 'Open models' }).getAttribute('href')).toBe('#/models');
     expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('the search narrows the targets, stays in the address and is not sent to the server', async () => {
+    const { calls, user } = renderWithApp({ routes: fixtures, hash: HASH });
+    await row('fake-a@batch');
+    await user.type(screen.getByRole('textbox', { name: 'Search targets' }), 'FLEX');
+    await waitFor(() => expect(window.location.hash).toBe('#/batch-targets?q=FLEX'));
+    await waitFor(() => expect(names()).toEqual(['fake-a@flex']));
+    expect(asked(calls).every((q) => q === '')).toBe(true);
+  });
+
+  it('the columns menu hides a column and remembers it; the target always shows', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    await row('fake-a@batch');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const samples = await screen.findByRole('checkbox', { name: 'Samples' });
+    expect((screen.getByRole('checkbox', { name: 'Target' }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(samples);
+    expect(screen.queryByRole('columnheader', { name: 'Samples' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:batch-targets')).toContain('samples');
   });
 
   it('sync and flex rows show no batch numbers', async () => {
     const sync = target('small-1', 'fake-a', 'sync', { latency_p50_ms: 1100, latency_p95_ms: 4200, cancel_s: 0 });
     const flex = target('small-1', 'fake-a', 'flex', { latency_p50_ms: 2400, latency_p95_ms: 9800, row_fail_rate: 0.01, flex_busy_rate: 0.06 });
-    // An answer that leaves numbers out shows "-" for them.
+    // An answer that leaves numbers out shows the table's dash for them.
     const bare = target('small-1', 'fake-c', 'sync');
     const stats = { ...bare.stats } as Record<string, unknown>;
     delete stats.latency_p95_ms;
     delete stats.row_fail_rate;
     renderWithApp({ routes: [answer([sync, flex, { ...bare, stats: stats as Target['stats'] }])], hash: HASH });
     const s = await row('fake-a@sync');
-    expect(cell(s, 'Cancel')).toBe('-');
-    expect(cell(s, 'In flight')).toBe('-');
+    expect(cell(s, 'Cancel')).toBe(NONE);
+    expect(cell(s, 'In flight')).toBe(NONE);
     expect(cell(s, 'p50')).toBe('1.1 s');
     expect(cell(s, 'p95')).toBe('4.2 s');
     const f = await row('fake-a@flex');
     expect(cell(f, 'Row failures')).toBe('1.0%busy 6.0%');
-    expect(cell(f, 'Cancel')).toBe('-');
-    expect(cell(f, 'In flight')).toBe('-');
+    expect(cell(f, 'Cancel')).toBe(NONE);
+    expect(cell(f, 'In flight')).toBe(NONE);
     const c = await row('fake-c@sync');
-    expect(cell(c, 'p95')).toBe('-');
-    expect(cell(c, 'Row failures')).toBe('-');
-    const text = screen.getByRole('table').textContent ?? '';
+    expect(cell(c, 'p95')).toBe(NONE);
+    expect(cell(c, 'Row failures')).toBe(NONE);
+    const text = screen.getByRole('table', { name: 'Targets' }).textContent ?? '';
     expect(text).not.toMatch(/NaN|undefined|null/);
   });
 
@@ -147,7 +222,7 @@ describe('batch targets', () => {
     const fresh = target('small-1', 'fake-b', 'flex', { source: 'prior', samples: 0, row_fail_rate: 0, flex_busy_rate: 0 });
     const measured = target('small-1', 'fake-a', 'flex', { samples: 40, row_fail_rate: 0, flex_busy_rate: 0 });
     renderWithApp({ routes: [answer([fresh, measured])], hash: HASH });
-    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe('-');
+    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe(NONE);
     expect(cell(await row('fake-a@flex'), 'Row failures')).toBe('0%busy 0%'); // measured: a real 0%
   });
 
@@ -156,8 +231,8 @@ describe('batch targets', () => {
     renderWithApp({ routes: [answer([fresh('fake-a', 'batch'), fresh('fake-b', 'flex')])], hash: HASH });
     await row('fake-a@batch');
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Row failures');
-    expect(cell(await row('fake-a@batch'), 'Row failures')).toBe('-');
-    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe('-');
+    expect(cell(await row('fake-a@batch'), 'Row failures')).toBe(NONE);
+    expect(cell(await row('fake-b@flex'), 'Row failures')).toBe(NONE);
   });
 
   it('hides a column no target carries a number for', async () => {
@@ -181,12 +256,12 @@ describe('batch targets', () => {
       reply: () => new Promise((resolve) => { send = () => resolve({ body: { targets: [target('small-1', 'fake-a', 'batch')] } }); }),
     };
     renderWithApp({ routes: [held], hash: HASH });
-    expect(await screen.findByText('Loading targets')).toBeTruthy();
+    expect(await screen.findByRole('status', { name: 'Loading targets' })).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     await waitFor(() => expect(send).toBeDefined());
     send!();
     await row('fake-a@batch');
-    expect(screen.queryByText('Loading targets')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Loading targets' })).toBeNull();
   });
 
   it('the demo answers a measured fake-a@batch', () => {
@@ -201,23 +276,15 @@ describe('batch targets on a phone', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows each target as a card row with its numbers, in place of the table', async () => {
+  it('keeps the one table, which the kit draws as two-line rows', async () => {
     phone();
     renderWithApp({ routes: fixtures, hash: HASH });
-    const list = await screen.findByRole('list', { name: 'Targets' });
-    expect(screen.queryByRole('table')).toBeNull();
-    const items = within(list).getAllByRole('listitem');
-    // Sorted as the table is: model, then batch, flex, sync, then vendor.
-    expect(items.map((li) => li.querySelector('.bt-l1 b')?.textContent)).toEqual(['fake-a@batch', 'fake-b@batch', 'fake-a@flex', 'fake-a@sync']);
-    const [a, b] = items;
-    expect(within(a).getByText('measured').className).toContain('ok');
-    expect(a.querySelector('.bt-l2')?.textContent).toBe('small-1 · a-small-1');
-    expect(a.querySelector('.bt-l3')?.textContent?.replace(/\u00a0/g, ' '))
-      .toBe('p50 31 s · p95 48 s · cancel 1.5 min · 3.0% row failures · 2 of 10 in flight · 12 samples');
-    // Each number is kept whole, with its dot, so a line breaks only between two of them.
-    expect([...a.querySelectorAll('.bt-f')].map((x) => x.textContent)).toEqual(
-      ['p50 31 s\u00a0·', 'p95 48 s\u00a0·', 'cancel 1.5 min\u00a0·', '3.0% row failures\u00a0·', '2 of 10 in flight\u00a0·', '12 samples']);
-    expect(within(b).getByText('prior').className).not.toContain('ok');
+    const table = await screen.findByRole('table', { name: 'Targets' });
+    expect(screen.queryByRole('list', { name: 'Targets' })).toBeNull();
+    // Sorted as on a wide screen: model, then batch, flex, sync, then vendor.
+    expect(names()).toEqual(['fake-a@batch', 'fake-b@batch', 'fake-a@flex', 'fake-a@sync']);
+    // The row holds the name and the source, then Model, p50, p95 and Row failures; the rest wait for a wider screen.
+    expect([...table.querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Vendor model', 'Lane', 'Cancel', 'In flight', 'Samples']);
     expect(screen.getByText(/A target plans with its priors until it has 10 samples/)).toBeTruthy();
   });
 });

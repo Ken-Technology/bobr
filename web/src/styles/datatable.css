@@ -184,7 +184,10 @@
   /* a value's label is always here for a screen reader. A second-line cell shows it before the value, "Steps 6"
      (dtbl-named), unless its column says phoneLabel false: a chip or a status mark says what it is */
   .dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-size:12.5px;color:var(--faint)}
+  .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;font-family:var(--sans);font-size:12.5px;font-weight:400;letter-spacing:normal;font-variant-numeric:normal;color:var(--faint)}
+  /* the label is a name in the text font, whatever its cell's is (a mono column, a total in bold), and it sits
+     on the first line of text of a value that takes several, not centred against all of them */
+  .dtbl .dtbl-row > .dtbl-named{align-items:baseline}
   /* compact: the same two lines, closer */
   .dtbl.compact .dtbl-row{row-gap:4px;padding-top:8px;padding-bottom:8px}
   .dtbl.compact .dtbl-row::before{margin-top:-4px}
@@ -205,6 +208,7 @@
   .dtbl.brief .dtbl-row > .dtbl-title{font-size:13.5px}
   .dtbl.brief .dtbl-row > .dtbl-aside{order:3;color:var(--text);font-size:13px}
   .dtbl.brief .dtbl-named > .dtbl-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .dtbl.brief .dtbl-row > .dtbl-named{align-items:center}
   /* a row with something after its name drops its middle cells, so the name is not cut for them */
   .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}

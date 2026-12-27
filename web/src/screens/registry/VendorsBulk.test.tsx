@@ -335,22 +335,34 @@ describe('Rename', () => {
 });
 
 describe('vendor page', () => {
-  it('has Rotate key and Rename in its header, and says when the key is stored', async () => {
+  // menu opens the More menu of the page's header.
+  const menu = async (user: UserEvent, vendor: string, item: string) => {
+    await user.click(screen.getByRole('button', { name: `More for vendor ${vendor}` }));
+    return screen.findByRole('menuitem', { name: item });
+  };
+
+  it('has Rotate key and Rename in its More menu, says when the key is stored, and takes that toast away for the next action', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Rotate key' }));
+    await user.click(await menu(user, 'fake-a', 'Rotate key'));
     const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
     await user.type(within(dialog).getByLabelText('New key'), 'sk-page-1');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Store the new key' }));
     expect(await screen.findByText('Stored a new key for fake-a. fake-a took it.')).toBeTruthy();
+    // Rename opens from the same menu, and the last answer does not lie over its drawer.
+    await user.click(await menu(user, 'fake-a', 'Rename'));
+    expect(await screen.findByLabelText('New name')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Stored a new key for fake-a. fake-a took it.')).toBeNull());
   });
 
-  it('greys Rotate key on the page of a vendor with no key secret', async () => {
-    await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    const b = screen.getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
-    expect(b.disabled).toBe(true);
-    expect(b.title).toBe('fake-j has no key secret. Set one under Edit first.');
+  it('turns Rotate key off in the menu of a vendor with no key secret, and says why', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
+    const row = await menu(user, 'fake-j', 'Rotate key');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.title).toBe('fake-j has no key secret. Set one under Edit first.');
+    // A press on it opens nothing.
+    await user.click(row);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -393,13 +405,13 @@ describe('vendor list: what the table keeps', () => {
   it('shows a change person no Rotate key or Rename on the page', async () => {
     await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors/fake-a' });
     expect(screen.getByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More for vendor fake-a' })).toBeNull();
   });
 
   it("renames a vendor from its page and opens the page under the new name", async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('button', { name: 'More for vendor fake-c' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const dialog = await screen.findByRole('dialog');
     const field = within(dialog).getByLabelText('New name');
     await user.clear(field);

@@ -11,6 +11,7 @@ import { valueLine } from '../../lib/valueWords';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { EntityLink } from '../../ui/EntityLink';
+import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { type CachePolicy, cacheText } from './CacheFields';
@@ -93,7 +94,7 @@ export function SettingsRows({ settings, effective, group }: {
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
             <dd className={e ? undefined : 'faint'}>
-              {e ? settingWords(k, e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}
+              {e ? settingWords(k, e.value) : k === 'eval_gate' ? `${NOT_SET}: off` : NOT_SET}
               {e && effective && <FromNote source={e.source} group={group} />}
             </dd>
           </div>
@@ -135,7 +136,7 @@ export function SettingsPage({ r }: { r: Registry }) {
                     </div>
                   </>
                 ) : (
-                  <span className="faint">Not set</span>
+                  <span className="faint">{NOT_SET}</span>
                 )}
               </div>
             </Card>
