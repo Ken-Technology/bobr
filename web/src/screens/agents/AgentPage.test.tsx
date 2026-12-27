@@ -593,18 +593,34 @@ describe("an agent's page", () => {
     expect(own).not.toContain('.card-h');
     // Nor a row of a fact: the kit's table of keys and values draws them.
     expect(own).not.toContain('agp-fact');
+    // Nor a block's heading: the kit's BlockHead is it.
+    expect(own).not.toMatch(/\.agp-h[ {>]/);
+  });
+
+  it("heads its traces with the kit's block heading, whose link says where it leads", async () => {
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const head = screen.getByRole('heading', { level: 2, name: 'Recent calls' }).parentElement!;
+    expect(head.className).toBe('blk-h');
+    expect(screen.getByRole('region', { name: 'Recent calls' }).contains(head)).toBe(true);
+    const link = within(head).getByRole('link');
+    expect(link.textContent).toBe('See its calls');
+    expect(link.getAttribute('aria-label')).toBeNull();
   });
 
   it("keeps the More button on the title's line on a phone", async () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    // The header is marked for the page's rule, which gives the title the line less the button's width.
+    // The header is marked for the page's rule: the title has the first line less the icon and the button, and
+    // what is neither of the three (the id, the state) goes to the next line.
     expect(header().classList.contains('agp-hd')).toBe(true);
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8');
     const phone = own.slice(own.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.agp-hd \.hdr-bar > \.title\{[^}]*flex:1 0 calc\(100% - /);
-    expect(phone).toMatch(/\.agp-hd \.hdr-bar > \.acts\{[^}]*order:/);
+    expect(phone).toMatch(/\.agp-hd \.hdr-bar > \.title\{flex:1 0 calc\(100% - 74px\);max-width:none\}/);
+    expect(phone).toMatch(/\.agp-hd \.hdr-bar > :not\(svg,\.title,\.acts\)\{order:1\}/);
+    // The bar's own parts are in the order the rule counts on: the icon, the title, then the id and the state, and the button last.
+    const bar = header().querySelector('.hdr-bar')!;
+    expect([...bar.children].map((el) => el.tagName === 'svg' ? 'svg' : el.classList.contains('title') ? 'title' : el.classList.contains('acts') ? 'acts' : 'rest').join(' ')).toMatch(/^svg title (rest )+acts$/);
   });
 
   it("starts another agent's page clean: not the drawer or the toast of the agent it came from", async () => {
