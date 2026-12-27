@@ -1,8 +1,15 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Start a run (StartRun.tsx), in a Dialog. Every rule sits under .sr, so nothing reaches the other screens. */
+/* Start a run in a sheet (StartRun.tsx) and the Rescore dialog (RunActions.tsx), which shares the rules. Every rule
+   sits under .sr, so nothing reaches the other screens. */
+/* the Rescore dialog's column */
 .sr .sr-form{display:flex;flex-direction:column;gap:18px}
+/* the sheet's form: the lede over the sections, a refusal and the preview under them */
+.sr .sr-sheet{display:flex;flex-direction:column}
+.sr .sr-sheet > .sr-lede{padding:18px 0 2px}
+.sr .sr-sheet > .dlg-err{margin:4px 0 16px}
+.sr .sr-sheet > .sr-pv{margin-top:8px}
 .sr .sr-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
 .sr .sr-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
 .sr .field > .seg{align-self:flex-start;max-width:100%}
@@ -27,15 +34,15 @@
 /* what a trace or session suite tests: its recorded traces */
 .sr .sr-rec{margin:0;padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);line-height:1.45}
 
-/* the dialog is wider than a short form's, so a candidate's two fields and the preview's card fit */
+/* the Rescore dialog is wider than a short form's, so the preview's card fits */
 .dlg.sr{width:600px}
 /* the preview, under the form */
 .sr .sr-pv{display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--line)}
 .sr .sr-h{margin:0;font-size:14px;font-weight:600;color:var(--text)}
 .sr .sr-pvl p{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
-/* the preview's card stacks what each side ran over the checks, as on a phone: side by side they do not fit */
-.sr .rt-two{grid-template-columns:minmax(0,1fr)}
-.sr .rt-two > div + div{border-left:0;border-top:1px solid var(--line)}
+/* in the 600px dialog the preview's card stacks what each side ran over the checks; the sheet has room for both */
+.dlg.sr .rt-two{grid-template-columns:minmax(0,1fr)}
+.dlg.sr .rt-two > div + div{border-left:0;border-top:1px solid var(--line)}
 
 @media (max-width:767px){
   .dlg.sr{width:100%}

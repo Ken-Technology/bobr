@@ -12,10 +12,11 @@ import type { ApiObject, GroupSpec, OperationSpec, SettingsSpec } from '../../ap
 import { sendWrites } from '../../lib/changeSets';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { type EvalRunDetail, operationOf, type RunVerdict } from './evals';
 import { type Candidate, defaultWrite, promotable } from './makeDefault';
 
@@ -31,7 +32,8 @@ export function canMakeDefault(run: EvalRunDetail, v: RunVerdict): boolean {
 }
 
 // MakeDefaultButton is the button, for the role change: primary with its line under the lead verdict, small on
-// another candidate's line. After the write it says so, with a link to the change.
+// another candidate's line. After the write a toast says so and stays, with the way to the change, and the button is
+// gone until the page is opened again.
 export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail; candidate: string; lead?: boolean }): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
@@ -39,14 +41,9 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
   const op = operationOf(run);
   const cand = run.candidates.find((c) => c.raw === candidate);
   if (!can(session, 'change') || !op || !cand) return null;
-  if (done) {
-    return (
-      <p className={lead ? 'rr-go rr-done' : 'rr-go sm rr-done'} role="status">
-        <span><ChangeLine text={`Done: every call of \`${op}\` now runs \`${candidate}\`.`} /></span>
-        <a className="link" href={href('operations', op, 'changes')}>See the change</a>
-      </p>
-    );
-  }
+  // Applied: the toast said so, with the way to the change. The button is back when the page is opened again,
+  // and the drawer then says the operation already runs the candidate.
+  if (done) return null;
   return (
     <div className={lead ? 'rr-go' : 'rr-go sm'}>
       <Button size={lead ? 'md' : 'xs'} variant={lead ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Make it the default</Button>
@@ -58,6 +55,11 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
           onApplied={() => {
             setOpen(false);
             setDone(true);
+            // It stays until dismissed: See the change is the way to undo it.
+            toast({
+              message: `Made ${candidate} the default of ${op}.`,
+              action: { label: 'See the change', run: () => navigate(href('operations', op, 'changes')) },
+            });
           }} />
       )}
     </div>

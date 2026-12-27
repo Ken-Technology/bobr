@@ -4,11 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 // jsdom lays nothing out, so these read the stylesheet, without its comments.
-async function sheet(): Promise<string> {
+async function sheet(file = 'list.css'): Promise<string> {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-  return fs.readFileSync(`${dir}/list.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 const phone = (css: string) => css.slice(css.lastIndexOf('@media (max-width:767px)'));
 
@@ -30,7 +30,7 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     expect(phone(css)).toContain('.tl .tl-matches{max-width:100%}');
   });
 
-  it('keeps the failed step beside an open trace, under the name; only a phone row leaves it out', async () => {
+  it('keeps the failed step beside an open trace, under the name', async () => {
     const css = await sheet();
     // Where it is drawn, a long step name is cut: the chip never takes the name's room.
     expect(css).toMatch(/\.tl \.tl-why\{[^}]*flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis/);
@@ -39,11 +39,30 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     // It goes under the name, so the name keeps the whole line, and neither is wider than the column.
     expect(css).toContain('.tl .peek-layout[data-peek] .tl-name{flex-direction:column;align-items:flex-start;gap:3px}');
     expect(css).toContain('.tl .peek-layout[data-peek] :is(.tl-name > a,.tl-why){max-width:100%}');
-    expect(phone(css)).toContain('.tl .tl-why{display:none}');
     // The row is then two lines, as one with text matches is: the status mark and the time stay on the first,
     // beside the name.
     expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > td{vertical-align:top;line-height:20px}');
     expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > .dtbl-ic > *{margin-top:2px}');
+  });
+
+  it('a phone row keeps the failed step: it starts the second line, before the measures', async () => {
+    const css = phone(await sheet());
+    // The one fact that makes a row worth opening is not hidden on the smallest screen.
+    expect(await sheet()).not.toMatch(/\.tl-why[^{}]*\{[^}]*display:none/);
+    // The name's cell gives its parts to the row: the name stays the first line, beside the time, and the chip is
+    // a part of the second, where it comes before the measures' cells. What does not fit wraps to a third line.
+    expect(css).toContain('.tl .dtbl-row:has(.tl-why) > .dtbl-title,.tl .dtbl-row .tl-name:has(.tl-why){display:contents}');
+    expect(css).toContain('.tl .dtbl-row .tl-name:has(.tl-why) > a{order:1;flex:1 1 0}');
+    expect(css).toContain('.tl .dtbl-row .tl-why{order:4;max-width:100%}');
+    // Text matches keep a line of their own, between the name and the measures.
+    expect(css).toContain('.tl .dtbl-row:has(.tl-why) .tl-matches{order:3;flex-basis:100%;margin-top:0}');
+    // What those orders mean is the table's: a wrapping row whose first line is 1 and 2, the break 3, the cells 4.
+    const kit = await sheet('../../styles/datatable.css');
+    expect(kit).toMatch(/\.dtbl \.dtbl-row\{[^}]*display:flex;flex-wrap:wrap/);
+    expect(kit).toMatch(/\.dtbl \.dtbl-row > \.dtbl-title\{[^}]*order:1;flex:1 1 0/);
+    expect(kit).toMatch(/\.dtbl \.dtbl-row > \.dtbl-aside\{order:2/);
+    expect(kit).toMatch(/\.dtbl \.dtbl-row::before\{content:"";order:3;flex-basis:100%/);
+    expect(kit).toMatch(/\.dtbl \.dtbl-row > th,\.dtbl \.dtbl-row > td\{[^}]*order:4/);
   });
 
   it('beside an open trace Started is a small time at the right, so the name has the room', async () => {

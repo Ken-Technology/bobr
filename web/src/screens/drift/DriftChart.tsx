@@ -3,8 +3,8 @@
 
 // The drift chart of one question: per vendor, its daily value as a line over its baseline band (the
 // baseline plus and minus the threshold), with a marker on each day flagged shift. Every card spans the
-// same days, and a vendor takes the colors dr-c0 to dr-c4 by its place among every vendor of the answer,
-// so it keeps its color from card to card.
+// same days, and a vendor takes the colors dr-c0 to dr-c7, the kit's eight series colors, by its place among
+// every vendor of the answer, so it keeps its color from card to card.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { dateShort } from '../../lib/format';
 import { band, type DriftGroup, type DriftPoint } from './drift';
@@ -13,7 +13,7 @@ const L = 36;
 const R = 10;
 const T = 10;
 const B = 26;
-const COLORS = 5;
+const COLORS = 8;
 const DAY = 86_400_000;
 
 export const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY);

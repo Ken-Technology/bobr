@@ -46,7 +46,8 @@ const PASSING: CheckResult[] = [
 
 const dialog = () => screen.getByRole('complementary', { name: 'Move a label of support/reply-system' });
 const moves = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT' && c.path.includes('/labels/'));
-const checkLine = (name: string) => within(dialog()).getByText(name, { selector: '.pr-check > .mono' }).closest('li')!;
+const checkLine = (name: string) => within(dialog()).getByText(name, { selector: '.pr-check > .mono' }).closest('li') as HTMLElement;
+const toasts = () => document.querySelector('.toasts') as HTMLElement;
 
 async function open(label: string, routes: FixtureRoute[]) {
   const out = renderWithApp({ routes: [...routes, ...promptFixtures()], hash: LABELS });
@@ -62,9 +63,11 @@ describe('promote dialog', () => {
     expect(JSON.parse(check.body!)).toEqual({ version: 3, label: 'production' });
     expect(within(dialog()).getByText('Moves production from v1 to v3. production is protected: a failed check stops the move, unless an admin moves it anyway.')).toBeTruthy();
     const variables = checkLine('variables');
-    expect(variables.textContent).toContain('Failed');
+    expect(within(variables).getByRole('img', { name: 'Failed' })).toBeTruthy();
     expect(variables.textContent).toContain('v3 needs plan, which v1 does not.');
-    expect(checkLine('render').textContent).toContain('Passed');
+    expect(within(checkLine('render')).getByRole('img', { name: 'Passed' })).toBeTruthy();
+    // The mark is the kit's, first in the line; no dot with a word.
+    expect([variables.firstElementChild!.getAttribute('role'), variables.querySelector('.st')]).toEqual(['img', null]);
     expect(within(dialog()).getByText('A check failed. Only an admin can move this label anyway.')).toBeTruthy();
     expect((within(dialog()).getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog()).queryByRole('button', { name: 'Move anyway' })).toBeNull();
@@ -81,27 +84,39 @@ describe('promote dialog', () => {
     expect(move.headers['X-Bobr-Reason']).toBe('Plan is sent now');
     // The detail loads again: production names v3 now.
     expect(await screen.findByRole('link', { name: 'v3' })).toBeTruthy();
+    expect(within(toasts()).getByText('Moved the label production to v3.')).toBeTruthy();
   });
 
   it('moves a label whose checks pass without force, an empty note sent as no header', async () => {
     const { calls, user } = await open('staging', [signedInAs('change'), checkAnswer('staging', PASSING)]);
     expect([...within(dialog()).getAllByRole('listitem')].map((li) => li.textContent)).toEqual([
-      'renderPassedv3 renders with each of its examples.',
-      'variablesPassedNo new required variable.',
-      'includesPassedEvery include resolves.',
+      'renderv3 renders with each of its examples.',
+      'variablesNo new required variable.',
+      'includesEvery include resolves.',
     ]);
+    expect(within(dialog()).getAllByRole('img', { name: 'Passed' })).toHaveLength(3);
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(moves(calls)).toHaveLength(1));
     expect(moves(calls)[0].path).toBe('/admin/v1/prompts/support%2Freply-system/labels/staging');
     expect(JSON.parse(moves(calls)[0].body!)).toEqual({ version: 3, force: false });
     expect(moves(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect(await within(toasts()).findByText('Moved the label staging to v3.')).toBeTruthy();
+  });
+
+  it('says no toast when the label already names the version: the panel stays open with the answer', async () => {
+    const { user } = await open('staging', [signedInAs('change'), checkAnswer('staging', PASSING)]);
+    await user.selectOptions(within(dialog()).getByLabelText('Version'), 'v2');
+    await waitFor(() => expect((within(dialog()).getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
+    expect(await within(dialog()).findByText('staging already names v2.')).toBeTruthy();
+    expect(screen.queryByText(/^Moved the label /)).toBeNull();
   });
 
   it('moves a label that is not protected even when a check fails, as the server does', async () => {
     const failed: CheckResult = { name: 'variables', ok: false, message: 'v3 needs plan, which v2 does not.' };
     const { calls, user } = await open('staging', [signedInAs('change'), checkAnswer('staging', [PASSING[0], failed])]);
     expect(within(dialog()).getByText('Moves staging from v2 to v3. staging is not protected.')).toBeTruthy();
-    expect(checkLine('variables').textContent).toContain('Failed');
+    expect(within(checkLine('variables')).getByRole('img', { name: 'Failed' })).toBeTruthy();
     expect(within(dialog()).queryByText('A check failed. Only an admin can move this label anyway.')).toBeNull();
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Try the plan on staging');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
@@ -113,8 +128,8 @@ describe('promote dialog', () => {
     const advisory: CheckResult = { name: 'evals', ok: false, advisory: true, message: 'The eval score fell from 0.91 to 0.88.' };
     const { calls, user } = await open('production', [signedInAs('change'), checkAnswer('production', [...PASSING, advisory])]);
     const evals = checkLine('evals');
-    expect(evals.textContent).toContain('Warning');
-    expect(evals.querySelector('.st')!.className).toContain('warn');
+    const mark = within(evals).getByRole('img', { name: 'Warning' });
+    expect(mark.getAttribute('data-tone')).toBe('warn');
     expect(within(dialog()).queryByText('A check failed. Only an admin can move this label anyway.')).toBeNull();
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Small drop is fine');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
@@ -132,6 +147,7 @@ describe('promote dialog', () => {
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Try it');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     expect(await within(dialog()).findByText('moving staging to v3 failed a check: includes')).toBeTruthy();
+    expect(screen.queryByText(/^Moved the label /)).toBeNull();
   });
 
   it('runs the checks again when the server refuses the move for a failed check', async () => {
@@ -152,11 +168,11 @@ describe('promote dialog', () => {
       reply: () => ({ status: 409, body: { error: { code: 'check_failed', message: 'moving production to v3 failed a check: variables', checks: [] } } }),
     };
     const { user } = await open('production', [signedInAs('change'), changing, refused]);
-    expect(checkLine('variables').textContent).toContain('Passed');
+    expect(within(checkLine('variables')).getByRole('img', { name: 'Passed' })).toBeTruthy();
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'Plan is sent now');
     await user.click(within(dialog()).getByRole('button', { name: 'Move' }));
     expect(await within(dialog()).findByText('moving production to v3 failed a check: variables')).toBeTruthy();
-    await waitFor(() => expect(checkLine('variables').textContent).toContain('Failed'));
+    await waitFor(() => expect(within(checkLine('variables')).getByRole('img', { name: 'Failed' })).toBeTruthy());
     expect(asked).toBe(2);
     expect(within(dialog()).getByText('A check failed. Only an admin can move this label anyway.')).toBeTruthy();
     expect((within(dialog()).getByRole('button', { name: 'Move' }) as HTMLButtonElement).disabled).toBe(true);

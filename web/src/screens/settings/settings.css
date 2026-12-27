@@ -1,0 +1,19 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Settings as a page of its own. The menu stands where the sidebar is (it is a .side, so it has the sidebar's
+   width and padding and hides on a phone); on a phone a row with a picker stands above the page. */
+.stg-side{gap:2px;overflow:auto}
+.stg-back{display:flex;align-items:center;gap:8px;flex:none;height:36px;margin-bottom:10px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:13.5px;font-weight:500;transition:background-color 150ms var(--ease)}
+.stg-back:hover{background:var(--hover)}
+.stg-back svg{color:var(--muted)}
+.stg-nav,.stg-grp{display:flex;flex-direction:column;gap:2px;flex:none}
+.stg-g{padding:12px 10px 4px;font-size:12px;font-weight:500;color:var(--muted)}
+.stg-side .nv{flex:none;font-size:13.5px}
+.stg-pick{display:none}
+@media (max-width:767px){
+  .stg-pick{display:flex;align-items:center;gap:8px;flex:none;padding:8px 8px 0}
+  .stg-pick .input{flex:1;min-width:0;height:36px}
+  /* no bar under the page while Settings is open: the card keeps its 8px from the screen's edge */
+  .stg-pick ~ .main{margin-bottom:calc(8px + env(safe-area-inset-bottom))}
+}

@@ -9,5 +9,5 @@ import type { ScreenDef } from '../../shell/screens';
 import { PromptVariables } from './Variables';
 
 export const screens: ScreenDef[] = [
-  { path: 'prompt-variables', nav: 'prompts', render: (_rest, query) => <div className="pr pv"><PromptVariables query={query} /></div> },
+  { path: 'prompt-variables', nav: 'prompts', render: () => <div className="pr pv"><PromptVariables /></div> },
 ];

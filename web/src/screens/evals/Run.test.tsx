@@ -164,24 +164,48 @@ describe('a run: what the split keeps', () => {
   };
   const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
 
-  // The title holds the suite and then the run's id; the crumb line, and the shell's list of viewed pages, name the run.
-  it("ends the crumb line with the run's id alone, not the suite and the id glued together", async () => {
+  // The title is the run's suite; the crumb line, and the shell's list of viewed pages, name the run.
+  it("ends the crumb line with the run's id alone, and titles the page with its suite", async () => {
     at('#/evals/runs/run-q3');
     const title = await screen.findByRole('heading', { level: 1 });
-    await waitFor(() => expect(title.textContent).toBe('support-qualityrun-q3'));
+    await waitFor(() => expect(title.textContent).toBe('support-quality'));
     const line = title.closest('header')!.querySelector('.hdr-crumbs')!;
     const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
     expect(read).toMatch(/(^| )Evals \/ run-q3$/);
-    expect(read).not.toContain('support-qualityrun-q3');
+    expect(read).not.toContain('support-quality');
   });
 
-  // RunState moved out of the runs list; the header still shows a failed run's status, stop reason and all.
+  // The header shows the status as the kit's mark with its word, and the stop reason after it.
   it("shows a failed run's status and stop reason in the header", async () => {
     const failed = { ...runs['run-q1'], status: 'failed', stop_reason: 'spend cap reached' };
     at('#/evals/runs/run-q1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q1', reply: () => ({ body: failed }) }]);
     const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
-    const status = await within(header).findByText('failed: spend cap reached');
-    expect(status.closest('.st')?.className).toContain('fail');
+    const mark = await within(header).findByText('Failed');
+    expect(mark.getAttribute('data-tone')).toBe('fail');
+    expect(within(header).getByText('spend cap reached').getAttribute('title')).toBe('spend cap reached');
+  });
+
+  it('heads a run with its suite, its id as a chip that copies, and its status mark', async () => {
+    at('#/evals/runs/run-q2');
+    const title = await screen.findByRole('heading', { level: 1, name: 'support-quality' });
+    expect(title.querySelector('.mono')).toBeNull();
+    const header = title.closest('header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Copy the id run-q2' })).toBeTruthy();
+    expect(within(header).getByText('Done').getAttribute('data-tone')).toBe('ok');
+    expect(within(header).queryByText('done')).toBeNull();
+    // No filled button here: the page's one is Make it the default, under a passed candidate.
+    expect([...header.querySelectorAll('.acts button')].map((b) => b.textContent)).toEqual(['Rescore', 'Run again']);
+    expect(header.querySelector('.acts .btn.pri')).toBeNull();
+  });
+
+  it('titles an imported run and a run still being read', async () => {
+    at('#/evals/runs/run-imp-1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Imported run' })).toBeTruthy();
+    cleanup();
+    at('#/evals/runs/missing');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
+    await screen.findByText('No run missing');
+    expect(screen.getByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that

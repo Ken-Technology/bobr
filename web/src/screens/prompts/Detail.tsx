@@ -10,8 +10,10 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, ErrorState, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { toast } from '../../ui/Toast';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
@@ -212,6 +214,7 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
     try {
       await api.send<LabelRemove>('DELETE', `/admin/v1/prompts/${encodeURIComponent(name)}/labels/${encodeURIComponent(label)}`, undefined, { reason: reason.trim() || undefined });
       onDone();
+      toast(`Removed the label ${label} from ${name}.`);
     } catch (e) {
       setProblem(messageOf(e));
       setBusy(false);
@@ -255,16 +258,18 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
   const version = shown.data?.version;
   const newest = summary?.newest_version ?? shown.data?.newest_version ?? 1;
   const statsOf = (n?: number) => stats.data?.versions.find((s) => s.version === n);
+  // Edit is the page's one filled button: last, and with no icon.
   const actions = (
     <>
-      {findScreen('prompt-edit') && <a className="btn out sm" href={href('prompt-edit', name)}>Edit</a>}
       {findScreen('playground') && version !== undefined && (
-        <a className="btn out sm" href={`#/playground?${new URLSearchParams({ prompt: name, version: String(version) })}`}>Try</a>
+        <Button size="sm" href={`#/playground?${new URLSearchParams({ prompt: name, version: String(version) })}`}>Try</Button>
       )}
+      {findScreen('prompt-edit') && <Button variant="primary" size="sm" href={href('prompt-edit', name)}>Edit</Button>}
     </>
   );
   const tabs = <Tabs className={phone ? 'pr-ptabs' : undefined} value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
-  // On a phone the header has no room for the tabs and the label chips: they sit under it. Its crumb is
+  // The title is the name alone; beside it the header says what the page shows: the version, as a chip, the type
+  // and the labels. On a phone the header has no room for the tabs and the labels: they sit under it. Its crumb is
   // the way back there.
   const header = (
     <>
@@ -272,11 +277,12 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
         icon="prompt"
         crumbs={[{ label: 'Prompts', href: href('prompts') }]}
         label={name}
-        title={(
-          <span className="pr-title">
-            <span className="mono pr-ell">{name}</span>
-            {summary && <Pill tone="neutral">{summary.type}</Pill>}
-            {summary && !phone && <LabelPills labels={labels} />}
+        title={name}
+        status={summary && (
+          <span className="pr-hstate">
+            {version !== undefined && <Chip mono title="The version shown">v{version}</Chip>}
+            <Chip>{summary.type}</Chip>
+            {!phone && <LabelPills labels={labels} />}
           </span>
         )}
         tabs={phone ? undefined : tabs}
@@ -316,10 +322,15 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
     body = (
       <Card>
         <CardHeader title="Labels">
-          {canChange && <Button size="xs" onClick={() => setPromote({ version: version ?? newest })}>Move a label</Button>}
+          {canChange && names.length > 0 && <Button size="xs" onClick={() => setPromote({ version: version ?? newest })}>Move a label</Button>}
         </CardHeader>
         {summaries.error !== undefined && <ErrorState error={summaries.error} onRetry={summaries.reload} />}
-        {names.length === 0 && summary && <p className="pr-note">No labels yet. Calls that ask for this prompt by label find no version.</p>}
+        {names.length === 0 && summary && (
+          <EmptyState className="sm" icon="label" title="No labels yet"
+            action={canChange ? <Button size="sm" onClick={() => setPromote({ version: version ?? newest })}>Move a label</Button> : undefined}>
+            Calls that ask for this prompt by label find no version.
+          </EmptyState>
+        )}
         {names.map((l) => (
           <div key={l} className="pr-tr pr-label">
             <span className="mono">{l}</span>
@@ -340,7 +351,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
     <>
       {header}
       <div className="scroll">
-        <div className="content pr-wide">{body}</div>
+        <div className="content">{body}</div>
       </div>
       {promote && (
         <Promote

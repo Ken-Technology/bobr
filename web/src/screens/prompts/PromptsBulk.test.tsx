@@ -112,7 +112,8 @@ describe('prompts bulk', () => {
     await user.type(box, 'growth/welcome');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(drawer).findByRole('button', { name: 'Apply 1 change' }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'welcome' }).getAttribute('title')).toBe('growth/welcome'));
+    // The row's link is the table's own; the whole name is the tooltip of the name inside it.
+    await waitFor(() => expect(screen.getByRole('link', { name: 'welcome' }).querySelector('[title]')!.getAttribute('title')).toBe('growth/welcome'));
     expect(within(screen.getByRole('link', { name: 'welcome' }).closest('tr')!).getByText('growth')).toBeTruthy();
   });
 

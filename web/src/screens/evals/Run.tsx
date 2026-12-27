@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../lib/useApi';
-import { EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import type { EvalRunDetail, GateDecision, RunDiff } from './evals';
 import { RunActions } from './RunActions';
 import { RunCases } from './RunCases';
@@ -21,20 +21,6 @@ import { runTotal } from './tested';
 import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
 
 const CRUMBS = [{ label: 'Evals', href: '#/evals' }];
-
-function Title({ run, id }: { run?: EvalRunDetail; id: string }) {
-  return (
-    <>
-      {run?.suite && (
-        <>
-          <span className="ev-hs mono">{run.suite}</span>
-          <Icon name="chevr" size={12} className="ev-hsep" />
-        </>
-      )}
-      <span className="mono">{id}</span>
-    </>
-  );
-}
 
 // RefreshFailed says a read again of the run failed while the page shows the run as it read it last.
 function RefreshFailed({ error, running }: { error: unknown; running: boolean }) {
@@ -103,7 +89,11 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
 
   let body;
   if (gone) {
-    body = <EmptyState title={`No run ${id}`} action={<a className="link" href="#/evals">All evals</a>} />;
+    body = (
+      <EmptyState icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
+        No run of this project has this id.
+      </EmptyState>
+    );
   } else if (runAnswer.error && !run) {
     body = <ErrorState error={runAnswer.error} onRetry={runAnswer.reload} />;
   } else if (run) {
@@ -124,14 +114,20 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     );
   }
 
+  // What the run is of: its suite. An import has none, and neither has a run still being read. The shell's crumb
+  // line names the run by its id, which the header also holds as a chip that copies.
+  const title = run?.suite || (run?.kind === 'import' ? 'Imported run' : 'Run');
+
   return (
     <div className="ev-page">
       <PageHeader
         icon="eval"
         crumbs={CRUMBS}
-        title={<Title run={run} id={id} />}
+        title={title}
         label={id}
-        actions={run && <><RunState run={run} progress={progress} /><RunActions run={run} onChanged={runAnswer.reload} /></>}
+        idChip={id}
+        status={run && <RunState run={run} progress={progress} words />}
+        actions={run && <RunActions run={run} onChanged={runAnswer.reload} />}
       />
       <div className="scroll">{body}</div>
     </div>

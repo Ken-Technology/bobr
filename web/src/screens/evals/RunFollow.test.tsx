@@ -33,10 +33,11 @@ function ending(after: number): { route: FixtureRoute; reads: () => number } {
 afterEach(() => vi.useRealTimers());
 
 describe('a running run', () => {
-  it('says how far it is in its pill, in What was tested and in a bar under the result', async () => {
+  it('says how far it is after its status mark, in What was tested and in a bar under the result', async () => {
     renderWithApp({ hash: '#/evals/runs/run-q3', routes: [...fixtures, ...datasetFixtures, calibrationRoute] });
     // run-q3 reads the dev split of support-gold: 34 of its 40 cases.
-    expect(await screen.findByText('running · 9 of 34')).toBeTruthy();
+    const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+    expect(await within(header).findByText('Running · 9 of 34')).toBeTruthy();
     expect(screen.getByText(/9 of 34 cases so far, the dev split/)).toBeTruthy();
     const bar = screen.getByRole('progressbar', { name: 'Cases with a result' });
     expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['9', '34']);
@@ -52,8 +53,9 @@ describe('a running run', () => {
     const { calls } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [shrunk, ...fixtures, ...datasetFixtures, calibrationRoute] });
     expect(await screen.findByText(/9 of 40 cases so far, the dev split/)).toBeTruthy();
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/eval/datasets/support-gold')).toBe(true));
-    expect(screen.getByText('running')).toBeTruthy();
-    expect(screen.queryByText(/running ·/)).toBeNull();
+    const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement;
+    expect(within(header).getByText('Running')).toBeTruthy();
+    expect(within(header).queryByText(/Running ·/)).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 

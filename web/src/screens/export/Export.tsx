@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Settings > Export: what the project's registry holds, kind by kind, and a button that saves it as the
-// YAML file bobr export writes and bobr apply reads. Both read GET /admin/v1/export: the counts as
+// Settings > Export: what the project's registry holds, kind by kind, and the header's button that saves it as
+// the YAML file bobr export writes and bobr apply reads. Both read GET /admin/v1/export: the counts as
 // JSON, the file as YAML.
 import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
@@ -11,6 +11,7 @@ import { downloadText } from '../../lib/download';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 
@@ -64,7 +65,13 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
   let body: ReactNode = null;
   if (docs.error) body = <ErrorState error={docs.error} onRetry={docs.reload} />;
   else if (docs.loading || !docs.data) body = null;
-  else if (!docs.data.length) body = <EmptyState title="This project has no objects yet." />;
+  else if (!docs.data.length) {
+    body = (
+      <EmptyState icon="layers" title="This project has no objects yet." action={<Button href={href('operations')}>Go to Operations</Button>}>
+        The file holds every vendor, model, operation and budget once the project has one.
+      </EmptyState>
+    );
+  }
   else {
     body = (
       <>
@@ -78,10 +85,7 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
             ))}
           </tbody>
         </table>
-        <div className="ex-act">
-          <Button variant="primary" disabled={busy} onClick={download}>{busy ? 'Downloading...' : 'Download registry'}</Button>
-          {failed && <p className="ex-err" role="alert">Could not download the registry: {failed}</p>}
-        </div>
+        {failed && <div className="ex-act"><p className="ex-err" role="alert">Could not download the registry: {failed}</p></div>}
         <p className="ex-foot">API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.</p>
       </>
     );
@@ -89,7 +93,10 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
 
   return (
     <div className="ex">
-      <SectionHeader tab="export" />
+      <SectionHeader
+        tab="export"
+        actions={docs.data?.length ? <Button variant="primary" disabled={busy} onClick={download}>{busy ? 'Downloading...' : 'Download registry'}</Button> : undefined}
+      />
       <div className="scroll">
         <div className="content ex-stack">
           <Card>

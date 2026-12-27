@@ -147,7 +147,11 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     const lists = await screen.findByRole('table', { name: 'Vendor lists' });
     const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
-    expect(within(c).getByText(/^Failed: the key was refused \(HTTP 401\)/)).toBeTruthy();
+    const failed = within(c).getByText(/^Failed: the key was refused \(HTTP 401\)/);
+    // A last check starts with the status mark; the words beside it say it, so the mark is decoration.
+    expect(failed.getAttribute('data-tone')).toBe('fail');
+    expect(failed.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(lists.querySelector('.st')).toBeNull();
     // fake-a lists 7 ids that are not gone: the ids its page lists.
     expect(within(within(lists).getByText('fake-a').closest('tr') as HTMLElement).getByText('7')).toBeTruthy();
     const catalogs = screen.getByRole('table', { name: 'Catalog sources' });

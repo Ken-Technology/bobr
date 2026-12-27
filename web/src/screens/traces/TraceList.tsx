@@ -15,7 +15,7 @@
 //                  list is the status, the name over the step it failed in, and the time.
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
 // trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
-// and one Back undoes one search.
+// and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
 // The scope switch, the clock (useNow) and the id link serve the sessions and users pages too.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -219,9 +219,18 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const everyPage = views.data?.views ?? [];
   const saved = everyPage.filter((v) => v.page === 'traces');
   const open = p.view === undefined ? undefined : saved.find((v) => v.name === p.view && v.owner === me) ?? saved.find((v) => v.name === p.view && v.owner === '');
+  // A name in the address that no saved view of this page has (a link to a deleted view, a mistyped one) is
+  // not an open view: the page shows the default one, and the address loses the name in place, so Back does
+  // not return to it. The views have to have answered first; one saved here is open before they list it.
+  const savedHere = useRef<string | undefined>(undefined);
+  const unknown = p.view !== undefined && !open && views.data !== undefined && !views.loading && p.view !== savedHere.current;
+  const view = unknown ? undefined : p.view;
+  useEffect(() => {
+    if (unknown) replaceHash(listHref({ ...listParams(query), view: undefined }));
+  }, [unknown, query]);
   // Changed since its view was opened: the list is not the one the view opens. With no view open the view
   // is the default one, every trace of the last 24 hours, newest first.
-  const dirty = p.view === undefined ? listKey(own) !== listKey({}) : !!open && listKey(own) !== listKey(viewParams(open, own));
+  const dirty = view === undefined ? listKey(own) !== listKey({}) : !!open && listKey(own) !== listKey(viewParams(open, own));
 
   // The range: one of the four, or the dates of a drill-through, which are one more option of the chip.
   const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until ? `Until ${at(p.until)}` : '';
@@ -246,10 +255,12 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
 
   // typing is the address a search being typed started from, and the one typing left. Each pause replaces
   // the address; the commit puts the first one back in its entry and adds the settled search after it.
+  // A search keeps the trace open beside the list, with its step: here and to both hold it, so a commit
+  // with nothing new typed (Enter in the field as it is, the focus leaving it after Back) goes nowhere.
   const typing = useRef<{ from: string; at: string } | undefined>(undefined);
   const search = (q: string, commit: boolean) => {
     const here = listHref(p);
-    const to = listHref({ ...own, q: q || undefined });
+    const to = listHref({ ...p, q: q || undefined });
     // Typing that another move ended (Back, a link) is over.
     const from = typing.current?.at === here ? typing.current.from : undefined;
     typing.current = undefined;
@@ -329,13 +340,13 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     if (lost && list.rows.length > from) root.current?.querySelectorAll<HTMLElement>('table[aria-label="Traces"] > tbody > .dtbl-row')[from]?.focus();
   }, [list.loading, list.rows.length]);
 
-  const viewName = p.view === undefined ? ALL : viewWords(p.view);
+  const viewName = view === undefined ? ALL : viewWords(view);
   const toolbar = (
     <Toolbar label="Traces"
       end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${dates ? shortRange(p.since, p.until) : range.label}`} onSummary={() => navigate(listHref(own))}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
-        current={p.view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
+        current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
@@ -349,6 +360,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
         onSave={async (name, shared) => {
           await api.send('PUT', viewPath(name, shared), { page: 'traces', query: viewQuery(own) });
+          savedHere.current = name;
           views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });

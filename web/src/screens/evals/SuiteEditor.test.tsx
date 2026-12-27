@@ -13,6 +13,7 @@ import { renderWithApp } from '../../test/render';
 import type { RegistryObject, SuiteSpec } from './evals';
 import { calibrationRoute, fixtures, suiteObjects } from './fixtures';
 import { suiteFixtures } from './fixtures.suites';
+import { SUITE_TEMPLATES } from './suiteTemplates';
 
 type Dataset = components['schemas']['Dataset'];
 
@@ -73,11 +74,19 @@ async function openSuite(name: string, extra: FixtureRoute[] = []) {
   return { ...app, drawer: await screen.findByRole('dialog', { name: `suite ${name}` }) };
 }
 
-// openNew opens New suite from the Suites tab's header.
+// newForm is the New suite dialog once it holds the editor's form. New suite opens on its templates: this presses
+// the scratch card when it is there.
+async function newForm(user: UserEvent): Promise<HTMLElement> {
+  const scratch = within(await screen.findByRole('dialog', { name: 'New suite' })).queryByRole('button', { name: 'Empty suite' });
+  if (scratch) await user.click(scratch);
+  return screen.findByRole('dialog', { name: 'New suite' });
+}
+
+// openNew opens New suite from the Suites tab's header, on the empty form.
 async function openNew(extra: FixtureRoute[] = []) {
   const app = at('#/suites', extra);
   await app.user.click(await screen.findByRole('button', { name: 'New suite' }));
-  return { ...app, drawer: await screen.findByRole('dialog', { name: 'New suite' }) };
+  return { ...app, drawer: await newForm(app.user) };
 }
 
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
@@ -355,23 +364,22 @@ describe('suite editor', () => {
     expect(within(card).getByRole('link', { name: 'Make one on the Judges page' }).getAttribute('href')).toBe('#/judges');
   });
 
-  it('shows every problem of a new suite at once, the missing check among them', async () => {
+  it('waits for what a new suite tests, then says the missing check, then the problem of the check it adds', async () => {
     const { user, drawer, calls } = await openNew();
+    const go = () => button(drawer, 'Review and create');
     await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    const alert = await within(drawer).findByRole('alert');
-    expect(alert.textContent).toContain('Pick the operation this suite tests.');
-    expect(alert.textContent).toContain('2 more problems to fix.');
-    expect(within(drawer).getByRole('combobox', { name: 'Operation' }).getAttribute('aria-invalid')).toBe('true');
-    expect(within(drawer).getByRole('combobox', { name: /^Dataset/ }).getAttribute('aria-invalid')).toBe('true');
-    expect(within(drawer).getAllByText('Add at least one check.').length).toBeGreaterThan(0);
-    expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
+    // The operation and the dataset are required: the button waits for both and says so.
+    expect(go().disabled).toBe(true);
+    expect(go().title).toBe('Fill in the required fields first.');
     await pick(user, drawer, 'Operation', 'agents.plan');
+    expect(go().disabled).toBe(true);
     await pick(user, drawer, /^Dataset/, 'plan-cases');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    expect(go().disabled).toBe(false);
+    // A suite with no check is said by the press, not by the button: its checks are a list, not a field.
+    await user.click(go());
     expect((await within(drawer).findByRole('alert')).textContent).toBe('Add at least one check.');
     await addCheck(user, drawer, 'Matches a pattern');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(go());
     expect((await within(drawer).findByRole('alert')).textContent).toBe('pattern: write a pattern.');
     expect(document.activeElement).toBe(within(cards(drawer)[0]).getByLabelText('Pattern'));
     expect(puts(calls)).toHaveLength(0);
@@ -814,7 +822,7 @@ describe('New suite and the checks a person leaves alone', () => {
     expect(puts(calls)).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'New suite' }));
-    const again = await screen.findByRole('dialog', { name: 'New suite' });
+    const again = await newForm(user);
     expect((within(again).getByLabelText('Name') as HTMLInputElement).value).toBe('');
     expect(cards(again)).toHaveLength(0);
   });
@@ -866,5 +874,74 @@ describe('the suite fixture routes', () => {
     expect(gone.status).toBe(200);
     expect(suiteObjects.some((o) => o.name === 'support-smoke')).toBe(false);
     expect((await send(req('GET', '/admin/v1/objects/suite/support-smoke'))).status).toBe(404);
+  });
+});
+
+describe('new suite: start from a template', () => {
+  // openGrid opens New suite and returns the sheet it opens on.
+  async function openGrid() {
+    const app = at('#/suites');
+    await app.user.click(await screen.findByRole('button', { name: 'New suite' }));
+    return { ...app, grid: await screen.findByRole('dialog', { name: 'New suite' }) };
+  }
+  // form is the New suite dialog once it holds the editor's form: the step has the same name and no form.
+  const form = () => waitFor(() => {
+    const drawer = screen.getByRole('dialog', { name: 'New suite' });
+    if (!drawer.querySelector('fieldset.oe-fields')) throw new Error('New suite has not drawn its form yet.');
+    return drawer;
+  });
+
+  it('opens on the template step: the question, four templates and the scratch card, and no form yet', async () => {
+    const { grid } = await openGrid();
+    expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
+    expect(within(grid).getByRole('heading', { level: 3, name: 'What should it check?' })).toBeTruthy();
+    expect(within(grid).getByText(/^A template fills the checks and the gate\. You pick what it tests/)).toBeTruthy();
+    const templates = within(grid).getByRole('group', { name: 'Start from a template' });
+    expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(SUITE_TEMPLATES.map((t) => t.title));
+    const own = within(grid).getByRole('group', { name: 'Start from scratch' });
+    expect(within(own).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty suite']);
+    expect(grid.querySelector('.btn.pri')).toBeNull();
+  });
+
+  it('fills a suite of agent traces that is complete as it stands: it can be reviewed at once, under the suggested name', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Agent trace limits' }));
+    const drawer = await form();
+    expectFormFirst(drawer);
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('agent-limits');
+    expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Agent trace limits');
+    expect(names(drawer)).toEqual(['no-loops', 'limits']);
+    // A suite of traces needs no operation and no dataset, so the filled button is live before anything is typed.
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    await user.click(button(drawer, 'Review and create'));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].path).toBe('/admin/v1/objects/suite/agent-limits');
+    expect(puts(calls)[0].query.get('dry_run')).toBe('true');
+    expect(bodyOf(puts(calls)[0])).toEqual({ spec: SUITE_TEMPLATES.find((t) => t.key === 'trace')!.initial, expected_version: 0 });
+  });
+
+  it('fills the checks of Exact answers and waits for what it tests', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Exact answers' }));
+    const drawer = await form();
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('classify-exact');
+    expect(names(drawer)).toEqual(['equals']);
+    // The operation and the dataset are the person's to pick: the button waits for them and nothing is sent.
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    expect(button(drawer, 'Review and create').title).toBe('Fill in the required fields first.');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await pick(user, drawer, /^Dataset/, 'support-gold');
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('closes an untouched template on Cancel without asking', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(within(grid).getByRole('button', { name: 'Judged quality with a gate' }));
+    const drawer = await form();
+    await user.click(button(drawer, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New suite' })).toBeNull());
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
   });
 });
