@@ -45,7 +45,7 @@ Add a note for whoever reads the history if you like (`Note (optional)`), then p
 
 ## 6. Undo from History
 
-Settings > History (`#/history`) lists the project's changes, newest first, with each bulk edit as one entry under its title; `Made by bobr` narrows it to what bobr changed on its own. `Show changes` opens an entry to every object's sentences, and `#/history?set=<id>` links to one entry.
+Settings > History (`#/history`) lists the project's changes, newest first, with each bulk edit as one row under its title; `Made by bobr` narrows it to what bobr changed on its own. A press on a row opens it beside the list, with every object's sentences, and `#/history?set=<id>` links to it.
 
 `Undo` first asks the server what the undo would put back and lists it; one button then writes it all, as a new entry. When an object changed after the edit, the dialog names it and offers `Undo anyway`, which puts the objects back as they were before the edit and loses what changed since.
 

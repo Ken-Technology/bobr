@@ -132,7 +132,8 @@ describe('Rename from an object page', () => {
     await act(async () => {
       location.hash = '#/history';
     });
-    expect(await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
+    // History's row leads with the same sentence, on its one line.
+    expect(await screen.findAllByText((_, el) => el?.className === 'hs-line' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
   });
 
   it('shows the refusal when the new name is taken', async () => {
