@@ -18,14 +18,6 @@
 /* the chart card stands before the titled parts: the part under it needs no rule above it */
 .pc .pc-after{border-top:0}
 
-/* tables */
-.pc .pc-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.pc .pc-table caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:4px}
-.pc .pc-table th{font-weight:400;font-size:11.5px;color:var(--faint);text-align:right;padding:4px 6px}
-.pc .pc-table td{text-align:right;padding:6px;border-top:1px solid var(--line)}
-.pc .pc-table th:first-child,.pc .pc-table td:first-child{text-align:left;padding-left:0}
-.pc .pc-table th:last-child,.pc .pc-table td:last-child{padding-right:0}
-
 /* plan history */
 .pc .pc-hist{margin:0;padding:0;list-style:none}
 .pc .pc-plan{padding:8px 0;border-top:1px solid var(--line);font-size:12.5px}

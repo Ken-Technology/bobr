@@ -1,15 +1,22 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The prompt cache screen's arithmetic: the window, its UTC days, the tier groups, a plan's chips and
-// the shares of a day. Everything here is pure, so the screen only renders what these functions return.
+// The prompt cache screen's arithmetic: the range of its address, its UTC days, the tier groups, a plan's
+// chips and the shares of a day. Everything here is pure, so the screen only renders what these functions return.
 import { ApiError } from '../../api/client';
+import { delta, NONE, utcStamp } from '../../lib/format';
 import type { CacheCalibration, CachePlan, CacheReportRow, CacheTier, CallRow, PcWindow } from './types';
 
 const DAY = 86_400_000;
 
 // TIERS is the order of the groups on the page.
 export const TIERS: CacheTier[] = ['hot', 'warm', 'cold', 'none', 'unknown'];
+
+// pcRangeOf reads the range from the address: ?range=, else the ?window= the page wrote before; anything but
+// 30 days is 7 days.
+export function pcRangeOf(query: URLSearchParams): PcWindow {
+  return (query.get('range') ?? query.get('window')) === '30d' ? '30d' : '7d';
+}
 
 // iso is t as a UTC time without milliseconds: "2026-11-23T12:00:00Z".
 function iso(t: number): string {
@@ -176,16 +183,14 @@ export function pcNotBuilt(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404 && err.message.endsWith('is not built yet');
 }
 
-// pcPts is a difference of shares in points, "± 3.1 pts", or a dash when there is none.
+// pcPts is how far a share was from its prediction, either way, in points: "± 3.1 pts", or the dash of an
+// empty cell when there is none. The number is lib/format's delta, without its sign.
 export function pcPts(diff: number | null): string {
-  return diff === null ? '-' : `± ${(diff * 100).toFixed(1)} pts`;
+  return diff === null ? NONE : `± ${delta(Math.abs(diff), 'pts').replace(/^\+/, '')}`;
 }
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // pcDayLabel is a UTC day as "Nov 21": an alert's day and the daily marks are UTC days, so the local
 // time zone must not move them.
 export function pcDayLabel(day: string): string {
-  const d = new Date(day.length === 10 ? `${day}T00:00:00Z` : day);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  return utcStamp(day.length === 10 ? `${day}T00:00:00Z` : day).split(', ')[0];
 }
