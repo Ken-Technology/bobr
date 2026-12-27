@@ -9,11 +9,12 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Role4Key } from '../../api/types';
-import { NAME } from '../../lib/objects';
+import { headerProblem, NAME } from '../../lib/objects';
 import { formerNameProblem } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
 import { copyByField } from '../../ui/copyByField';
 import { Button, Field, Icon, IconButton } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import './quickstart.css';
@@ -25,6 +26,7 @@ type CreateKeyResponse = components['schemas']['CreateKeyResponse'];
 export interface MadeKey { name: string; secret: string }
 
 const NAME_RULE = "Use 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit.";
+const BAD_NOTE = 'Keep the note under 1000 bytes, on one line.';
 
 // keyBody is the body of POST /admin/v1/keys. client is in it only when set: the server reads an empty client as
 // a client to check, not as none.
@@ -42,17 +44,21 @@ function refusal(e: unknown, name: string): string {
 
 // made is the key this open surface made, held by the caller; onMade hands a new one over. defaultName prefills
 // the name. role is the key's role, call unless given. client is the client the key is made for, such as
-// claude-code: sent only when it is a non-empty string.
-export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client }: {
+// claude-code: sent only when it is a non-empty string. note adds the optional note under the name: what is
+// typed there is the reason the key's history keeps, and an empty one sends none.
+export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, note: noted = false }: {
   made?: MadeKey;
   onMade(key: MadeKey): void;
   defaultName?: string;
   role?: Role4Key;
   client?: string;
+  note?: boolean;
 }): ReactElement {
   const session = useSession();
   const [name, setName] = useState(defaultName);
   const [error, setError] = useState<string>();
+  const [note, setNote] = useState('');
+  const [noteError, setNoteError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
   useEffect(() => {
@@ -112,14 +118,16 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
 
   const create = async () => {
     if (busy) return;
-    if (!NAME.test(name)) {
-      setError(NAME_RULE);
-      return;
-    }
+    // A note is checked only when one is given: the rule of the X-Bobr-Reason header.
+    const why = noted ? note.trim() : '';
+    const badName = !NAME.test(name);
+    const badNote = why !== '' && headerProblem(why) !== undefined;
+    setError(badName ? NAME_RULE : undefined);
+    setNoteError(badNote ? BAD_NOTE : undefined);
+    if (badName || badNote) return;
     setBusy(true);
-    setError(undefined);
     try {
-      const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', keyBody(name, role, client));
+      const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', keyBody(name, role, client), { reason: why || undefined });
       if (!live.current) return;
       madeHere.current = true;
       onMade({ name: res.api_key.name, secret: res.key });
@@ -146,6 +154,13 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
           }}
         />
       </Field>
+      {noted && (
+        <NoteField value={note} error={noteError} onEnter={() => void create()}
+          onChange={(v) => {
+            setNote(v);
+            setNoteError(undefined);
+          }} />
+      )}
       <Button icon="key" held={busy} onClick={() => void create()}>Create a key</Button>
       <p className="qs-key-line">A key you already have works too: the snippet reads it from $BOBR_KEY.</p>
     </div>
