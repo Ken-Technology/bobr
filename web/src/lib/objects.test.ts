@@ -253,6 +253,18 @@ describe('rebase', () => {
     });
   });
 
+  it('reads a key named constructor on the side that holds it only', () => {
+    // Mine removed the entry: it is removed, not written as what every object answers for that name.
+    type Spec = { exporters: Record<string, { url: string }> };
+    const removed = rebase<Spec>({ exporters: { constructor: { url: 'a' }, main: { url: 'b' } } }, { exporters: { main: { url: 'b' } } }, { exporters: { constructor: { url: 'a' }, main: { url: 'c' } } });
+    expect(Object.keys(removed.exporters)).toEqual(['main']);
+    expect(removed.exporters.main).toEqual({ url: 'c' });
+    // Mine added it: it is added whole.
+    const added = rebase<Spec>({ exporters: {} }, { exporters: { constructor: { url: 'a' } } }, { exporters: { main: { url: 'c' } } });
+    expect(Object.keys(added.exporters).sort()).toEqual(['constructor', 'main']);
+    expect(Object.hasOwn(added.exporters, 'constructor') && added.exporters.constructor).toEqual({ url: 'a' });
+  });
+
   it('keeps a key with dots in its name whole', () => {
     const base = { bucket_limits: { 'acme.com': 2 } };
     const mine = { bucket_limits: { 'acme.com': 3 } };

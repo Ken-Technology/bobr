@@ -62,6 +62,9 @@
 .oe-sheet.split .oe-sum{grid-template-columns:176px minmax(0,1fr);column-gap:24px}
 .oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}
 .oe-sheet .oe-sum + .oe-name-sec{border-top:0}
+/* The form's first section right after the Name row: the kit keeps the line of a first section whose wrapper follows
+   a section (form.css), and here the Name row has drawn that line under itself. */
+.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}
 /* The review is two rows of the same grid: what the save does, with the dry run's line under its title, then the
    note. */
 .oe-sheet .oe-which{margin:22px 0 14px}

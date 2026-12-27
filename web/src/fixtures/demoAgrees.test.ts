@@ -76,7 +76,7 @@ describe('the demo reads the same on every page', () => {
     expect(open.map((i) => i.id).sort()).toEqual(firing.map(({ a, s }) => `alert:${a.name}:${s.series}:${Math.floor(Date.parse(s.since) / 1000)}`).sort());
     const { a, s } = firing.find((f) => f.a.name === 'support-errors' && f.s.series === 'fake-a')!;
     const title = open.find((i) => i.id.startsWith('alert:support-errors:fake-a:'))!.title;
-    expect(title).toContain(`: ${measureWords(a.spec.measure)} for vendor fake-a is ${formatValue(s.value, a.spec.measure)} over ${windowWords(a.spec.window)}, above ${formatValue(a.spec.condition.value, a.spec.measure)}.`);
+    expect(title).toContain(`: ${measureWords(a.spec.measure)} for vendor fake-a is ${formatValue(s.value, a.spec.measure)} over ${windowWords(a.spec.window)}, over ${formatValue(a.spec.condition.value, a.spec.measure)}.`);
   });
 
   it('asks about the eval runs whose verdicts are undecided, and no other', async () => {

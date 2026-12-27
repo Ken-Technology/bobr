@@ -4,11 +4,11 @@ test: demo
 
 # Edit many at once
 
-Tick rows in a list of the app, pick an action from the bar above the table, fill in its drawer, read what the server will write, and apply it as one change set: one entry in history, undone in one step. This page walks through those steps, then lists what each list offers, how rename and quotas work there, and the same edit from a shell.
+Tick rows in a list of the app, pick an action from the bar at the foot of the list, fill in its drawer, read what the server will write, and apply it as one change set: one entry in history, undone in one step. This page walks through those steps, then lists what each list offers, how rename and quotas work there, and the same edit from a shell.
 
 ## You need
 
-The demo stack of the [quickstart](../quickstart.md) with its app open at `$BOBR_URL`, signed in with the demo's admin key (`.bobr-demo/admin.key`). Most lists need the role `change` to tick rows, and Budgets, Keys and agents and Tenants need `admin`; with `read` the lists show no checkboxes. From a checkout of the repo:
+The demo stack of the [quickstart](../quickstart.md) with its app open at `$BOBR_URL`, signed in with the demo's admin key (`.bobr-demo/admin.key`). Most lists need the role `change` to tick rows, and Budgets, Tenants and the lists under Agents (Agents, API keys, People) need `admin`; with `read` the lists show no checkboxes. From a checkout of the repo:
 
 ```sh test setup
 make build
@@ -19,15 +19,15 @@ scripts/demo.sh up &&
 
 ## 1. Tick the rows
 
-Every list is the same table: a checkbox on each row, one in the header that ticks every row shown, and Shift+click to tick the run of rows from the last one you ticked. On Operations each group card has its own box in its header, beside the group's name, and Shift+click runs across the cards. On a list with a filter, changing the filter clears what you ticked, so an action only reaches rows you can see.
+Every list is the same table: a checkbox on each row, one in the header that ticks every row shown, and Shift+click to tick the run of rows from the last one you ticked. On Operations a row with the group's name heads each group's operations, and Shift+click runs across the groups. To tick one group, pick it in the toolbar's Groups menu and tick the box in the header. On a list with a filter, changing the filter clears what you ticked, so an action only reaches rows you can see.
 
 ## 2. Pick an action
 
-With rows ticked, a bar above the table says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two keys ticked, or "Only keys have a role" with a person ticked on Keys and agents.
+With rows ticked, a bar at the foot of the list says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. On Alerts, Tenants and the lists under Agents the bar is above the table. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two keys ticked, or "Only keys have a role" with a person ticked on Agents > People.
 
 ## 3. Fill in the drawer
 
-The action opens a drawer named for the action and what you ticked, such as `Change model · 4 operations`, with real fields: a model picker, a number, a choice. In the drawers that edit settings (Edit, Edit settings, Set limits) each field starts at "Leave as is", so only the fields you set change, and the rest of each object stays as it is.
+The action opens a drawer named for the action and what you ticked, such as `Change model · 4 operations`, with real fields: a model picker, a number, a choice. In the drawers that edit settings (Edit settings, Set limits) each field starts at "Leave as is", so only the fields you set change, and the rest of each object stays as it is.
 
 ## 4. Review what changes
 
@@ -41,7 +41,7 @@ Warnings do not stop the edit. When the server refuses it, the drawer says why a
 
 ## 5. Apply
 
-Add a note for whoever reads the history if you like (`Note (optional)`), then press `Apply 4 changes`. Every change is written, or none is. The drawer closes and the list says what was done. When the edit changed two or more objects, it adds "One entry in history." and, unless the edit has no undo (below), offers `Undo all 4` right there.
+Add a note for whoever reads the history if you like (`Note (optional)`), then press `Apply 4 changes`. Every change is written, or none is. The drawer closes and a toast says what was done. When the edit changed two or more objects, it adds "One entry in history." and, unless the edit has no undo (below), offers `Undo all 4` in the toast.
 
 ## 6. Undo from History
 
@@ -65,10 +65,10 @@ Some writes have no one-step undo, and their drawers say so before you apply:
 | Prompts | Move a label (to each prompt's newest version, or remove it), Rename, Delete | `change` |
 | Models | Replace with..., Change vendors, Set limits, Follow vendor prices (or Set by hand), Rename, Delete | `change` |
 | Vendors | Set limits (of the models that route to them); Price setting, Rotate key (one vendor at a time), Rename | `change` for Set limits, `admin` for the rest |
-| Keys and agents | Set quota; for keys also Change role, Rename, Revoke | `admin` |
+| Agents, API keys, People | Set quota; for keys also Change role, Rename, Revoke | `admin` |
 | Tenants | Set quota | `admin` |
 | Budgets | Edit settings (limit, when it starts over, alert at, when it is spent, cheaper model), Rename, Delete. A quota's budget keeps its name | `admin` |
-| Alert rules | Edit settings (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
+| Alerts | Edit settings (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
 | Suites | Edit settings (repeats, spend cap), Rename, Delete | `change` |
 | Judges | Edit settings (model, max tokens, temperature), Rename, Delete. A changed judge gets a new version, which starts uncalibrated | `change` |
 | Datasets | Edit description (one description for every ticked dataset; empty clears it), Rename (one dataset at a time), Delete. A labels dataset keeps its name and its description, and only an admin deletes one | `change` |
@@ -77,15 +77,15 @@ Replace with... opens a page of its own: [Replace a model everywhere](replace-a-
 
 ## Rename
 
-Rename takes one object, from the bar with one row ticked, or from the page of an operation, a model or a vendor, or a group's card on Operations, or many rows of one list at once: Find and Replace with, a prefix or a suffix, and a table of each new name, applied as one change set with one Undo. Keys and datasets rename one at a time. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. Analytics keeps the old name on the hours before the rename until their window passes.
+Rename takes one object, from the bar with one row ticked, or from the page of an operation, a model or a vendor, or with Rename group on Operations when the list shows one group, or many rows of one list at once: Find and Replace with, a prefix or a suffix, and a table of each new name, applied as one change set with one Undo. Keys and datasets rename one at a time. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. The charts of Monitoring > Dashboards keep the old name on the hours before the rename until their window passes.
 
 A rename that rewrites other objects is one change set and undoes in one step. [Renames](../concepts/renames.md) has the rules, and what answers to the old name.
 
 ## Quotas
 
-A quota is a budget limited to one caller (a key, an agent or a person) or one tenant. Tick them on Spend > Keys and agents or Spend > Tenants and choose Set quota: one drawer sets the quota in dollars, per day or per month, the share that alerts, and what happens at the limit (Block calls, Switch to a cheaper model or Only alert), for each one you ticked. Switch to lists the models that answer chat calls, the cheapest first, with their prices. When one has already spent past the alert share of the new quota, the review says so, as in "Already spent $412.06 this month, 82% of the new quota." When one has already spent past the new quota, the review says what starts when you apply, as in "Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls are refused until the month starts over." A quota past its limit shows in red with what it does: Blocking (on Keys and agents, Blocked by its budget, a link to it), Switched to a model, or Over, alerting only.
+A quota is a budget limited to one caller (a key, an agent or a person) or one tenant. Tick them on the lists under Agents (Agents, API keys, People) or on Spend > Tenants and choose Set quota: one drawer sets the quota in dollars, per day or per month, the share that alerts, and what happens at the limit (Block calls, Switch to a cheaper model or Only alert), for each one you ticked. Switch to lists the models that answer chat calls, the cheapest first, with their prices. When one has already spent past the alert share of the new quota, the review says so, as in "Already spent $412.06 this month, 82% of the new quota." When one has already spent past the new quota, the review says what starts when you apply, as in "Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls are refused until the month starts over." A quota past its limit shows in red with what it does. On Tenants it reads Blocked, Switched to a model, or Over, alerting only. On the lists under Agents its line ends in blocked, switched or over, and the cell opens its budget.
 
-Each quota is a budget of its own on Spend > Budgets, and the Quota column of both lists shows how much of it is used. Edit settings on Budgets changes only a quota's limit: its window, alert and action change with Set quota. To remove a quota, tick its rows and choose Remove quota, or use Remove quota on a tenant's page. To see who spends, split Spend by caller (`#/spend?by=caller`). [Budgets](../budgets.md#quotas) has what a quota counts and `bobr quota set`.
+Each quota is a budget of its own on Spend > Budgets, and the Quota column of those lists shows how much of it is used. Edit settings on Budgets changes only a quota's limit: its window, alert and action change with Set quota. To remove a quota, tick its rows and choose Remove quota, or use Remove quota on a tenant's page. To see who spends, break Spend > Overview down by Caller (`#/spend?by=caller`). [Budgets](../budgets.md#quotas) has what a quota counts and `bobr quota set`.
 
 ## The same from a shell
 

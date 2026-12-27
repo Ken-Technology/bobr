@@ -167,7 +167,7 @@ describe('FilterBuilder', () => {
     { key: 'tier', label: 'Tier', values: ['0', '1'], format: (v) => `Tier ${v}` },
     { key: 'text', label: 'Text', typed: true },
   ];
-  function Shown({ start = '', inSearch }: { start?: string; inSearch?: (f: Filter) => boolean }) {
+  function Shown({ start = '', inSearch }: { start?: string; inSearch?: (f: Filter, at: number) => boolean }) {
     const [value, setValue] = useState(start);
     return (
       <>
@@ -257,6 +257,21 @@ describe('FilterBuilder', () => {
     await user.click(screen.getByRole('button', { name: 'Remove filter: Cost > $0.01' }));
     expect(text()).toBe('status:error text:"order 1042"');
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull(); // one chip left
+  });
+
+  it('tells inSearch the term\'s place in the text, so a page hides one term and not every term of its shape', async () => {
+    const user = userEvent.setup();
+    const seen: [string, number][] = [];
+    const inSearch = (f: Filter, at: number) => {
+      seen.push([f.values[0], at]);
+      return at === 1;
+    };
+    render(<Shown start={'status:error text:refund text:"order 1042"'} inSearch={inSearch} />);
+    expect(seen.slice(0, 3)).toEqual([['error', 0], ['refund', 1], ['order 1042', 2]]);
+    expect(chips()).toEqual(['Status is Failed', 'Text is order 1042']);
+    // Clear all takes the second one too: only the term at the place the field shows stays.
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(text()).toBe('text:refund');
   });
 
   it('clears the chips and keeps what the search field holds', async () => {

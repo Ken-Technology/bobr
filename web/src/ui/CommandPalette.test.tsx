@@ -398,10 +398,64 @@ describe('CommandPalette: where the focus goes when it closes', () => {
   });
 });
 
+// A project whose pages hold the letters an operation's name starts with: "de" is in Models, "ac" in Traces.
+const NAMED: PaletteGroup[] = [
+  { key: 'pages', label: 'Pages', items: [
+    { key: 'models', label: 'Models', href: '#/models', icon: 'model' },
+    { key: 'traces', label: 'Traces', href: '#/traces', icon: 'trace' },
+    { key: 'access', label: 'Access', href: '#/access' },
+  ] },
+  { key: 'operations', label: 'Operations', items: [
+    { key: 'o1', label: 'support.reply', href: '#/operations/support.reply', mono: true },
+    { key: 'o2', label: 'demo.hello', href: '#/operations/demo.hello', mono: true },
+    { key: 'o3', label: 'account.close', href: '#/operations/account.close', mono: true },
+  ] },
+];
+const keysOf = (groups: PaletteGroup[]) => groups.map((g) => [g.key, g.items.map((i) => i.key)]);
+
+describe('CommandPalette: a name that starts with the typed text', () => {
+  it('is lit before a page that only holds the text, so Enter opens it', async () => {
+    const onPick = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness start groups={NAMED} onPick={onPick} />);
+    // Nothing typed: the pages come first, as the caller ordered them.
+    expect(groupLabels()).toEqual(['Pages', 'Operations']);
+    expect(lit()).toEqual(['#/models']);
+    await user.type(field(), 'de');
+    expect(groupLabels()).toEqual(['Operations', 'Pages']);
+    expect(rows().map((r) => r.getAttribute('href'))).toEqual(['#/operations/demo.hello', '#/models']);
+    expect(lit()).toEqual(['#/operations/demo.hello']);
+    await user.keyboard('{Enter}');
+    expect(onPick).toHaveBeenCalledWith(NAMED[1].items[1]);
+    // The text gone, the pages are first again.
+    await user.clear(field());
+    expect(groupLabels()).toEqual(['Pages', 'Operations']);
+    expect(lit()).toEqual(['#/models']);
+  });
+});
+
 describe('paletteMatches', () => {
   it('keeps every group for no text, and drops a group with no row left unless it is loading', () => {
     expect(paletteMatches(GROUPS, '  ')).toEqual(GROUPS);
     expect(paletteMatches(GROUPS, 'draft').map((g) => [g.key, g.items.map((i) => i.key)])).toEqual([['operations', ['o2']]]);
     expect(paletteMatches([{ key: 'models', label: 'Models', loading: true, items: [] }], 'draft').map((g) => g.key)).toEqual(['models']);
+  });
+
+  it('puts a row whose name starts with a typed word before one that only holds it, in its group and among the groups', () => {
+    expect(keysOf(paletteMatches(NAMED, 'de'))).toEqual([['operations', ['o2']], ['pages', ['models']]]);
+    // Both groups have a name that starts with it: they keep their order, and each puts that name first.
+    expect(keysOf(paletteMatches(NAMED, 'AC'))).toEqual([['pages', ['access', 'traces']], ['operations', ['o3']]]);
+    // A page that starts with the text stays before an operation that holds it.
+    expect(keysOf(paletteMatches(NAMED, 'mo'))).toEqual([['pages', ['models']], ['operations', ['o2']]]);
+    // Any of the words typed may be the one a name starts with.
+    expect(keysOf(paletteMatches(NAMED, 'el demo'))).toEqual([['operations', ['o2']]]);
+  });
+
+  it('leaves the order alone when no name starts with the text, and keeps a loading group where it was', () => {
+    // Found by the group's name: no row starts with "pages".
+    expect(keysOf(paletteMatches(GROUPS, 'pages'))).toEqual([['pages', ['models', 'vendors']]]);
+    const loading: PaletteGroup = { key: 'vendor', label: 'Vendors', loading: true, items: [] };
+    expect(keysOf(paletteMatches([NAMED[0], loading, NAMED[1]], 'e'))).toEqual([['pages', ['models', 'traces', 'access']], ['vendor', []], ['operations', ['o1', 'o2', 'o3']]]);
+    expect(keysOf(paletteMatches([NAMED[0], loading, NAMED[1]], 'de'))).toEqual([['operations', ['o2']], ['pages', ['models']], ['vendor', []]]);
   });
 });

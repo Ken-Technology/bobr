@@ -13,8 +13,6 @@
 .agp .agp-h .qlink{flex:none;margin-left:auto}
 /* a card of facts, with its buttons along the bottom edge */
 .agp .agp-card{display:flex;flex-direction:column;min-width:0}
-.agp .agp-card .card-h h2{display:flex;align-items:center;gap:8px}
-.agp .agp-card .card-h h2 > svg{flex:none;color:var(--muted)}
 .agp .agp-body{flex:1;display:flex;flex-direction:column;gap:10px;padding:8px 16px 16px;font-size:13.5px}
 .agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
 .agp .agp-fact{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:baseline}
@@ -28,8 +26,6 @@
 .agp .agp-quota .agp-bar{max-width:none;height:6px}
 .agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
 .agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
-.agp .btn.agp-danger{color:var(--red)}
-.agp .btn.agp-danger:hover{background:var(--red-bg);color:var(--red)}
 .agp .agp-note{margin:0;align-self:center;color:var(--muted);font-size:13px}
 @media (max-width:1023px){
   .agp .agp-three{grid-template-columns:minmax(0,1fr)}

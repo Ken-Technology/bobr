@@ -7,7 +7,7 @@
 // did is said in a toast.
 // It is built the way a list page is built, from the kit's parts: SectionHeader with its tabs, Toolbar, BulkBar,
 // ListBody (the skeleton, the error, the empty states, the count and Load more) and DataTable, edge to edge.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { revertChangeSet } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
@@ -53,6 +53,10 @@ const notChanged = (n: number, undo: boolean) =>
   `${n === 1 ? 'The item was' : `The ${count(n)} items were`} not ${undo ? 'restored' : 'dismissed'}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const NO_IDS = new Set<string>();
+// NO_PICK leaves every row out of the selection: the rows of the last list, in view while the next one is read.
+const NO_PICK = () => false;
+// FOCUSABLE is what in a row takes the focus: its box, else its first link or button.
+const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled)';
 
 // STORED_CAP is the most stored items one list reads (storedCap in internal/inbox/list.go).
 const STORED_CAP = 1000;
@@ -108,6 +112,10 @@ const EMPTY: Record<InboxState, ListEmpty> = {
   },
 };
 
+// furtherText says that no item loaded so far (n of them) is of the group shown, while the tab holds more to load.
+const furtherText = (n: number) => `${n === 1 ? 'The 1 item loaded so far is not'
+  : n > 1 ? `None of the ${count(n)} items loaded so far is` : 'Nothing loaded so far is'} in this group, and the tab holds more.`;
+
 // More is the pages Load more appended to the first one, of the answer they follow.
 interface More { of: InboxList; items: InboxItem[]; cursor: string }
 
@@ -151,6 +159,9 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   }, [page.data, state]);
 
   const data = page.data ?? (page.loading && held?.state === state ? held.data : undefined);
+  // stale: the rows in view are the last list's, kept while the list of the kind just picked is read. They take no
+  // tick, and Load more waits: its cursor is the last list's, and would be sent with the new kind.
+  const stale = !page.data && !!data;
   const extra = more && more.of === data ? more : undefined;
   const loaded = data ? [...data.items, ...(extra?.items ?? [])] : [];
   const inGroup = (it: InboxItem) => !group || it.group === group;
@@ -160,6 +171,26 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const selectable = canChange && state !== 'auto_applied';
   const pickedItems = rows.filter((it) => selected.has(it.id));
   const picked = pickedItems.map((it) => it.id);
+  // further is the group shown when none of the items loaded is of it and the tab holds more. The group is filtered
+  // here, from the pages read, so its items may all be on a later one: the empty list offers Load more itself,
+  // since ListBody draws its footer only under rows.
+  const further = group && cursor && rows.length === 0 ? group : undefined;
+  // sought: the empty list's Load more was pressed. The button goes when the page brings a row of the group, so
+  // the focus moves to that row, unless the person put it elsewhere meanwhile.
+  const root = useRef<HTMLDivElement>(null);
+  const sought = useRef(false);
+  useEffect(() => {
+    if (reading || !sought.current) return;
+    sought.current = false;
+    const list = root.current?.querySelector('.ib-list');
+    const at = document.activeElement;
+    if (at && at !== document.body && !list?.contains(at)) return;
+    const row = list?.querySelector<HTMLElement>('tr.dtbl-row');
+    if (!row) return;
+    const to = row.querySelector<HTMLElement>(FOCUSABLE) ?? row;
+    if (to === row) row.tabIndex = -1;
+    to.focus();
+  }, [reading]);
 
   // change dismisses ids, or restores them with undo; all or none. A refusal says what did not happen and why, and
   // changes nothing.
@@ -201,7 +232,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   }
 
   async function showMore() {
-    if (!data || !cursor) return;
+    if (!data || !cursor || stale) return;
     setReading(true);
     try {
       const next = await api.get<InboxList>(INBOX, { state, limit: LIMIT, cursor, kind });
@@ -296,7 +327,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const why = selectable && state === 'open' && picked.length > 0 && !busy && !applyable ? NO_APPLY : undefined;
 
   return (
-    <div className="ib">
+    <div className="ib" ref={root}>
       <SectionHeader tab="inbox" actions={headerRules}
         tabs={(
           <Tabs className="sec-tabs" role="navigation" aria-label="Inbox states" value={state}
@@ -330,11 +361,22 @@ export function Inbox({ query }: { query: URLSearchParams }) {
       <ListBody className="ib-list" label="Items" noun={['item', 'items']} loading={!data && page.loading}
         error={page.error} onRetry={page.reload}
         count={rows.length} total={total}
-        // A kind with nothing, or a group with nothing in a tab that holds other items, is a filter that leaves nothing.
-        filtered={!!kind || (!!group && listed.length > 0)} onClear={() => navigate(inboxHref({ state }))}
-        empty={EMPTY[state]} onMore={cursor ? () => void showMore() : undefined} busy={reading}>
+        // A kind with nothing, or a group with nothing in a tab that holds other items, is a filter that leaves
+        // nothing: unless more can be loaded, which may hold the group's items.
+        filtered={!further && (!!kind || (!!group && listed.length > 0))} onClear={() => navigate(inboxHref({ state }))}
+        empty={further ? {
+          icon: 'filter', title: `No ${GROUP_LABEL[further]} items loaded yet`, body: furtherText(listed.length),
+          action: (
+            <Button held={reading || stale} aria-busy={reading || undefined} onClick={() => {
+              sought.current = true;
+              void showMore();
+            }}>{reading ? 'Loading' : 'Load more'}</Button>
+          ),
+          link: { label: 'Clear filters', href: inboxHref({ state }) },
+        } : EMPTY[state]}
+        onMore={cursor ? () => void showMore() : undefined} busy={reading || stale}>
         <DataTable label="Inbox" rows={rows} columns={columns} rowKey={(it) => it.id} stickyHeader
-          selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined} canSelect={canPick} />
+          selected={selectable ? selected : undefined} onSelect={selectable ? setSelected : undefined} canSelect={stale ? NO_PICK : canPick} />
         {unrouted}
       </ListBody>
       {rows.length === 0 && unrouted}

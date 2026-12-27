@@ -238,7 +238,8 @@ describe('Settings > General', () => {
     await user.type(num(f, 'Keep verdicts for'), '90');
     await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'History' }));
     const ask = await screen.findByRole('dialog', { name: 'Leave without saving?' });
-    expect(location.hash).toBe('#/settings');
+    // The router puts the address back by a step in the history, which lands a moment later.
+    await waitFor(() => expect(location.hash).toBe('#/settings'));
     await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(num(f, 'Keep verdicts for').value).toBe('90');
     await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'History' }));

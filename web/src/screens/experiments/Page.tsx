@@ -13,6 +13,7 @@ import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { ago, count, dateShort, delta } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
@@ -21,6 +22,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { Dialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Segmented, Tabs } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { headerProblem } from '../registry/registry';
@@ -37,9 +39,6 @@ type Detail = S['ExperimentDetail'];
 type Metric = S['MetricResult'];
 type Comparison = S['Comparison'];
 type Guard = S['GuardrailResult'];
-// A chip's tone is the kit's: neutral unless the word passes (ok), warns (warn) or is the row's problem (fail).
-type Tone = 'neutral' | 'ok' | 'warn' | 'fail';
-
 // Replay is the newest replay as the page reads it. The API leaves summary and gate as free
 // objects, filled by the evals workstream: summary.diffs names the arm in variant (or candidate).
 export type Replay = Omit<S['ReplaySummary'], 'summary' | 'gate'> & {
@@ -54,24 +53,21 @@ type Report = Omit<S['Report'], 'replay'> & { replay?: Replay };
 const cx = (...n: (string | false | undefined)[]) => n.filter(Boolean).join(' ');
 const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
-// What the split check, a verdict and the replay gate say on their chips. The experiment's own state is not here:
-// the status mark in the header draws it, from ui/status.ts.
-const SPLIT_TONE: Record<string, Tone> = { ok: 'ok', too_few: 'neutral', mismatch: 'fail', leak: 'fail' };
-const VERDICT_TONE: Record<string, Tone> = { better: 'ok', worse: 'fail' };
-const GATE_TONE: Record<string, Tone> = { pass: 'ok', regression: 'fail' };
-// SPLIT_WORDS say the split check's status on its chip, with a title that says what it means (internal/ab/stats/srm.go).
-const SPLIT_WORDS: Record<string, { word: string; title: string }> = {
-  ok: { word: 'Split as planned', title: 'Units per arm match the weights' },
-  too_few: { word: 'Too few units yet', title: 'Under 100 units: too few to check the split' },
-  mismatch: { word: 'Shares off plan', title: 'Units per arm do not match the weights' },
-  leak: { word: 'Units leaked', title: 'Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm' },
+// What the split check, a verdict and the replay gate say on their chips is not here, nor the experiment's own
+// state: ui/status.ts reads their words and tones (the split check as a split's, an arm's verdict as a
+// comparison's), so the list and this page say one thing.
+// SPLIT_TITLE says what the split check's status means, on its chip's tooltip (internal/ab/stats/srm.go).
+const SPLIT_TITLE: Record<string, string> = {
+  ok: 'Units per arm match the weights',
+  too_few: 'Under 100 units: too few to check the split',
+  mismatch: 'Units per arm do not match the weights',
+  leak: 'Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm',
 };
 // UNTRUSTED says why a failed split check makes the report untrustworthy, as the server's result sentence does.
 const UNTRUSTED: Record<string, string> = {
   mismatch: 'the arms did not get the shares of units their weights ask for',
   leak: 'units reached an arm of weight 0, or more than one arm',
 };
-const GATE_WORDS: Record<string, string> = { pass: 'Passed', regression: 'Got worse', undecided: 'Undecided' };
 
 // Values: their units are units.ts's.
 const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
@@ -316,10 +312,11 @@ function Results({ r, onReplay }: { r: Report; onReplay?: () => void }) {
 function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   const sc = r.split_check;
   const total = Object.values(sc.units).reduce((n, u) => n + u, 0);
+  const split = statusOf(sc.status, { of: 'split' });
   return (
     <Card className="exp-card">
       <CardHeader title="Split check">
-        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'} title={SPLIT_WORDS[sc.status]?.title}>{SPLIT_WORDS[sc.status]?.word ?? sc.status}</Chip>
+        <Chip tone={split.tone} title={SPLIT_TITLE[sc.status]}>{split.word}</Chip>
       </CardHeader>
       <table className="exp-table">
         <thead>
@@ -329,9 +326,9 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
           {arms.map((a) => (
             <tr key={a}>
               <td className="mono" data-label="Arm">{a}</td>
-              <td data-label="Units">{count(sc.units[a] ?? 0)}</td>
-              <td data-label="Observed">{total ? share((sc.units[a] ?? 0) / total) : '-'}</td>
-              <td data-label="Expected">{fin(sc.expected[a]) ? share(sc.expected[a]) : '-'}</td>
+              <td data-label="Units">{count(lookup(sc.units, a) ?? 0)}</td>
+              <td data-label="Observed">{total ? share((lookup(sc.units, a) ?? 0) / total) : '-'}</td>
+              <td data-label="Expected">{fin(lookup(sc.expected, a)) ? share(lookup(sc.expected, a)!) : '-'}</td>
             </tr>
           ))}
         </tbody>
@@ -386,6 +383,7 @@ function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: nu
   if (!c) return <span className="muted">-</span>;
   const descriptive = m.role === 'descriptive';
   const advisory = m.role === 'advisory';
+  const verdict = statusOf(c.verdict, { of: 'comparison' });
   return (
     <div className="exp-cmp">
       <div className="exp-chg">
@@ -396,9 +394,9 @@ function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: nu
         <div className="exp-chg">
           <IntervalBar m={m} c={c} scale={scale} gray={advisory} dp={dp} />
           {advisory ? (
-            <Chip outline className="exp-verdict" title="Shown only: a judge below gate does not decide">{c.verdict}</Chip>
+            <Chip outline className="exp-verdict" title="Shown only: a judge below gate does not decide">{verdict.word}</Chip>
           ) : (
-            <Chip tone={VERDICT_TONE[c.verdict] ?? 'neutral'} className="exp-verdict">{c.verdict}</Chip>
+            <Chip tone={verdict.tone} className="exp-verdict">{verdict.word}</Chip>
           )}
         </div>
       )}
@@ -521,10 +519,12 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
     );
   }
   const diffs = p.summary?.diffs ?? [];
+  // The gate's answer reads as an eval run's does: one that could not decide waits on a person, in amber.
+  const gate = p.gate?.answer ? statusOf(p.gate.answer) : undefined;
   return (
     <Card className="exp-card">
       <CardHeader title="Replay">
-        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{GATE_WORDS[p.gate.answer] ?? p.gate.answer}</Chip>}
+        {gate && <Chip tone={gate.tone}>{gate.word}</Chip>}
         {button}
       </CardHeader>
       <div className="exp-cb">
@@ -564,6 +564,9 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   );
 }
 
+// STAY is the close of a dialog whose write is being sent: it stays until the answer.
+const STAY = () => {};
+
 // DONE is what the toast says once the server applied each action, before "the experiment" and its name.
 const DONE: Record<Action, string> = { ramp: 'Ramped', stop: 'Stopped', conclude: 'Concluded' };
 
@@ -572,7 +575,10 @@ const DONE: Record<Action, string> = { ramp: 'Ramped', stop: 'Stopped', conclude
 // and says no toast; a write the server applied says one, closes the dialog and the page reads the experiment
 // and the report again. A write an advisory eval gate let through answers its failed checks: the dialog shows
 // them in place of the form until Done, or its close, which also reads the page again, since the write was
-// applied. Inside it an arm and an operation are plain text: a tag's hover card would take the dialog's Escape.
+// applied. While the write is being sent the dialog stays: Cancel waits, and Escape and the close button do
+// nothing, since the server may apply it, and a dialog closed by then would lose the warnings and leave the page
+// as it was before. Inside it an arm and an operation are plain text: a tag's hover card would take the dialog's
+// Escape.
 function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
   const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
   // The weights in the phase's variant order, control first; the server's map comes sorted by name.
@@ -622,10 +628,11 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   };
 
   return (
-    <Dialog title={`${VERB[action]} ${d.name}`} size={action === 'stop' ? 'sm' : 'md'} className="exp-act" onClose={warnings ? onDone : onClose}
+    <Dialog title={`${VERB[action]} ${d.name}`} size={action === 'stop' ? 'sm' : 'md'} className="exp-act"
+      aria-busy={(busy && !warnings) || undefined} onClose={warnings ? onDone : busy ? STAY : onClose}
       actions={warnings ? <Button variant="primary" onClick={onDone}>Done</Button> : (
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button held={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" form={formId} variant="primary" disabled={busy}>{VERB[action]}</Button>
         </>
       )}>
