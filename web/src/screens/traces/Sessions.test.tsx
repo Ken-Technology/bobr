@@ -186,6 +186,26 @@ describe('sessions', () => {
     expect(asked.map((c) => c.query.get('cursor'))).toEqual([null, 'more', null]);
   });
 
+  it('never counts a trace twice when a later page of the failing traces repeats it', async () => {
+    // sess-42 has three errors: two failed steps of one trace that went on, and a failed call outside any trace.
+    // sess-50's failing trace is on the second page, which repeats sess-42's trace, as a later page may.
+    const rows = [session('sess-42', { errors: 3 }), session('sess-50')];
+    const went = summary(2, { session_id: 'sess-42', status: 'error', errors: 2, failed_steps: ['search', 'rerank'], root_status: 'ok' });
+    const other = summary(3, { session_id: 'sess-50', status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' });
+    const routes: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: rows } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: (r) => (r.query.get('cursor') ? { body: { traces: [went, other] } } : { body: { traces: [went], next_cursor: 'more' } }) },
+    ];
+    const { calls } = renderWithApp({ routes, hash: '#/traces/sessions' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    const mark = (i: number) => rowsOf(table)[i].querySelector<HTMLElement>('td.dtbl-ic [role="img"]')!;
+    const said = (i: number) => [mark(i).getAttribute('aria-label'), mark(i).getAttribute('data-tone')];
+    await waitFor(() => expect(said(1)).toEqual(['Recovered', 'warn']));
+    expect(calls.filter((c) => c.path === '/admin/v1/traces').map((c) => c.query.get('cursor'))).toEqual([null, 'more']);
+    // The trace's two failed steps are counted once: the third error is not accounted for, so the session failed.
+    expect(said(0)).toEqual(['3 errors', 'fail']);
+  });
+
   it('a list with no error reads no trace, and a session waits as an empty ring while its traces are read', async () => {
     let answer: (() => void) | undefined;
     const slow: FixtureRoute = {
