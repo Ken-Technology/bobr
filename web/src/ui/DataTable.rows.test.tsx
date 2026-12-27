@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BulkBar } from './BulkBar';
 import { type Column, DataTable, type RowGroup } from './DataTable';
 
 interface Op { name: string; model: string; group: string }
@@ -227,6 +228,62 @@ describe('DataTable, a group that folds', () => {
       selected={picked} onSelect={(s) => { picked = s; }} />);
     await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
     expect([...picked]).toEqual(['agents.plan', 'search.embed']);
+  });
+
+  // Folded is a list that keeps its ticked rows and says how many under a bulk bar, as a screen does.
+  function Folded({ fold, rows = OPS }: { fold: string; rows?: Op[] }) {
+    const [picked, setPicked] = useState(new Set<string>());
+    return (
+      <>
+        <BulkBar count={picked.size} noun="operations" actions={[{ key: 'delete', label: 'Delete', run: () => undefined }]} onClear={() => setPicked(new Set())} />
+        <p data-testid="picked">{[...picked].sort().join(' ')}</p>
+        <DataTable rows={rows} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold={fold} selected={picked} onSelect={setPicked} />
+      </>
+    );
+  }
+  const bar = () => screen.queryByRole('group', { name: 'Selected operations' });
+  const tick = (name: string) => within(row(name)).getByRole('checkbox');
+
+  it('drops the ticked rows of a group when it folds: the bar counts, and acts on, only rows that are drawn', async () => {
+    const user = userEvent.setup();
+    render(<Folded fold="t-drop" />);
+    await user.click(tick('agents.plan'));
+    await user.click(tick('support.classify'));
+    await user.click(tick('support.reply'));
+    expect(bar()!.textContent).toContain('3 selected');
+    await user.click(within(band('support')).getByRole('button', { name: 'support' }));
+    // The two rows of the folded group are no longer drawn, and no longer ticked.
+    expect(names()).toEqual(['agents.plan', 'search.embed']);
+    expect(screen.getByTestId('picked').textContent).toBe('agents.plan');
+    expect(bar()!.textContent).toContain('1 selected');
+    expect(bar()!.textContent).not.toContain('3 selected');
+    // The header box reads what is ticked of what is drawn: one of two.
+    const all = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all shown rows' });
+    expect([all.checked, all.indeterminate]).toEqual([false, true]);
+    // Opened again, its rows come back unticked.
+    await user.click(within(band('support')).getByRole('button', { name: 'support' }));
+    expect(names()).toHaveLength(4);
+    expect([tick('support.classify'), tick('support.reply')].map((b) => (b as HTMLInputElement).checked)).toEqual([false, false]);
+    expect(bar()!.textContent).toContain('1 selected');
+  });
+
+  it('drops them as well when the fold comes from another table of the same list, and hides the bar with nothing left ticked', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Folded fold="t-shared" />
+        <DataTable rows={[OPS[3]]} columns={[COLUMNS[0]]} rowKey={key} label="Pinned" groupBy={(r) => r.group} groupFold="t-shared" />
+      </>,
+    );
+    const first = screen.getByRole('table', { name: 'Operations' });
+    await user.click(within(within(first).getByRole('rowheader', { name: 'support.reply' }).closest('tr')!).getByRole('checkbox'));
+    expect(screen.getByTestId('picked').textContent).toBe('support.reply');
+    // The other table folds the group: the fold is the list's, so the first table's rows go too.
+    const pinned = screen.getByRole('table', { name: 'Pinned' });
+    await user.click(within(pinned).getByRole('button', { name: 'support' }));
+    expect(within(first).queryByRole('rowheader', { name: 'support.reply' })).toBeNull();
+    expect(screen.getByTestId('picked').textContent).toBe('');
+    expect(bar()).toBeNull();
   });
 
   it('draws the row of a group with no rows where the list\'s order puts it, with no chevron', () => {

@@ -254,7 +254,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // in place of the text: the row then shows the label, a count and something at its right end. groupFold is the
 // name the list's folded groups are kept under (ui/columns.ts's useFolds, as its hidden columns are): with it a
 // group row starts with a chevron, a button named by the group, that folds the group's rows away, and the fold is
-// still there after a reload. A folded group's rows are not drawn, so the header box does not tick them. groups
+// still there after a reload. A folded group's rows are not drawn, so the header box does not tick them, and the
+// ones ticked before the fold leave the selection (onSelect hears it without them). groups
 // is every group the list has, in the order it draws them: a group with no rows then still has its row, where
 // that order puts it, without a chevron; a list with groups and no rows draws them and no empty line. rowClass adds a
 // class to a row: dtbl-dim is the kit's, for a row that is off (a paused alert, a revoked key). brief is a short
@@ -330,6 +331,18 @@ export function DataTable<R>(p: {
   const { canSelect } = p;
   const refused = useMemo(() => new Set(canSelect ? shown.filter((r) => !canSelect(r)).map(rowKey) : []), [shown, rowKey, canSelect]);
   const pickable = useMemo(() => (refused.size ? keys.filter((k) => !refused.has(k)) : keys), [keys, refused]);
+  // What is ticked is what is drawn. A row ticked before its group folded would stay in the selection with its box
+  // out of sight, and the bulk bar would count it and act on it: so the rows a fold hides leave the selection,
+  // whichever table of the list folded the group, before the bar is painted with them. Opened again they come
+  // back unticked.
+  useLayoutEffect(() => {
+    if (!hides || !groupBy || !selected?.size || !onSelect) return;
+    const hidden = sorted.filter((r) => folded.has(keyOf(groupBy(r)))).map(rowKey).filter((k) => selected.has(k));
+    if (!hidden.length) return;
+    const next = new Set(selected);
+    for (const k of hidden) next.delete(k);
+    onSelect(next);
+  }, [hides, groupBy, selected, onSelect, sorted, folded, rowKey]);
 
   const shared = p.range?.anchor;
   useEffect(() => {
