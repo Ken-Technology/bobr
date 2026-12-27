@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -94,8 +94,11 @@ describe('a new alert from a template', () => {
     expect(preview.getAllByRole('table', { name: /^cost over the last 24 hours/ })).toHaveLength(1);
 
     await user.click(go(drawer));
+    const steps = history.length;
     await user.click(await d.findByRole('button', { name: 'Create alert' }));
     await waitFor(() => expect(window.location.hash).toBe('#/alerts/cost-per-hour'));
+    // The new alert takes the sheet's place in the history: Back does not open the sheet again, filled.
+    expect(history.length).toBe(steps);
     // The editor's own toast: a sentence, verb first, with a period.
     expect((await screen.findByText(/^Created (the )?alert/)).textContent).toMatch(/^Created (the )?alert cost-per-hour\.$/);
     expect(screen.queryByRole('dialog', { name: /New alert/ })).toBeNull();
@@ -154,8 +157,54 @@ describe('a new alert from a template', () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?q=cost&new=budget' });
     expect(await screen.findByRole('group', { name: 'Start from a template' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The budget card is a template: the page says nothing about its key.
+    expect(screen.queryByText(/There is no template named/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(window.location.hash).toBe('#/alerts?q=cost');
+  });
+
+  it('a key no template has is the page, with a line that names the key', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts?new=costs' });
+    expect(await screen.findByRole('group', { name: 'Start from a template' })).toBeTruthy();
+    const line = screen.getByText(/There is no template named/).closest('.note')!;
+    expect(line.textContent).toBe('There is no template named costs. Pick one of these, or start from a custom rule.');
+    expect(line.querySelector('.mono')!.textContent).toBe('costs');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The page with no key has no such line.
+    window.location.hash = '#/alerts?new';
+    await waitFor(() => expect(screen.queryByText(/There is no template named/)).toBeNull());
+    expect(screen.getByRole('group', { name: 'Start from a template' })).toBeTruthy();
+  });
+
+  it('Escape on the page goes back to the list, the filter kept, and a key held with Ctrl does nothing', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?q=cost&new' });
+    expect(await screen.findByRole('group', { name: 'Start from a template' })).toBeTruthy();
+    await user.keyboard('{Control>}{Escape}{/Control}');
+    expect(window.location.hash).toBe('#/alerts?q=cost&new');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?q=cost'));
+    expect(screen.queryByRole('group', { name: 'Start from a template' })).toBeNull();
+  });
+
+  it('Escape in the command palette closes the palette and leaves the page open', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?new' });
+    await screen.findByRole('group', { name: 'Start from a template' });
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(palette.isConnected).toBe(false));
+    expect(window.location.hash).toBe('#/alerts?new');
+    expect(screen.getByRole('group', { name: 'Start from a template' })).toBeTruthy();
+  });
+
+  it('an Escape something on the page already used leaves the page open', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts?new' });
+    const group = await screen.findByRole('group', { name: 'Start from a template' });
+    const used = (e: KeyboardEvent) => e.key === 'Escape' && e.preventDefault();
+    group.addEventListener('keydown', used);
+    fireEvent.keyDown(within(group).getAllByRole('button')[0], { key: 'Escape' });
+    expect(window.location.hash).toBe('#/alerts?new');
+    group.removeEventListener('keydown', used);
   });
 
   it('Escape on the sheet goes back to the list, the filter kept', async () => {
