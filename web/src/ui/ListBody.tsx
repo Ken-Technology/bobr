@@ -4,7 +4,7 @@
 // ListBody is the body of every list, styled by styles/listbody.css: the list itself (a DataTable, usually), or
 // what stands in its place while it loads, when it failed, or when it holds nothing, and a footer that counts the
 // rows and loads more. It is the box its list scrolls in.
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { count as n } from '../lib/format';
 import { lowerLabel, PagedRows } from './DataTable';
@@ -12,13 +12,13 @@ import { Button, EmptyState, type IconName } from './kit';
 import '../styles/listbody.css';
 
 // ListEmpty is what a list with no rows says: an icon, a title, one sentence (body), one button (action) and at
-// most one quiet link beside it.
+// most one quiet link beside it; newTab opens the link in a new tab (the docs).
 export interface ListEmpty {
   icon?: IconName;
   title: string;
   body?: ReactNode;
   action?: ReactNode;
-  link?: { label: string; href: string };
+  link?: { label: string; href: string; newTab?: boolean };
 }
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -95,7 +95,7 @@ function oneWord(word: string): string {
 // "calls in the last 24 hours" is "call in the last 24 hours". In a word with a hyphen it is the last part
 // ("sub-statuses" is "sub-status"). Words it cannot tell stay as given, and so does a label of two kinds of
 // row ("keys and agents"): a list with such words passes noun as [one, many].
-function oneOf(many: string): string {
+export function oneOf(many: string): string {
   const cut = AFTER.exec(many);
   const head = cut && cut.index > 0 ? many.slice(0, cut.index) : many;
   if (TWO.test(head)) return many;
@@ -134,7 +134,8 @@ const drawn = (v: ReactNode): boolean => !(v === undefined || v === null || type
 // the button left.
 //
 // density matches the skeleton to a compact table. The list scrolls inside ListBody: on a wide screen the footer
-// stays at its foot, and a sticky table header at its top; on a phone the footer ends the list.
+// stays at its foot, and a sticky table header at its top; on a phone the footer ends the list. scrollRef is a ref
+// to that box, in every state it draws: for a page that scrolls the list itself or watches it scroll.
 export function ListBody(p: {
   children?: ReactNode; label?: string;
   loading?: boolean; rows?: number; density?: 'comfortable' | 'compact';
@@ -143,7 +144,7 @@ export function ListBody(p: {
   empty?: ListEmpty; filtered?: boolean; onClear?(): void; filteredTitle?: string; filteredHint?: ReactNode;
   onMore?(): void; moreLabel?: string; busy?: boolean;
   footer?: ReactNode;
-  className?: string;
+  className?: string; scrollRef?: Ref<HTMLDivElement>;
 }): ReactElement {
   const things = p.label ? lowerLabel(p.label) : '';
   const failed = p.error !== undefined && p.error !== null && p.error !== false;
@@ -154,7 +155,14 @@ export function ListBody(p: {
   if (p.onMore && !paged) setPaged(true);
 
   // from is how many rows there were when "Load more" was pressed: the first new row is the one at that place.
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement | null>(null);
+  const { scrollRef } = p;
+  // root is the box, kept here and handed to the page's ref.
+  const root = useCallback((el: HTMLDivElement | null) => {
+    box.current = el;
+    if (typeof scrollRef === 'function') scrollRef(el);
+    else if (scrollRef) scrollRef.current = el;
+  }, [scrollRef]);
   const from = useRef<number | undefined>(undefined);
   const { count: rowsNow, busy } = p;
   useEffect(() => {
@@ -176,7 +184,7 @@ export function ListBody(p: {
 
   if (p.loading) {
     return (
-      <div className={cx('lbody', p.className)} aria-busy="true">
+      <div ref={root} className={cx('lbody', p.className)} aria-busy="true">
         <div className={cx('lbody-sk', p.density === 'compact' && 'compact')} role="status" aria-label={things ? `Loading ${things}` : 'Loading'}>
           <div className="lbody-skh" />
           {Array.from({ length: p.rows ?? 8 }, (_, i) => (
@@ -200,7 +208,7 @@ export function ListBody(p: {
 
   if (failed && !p.count) {
     return (
-      <div className={cx('lbody', p.className)}>
+      <div ref={root} className={cx('lbody', p.className)}>
         <EmptyState className="lbody-err" icon="warn" title={p.errorTitle ?? (p.label ? `${p.label.trim()} did not load` : 'This did not load')} action={retry || undefined} role="alert">
           {messageOf(p.error, things)}
         </EmptyState>
@@ -210,7 +218,7 @@ export function ListBody(p: {
 
   if (p.count === 0 && p.filtered) {
     return (
-      <div className={cx('lbody', p.className)}>
+      <div ref={root} className={cx('lbody', p.className)}>
         <EmptyState icon="filter" title={p.filteredTitle ?? (things ? `No ${things} match` : 'No matches')} action={p.onClear && <Button onClick={p.onClear}>Clear filters</Button>}>
           {p.filteredHint ?? 'Nothing matches these filters.'}
         </EmptyState>
@@ -221,7 +229,7 @@ export function ListBody(p: {
   if (p.count === 0 && p.empty) {
     const { icon, title, body, action, link } = p.empty;
     return (
-      <div className={cx('lbody', p.className)}>
+      <div ref={root} className={cx('lbody', p.className)}>
         <EmptyState icon={icon} title={title} action={action} link={link}>{body}</EmptyState>
       </div>
     );
@@ -238,7 +246,7 @@ export function ListBody(p: {
     else said = `${n(p.count)} of ${n(p.total)} ${word(p.total)}`.trim();
   }
   return (
-    <div ref={box} className={cx('lbody', p.className)}>
+    <div ref={root} className={cx('lbody', p.className)}>
       <PagedRows.Provider value={paged}>{p.children}</PagedRows.Provider>
       {p.count !== undefined && p.count > 0 && (
         <div className="lbody-foot">

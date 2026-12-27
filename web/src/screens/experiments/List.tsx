@@ -34,23 +34,17 @@ import './list.css';
 type S = components['schemas'];
 type Summary = S['ExperimentSummary'];
 type Comparison = S['Comparison'];
-// A chip's tone is the kit's: neutral unless the word passes (ok), warns (warn) or is the row's problem (fail).
-type Tone = 'neutral' | 'ok' | 'warn' | 'fail';
-
 const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
 const DAY = 86400e3;
 
-// What the split check and a verdict say on their chips. An experiment's state is not here: the status mark draws
-// it, from ui/status.ts.
-const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
-  ok: { tone: 'ok', word: 'ok', title: 'Units per arm match the weights' },
-  too_few: { tone: 'neutral', word: 'too few', title: 'Too few units to check the split yet' },
-  mismatch: { tone: 'fail', word: 'split mismatch', title: 'Units per arm do not match the weights' },
-  leak: { tone: 'fail', word: 'split leak', title: 'Some units reached more than one arm' },
-};
-const VERDICT_TONE: Record<string, Tone> = {
-  better: 'ok', worse: 'fail', equivalent: 'neutral', undecided: 'neutral', untrustworthy: 'fail', guardrail: 'fail',
+// What the split check and a verdict mean, on their chips' tooltips. Their words and tones are not here, nor the
+// experiment's state: ui/status.ts reads them, the split check as a split's and an arm's verdict as a comparison's.
+const SPLIT_TITLE: Record<string, string> = {
+  ok: 'Units per arm match the weights',
+  too_few: 'Too few units to check the split yet',
+  mismatch: 'Units per arm do not match the weights',
+  leak: 'Some units reached more than one arm',
 };
 const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',
@@ -106,17 +100,18 @@ function Primary({ e }: { e: Summary }) {
           {comparisons.length === 0 && <span className="faint">No comparison yet</span>}
           {comparisons.map((c) => {
             const { value, interval } = change(c);
+            const verdict = statusOf(c.verdict, { of: 'comparison' });
             return (
               <span key={c.variant} className="exl-line">
                 {comparisons.length > 1 && <span className="mono exl-arm">{c.variant}</span>}
                 <span className="exl-chg">{value}</span>
                 <span className="exl-ci">{interval}</span>
-                {!over && <Chip tone={VERDICT_TONE[c.verdict] ?? 'neutral'}>{c.verdict}</Chip>}
+                {!over && <Chip tone={verdict.tone}>{verdict.word}</Chip>}
               </span>
             );
           })}
         </span>
-        {over && <Chip tone={VERDICT_TONE[over]} title={VERDICT_TITLE[over]}>{over}</Chip>}
+        {over && <Chip tone={statusOf(over).tone} title={VERDICT_TITLE[over]}>{statusOf(over).word}</Chip>}
       </span>
       {e.phase && e.report_phase !== undefined && e.report_phase !== e.phase.number && (
         <span className="exl-sub">{`Report of phase ${e.report_phase}`}</span>
@@ -169,8 +164,8 @@ const COLUMNS: Column<Summary>[] = [
   {
     key: 'split', header: 'Split', phone: 'line', phoneLabel: true,
     cell: (e) => {
-      const split = e.split ? (SPLIT[e.split] ?? { tone: 'neutral' as const, word: e.split, title: '' }) : undefined;
-      return reported(e) && split ? <Chip tone={split.tone} title={split.title}>{split.word}</Chip> : null;
+      const split = e.split ? statusOf(e.split, { of: 'split' }) : undefined;
+      return reported(e) && split ? <Chip tone={split.tone} title={SPLIT_TITLE[e.split!]}>{split.word}</Chip> : null;
     },
   },
   {
