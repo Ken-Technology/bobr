@@ -83,6 +83,8 @@ describe('operations: renaming a group', () => {
     await waitFor(() => expect(location.hash).toBe('#/operations?group=search'));
     await waitFor(() => lineOf('search'));
     expect(screen.getByRole('link', { name: 'search.embed' })).toBeTruthy();
+    // Neither name was left in the search field as a term the filter refused.
+    expect((screen.getByRole('textbox', { name: 'Search operations' }) as HTMLInputElement).value).toBe('');
     expect(screen.queryByRole('heading', { level: 2, name: 'lookup' })).toBeNull();
   });
 
@@ -100,6 +102,9 @@ describe('operations: renaming a group', () => {
     await waitFor(() => lineOf('help'));
     expect(screen.getByRole('link', { name: 'support.reply' })).toBeTruthy();
     expect(location.hash).toBe('#/operations?group=help&q=support');
+    // The new name is the filter's chip, and the search field holds the search alone.
+    expect(screen.getByRole('button', { name: 'Remove filter: Group is help' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Search operations' }) as HTMLInputElement).value).toBe('support');
   });
 
   it('renames a group and everything that names it, then says so with undo', async () => {

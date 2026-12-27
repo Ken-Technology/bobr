@@ -104,10 +104,11 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         const model = v.settings.model;
         if (!model) return <span className="faint">No model</span>;
         return (
-          <>
+          // The tag, then where the model comes from, which wraps under the tag whole (registry.css).
+          <span className="rg-model">
             <ModelTag r={r} name={String(model.value)} />
             {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
-          </>
+          </span>
         );
       },
     },
@@ -280,7 +281,9 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const groupNames = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const modelNames = sorted([...r.models.map((m) => m.name), ...views.flatMap((v) => [...modelsRun(v)])]);
   // The fields change only when a group or a model comes or goes, so the filter is not read again on every draw.
-  const groupsKey = groupNames.join('\n');
+  // After a rename the address names the new group before the registry read again holds it (and the old one after
+  // an undo): the filter takes both names while the rename's toast is up, so neither is refused as no group.
+  const groupsKey = (done ? sorted([...groupNames, done.from, done.to]) : groupNames).join('\n');
   const modelsKey = modelNames.join('\n');
   const fields = useMemo<ListField<OpView>[]>(() => [
     { key: 'group', label: 'Group', values: groupsKey ? groupsKey.split('\n') : [], get: (v) => v.spec.group },

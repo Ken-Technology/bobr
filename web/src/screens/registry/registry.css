@@ -42,6 +42,10 @@
 .rg .rg-gacts{display:flex;gap:8px;margin-left:auto}
 .rg .rg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rg .rg-gn{margin-left:auto;padding-left:16px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* A model's tag and where it comes from: on one line where the table has the room, else "from group" whole on a
+   line under the tag. */
+.rg .rg-model{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.rg .rg-model .rg-src{margin-left:0;white-space:nowrap}
 /* A ticked row at a card's foot: its tint follows the card's round corners and stays inside its ring (a card cannot
    clip, or a group's More menu would be cut). Where a row is a table row the tint moves onto its cells, whose outer
    corners round; a phone row is one block with gaps between its cells, so it keeps its own tint and rounds itself
@@ -58,6 +62,8 @@
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }
+/* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
+.rg .dtbl[aria-label="Operations"] .rg-route a{white-space:nowrap}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
 /* The vendor list's privacy cell names itself only where no column head is over it; the table always has one. */
 .rg .rg-priv-l{display:none}
@@ -229,6 +235,8 @@
   /* the group's line: what the group sets takes a line of its own under the name and the two buttons */
   .rg .rg-gline{padding:8px 12px 8px 16px}
   .rg .rg-gline .rg-gset{order:1;flex-basis:100%}
+  /* a phone row's second line ends in the flags: a row with none starts at its model's tag, with no gap before it */
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > td:has(.rg-flags){order:5}
   /* a settings row: the label on its own line, the value full width under it, its source under that */
   .rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}
   .rg .kv.rg-set dt{margin-top:8px;font-size:12.5px}
