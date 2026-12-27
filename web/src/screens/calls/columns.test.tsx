@@ -111,44 +111,24 @@ describe('the call columns, for any page that lists calls', () => {
   });
 });
 
-// jsdom lays nothing out: the kit's cells are said to stand where a list on the page puts them.
 describe("a call's attempts, in the row under it", () => {
   const A1 = row({ id: 'a1', status: 'error', error_kind: 'rate_limit', latency_ms: 180, cost_usd: 0 });
   const A2 = row({ id: 'a2', attempt: 2 });
-  const lefts = (at: { table: number; icon: number; name: number }) => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function left(this: Element) {
-    const x = this.matches('.calls-atts') ? at.table : this.matches('.dtbl-ic > *') ? at.icon : this.matches('.dtbl-title > *') ? at.name : 0;
-    return { left: x } as DOMRect;
-  });
-  const draw = () => {
-    const groups = groupCalls([A2, A1]);
-    return render(<DataTable label="Calls" rows={groups} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId}
-      subRows={(g) => <CallAttempts g={g} href="#/calls/a" />} />);
-  };
 
-  it("starts each line where the call's row starts: its mark under the row's icon, its words under the row's name", () => {
-    // A list on the page: the table 228px in, the icon 44px from its edge and the name 76px.
-    const rect = lefts({ table: 228, icon: 272, name: 304 });
+  it('measures nothing: the list around it says where its row starts', () => {
+    const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     try {
-      draw();
+      render(<DataTable label="Calls" rows={groupCalls([A2, A1])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId}
+        subRows={(g) => <CallAttempts g={g} href="#/calls/a" />} />);
       const list = screen.getByRole('list', { name: 'Attempts' });
-      expect([list.style.getPropertyValue('--row-icon'), list.style.getPropertyValue('--row-name')]).toEqual(['44px', '76px']);
+      expect(list.getAttribute('style')).toBeNull();
+      expect(measured.mock.contexts.some((el) => el === list)).toBe(false);
     } finally {
-      rect.mockRestore();
+      measured.mockRestore();
     }
   });
 
-  it('follows the row where the kit puts it elsewhere: beside an open call, on a phone', () => {
-    const rect = lefts({ table: 228, icon: 248, name: 274 });
-    try {
-      draw();
-      const list = screen.getByRole('list', { name: 'Attempts' });
-      expect([list.style.getPropertyValue('--row-icon'), list.style.getPropertyValue('--row-name')]).toEqual(['20px', '46px']);
-    } finally {
-      rect.mockRestore();
-    }
-  });
-
-  it('takes both places from the row, and writes no offset of its own', async () => {
+  it('takes both places from the list, and writes no offset of its own', async () => {
     const css = await sheet();
     expect(css).toContain('.dtbl .calls-atts{margin:0;padding:6px 20px 8px var(--row-name,0px);list-style:none;background:var(--well)}');
     // The mark stands under the row's icon, 1px in as it is 2px narrower, and takes the room up to the name.

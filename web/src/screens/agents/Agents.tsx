@@ -16,6 +16,10 @@ import './agents.css';
 
 type SkillList = components['schemas']['SkillList'];
 
+const SKILL_DOCS = {
+  label: 'How skills reach an agent', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/surfaces/skills.md#how-skills-reach-an-agent', newTab: true,
+};
+
 // Skills is the skills the server carries and the command that installs them, starting on the client's preset.
 // It draws no box of its own: the section it sits in gives it its place and its gaps.
 export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
@@ -25,7 +29,9 @@ export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
   let list;
   if (error !== undefined) list = <ErrorState error={error} onRetry={reload} />;
   else if (!data) list = <p className="ag-hint">Loading the skills...</p>;
-  else if (!data.skills.length) list = <EmptyState title="This server carries no skills." />;
+  else if (!data.skills.length) list = (
+    <EmptyState title="This server carries no skills" link={SKILL_DOCS}>A server carries the skills of its own version of bobr.</EmptyState>
+  );
   else {
     list = (
       <ul className="ag-skills">

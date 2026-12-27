@@ -3,7 +3,10 @@
 
 /* ListBody (ui/ListBody.tsx): the box a list scrolls in, with what stands in the list's place while it loads, when
    it failed and when it holds nothing, and the footer that counts the rows and loads more. */
-.lbody{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto}
+/* --row-icon and --row-name are where a list's row starts, from the table's left edge: its status icon and its name.
+   They are read by what stands under a row (a call's attempts). The first pair is a list with a status and no
+   checkbox, where the table's own edge puts the two; then the lists with a checkbox, and with neither; then a phone. */
+.lbody{--row-icon:20px;--row-name:46px;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;position:relative}
 /* the list keeps its own height; the footer takes the foot of the box when the list is shorter than it */
 .lbody > *{flex:none}
 .lbody > .empty{flex:1 0 auto}
@@ -59,7 +62,11 @@
      it; with no status the name follows the box by the same 10px; with neither the name starts at the edge. An
      empty gutter before a status or a name read as a column that lost its content. The widths are the list's
      own: !important outranks the tighter gutters a screen sets between its columns, which would move the name by
-     their difference. */
+     their difference. --row-icon and --row-name say where the two are, for what stands under a row: 20px and 46px
+     for a status with no checkbox (the list's own, above), and the three other lists here. */
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief){--row-icon:44px;--row-name:76px}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief):not(:has(> colgroup > .dtbl-iccol)){--row-name:46px}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic + *{padding-left:10px !important}
@@ -73,6 +80,7 @@
 /* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips
    on its second line (21px, 12px between, 22.5px), so the list does not shift when it loads */
 @media (max-width:767px){
+  .lbody{--row-icon:16px;--row-name:44px}
   .lbody-foot{padding-left:16px}
   .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child{border-bottom:1px solid var(--line)}
   .lbody-skh{height:45px;background:transparent;border-top:0}

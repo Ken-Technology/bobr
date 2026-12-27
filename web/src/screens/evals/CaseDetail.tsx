@@ -20,7 +20,7 @@ import { duration, money, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
-import { EmptyState, ErrorState } from '../../ui/kit';
+import { Button, EmptyState, ErrorState } from '../../ui/kit';
 import { MessageCard } from '../../ui/MessageCard';
 import { StatusMark } from '../../ui/StatusIcon';
 import { statusOf } from '../../ui/status';
@@ -271,7 +271,11 @@ export function CaseDetail({ run, caseId, gate, answers, measure }: {
   if (error instanceof ApiError && error.status === 403) {
     body = <p className="ev-held">This is a held-out case. Its detail is for people signed in and admin keys.</p>;
   } else if (error instanceof ApiError && error.status === 404) {
-    body = <EmptyState title={`No result for case ${caseId} in this run`} />;
+    body = (
+      <EmptyState title={`No result for case ${caseId} in this run`} action={<Button size="sm" href={href('evals', 'runs', run.id)}>All its cases</Button>}>
+        The run did not test a case of this id.
+      </EmptyState>
+    );
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (data) {

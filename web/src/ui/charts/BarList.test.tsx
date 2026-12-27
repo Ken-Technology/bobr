@@ -38,6 +38,11 @@ describe('BarList', () => {
     expect(plain.querySelector('svg')).toBeNull();
   });
 
+  it('says on a row\'s link what the list behind it holds, when that is not what the number counts', () => {
+    render(<BarList label="Failed calls" format={String} rows={[{ key: 'a', label: 'fake-a', value: 4, href: '#/calls', title: 'Opens the calls with a failed attempt' }, { key: 'b', label: 'fake-b', value: 2, href: '#/calls' }]} />);
+    expect(screen.getAllByRole('link').map((a) => a.getAttribute('title'))).toEqual(['Opens the calls with a failed attempt', null]);
+  });
+
   it('draws a failing row\'s bar in the failing color, a name in the code face when told, and taller rows when told', () => {
     const { rerender } = render(<BarList label="Errors by model" format={money} rows={[{ key: 'large-1', label: 'large-1', value: 2, tone: 'fail', mono: true }, { key: 'rest', label: '2 others', value: 1 }]} />);
     const list = screen.getByRole('list', { name: 'Errors by model' });

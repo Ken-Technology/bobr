@@ -3,8 +3,9 @@
 
 // The sessions page, #/traces/sessions: the sessions of a time range, a table row each (two lines on a
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
-// Toolbar (the scope, saved views, range, search, Add filter, then columns and row height) sits above the
-// ListBody, which holds the DataTable. The range or the dates and the filter text, q, live in the address.
+// Toolbar (the switch between the pages, the saved views, the range, the search, Add filter, then columns and row
+// height) sits above the ListBody, which holds the DataTable. The range or the dates and the filter text, q, live
+// in the address.
 // The header and the toolbar are the trace list's: the header's "Send a call", and the saved views as the
 // toolbar's first control (TraceViews). A saved view is a view of the trace list, so picking one opens that
 // list; this scope saves none of its own. The footer counts as the trace list's does.
@@ -36,7 +37,7 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
-import { SendCall } from '../calls/SendCall';
+import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { SESSION_FIELDS } from './filterKeys';
 import { ALL_TIME, at, counted, listHref, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged, viewParams } from './list';
 import { UserLink } from './scopeLinks';
@@ -108,6 +109,10 @@ export function emptyOf(kind: Kind, range: string, place?: ScopePlace): ListEmpt
     action: on,
   };
 }
+
+// firstRun is the list of a project with no trace at all, as the trace list says it: no range of it holds a row, so
+// the way on is the first call.
+const firstRun = (kind: Kind): ListEmpty => ({ ...emptyOf(kind, ALL_TIME), ...FIRST_CALL });
 
 // refusedEmpty is a list whose range the server refused: its sentence, and the way back to a range it takes,
 // worded as the trace list words it. filter is what the server was asked beside the dates: with one, the
@@ -212,6 +217,13 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
     },
   };
 
+  // A list with no row and no filter asks once whether the project has any trace (one row, no start), as the trace
+  // list does. With none it is the first run. An answer that failed is no proof of an empty project.
+  const bare = !list.rows.length && !place.q && !loading && error === undefined;
+  const any = useApi<{ traces: unknown[] }>(bare ? '/admin/v1/traces' : null, { limit: 1 });
+  const asking = bare && any.data === undefined && any.error === undefined;
+  const first = bare && any.error === undefined && any.data?.traces.length === 0;
+
   const scoped = (row: T) => ({ id: o.id(row), errors: row.errors });
   const failed = useFailing(kind === 'sessions' ? 'session_id' : 'user_id', window, rows.map(scoped));
   const failing = (row: T) => failed(scoped(row));
@@ -219,6 +231,8 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
   const [one, many] = kind === 'sessions' ? ['session', 'sessions'] : ['user', 'users'];
   return {
     place, range, now, rows, list, refused, go, failing,
+    // The header's "Send a call": not beside the first-run state, which offers it, nor while the first page loads.
+    send: !first && !asking && !(loading && !list.rows.length),
     chip: {
       value: range.value, options: range.options,
       onCustom: (since: string, until: string) => go({ range: undefined, since, until }),
@@ -229,13 +243,13 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
     builder: { fields: o.fields, value: terms, onChange: (next: string) => go({ q: [next.trim(), read.search].filter(Boolean).join(' ') || undefined }) },
     body: {
       // While the pages that are left load for a filter that matched none so far, the list waits.
-      loading: (list.loading && !list.rows.length) || (rest && !rows.length),
+      loading: (list.loading && !list.rows.length) || (rest && !rows.length) || asking,
       error: refusedRange ? undefined : list.error, onRetry: list.retry, errorTitle: refused ? 'This filter was refused' : undefined,
       count: rows.length, total: inBrowser && !next ? list.rows.length : undefined, noun: counted(one, many, range.tail),
       // "Clear filters" takes the search and the filters away, and leaves the range.
       filtered: !!place.q && !refusedRange, onClear: () => go({ q: undefined }),
       empty: refusedRange ? refusedEmpty(sent, (list.error as ApiError).message, hrefOf({ range: undefined, since: undefined, until: undefined }))
-        : emptyOf(kind, place.range ?? '24h', place),
+        : first ? firstRun(kind) : emptyOf(kind, place.range ?? '24h', place),
       // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
       footer: next ? `of the ${many} ${range.tail}`.trim() : undefined, moreLabel: `Load ${count(PAGE)} more`,
       onMore: next ? list.more : undefined, busy: list.loading,
@@ -289,7 +303,7 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
   const cols = useColumns('traces-sessions', sessionColumns(l.now, l.failing));
   return (
     <div className="tl">
-      <SectionHeader tab="traces" actions={<SendCall header />} />
+      <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
       <Toolbar label="Sessions" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />

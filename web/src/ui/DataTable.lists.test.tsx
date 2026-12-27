@@ -99,6 +99,14 @@ describe('the columns of a list', () => {
     const all = await sheet('datatable.css');
     expect(all).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}');
     expect(all).toContain('.dtbl .dtbl-ic{width:1px;padding-right:0}');
+    // --row-icon and --row-name say where a row's status and name start, for what stands under a row (a call's
+    // attempts): the list's own 20px and 46px for a status with no checkbox, 44px and 76px with a checkbox and a
+    // status, the name at 46px with a checkbox alone and at 20px with neither.
+    expect(await sheet('listbody.css')).toMatch(/\.lbody\{--row-icon:20px;--row-name:46px;/);
+    const page = '.lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl';
+    expect(css).toContain(`${page}.can-sel:not(.brief){--row-icon:44px;--row-name:76px}`);
+    expect(css).toContain(`${page}.can-sel:not(.brief):not(:has(> colgroup > .dtbl-iccol)){--row-name:46px}`);
+    expect(css).toContain(`${page}:not(.brief,.can-sel):not(:has(> colgroup > .dtbl-iccol)){--row-name:20px}`);
   });
 
   it('keep 20px between a right-aligned header and the left-aligned one after it, whatever gutters a screen sets', async () => {
