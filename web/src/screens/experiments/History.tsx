@@ -49,15 +49,19 @@ export function History({ name }: { name: string }) {
     const nothing = !metric ? 'This experiment has no primary metric.'
       : points && !points.length ? 'No hourly reports for this phase yet.'
         : points && !arms.length ? `No comparison against ${control} in this phase.` : undefined;
+    // How to read the intervals, whole on a phone too: a chart card cuts its subtitle to one line.
+    const kind = points && metric ? (
+      <p className="exh-p exh-kind">{mode === 'fixed' ? 'Fixed interval: read it once, at the planned size.' : 'Sequential intervals: valid however often you look.'}</p>
+    ) : null;
     body = (
       <>
         <ChartCard className="exh-card" title={metric ? `Primary metric ${metric}` : 'Primary metric'}
-          subtitle={points ? (mode === 'fixed' ? 'Fixed interval: read it once, at the planned size.' : 'Sequential intervals: valid however often you look.') : undefined}
           actions={<Chip>Phase {shown}</Chip>}
           loading={!!metric && !history.data && !history.error}
           error={metric && !history.data ? history.error : undefined} onRetry={history.reload}
-          empty={nothing}>
+          empty={nothing && <><p className="exh-p">{nothing}</p>{kind}</>}>
           {points && <HistoryChart points={points} arms={arms} metric={metric} control={control} phase={shown} start={phases.find((p) => p.number === shown)?.start} />}
+          {kind}
         </ChartCard>
         {points && arms.length > 0 && (
           <Card className="exh-card">

@@ -3,6 +3,8 @@
 
 /* The experiment's History tab. Every rule sits under .exh, the tab's root, so nothing reaches another screen. */
 .exh{display:flex;flex-direction:column;gap:16px;min-width:0}
+.exh .exh-p{margin:0}
+.exh .exh-kind{margin-top:8px;font-size:12.5px;color:var(--muted)}
 .exh .exh-note{margin:0;padding:0 16px 14px;font-size:12.5px;color:var(--muted)}
 
 /* the hourly table is the kit's; the arm beside the hour is quiet */
