@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The operation form (OperationForm.tsx). Every rule sits under .of, the form's root, or names an of- class, so
-   nothing reaches another screen; the operation page's status line (.rg-done) is the one rule at the end. */
+   nothing reaches another screen. */
 .of{display:flex;flex-direction:column;min-width:0}
 .of .of-g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .of .of-cell{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -54,7 +54,3 @@
   .of .of-ownrow td{display:block;padding:0 0 12px}
   .of .of-own{padding-left:10px}
 }
-
-/* The operation page's status line (Operation.tsx): what the last save from a drawer did, under the tabs. */
-.rg .rg-done{position:sticky;top:0;z-index:2;margin:0;padding:6px 0;background:var(--surface);font-size:13.5px;font-weight:500;color:var(--text)}
-.rg .rg-done:empty{display:none}

@@ -120,7 +120,7 @@ describe('registry', () => {
     expect(await gateRow()).toBe('Eval gateOff');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
-    expect(await gateRow()).toBe('Eval gateNot set (off)');
+    expect(await gateRow()).toBe('Eval gateNot set: off');
   });
 
   it("names and links the group a setting comes from, after the value, and breaks a prompt's name only at / and @", async () => {

@@ -88,7 +88,6 @@
 .rg .rg-unmet > .i{flex:none;margin-top:1px;color:var(--amber)}
 .rg .rg-unmet-h{margin:0;font-weight:500}
 .rg .rg-unmet ul{margin:4px 0 0;padding-left:18px}
-.rg .rg-unmet-a{margin-top:6px;padding:0;border:0;background:none}
 /* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
 .rg .rg-upn{margin:0 0 16px}
 .rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
@@ -159,9 +158,6 @@
 .rg .lad-l span.x{color:var(--faint)}
 .rg .lad-l span.on{color:var(--text);font-weight:600}
 
-/* tabs under the header on a phone */
-.rg .subtabs{display:none}
-
 /* route */
 /* A route bar's segment keeps its vendor and share whole: one too narrow for its words takes their width, at most the
    bar's, and the tier's segments wrap to a second line of the bar. Scoped to these screens: route.css is shared. */
@@ -201,7 +197,6 @@
 .rg .rg-answer.rg-err{background:var(--red-bg);box-shadow:none;color:var(--red)}
 
 @media (max-width:767px){
-  .rg .subtabs{display:flex;gap:20px;height:40px;padding:0 16px;margin:0;border-bottom:1px solid var(--line);flex:none}
   .rg .vars{grid-template-columns:1fr}
   .rg .var + .var{border-left:0;border-top:1px solid var(--line)}
   .rg .two{grid-template-columns:1fr}

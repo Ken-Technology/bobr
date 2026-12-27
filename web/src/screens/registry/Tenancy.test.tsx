@@ -240,7 +240,7 @@ describe('tenancy: the operation card', () => {
     expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
     expect(keys.querySelector('.mono')).toBeNull();
-    expect(within(keys).getByText('Use (the default)')).toBeTruthy();
+    expect(within(keys).getByText('Not set: use')).toBeTruthy();
     expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
@@ -335,7 +335,9 @@ describe('tenancy: the operation card', () => {
     const met = await within(c).findByText(/met by/);
     expect(met.textContent).toBe('operation support.private: zdr, met by fake-z');
     expect(within(met).getByRole('link', { name: 'fake-z' }).getAttribute('href')).toBe('#/vendors/fake-z');
-    expect(within(met).getByRole('link', { name: 'support.private' }).getAttribute('href')).toBe('#/operations/support.private');
+    // An operation's name is a name: a plain linked name, not the code font.
+    const scope = within(met).getByRole('link', { name: 'support.private' });
+    expect([scope.getAttribute('href'), scope.className]).toEqual(['#/operations/support.private', 'ent']);
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
     expect(unmet.querySelector('.rg-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
@@ -346,6 +348,8 @@ describe('tenancy: the operation card', () => {
     expect(within(c).queryByText('No requirement to check.')).toBeNull();
     const asked = calls.find((x) => x.path === '/admin/v1/privacy/check')!;
     expect(asked.query.get('operation')).toBe('support.private');
+    // Edit override is a small outline button: violet is not the color of a link.
+    expect(within(unmet).getByRole('button', { name: 'Edit override' }).className).toBe('btn out xs op-unmet-a');
     await user.click(within(unmet).getByRole('button', { name: 'Edit override' }));
     expect(await screen.findByRole('dialog', { name: 'override eu-tenant' })).toBeTruthy();
   });
@@ -414,8 +418,6 @@ describe('tenancy: the operation form', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.private' });
     expectFormFirst(drawer);
-    // Opening the drawer clears what the last save said.
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
     return drawer;
   };
   // save reviews the change and saves it with no note; it answers the review's lines.
@@ -427,8 +429,9 @@ describe('tenancy: the operation form', () => {
     expect(drawer.textContent).not.toMatch(/[{}]|"\w+":/);
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The page says what was saved, and the card's Edit has the focus back.
-    expect(screen.getByText('Saved the privacy and picks of support.private.', { selector: '[role="status"]' })).toBeTruthy();
+    // The editor's toast says what was saved, once, and the card's Edit has the focus back.
+    expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the operation support.private.');
+    expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
     return lines;
   };

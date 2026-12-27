@@ -1,0 +1,7 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The operation page (Operation.tsx). Every rule sits under .rg, the registry screens' root, and names an op- class,
+   so nothing reaches another screen. The page's column is the kit's .content. */
+/* Edit override, under the lines of a requirement no vendor meets */
+.rg .op-unmet-a{margin-top:6px}
