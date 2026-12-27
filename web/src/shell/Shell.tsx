@@ -3,12 +3,13 @@
 
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
 // bottom bar with its More sheet.
-import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { count } from '../lib/format';
 import { type Session, useSession } from '../session/session';
 import { EmptyState, HeaderRoot, Icon, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { ShellPalette } from './palette';
+import { remember } from './recent';
 import { redirectFor } from './redirects';
 import { href, replaceHash, useRoute } from './route';
 import { findScreen } from './screens';
@@ -302,9 +303,15 @@ export function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Every page's header starts its breadcrumb line at the section the page is in.
+  // Every page's header starts its breadcrumb line at the section the page is in, and tells the shell
+  // when it is an object's page, which the palette lists under Recently viewed.
+  const project = s.principal!.project;
+  const viewed = useCallback((v: { href: string; label: string }) => remember(project, v), [project]);
   const rootHref = section && first(section, s);
-  const header = useMemo(() => ({ root: section && rootHref ? { label: section.label, href: rootHref } : undefined }), [section, rootHref]);
+  const header = useMemo(
+    () => ({ root: section && rootHref ? { label: section.label, href: rootHref } : undefined, viewed }),
+    [section, rootHref, viewed],
+  );
 
   // An address on its way to its new place draws nothing.
   let page: ReactNode = null;
