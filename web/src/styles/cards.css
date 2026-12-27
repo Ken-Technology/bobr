@@ -86,6 +86,9 @@ a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
 .cc-load::before{top:-5px;width:28px;box-shadow:0 50px 0 var(--track),0 100px 0 var(--track)}
 .cc-load::after{bottom:-44px;width:min(220px,60%)}
 @keyframes cc-wait{to{opacity:.45}}
+/* the plot drawn last, kept while the next one loads, with its total and its legend: dimmed, and nothing in it
+   takes the pointer, so no tooltip or link of the old range opens */
+.cc-stale{opacity:.45;pointer-events:none;transition:opacity 150ms var(--ease)}
 /* the state box holds a sentence, the kit's ErrorState or its EmptyState; these outrank kit.css's .empty.sm */
 .cc > .cc-b > .cc-state{flex:1;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:16px;text-align:center;font-size:13px;color:var(--muted)}
 .cc > .cc-b > .cc-state > .empty{padding:6px 0}

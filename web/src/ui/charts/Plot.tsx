@@ -11,8 +11,16 @@
 // is no floating tooltip: the reading is pinned under the plot, and clears when another chart is touched or
 // anything else is tapped. From the keyboard the plot is one stop: left and right move the reading, Home and
 // End jump, Escape clears it and leaves the focus on the plot (also from a link of the reading), Enter clicks
-// the point. A chart also has a visually hidden table of its values, a row per bucket, so no screen writes
-// one: in a ChartCard and on its own, unless told not to (table false).
+// the point. Escape clears a pointer's or a pinned reading too, and uses the key: a panel, a peek or a sheet
+// around the chart stays open for the next press. A chart also has a visually hidden table of its values, a
+// row per bucket, so no screen writes one: in a ChartCard and on its own, unless told not to (table false).
+//
+// links false draws the chart with no link at all: not on a legend name, not in the tooltip or the pinned
+// reading. It is for a preview inside a form, where a link would leave the form.
+//
+// A line chart may also show a baseline band (band: the room between two values, in the neutral gray, with
+// its label) and flagged points (flags, LineChart's marks: an amber ring on the point of a bucket). Both are
+// in the hidden table: the band in its caption, the flags in a last column.
 //
 // The caller words everything: the values (format), the y labels (axis), the x labels (tick), the reading's
 // heading (when).
@@ -63,7 +71,16 @@ export interface PlotProps {
   // The visually hidden table of the values, a row per bucket. Every chart has it, in a ChartCard or on its
   // own, unless this is false: for a screen that draws a table of the same values right under the chart.
   table?: boolean;
+  // false draws no link: a series' link and href, tooltipHref and tooltipLabel are left out. For a preview in a form.
+  links?: boolean;
 }
+
+// ChartBand is a baseline band of a line chart: the room between two values of the y axis, either way round,
+// and what it is ("Baseline").
+export interface ChartBand { from: number; to: number; label: string }
+// ChartMark flags a point of a line chart: x is its bucket, as buckets names it, and label what is flagged
+// there ("Shift"). The ring is on the series with the key series, or on the first series with a value there.
+export interface ChartMark { x: string; label: string; series?: string }
 
 const R = 6;
 const T = 10;
@@ -136,8 +153,8 @@ let latest: (() => void) | null = null;
 
 export function Plot({
   marks, series, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true,
-  tooltipHref, tooltipLabel, table,
-}: PlotProps & { marks: 'lines' | 'bars' }): ReactElement | null {
+  tooltipHref, tooltipLabel, table, links: linked = true, band: zone, flags,
+}: PlotProps & { marks: 'lines' | 'bars'; band?: ChartBand; flags?: ChartMark[] }): ReactElement | null {
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const down = useRef<{ touch: boolean; shown: boolean }>({ touch: false, shown: false });
@@ -186,8 +203,12 @@ export function Plot({
     const out = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) clear.current();
     };
+    // The key is used here: whatever is around the chart and hears it later (a panel on the window) stays open.
+    // One that something else already used is left alone.
     const esc = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') clear.current();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      clear.current();
     };
     if (by === 'touch') document.addEventListener('click', out);
     document.addEventListener('keydown', esc);
@@ -211,8 +232,10 @@ export function Plot({
     return v === null || !Number.isFinite(v) ? null : bars ? Math.max(0, v) : v;
   }));
   const tops = bars ? buckets.map((_, i) => pts.reduce((sum, p) => sum + (p[i] ?? 0), 0)) : pts.flatMap((p) => p.map((v) => v ?? 0));
-  const most = Math.max(0, threshold?.value ?? 0, ...tops);
-  const least = Math.min(0, ...tops);
+  // A band is a line chart's, between two numbers; the axis reaches both of its edges.
+  const shade = !bars && zone && Number.isFinite(zone.from) && Number.isFinite(zone.to) ? { lo: Math.min(zone.from, zone.to), hi: Math.max(zone.from, zone.to), label: zone.label } : null;
+  const most = Math.max(0, threshold?.value ?? 0, shade?.hi ?? 0, ...tops);
+  const least = Math.min(0, shade?.lo ?? 0, ...tops);
   // From zero up in three round steps; with a value under zero, the same steps as far down as it reaches.
   const step = niceMax(Math.max(most, -least)) / 3;
   const [lo, hi] = least < 0 ? [-Math.ceil(-least / step - 1e-9) * step, Math.max(1, Math.ceil(most / step - 1e-9)) * step] : [0, step * 3];
@@ -255,23 +278,33 @@ export function Plot({
     return Math.max(0, Math.min(n - 1, bars ? Math.floor(share * n) : Math.round(share * span)));
   };
 
+  // A flag is on a bucket the chart draws, at the point of its series or of the first series with a value there.
+  const flagged = bars ? [] : (flags ?? []).flatMap((f) => {
+    const i = buckets.indexOf(f.x);
+    const own = f.series === undefined ? pts.find((p) => p[i] !== null && p[i] !== undefined) : pts[series.findIndex((x) => x.key === f.series)];
+    const v = i < 0 ? null : own?.[i] ?? null;
+    return v === null ? [] : [{ ...f, i, v }];
+  });
+
   const at = read && read.at < n ? read.at : null;
   // The reading lists the series that have a value at the bucket: lines largest first, bars as they are stacked.
   const rows = at === null ? [] : ranked.flatMap((r) => {
     const v = r.p[at];
-    return v === null ? [] : [{ ...r, v, href: r.s.href?.({ bucket: buckets[at], index: at, key: r.s.key, value: v }) }];
+    return v === null ? [] : [{ ...r, v, href: linked ? r.s.href?.({ bucket: buckets[at], index: at, key: r.s.key, value: v }) : undefined }];
   });
   // A comparison follows the series it is compared with, and the folded rest is last, whatever their values.
   const late = (r: { s: LineSeries }) => (r.s.tone === 'other' ? 2 : r.s.tone === 'compare' ? 1 : 0);
   if (!bars) rows.sort((a, b) => late(a) - late(b) || b.v - a.v);
   const heading = at === null ? '' : `${when(buckets[at])}${open && at === n - 1 ? ', so far' : ''}`;
-  const all = at === null ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
+  const all = at === null || !linked ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
   const allText = at === null || all === undefined ? '' : tooltipLabel?.({ bucket: buckets[at], index: at }) ?? 'View calls';
   const links = all !== undefined || rows.some((r) => r.href !== undefined);
   const pinned = read?.by === 'touch';
+  // What is flagged at the bucket read: a line each under the series.
+  const notes = at === null ? [] : flagged.filter((f) => f.i === at).map((f) => f.label);
   // The tooltip has room for so many lines between its top and the plot's floor; the last of them says how
   // many series are left out. The selected series and the folded rest are never among those.
-  const room = Math.max(2, Math.floor((floor - T - TIP_TOP - TIP_HEAD) / TIP_ROW));
+  const room = Math.max(2, Math.floor((floor - T - TIP_TOP - TIP_HEAD) / TIP_ROW) - notes.length);
   const kept = rows.filter((r) => r.s.tone === 'other' || (has && r.s.key === selected));
   const top = rows.filter((r) => !kept.includes(r)).slice(0, Math.max(0, room - 1 - kept.length));
   const listed = pinned || rows.length <= room ? rows : rows.filter((r) => kept.includes(r) || top.includes(r));
@@ -368,6 +401,7 @@ export function Plot({
       {all !== undefined && <a className="ch-tip-a" href={all}>{allText}<Icon name="arrow" size={12} /></a>}
       {listed.map(line)}
       {more > 0 && <div className="ch-more">{more} more</div>}
+      {notes.map((text, i) => <div key={i} className="ch-flagged"><i />{text}</div>)}
     </>
   );
 
@@ -401,6 +435,13 @@ export function Plot({
           {ticks.map((i) => (
             <text key={i} className="ch-x" x={x(i)} y={H - 6} textAnchor={anchor(i)}>{names[i]}</text>
           ))}
+          {shade && (
+            <g className="ch-zone">
+              <rect className="ch-band" x={L} width={Math.max(0, W - L - R)} y={y(shade.hi)} height={Math.max(0, y(shade.lo) - y(shade.hi))} aria-label={shade.label} />
+              {/* At the right end, inside the band's top edge: the threshold's label is at the left. */}
+              <text className="ch-band-t" x={W - R - 4} y={y(shade.hi) + 13} textAnchor="end">{cut(shade.label, W - L - R)}</text>
+            </g>
+          )}
           {bars ? ranked.map(({ s, cls, p }) => {
             const from = base;
             base = base.map((b, i) => b + (p[i] ?? 0));
@@ -441,6 +482,7 @@ export function Plot({
               <text x={L} y={y(threshold.value) - 4} textAnchor="start">{cut(threshold.label, W - L - R)}</text>
             </g>
           )}
+          {flagged.map((f) => <circle key={`${f.x} ${f.series ?? ''} ${f.label}`} className="ch-flag" data-flag={f.x} aria-label={f.label} cx={x(f.i)} cy={y(f.v)} r={5} />)}
           {at !== null && !bars && <line className="ch-hair" x1={x(at)} x2={x(at)} y1={T} y2={floor} />}
           {at !== null && !bars && listed.map(({ s, cls, v }) => <circle key={s.key} className={`ch-mark ${cls}`} cx={x(at)} cy={y(v)} r={4} />)}
           <rect
@@ -478,21 +520,22 @@ export function Plot({
           {ranked.map((r) => (
             <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined}>
               <i className={swatch(r)} />
-              <span>{r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+              <span>{linked && r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
             </li>
           ))}
         </ul>
       )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
-      <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}` : ''}</span>
+      <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}${notes.map((t) => `. ${t}`).join('')}` : ''}</span>
       {table !== false && (
         <div className="ch-sr">
           <table>
-            <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>
+            <caption>{[label, threshold?.label, shade && `${shade.label} ${format(shade.lo)} to ${format(shade.hi)}`].filter(Boolean).join(', ')}</caption>
             <thead>
               <tr>
                 <th scope="col">Time</th>
                 {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
+                {flagged.length > 0 && <th scope="col">Flagged</th>}
               </tr>
             </thead>
             <tbody>
@@ -500,6 +543,7 @@ export function Plot({
                 <tr key={i}>
                   <th scope="row">{when(b)}{open && i === n - 1 ? ', so far' : ''}</th>
                   {pts.map((p, k) => <td key={series[k].key}>{p[i] === null ? '' : format(p[i]!)}</td>)}
+                  {flagged.length > 0 && <td>{flagged.filter((f) => f.i === i).map((f) => f.label).join(', ')}</td>}
                 </tr>
               ))}
             </tbody>

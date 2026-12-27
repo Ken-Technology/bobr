@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { count } from '../../lib/format';
 import { ChartCard } from '../ChartCard';
+import { Panel } from '../kit';
+import { Peek } from '../Peek';
+import { Sheet } from '../Sheet';
 import { LineChart, type LineSeries, seriesClass } from './LineChart';
 
 const DAYS = ['Nov 18', 'Nov 19', 'Nov 20', 'Nov 21', 'Nov 22', 'Nov 23', 'Nov 24'];
@@ -598,6 +602,123 @@ describe('LineChart', () => {
     expect(thr.endsWith('…')).toBe(true);
     // The whole label stays for a screen reader.
     expect(screen.getByLabelText(`Threshold ${'9'.repeat(300)}`)).toBeTruthy();
+  });
+
+  it('draws no link when told links={false}: not in the legend, not in the tooltip, not in the pinned reading', () => {
+    place();
+    const linked: LineSeries[] = [
+      { ...SERIES[0], link: '#/operations/support.reply', href: (p) => `#/calls?q=operation:${p.key}&day=${p.bucket}` },
+      { ...SERIES[1], link: '#/operations/support.classify', href: () => '#/calls' },
+      SERIES[2],
+    ];
+    // A preview inside a form: a link there would leave the form and drop what was typed.
+    const { container, rerender } = draw({ series: linked, tooltipHref: () => '#/calls', links: false });
+    expect(within(screen.getByRole('list', { name: 'Legend' })).queryByRole('link')).toBeNull();
+    expect(texts('text').length).toBeGreaterThan(0);
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const tip = container.querySelector('.ch-tip.on')!;
+    expect(tip.querySelector('a')).toBeNull();
+    expect([...tip.querySelectorAll('.r')].map((r) => [r.tagName, r.textContent])).toEqual([['DIV', 'support.reply1,000'], ['DIV', 'support.classify320'], ['DIV', 'Others20']]);
+    // With no link the tooltip is only looked at: it takes no pointer and is not read out.
+    expect(tip.classList.contains('act')).toBe(false);
+    expect(tip.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.pointerDown(hit(), { clientX: 300, pointerType: 'touch' });
+    expect(container.querySelector('.ch-pin')!.querySelector('a')).toBeNull();
+    expect(container.querySelector('a')).toBeNull();
+    // Left out, or true, the links are drawn as before.
+    rerender(<LineChart series={linked} buckets={DAYS} format={count} label="Calls per day" tooltipHref={() => '#/calls'} />);
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/operations/support.reply', '#/operations/support.classify']);
+    rerender(<LineChart series={linked} buckets={DAYS} format={count} label="Calls per day" tooltipHref={() => '#/calls'} links />);
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('draws a baseline band in the neutral gray behind the lines, with its label, on an axis that reaches it', () => {
+    const { container } = draw({ series: [{ key: 'rate', label: 'Pass rate', points: [300, 310, 290, 320, 280, 330, 100] }], band: { from: 250, to: 1400, label: 'Baseline' } });
+    const band = plot().querySelector('rect.ch-band')!;
+    // The plot is 720 wide: from the left of the plot area to its right edge.
+    expect([band.getAttribute('x'), band.getAttribute('width')]).toEqual(['44', '670']);
+    // The axis runs to 1,500, over the band's top, where the series alone would end at 600.
+    expect(texts('text:not(.ch-x):not(.ch-band-t)')).toEqual(['0', '500', '1,000', '1,500']);
+    const [top, height] = [Number(band.getAttribute('y')), Number(band.getAttribute('height'))];
+    expect(top).toBeCloseTo(10 + (100 / 1500) * 200, 1);
+    expect(height).toBeCloseTo((1150 / 1500) * 200, 1);
+    expect(plot().querySelector('text.ch-band-t')!.textContent).toBe('Baseline');
+    // Behind the lines, so a line inside it stays whole.
+    expect(band.compareDocumentPosition(line('rate')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The band is told either way round.
+    draw({ label: 'Other', band: { from: 500, to: 100, label: 'Baseline' } });
+    const other = screen.getByRole('img', { name: 'Other' }).querySelector('rect.ch-band')!;
+    expect(Number(other.getAttribute('height'))).toBeGreaterThan(0);
+    // The hidden table says where it lies.
+    expect(container.querySelector('caption')!.textContent).toBe('Calls per day, Baseline 250 to 1,400');
+  });
+
+  it('rings a flagged point in amber and says its label in the tooltip, the keyboard reading and the hidden table', () => {
+    place();
+    const { container } = draw({ marks: [{ x: 'Nov 21', label: 'Shift' }, { x: 'Nov 23', label: 'Abstain', series: 'support.classify' }, { x: 'Dec 1', label: 'not a bucket' }] });
+    const flags = [...plot().querySelectorAll('circle.ch-flag')];
+    // The point of the named series, or of the first one with a value on that day; a day the chart does not draw has no mark.
+    expect(flags.map((f) => [f.getAttribute('data-flag'), f.getAttribute('aria-label')])).toEqual([['Nov 21', 'Shift'], ['Nov 23', 'Abstain']]);
+    const y = (v: number) => 10 + ((1200 - v) / 1200) * 200;
+    expect(Number(flags[0].getAttribute('cy'))).toBeCloseTo(y(1000), 1);
+    expect(Number(flags[1].getAttribute('cy'))).toBeCloseTo(y(330), 1);
+    expect(flags[0].getAttribute('r')).toBe('5');
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect([...container.querySelectorAll('.ch-tip.on .ch-flagged')].map((f) => f.textContent)).toEqual(['Shift']);
+    fireEvent.pointerMove(hit(), { clientX: 0 });
+    expect(container.querySelector('.ch-tip.on .ch-flagged')).toBeNull();
+    fireEvent.pointerLeave(hit(), { pointerType: 'mouse' });
+    plot().focus();
+    fireEvent.keyDown(plot(), { key: 'End' });
+    fireEvent.keyDown(plot(), { key: 'ArrowLeft' });
+    expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe('Nov 23: support.reply 951, support.classify 330, Others 10. Abstain');
+    const table = container.querySelector('table')!;
+    expect([...table.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Time', 'support.reply', 'support.classify', 'Others', 'Flagged']);
+    expect([...table.querySelectorAll('tbody tr')].map((tr) => tr.lastElementChild!.textContent)).toEqual(['', '', '', 'Shift', '', 'Abstain', '']);
+    // A chart with no marks has no such column.
+    draw({ label: 'Plain' });
+    expect([...screen.getByRole('img', { name: 'Plain' }).closest('.ch')!.querySelectorAll('thead th')].map((th) => th.textContent)).not.toContain('Flagged');
+  });
+
+  it('draws the band and the flags in gray and amber from the tokens, and a swatch for a series outside the legend', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/charts.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.ch-band{fill:var(--series-other);opacity:.14}');
+    expect(css).toContain('.ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}');
+    // ch-sw with a series class (seriesClass) is that series' swatch in a table beside the chart.
+    expect(css).toContain('.ch-sw{display:inline-block;flex:none;width:8px;height:8px;border-radius:99px;background:var(--c,transparent)}');
+    expect(css).toContain('.ch-sw.ch-ln{width:12px;height:2px;border-radius:2px}');
+    expect(css).toContain('.ch-sw.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}');
+    expect(seriesClass({}, 2)).toBe('ch-s3');
+  });
+
+  it.each([
+    ['a side panel', (inside: ReactNode, onClose: () => void) => <Panel title="Span" onClose={onClose}>{inside}</Panel>],
+    ['a peek', (inside: ReactNode, onClose: () => void) => <Peek title="Cost by operation" onClose={onClose}>{inside}</Peek>],
+    ['a sheet', (inside: ReactNode, onClose: () => void) => <Sheet title="Add chart" initialFocus="title" onClose={onClose}>{inside}</Sheet>],
+  ])('clears a pointer\'s reading on Escape and leaves %s around it open for the next press', (_, around) => {
+    place();
+    const onClose = vi.fn();
+    const { container } = render(around(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" />, onClose));
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(container.querySelector('.ch-tip.on')).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(container.querySelector('.ch-tip.on')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an Escape another part already used: the reading stays', () => {
+    place();
+    const { container } = draw();
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const used = (e: KeyboardEvent) => e.preventDefault();
+    document.body.addEventListener('keydown', used);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.body.removeEventListener('keydown', used);
+    expect(container.querySelector('.ch-tip.on')).toBeTruthy();
   });
 
   it('draws nothing without a series or a bucket', () => {
