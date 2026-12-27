@@ -437,6 +437,8 @@ describe('sessions', () => {
     // tile opens the session's calls that did not end well.
     const outside = await tile({ session: session('sess-99', { traces: 1, calls: 2, errors: 1 }), traces: [ok], calls: [CALL, failedCall] });
     expect([outside.name, outside.page, outside.q.get('q')]).toEqual(['Errors, 1', '#/calls', 'session_id:sess-99 -status:ok']);
+    // The page shows the whole session, so the link asks for All time: the call list's own range is 24 hours.
+    expect(outside.q.get('range')).toBe('all');
 
     // A trace failed and a call outside did too: the tile opens the failed traces and says how many of its
     // errors are calls, which are listed on this page.
@@ -452,6 +454,7 @@ describe('sessions', () => {
     // A session id is written as the filter writes a value: one with a space is quoted.
     const spaced = await tile({ session: session('sess 4/2', { traces: 0, calls: 1, errors: 1 }), traces: [], calls: [failedCall] });
     expect(spaced.q.get('q')).toBe('session_id:"sess 4/2" -status:ok');
+    expect(spaced.q.get('range')).toBe('all');
   });
 
   it('a trace of a session that failed itself is marked an error, by the summary\'s root status', async () => {

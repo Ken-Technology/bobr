@@ -152,7 +152,8 @@ export function BatchJob({ id }: { id: string }) {
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
           <span>By {j.created_by}</span>
-          <a className="link" href={filterHref('calls', { job_id: id })}>Calls of this job</a>
+          {/* The link names its range, All time: the call list's own is the last 24 hours, where an older job has no call. */}
+          <a className="link" href={filterHref('calls', { job_id: id, range: 'all' })}>Calls of this job</a>
         </div>
         <MoneyLine job={j} />
         <Counts job={j} />

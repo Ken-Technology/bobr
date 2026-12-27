@@ -417,7 +417,8 @@ describe('batch jobs', () => {
     const id = d.escalated.job.id;
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${id}` });
     const link = await screen.findByRole('link', { name: 'Calls of this job' });
-    expect(link.getAttribute('href')).toBe(`#/calls?job_id=${id}`);
+    // The link names its range, All time: a job older than the call list's last 24 hours still lists its calls.
+    expect(link.getAttribute('href')).toBe(`#/calls?job_id=${id}&range=all`);
   });
 
   it('explain not built', async () => {
