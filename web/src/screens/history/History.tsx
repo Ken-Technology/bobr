@@ -165,17 +165,13 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
     // sentence draws its names in the code font and links none: the row itself is the link. Beside an open change the
-    // object's and the maker's columns are gone, so a second line names both.
+    // object's and the maker's columns are gone, so the table's second line (twoLine, under) names both.
     { key: 'change', header: 'Change', keep: true, hideable: false, maxWidth: 'none',
       cell: (e) => {
         const first = e.set ? e.set.title : linesOf(e.c)[0];
-        return (
-          <>
-            <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} />}</span>
-            {openKey && <span className="hs-line2">{e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · {who(e).actor}</span>}
-          </>
-        );
+        return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} />}</span>;
       },
+      under: (e) => `${e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · ${who(e).actor}`,
       after: (e) => {
         const rest = e.set ? 0 : linesOf(e.c).length - 1;
         return rest > 0 ? <Chip size="sm" title={`${howMany(rest, 'more change')} in this save`}>+{count(rest)}</Chip> : null;
@@ -274,7 +270,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
         <ListBody label="Changes" density={density} loading={!pages} error={failed} onRetry={pages?.error !== undefined ? reload : () => void more()}
           count={shown.length} noun={['change', 'changes']} filtered={tools.filtered && !older} onClear={tools.clear}
           empty={none} onMore={pages?.next && pages.more === undefined ? () => void more() : undefined} busy={busy}>
-          <DataTable label="Changes" rows={shown} columns={cols.columns} rowKey={(e) => e.key} stickyHeader density={density}
+          <DataTable label="Changes" rows={shown} columns={cols.columns} rowKey={(e) => e.key} stickyHeader twoLine density={density}
             groupBy={(e) => dayOf(who(e).created_at, now)} activeKey={at >= 0 ? openKey : undefined}
             rowHref={entryHref} onRowClick={(e) => navigate(entryHref(e))}
             // A set an undo undid is the kit's dimmed row: its mark, the slash, keeps its color.

@@ -282,7 +282,7 @@ const CALL_COLUMNS: Column<Call>[] = [
     key: 'model', header: 'Model', phone: 'line',
     cell: (c) => (
       <span className="chips">
-        <span className="mono">{c.ran ?? c.model}</span>
+        <span>{c.ran ?? c.model}</span>
         {c.ran && <Term help={`Picked ${c.model}; ${c.ran} ran.`}><Chip size="sm" tone="warn">stale</Chip></Term>}
       </span>
     ),

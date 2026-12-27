@@ -6,13 +6,13 @@
 // in force comes from), and that last line's words. Styled by settings-form.css.
 //
 // On a page (PageForm, Settings > General) a field is a row instead: its label and one line of help at the left,
-// its control at the right (PageRow, styled by settings/settings.css). FormRow is that row for a field of the
+// its control at the right (PageRow, the kit's Field with its label at the left). FormRow is that row for a field of the
 // project settings that is no Settings field.
 import { cloneElement, createContext, type HTMLAttributes, type ReactElement, type ReactNode, useContext, useId } from 'react';
 import type { Settings } from '../../api/types';
 import { specKey } from '../../lib/objects';
 import { EntityLink } from '../../ui/EntityLink';
-import { Flag } from '../../ui/Flag';
+import { Field } from '../../ui/kit';
 import { NOT_SET } from '../../ui/form';
 import type { FromAbove, Inherited, SettingsLevel } from './SettingsForm';
 
@@ -49,9 +49,9 @@ export const usePageForm = (): boolean => useContext(PageForm);
 // "Not set: the model's default" on the page.
 export const notSetWords = (page: boolean, runs: string): string => (page ? `${NOT_SET}: ${runs}` : NOT_SET);
 
-// PageRow is a field as a row of the page: the label, with a help mark for what one line cannot hold (more) and what
-// stands beside it (by), and the line under it (what), then the control with what is said about it. group: the
-// control is a group of controls, named by the label through aria-labelledby.
+// PageRow is a field as a row of the page, the kit's Field with its label at the left: the label, with a help mark
+// for what one line cannot hold (more) and what stands beside it (by), and the line under it (what), then the control
+// with what is said about it. group: the control is a group of controls, named by the label through aria-labelledby.
 export function PageRow({ id, label, group, what, more, by, children, className, ...rest }: {
   id: string;
   label: string;
@@ -61,19 +61,7 @@ export function PageRow({ id, label, group, what, more, by, children, className,
   by?: ReactNode;
   children: ReactNode;
 } & HTMLAttributes<HTMLDivElement>): ReactElement {
-  return (
-    <div {...rest} className={['field stg-row', className].filter(Boolean).join(' ')}>
-      <div className="stg-t">
-        <div className="stg-l">
-          {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
-          {more && <Flag compact icon="info" label={`About ${label}`} help={more} />}
-          {by}
-        </div>
-        {what && <div className="stg-what" id={`${id}-what`}>{what}</div>}
-      </div>
-      <div className="stg-c">{children}</div>
-    </div>
-  );
+  return <Field {...rest} layout="left" control={id} group={group} label={label} hint={what} help={more} beside={by} className={className}>{children}</Field>;
 }
 
 // FormRow is one field of the project settings on the page: PageRow around a control, which gets the row's id, its

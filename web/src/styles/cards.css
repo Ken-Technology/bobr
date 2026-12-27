@@ -138,9 +138,10 @@ a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
 .tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:13px 16px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;overflow:hidden;container-type:inline-size;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 a.tile:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
 .tile-l{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
-/* a tile that is a link: a chevron on hover and on keyboard focus, never the arrow of a link that leaves the app */
-.tile-l .go{margin-left:auto;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}
-a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
+/* a tile that is a link: a chevron at every width, darker under the pointer and on keyboard focus, never the arrow
+   of a link that leaves the app. It shows at rest: a tile that hid it until hover read as a plain number. */
+.tile-l .go{margin-left:auto;color:var(--faint);transition:color 150ms var(--ease)}
+a.tile:hover .go,a.tile:focus-visible .go{color:var(--muted)}
 .tile-v{--top:22px;--fit:calc(100cqi / var(--ch,1) / .65);font-size:var(--top);font-weight:600;letter-spacing:-.015em;line-height:calc(var(--top) * 1.3);overflow:hidden;text-overflow:ellipsis}
 @supports (width:1cqi){
   .tile-v{font-size:calc(15px + clamp(0px,(var(--fit) - 18px)*999,3px) + clamp(0px,(var(--fit) - var(--top))*999,var(--top) - 18px))}
@@ -150,6 +151,10 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
 .tile-d b.good{color:var(--green)}
 .tile-d b.bad{color:var(--red)}
 .tile.blank .tile-v{color:var(--faint)}
+/* a value that is itself the news (StatTile's tone): red is failing, amber a warning, green passing */
+.tile-v.fail{color:var(--red)}
+.tile-v.warn{color:var(--amber)}
+.tile-v.ok{color:var(--green)}
 /* a tile's number and its change tick over: tabular figures, which tokens.css no longer sets on the body */
 .tile-v,.tile-d{font-variant-numeric:tabular-nums}
 .tile-load{display:block;width:72px;height:14px;margin:8px 0 26px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
@@ -190,6 +195,4 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
   .cgrid{grid-template-columns:minmax(0,1fr)}
   .tile{padding:12px 12px 12px 14px}
   .tile-v{--top:20px}
-  /* no pointer to hover with: the chevron always shows */
-  .tile-l .go{opacity:1}
 }

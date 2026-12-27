@@ -20,10 +20,12 @@ function digits(value: string): number {
 // errors), neutral or none is plain. hint follows the change: "vs $533.75". A value that is NONE (nothing to
 // show yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
 // is never cut silently: a long one is drawn smaller, then wraps at a space, and one that still does not fit
-// ends in an ellipsis; the value's tooltip always holds it whole.
-export function StatTile({ label, value, delta, hint, href, loading }: {
+// ends in an ellipsis; the value's tooltip always holds it whole. tone colors the value itself, for a number that
+// is itself the news: fail is red (a saving that is a loss), warn amber and ok green; with none it is the text's.
+export function StatTile({ label, value, tone, delta, hint, href, loading }: {
   label: string;
   value: string;
+  tone?: 'ok' | 'warn' | 'fail';
   delta?: { text: string; tone?: 'ok' | 'fail' | 'neutral' };
   hint?: string;
   href?: string;
@@ -36,7 +38,7 @@ export function StatTile({ label, value, delta, hint, href, loading }: {
         {label}
         {href && <Icon name="chevr" size={14} className="go" />}
       </span>
-      {loading ? <span className="tile-load" /> : <span className="tile-v" title={value} style={{ '--ch': digits(value) } as CSSProperties}>{value}</span>}
+      {loading ? <span className="tile-load" /> : <span className={tone ? `tile-v ${tone}` : 'tile-v'} title={value} style={{ '--ch': digits(value) } as CSSProperties}>{value}</span>}
       {!loading && (delta || hint) && (
         <span className="tile-d">
           {delta && <b className={delta.tone === 'ok' ? 'good' : delta.tone === 'fail' ? 'bad' : ''}>{delta.text}</b>}

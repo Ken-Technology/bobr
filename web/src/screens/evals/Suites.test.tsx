@@ -79,7 +79,7 @@ describe('suites tab', () => {
     at('#/suites');
     const tabs = await screen.findByRole('navigation', { name: 'Evals' });
     // A tab's label is its first text; a tab over a list has its count after it ("Suites 3").
-    expect(within(tabs).getAllByRole('link').map((a) => a.firstChild!.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']);
+    expect(within(tabs).getAllByRole('link').map((a) => a.firstChild!.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Label queues', 'Datasets']);
     const on = within(tabs).getByRole('link', { name: /^Suites( \d+)?$/ });
     expect(on.getAttribute('href')).toBe('#/suites');
     expect(on.getAttribute('aria-current')).toBe('page');

@@ -7,10 +7,6 @@
 
 /* A count after each type in the scope switch, the kit's Segmented row. */
 .rg .mb-types .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
-/* A model's route: each vendor a tag, tier by tier, with an arrow between the tiers. It wraps inside its column. */
-.rg .mb-route,.rg .mb-tier{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
-.rg .mb-then{color:var(--faint)}
-
 /* A model's types keep one line ("Chat, Evaluation"): the Route column, which has no width, gives up the room. */
 .rg .rg-types{white-space:nowrap}
 

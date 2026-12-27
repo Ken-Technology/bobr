@@ -340,8 +340,8 @@ describe('the operations list', () => {
     });
     renderWithApp({ routes: all(store), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    expect([...row('support.reply').querySelectorAll('.rg-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
-    expect(row('support.reply').querySelectorAll('.rg-then')).toHaveLength(1);
+    expect([...row('support.reply').querySelectorAll('.rv-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
+    expect(row('support.reply').querySelectorAll('.rv-then')).toHaveLength(1);
   });
 
   it("heads each group with its name, a link to the group, how many operations it holds and what the group sets", async () => {

@@ -264,20 +264,13 @@ function Used({ b }: { b: BudgetStatus }) {
 
 // BudgetBar is a used share as the kit's Meter, with a tick at each alert mark. The row's mark says the state, so
 // the bar says it only where it happens: past the first alert mark, amber, and red once a budget that blocks is
-// spent (tone, from fillTone). A tinted bar is two of the kit's meters: the whole share in the tone, and over it the
-// share up to that mark in the grey, on no track and hidden from a screen reader, which reads the whole one.
+// spent (tone, from fillTone). The kit's meter tints only the part past the mark (markTone).
 export function BudgetBar({ used, at, label, tone, titled }: { used: number; at: number[]; label: string; tone: '' | 'warn' | 'fail'; titled?: boolean }) {
   const marks = at.map((f) => (titled ? { at: f, title: `Alerts at ${percent(f)} of the limit` } : { at: f }));
   const words = `${percent(used)} used`;
-  if (!tone) return <span className="bud-bar"><KitMeter value={used} label={label} text={words} ticks={marks} /></span>;
   // A row the server calls alert a hair under its mark (2.4 of 3 in floating point) still shows a tinted end.
   const plain = Math.min(Math.min(...at), 0.96 * Math.min(1, used));
-  return (
-    <span className="bud-bar">
-      <KitMeter value={used} label={label} text={words} tone={tone} />
-      <span className="bud-bar-o" aria-hidden="true"><KitMeter className="bud-bar-m" value={plain} label={label} ticks={marks} /></span>
-    </span>
-  );
+  return <span className="bud-bar"><KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} /></span>;
 }
 
 // Meter is a budget's used share as that bar, each tick with what it marks as its tooltip.

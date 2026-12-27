@@ -30,7 +30,7 @@ const RULE: [string, string[]][] = [
   ['Models', ['Models', 'Vendors', 'Catalog', 'Families', 'Review']],
   ['Calls', []],
   ['Monitoring', ['Alerts']],
-  ['Evals', ['Suites', 'Judges', 'Labels', 'Datasets']],
+  ['Evals', ['Suites', 'Judges', 'Label queues', 'Datasets']],
   // Tenants lists things too, and has no number: see "has no number on Tenants" below.
   ['Spend', ['Budgets']],
 ];

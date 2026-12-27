@@ -138,4 +138,26 @@ describe('StatusMark', () => {
     const icon = screen.getByRole('img', { name: 'Recovered: 1 step failed' });
     expect([icon.className, icon.getAttribute('data-tone')]).toEqual(['si s20', 'warn']);
   });
+
+  it('draws muted as a mark of its own: a grey circle with a crossed bell, named Muted or by the screen\'s words', async () => {
+    const { container } = render(<><StatusIcon tone="muted" /><StatusMark tone="muted" word="Firing, muted" /></>);
+    const icon = screen.getByRole('img', { name: 'Muted' });
+    expect([icon.getAttribute('data-tone'), icon.title]).toEqual(['muted', 'Muted']);
+    // Its glyph is none of the other tones'.
+    const glyph = (el: Element) => el.querySelector('path')!.getAttribute('d');
+    const others = (['ok', 'fail', 'warn', 'off'] as const).map((tone) => {
+      const r = render(<StatusIcon tone={tone} />);
+      const d = glyph(r.container);
+      r.unmount();
+      return d;
+    });
+    expect(others).not.toContain(glyph(icon));
+    const said = container.querySelector('.si-w')!;
+    expect([said.textContent, said.getAttribute('data-tone'), glyph(said)]).toEqual(['Firing, muted', 'muted', glyph(icon)]);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
+    // Grey, as what is off: red, amber and green say failing, warning and passing.
+    expect(css).toContain('.si[data-tone="muted"]{background:var(--faint)}');
+  });
 });

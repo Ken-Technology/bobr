@@ -15,18 +15,22 @@
 //   budget, experiment, dataset, judge, label (a rubric), suite, family, alert   the object's name
 //   run, trace, batch   the id
 //   catalog     a catalog identity, "fake/large-1"
-//   agent       a key's id (the text is the children); key is the same page by the key's name
-//   caller      a caller that has no key: its calls
+//   agent       a key's id or its name (the text is the children); key is the same page by the key's name
+//   caller      a caller that has no key, a person or bobr's own work (its eval runs, its catalog): its calls
 //   channel     a notification channel's name: its sheet over the list
 //   user, session   the ids the traces carry
 //   dashboard   a dashboard's stored name, written as its words ("cost-by-operation" is "Cost by operation")
 import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
-import type { ApiObject, ObjectKind, SpendReport } from '../api/types';
-import { count, money } from '../lib/format';
+import type { components } from '../api/schema';
+import type { ApiObject, APIKey, ObjectKind, SpendReport } from '../api/types';
+import { ago, count, money, utcStamp } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
 import { href } from '../shell/route';
+import { Chip, CostChip, DurationChip } from './Chip';
 import { HoverCard, type HoverCardRow, useHoverCard } from './HoverCard';
 import { Icon, type IconName } from './Icon';
+import { statusOf } from './status';
+import { StatusMark } from './StatusIcon';
 import { viewWords } from './ViewPicker';
 import '../styles/chip.css';
 import '../styles/entity.css';
@@ -101,7 +105,7 @@ export function callsHref(filters: CallFilters = {}): string {
 // The kinds the call list can filter by, and the spend report can sum by.
 const CALLS_BY: Partial<Record<EntityKind, keyof CallFilters>> = { operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', tenant: 'tenant' };
 // The kinds with a preview: those with facts a list often needs, or with calls to count.
-const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant', 'prompt'];
+const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant', 'prompt', 'agent', 'trace', 'budget', 'user', 'session'];
 
 // KIND_ICON is the icon of each kind: in a tag, and in the tile of its card.
 const KIND_ICON: Record<EntityKind, IconName> = {
@@ -192,21 +196,22 @@ function OneUsage({ kind, filter, name, since }: { kind: EntityKind; filter: 'op
 // when there is no others row. Under an others row it may have calls: it is asked for by name where the
 // report filters by its kind, and where it does not (a model, a vendor) the answer is null and the card
 // leaves the row out, rather than say "No calls" of a name that has some.
-function useUsage(kind: EntityKind, name: string): ReactNode | null {
+function useUsage(kind: EntityKind | 'caller', name: string): ReactNode | null {
   const since = sinceDays(PREVIEW_DAYS);
   const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since: since.iso, limit: SPEND_ROWS });
   if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
   if (spend.data === undefined) return <span className="faint">Loading</span>;
   const row = spend.data.rows.filter((r) => r.key === name && !r.others);
   if (row.length === 0 && spend.data.rows.some((r) => r.others)) {
-    const filter = SPEND_FILTER[kind];
-    return filter ? <OneUsage kind={kind} filter={filter} name={name} since={since.iso} /> : null;
+    const filter = kind === 'caller' ? undefined : SPEND_FILTER[kind];
+    return filter && kind !== 'caller' ? <OneUsage kind={kind} filter={filter} name={name} since={since.iso} /> : null;
   }
   return used(row.reduce((n, r) => n + r.calls, 0), row.reduce((n, r) => n + r.cost_usd, 0));
 }
 
-// MONO are the kinds whose name is an id: a model id, a catalog identity, and the ids of a run, a trace and a batch.
-const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch', 'catalog'];
+// MONO are the kinds whose name is an id: a catalog identity, and the ids of a run, a trace and a batch. A model's
+// name is a name, in the text face as an operation's and a vendor's are.
+const MONO: EntityKind[] = ['run', 'trace', 'batch', 'catalog'];
 
 // Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of
 // its "Last 7 days" row, when there is one.
@@ -232,29 +237,147 @@ function PreviewWithUsage({ kind, name }: { kind: EntityKind; name: string }) {
   return <Preview kind={kind} name={name} usage={usage} />;
 }
 
+// The cards below are of the kinds that are no registry object: each reads the one answer that says where the
+// record stands, when the card opens and not before, and every card of a page that asks the same shares the
+// request (useSharedGet). Until it is read the card says so, and a read that failed says that: the ways on are
+// there either way.
+const unread = (data: unknown, error: unknown): ReactNode => (error !== undefined ? 'Could not be read.' : data === undefined ? 'Loading' : undefined);
+const when = (t: string) => `${utcStamp(t)} UTC`;
+const enc = encodeURIComponent;
+
+type S = components['schemas'];
+
+// AgentCard is an agent's card, by its key's id or name: its role, the client it was made for and when it last
+// called, from the key list, and its last 7 days from the spend report by caller. The key list is an admin's:
+// for anyone else the card holds the last 7 days and the ways on.
+function AgentCard({ name }: { name: string }) {
+  const keys = useSharedGet<APIKey[]>('/admin/v1/keys');
+  const k = keys.data?.find((x) => x.id === name) ?? keys.data?.find((x) => x.name === name && !x.revoked_at) ?? keys.data?.find((x) => x.name === name);
+  const caller = k?.name ?? name;
+  const usage = useUsage('caller', caller);
+  const rows: HoverCardRow[] = [];
+  if (k?.client) rows.push(['Client', k.client]);
+  if (k) rows.push(['Role', word(k.role)]);
+  if (k?.last_used_at && !k.revoked_at) rows.push(['Last used', ago(k.last_used_at)]);
+  if (usage !== null) rows.push(['Last 7 days', usage]);
+  return (
+    <HoverCard title={caller} icon="bot" rows={rows} label={`Agent ${caller}`}
+      aside={k?.revoked_at ? <StatusMark value="revoked" word /> : undefined}
+      note={k?.revoked_at ? `Revoked ${ago(k.revoked_at)}.` : undefined}
+      links={[
+        { label: 'Open agent', href: entityHref('agent', name) },
+        { label: 'Calls, last 7 days', href: `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(caller)}`, since: sinceDays(PREVIEW_DAYS).day }).toString()}` },
+      ]} />
+  );
+}
+
+// TraceCard is a trace's card, by its id: its name, how it ended, how long it took, what it cost and its steps,
+// from the trace list asked for that one trace, which is its summary without its steps.
+function TraceCard({ id }: { id: string }) {
+  const list = useSharedGet<{ traces: S['TraceSummary'][] }>('/admin/v1/traces', { q: `trace_id:${id}`, limit: 1 });
+  const t = list.data?.traces.find((x) => x.trace_id === id);
+  // A trace that went on after a failed step recovered, as its row in the trace list says.
+  const status = t && (t.status === 'error' && t.root_status === 'ok' ? 'recovered' : t.status);
+  const rows: HoverCardRow[] = t ? [
+    ...(t.name ? [['Trace id', <span className="mono">{t.trace_id}</span>] as HoverCardRow] : []),
+    ...(t.failed_steps?.length ? [[t.failed_steps.length === 1 ? 'Failed step' : 'Failed steps', t.failed_steps.join(', ')] as HoverCardRow] : []),
+    ['Started', when(t.started_at)],
+  ] : [];
+  return (
+    <HoverCard title={t?.name || id} mono={!t?.name} icon="trace" label={`Trace ${t?.name || id}`} rows={rows}
+      aside={status && <StatusMark value={status} word />}
+      chips={t && <><DurationChip ms={t.duration_ms} /><CostChip usd={t.cost_usd} /><Chip size="sm">{count(t.spans)} {t.spans === 1 ? 'step' : 'steps'}</Chip></>}
+      note={unread(list.data, list.error) ?? (t ? undefined : 'No trace has this id.')}
+      links={[{ label: 'Open trace', href: entityHref('trace', id) }]} />
+  );
+}
+
+// BudgetCard is a budget's card: where it stands in its window, from the list of budgets every card shares.
+function BudgetCard({ name }: { name: string }) {
+  const list = useSharedGet<S['BudgetList']>('/admin/v1/budgets');
+  const b = list.data?.budgets.find((x) => x.name === name);
+  const m = b?.spec.metric;
+  const amount = (n: number) => (m === 'tokens' ? `${count(n)} tokens` : m === 'calls' ? `${count(n)} ${n === 1 ? 'call' : 'calls'}` : money(n));
+  const rows: HoverCardRow[] = b ? [
+    ['Spent', amount(b.spent)], ['Limit', amount(b.limit)],
+    ...(b.resets_at ? [['Resets', when(b.resets_at)] as HoverCardRow] : []),
+  ] : [];
+  return (
+    <HoverCard title={name} icon="budget" label={`Budget ${name}`} rows={rows}
+      aside={b && <StatusMark value={b.state} of="budget" word />}
+      note={unread(list.data, list.error) ?? (b ? undefined : 'No budget has this name.')}
+      links={[{ label: 'Open budget', href: entityHref('budget', name) }]} />
+  );
+}
+
+// UserCard and SessionCard are the cards of the two records the traces carry: the record's totals over all time.
+// A session's mark is red when a trace of it failed.
+function UserCard({ id }: { id: string }) {
+  const { data, error } = useSharedGet<S['UserDetail']>(`/admin/v1/users/${enc(id)}`);
+  const u = data?.user;
+  const rows: HoverCardRow[] = u ? [
+    ['Traces', count(u.traces)], ['Sessions', count(u.sessions)], ['Cost', money(u.cost_usd)], ['Errors', count(u.errors)], ['Last seen', when(u.last_at)],
+  ] : [];
+  return (
+    <HoverCard title={id} mono icon="user" label={`User ${id}`} note={unread(data, error)} rows={rows}
+      links={[{ label: 'Open user', href: entityHref('user', id) }, { label: 'Their traces', href: `${href('traces')}?${new URLSearchParams({ q: `user:${quoted(id)}`, ...(u ? { since: u.first_at } : {}) }).toString()}` }]} />
+  );
+}
+
+function SessionCard({ id }: { id: string }) {
+  const { data, error } = useSharedGet<S['SessionDetail']>(`/admin/v1/sessions/${enc(id)}`);
+  const s = data?.session;
+  const rows: HoverCardRow[] = s ? [
+    ['Traces', count(s.traces)], ['Calls', count(s.calls)], ['Cost', money(s.cost_usd)], ['Errors', count(s.errors)],
+    ...(s.user_id ? [['User', <span className="mono">{s.user_id}</span>] as HoverCardRow] : []), ['Last', when(s.last_at)],
+  ] : [];
+  return (
+    <HoverCard title={id} mono icon="timeline" label={`Session ${id}`} note={unread(data, error)} rows={rows}
+      aside={s && <StatusMark tone={s.errors > 0 ? 'fail' : 'ok'} word={s.errors > 0 ? `${count(s.errors)} ${s.errors === 1 ? 'error' : 'errors'}` : statusOf('ok').word} />}
+      links={[{ label: 'Open session', href: entityHref('session', id) }, { label: 'Its traces', href: `${href('traces')}?${new URLSearchParams({ q: `session:${quoted(id)}`, ...(s ? { since: s.first_at } : {}) }).toString()}` }]} />
+  );
+}
+
 // PreviewBody is the card of a kind that has one. Only a kind with calls to count reads the spend report.
 function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
+  if (kind === 'agent') return <AgentCard name={name} />;
+  if (kind === 'trace') return <TraceCard id={name} />;
+  if (kind === 'budget') return <BudgetCard name={name} />;
+  if (kind === 'user') return <UserCard id={name} />;
+  if (kind === 'session') return <SessionCard id={name} />;
   return CALLS_BY[kind] ? <PreviewWithUsage kind={kind} name={name} /> : <Preview kind={kind} name={name} />;
 }
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 
+// versionWords is a prompt's version as its link writes it: "v3", and "draft" for version 0.
+const versionWords = (v: number) => (v > 0 ? `v${count(v)}` : 'draft');
+
 // EntityLink names kind's name and links to its page. children replace the name as the text (the name
 // stays the card's title); with none, a dashboard is written as its words and anything else as its name.
-// mono sets the name in the code font; by default only an id is (a model, a run, a trace, a batch), and the
-// name of anything else is plain.
+// mono sets the name in the code font; by default only an id is (a run, a trace, a batch, a catalog identity),
+// and the name of anything else is in the text face, a model's too.
 // variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
 // step: one outlined chip, the kind's icon and the name, the whole chip the link.
+// version is a prompt's version, written after the name in the code font and grey: "support/reply-system v3",
+// one link, to that version of the prompt; version 0 is "draft", and opens the prompt.
+// href replaces the address the name opens, for a list whose rows open beside it: Home's trace name opens the
+// trace in the peek. The card's "Open" link still goes to the record's own page.
 // preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or
-// leaving closes it, and it never opens on a touch screen. card is a screen's own card for this record: a
-// <HoverCard title icon rows links /> with no children, or any node; it replaces the built-in one and
-// gives a kind without one (a trace, an alert, a budget, an agent, a key, a caller, a channel, a user, a
-// session, a suite, a family, a catalog model, a dashboard) a card. With the card open, the down arrow moves
-// focus to its first link, and Escape, Tab past its last link or Shift+Tab before its first brings focus
-// back to the name and closes it. A link drawn inside an open card (another link's, or a HoverCard's) is a
-// plain link whatever preview and card say: the hook turns itself off there.
-export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, className, ...rest }:
-  { kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean; variant?: 'text' | 'tag'; card?: ReactNode } & LinkProps) {
+// leaving closes it, and it never opens on a touch screen. An operation, a group, a model, a vendor, a tenant
+// and a prompt have a card from the registry, and an agent, a trace, a budget, a user and a session one from
+// the answer that says where the record stands, read when the card opens. card is a screen's own card for this
+// record: a <HoverCard title icon rows links /> with no children, or any node; it replaces the built-in one
+// (a list that already holds the facts draws them and asks the server nothing) and gives a kind without one
+// (an alert, a key, a caller, a channel, a suite, a family, a catalog model, a dashboard) a card. With the card
+// open, the down arrow moves focus to its first link, and Escape, Tab past its last link or Shift+Tab before its
+// first brings focus back to the name and closes it. A link drawn inside an open card (another link's, or a
+// HoverCard's) is a plain link whatever preview and card say: the hook turns itself off there.
+// A caller with no key says where its link goes in its tooltip, "Calls by ana@example.com": it has no page.
+export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, version, href: to, className, ...rest }: {
+  kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean; variant?: 'text' | 'tag'; card?: ReactNode;
+  version?: number; href?: string;
+} & LinkProps) {
   const own = card !== undefined && card !== null && card !== false;
   const has = (preview ?? true) && (own || PREVIEW.includes(kind));
   const hover = useHoverCard<HTMLAnchorElement>({
@@ -263,13 +386,15 @@ export function EntityLink({ kind, name, children, mono = MONO.includes(kind), p
   const tag = variant === 'tag';
   const text = children ?? (kind === 'dashboard' ? viewWords(name) : name);
   const cls = tag ? ['chip', 'ol', className] : ['ent', mono && 'mono', className];
+  const page = version !== undefined && version > 0 && kind === 'prompt' ? `${entityHref(kind, name)}?version=${version}` : entityHref(kind, name);
   return (
     <>
-      <a {...rest} {...hover.events} ref={hover.ref} href={entityHref(kind, name)}
+      <a title={kind === 'caller' ? `Calls by ${name}` : undefined} {...rest} {...hover.events} ref={hover.ref} href={to ?? page}
         className={cls.filter(Boolean).join(' ')}
         aria-describedby={hover.open ? hover.id : rest['aria-describedby']}>
         {tag && <Icon name={KIND_ICON[kind]} size={12} />}
         {tag && mono ? <span className="mono">{text}</span> : text}
+        {version !== undefined && <>{' '}<span className="mono ent-ver">{versionWords(version)}</span></>}
       </a>
       {hover.portal}
     </>

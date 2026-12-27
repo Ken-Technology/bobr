@@ -1283,6 +1283,30 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}');
     // a wide screen: the mock's Home tables, 44px rows with tighter gutters between the columns
     expect(css).toContain('.dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}');
+    // A number at the right keeps 20px clear of the words before it (the cell's 6px and 14px of its own): the 12px
+    // between two cells let a name run into the number after it. The rule outranks the two above.
+    expect(css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)'))).toContain('.dtbl.brief > * > tr > :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}');
+  });
+
+  it('gives a row a second line beside an open peek when asked (twoLine and the title column\'s under)', async () => {
+    const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], keep: true, under: (o) => (o.name === OPS[1].name ? null : `operation · ${o.name}`) }, COLUMNS[1], COLUMNS[2]];
+    const { rerender } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" twoLine rowHref={(o) => `#/operations/${o.name}`} selected={new Set()} onSelect={() => undefined} />);
+    const row = screen.getAllByRole('row').find((r) => r.textContent!.includes(OPS[0].name))!;
+    const under = row.querySelector('.dtbl-title > .dtbl-under')!;
+    expect(under.textContent).toBe(`operation · ${OPS[0].name}`);
+    // The line is the row's, not the name's: outside the row's link, and the checkbox is named by the name alone.
+    expect(row.querySelector('a.dtbl-link')!.textContent).toBe(OPS[0].name);
+    expect(within(row).getByRole('checkbox').getAttribute('aria-labelledby')!.split(' ').map((i) => document.getElementById(i)!.textContent).join(' ')).not.toContain('operation ·');
+    // A row with nothing to say there has no second line, and a table that does not ask has none at all.
+    expect(screen.getAllByRole('row').find((r) => r.textContent!.includes(OPS[1].name))!.querySelector('.dtbl-under')).toBeNull();
+    rerender(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" />);
+    expect(document.querySelector('.dtbl-under')).toBeNull();
+    const css = await sheet();
+    // Off everywhere but beside an open peek on a wide screen, where the dropped columns' cells are gone: on a
+    // phone the peek covers its list and the row's own second line says them.
+    expect(css).toContain('.dtbl .dtbl-under{display:none}');
+    const wide = css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)'));
+    expect(wide).toContain('.peek-layout[data-peek] .peek-list .dtbl .dtbl-under{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;line-height:1.4;color:var(--muted)}');
   });
 
   it('keeps the second line of a brief table\'s phone row when asked (twoLine)', async () => {
@@ -1301,7 +1325,9 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl.brief.two.can-sel .dtbl-row,.dtbl.brief.two .dtbl-row:has(> .dtbl-ic){padding-left:44px}');
     expect(phone).toContain('.dtbl.brief.two .dtbl-row::before{display:block}');
     expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-ic{top:11px;bottom:auto;left:16px;height:21px}');
-    expect(phone).toContain('.dtbl.brief.two .dtbl-row > td:not(.dtbl-ic){order:4}');
+    // Not the end cell: it stays at the right of the first line (a key's Calls), where its own rule puts it.
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){order:4}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}');
     expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}');
     expect(phone).toContain('.dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}');
     expect(phone).toContain('.dtbl.brief.two .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}');

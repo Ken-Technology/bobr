@@ -69,7 +69,7 @@ export function JudgeEditor({ object, name, onClose, onSaved, onDeleted }: {
   if (!stored && name !== undefined) {
     return (
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">judge</span> <span className="mono">{name}</span></span>}>
+        title={<span id={titleId} className="oe-title"><span className="oe-kind">judge</span> <span className="oe-name">{name}</span></span>}>
         <div className="oe-scroll">
           {read.error ? <ErrorState error={read.error} onRetry={read.reload} /> : <p className="jf-quiet">Loading the judge</p>}
         </div>

@@ -84,7 +84,9 @@ describe('RouteView', () => {
     render(<RouteView route={LARGE} model="large-1" />);
     const route = screen.getByRole('group', { name: 'Route of large-1' });
     expect(route.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-a (75%) and fake-b (25%). If both fail or are at their limits, they go to fake-c.');
-    expect(texts(route, '.rv-say .mono')).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    // A vendor's name is a name: the text face, and no code font in the sentence.
+    expect(texts(route, '.rv-say .nm')).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    expect(texts(route, '.rv-say .mono')).toEqual([]);
     expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice').tagName).toBe('B');
     expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('Fallback').tagName).toBe('B');
     expect(texts(route, '.tier .tl small')).toEqual(['Tier 0', 'Tier 1']);

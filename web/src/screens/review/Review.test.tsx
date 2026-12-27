@@ -290,7 +290,7 @@ describe('review screen', () => {
       ['swift', '#/families/swift', 'ent'],
       ['acme/swift-4', '#/catalog/acme/swift-4', 'ent mono'],
       ['acme/swift-4', '#/catalog/acme/swift-4', 'ent mono'],
-      ['large-1', '#/models/large-1', 'ent mono'],
+      ['large-1', '#/models/large-1', 'ent'],
     ]);
     // The sentence is regular weight, as the inbox's: no class of its own sets it heavier.
     expect(hold.className).toBe('rv-sentence');

@@ -1,0 +1,15 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* ChangeDiff (ui/ChangeDiff.tsx): what a change of an object's settings changed. A field's place, then its old line
+   on a tint and its new one in the text color, each after its mark. A line is told by its mark and its tint, never
+   by a line through it, and never by red or green: those say failing and passing. */
+.cdiff{display:flex;flex-direction:column;gap:12px;margin:0}
+.cdiff-f > dt{margin-bottom:4px;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.cdiff-f > dd{margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.cdiff del,.cdiff ins{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 6px;padding:5px 10px;font-size:13px;line-height:1.5;color:var(--text);text-decoration:none}
+.cdiff del{background:var(--well);color:var(--muted)}
+.cdiff del + ins{border-top:1px solid var(--line)}
+.cdiff-sign{font-family:var(--mono);color:var(--muted);user-select:none}
+.cdiff-v{white-space:pre-wrap;overflow-wrap:anywhere}
+.cdiff-none{margin:0;color:var(--muted)}

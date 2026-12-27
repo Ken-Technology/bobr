@@ -52,7 +52,7 @@ export function RubricEditor({ name, onClose, onSaved, onDeleted }: {
   if (name !== undefined && !object.data) {
     return (
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">rubric</span> <span className="mono">{name}</span></span>}>
+        title={<span id={titleId} className="oe-title"><span className="oe-kind">rubric</span> <span className="oe-name">{name}</span></span>}>
         <div className="oe-scroll">
           {object.error ? <ErrorState error={object.error} onRetry={object.reload} /> : <p className="rb-quiet">Loading the rubric</p>}
         </div>

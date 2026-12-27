@@ -369,7 +369,7 @@ describe('models list: built as every list is', () => {
     expect([name.getAttribute('href'), name.className, name.closest('th')?.className]).toEqual(['#/models/mid-1', 'dtbl-link', 'dtbl-title dtbl-cut']);
     const row = name.closest('tr') as HTMLElement;
     expect(row.querySelector('.mono')).toBeNull();
-    expect([...row.querySelectorAll('.mb-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])))
+    expect([...row.querySelectorAll('.rv-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])))
       .toEqual([[['fake-a', '#/vendors/fake-a', 'chip ol']], [['fake-c', '#/vendors/fake-c', 'chip ol']]]);
   });
 

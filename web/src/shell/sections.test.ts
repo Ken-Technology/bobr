@@ -31,7 +31,7 @@ const PINS: [string, string[]][] = [
   ['Models', ['Models', 'Vendors', 'Catalog', 'Families', 'Review']],
   ['Calls', ['Calls', 'Traces', 'Batch', 'Cache']],
   ['Monitoring', ['Dashboards', 'Alerts']],
-  ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
+  ['Evals', ['Runs', 'Suites', 'Judges', 'Label queues', 'Datasets']],
   ['Spend', ['Overview', 'Budgets', 'Tenants']],
   ['Settings', ['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']],
 ];

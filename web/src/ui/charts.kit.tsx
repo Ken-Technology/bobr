@@ -37,11 +37,11 @@ const CALLS = [3412, 3690, 3377, 3581, 3742, 3678, 3937];
 const TOKENS_IN = [88e6, 95e6, 86e6, 92e6, 98e6, 100e6, 98.1e6];
 const TOKENS_OUT = [9.2e6, 10.4e6, 8.9e6, 9.6e6, 10.1e6, 10.3e6, 9.3e6];
 const MODELS = [
-  { key: 'large-1', label: 'large-1', value: 2200.38, mono: true },
-  { key: 'small-2', label: 'small-2', value: 548.75, mono: true },
-  { key: 'small-1', label: 'small-1', value: 366.22, mono: true },
-  { key: 'embed-1', label: 'embed-1', value: 209.27, mono: true },
-  { key: 'rerank-1', label: 'rerank-1', value: 96.1, mono: true },
+  { key: 'large-1', label: 'large-1', value: 2200.38 },
+  { key: 'small-2', label: 'small-2', value: 548.75 },
+  { key: 'small-1', label: 'small-1', value: 366.22 },
+  { key: 'embed-1', label: 'embed-1', value: 209.27 },
+  { key: 'rerank-1', label: 'rerank-1', value: 96.1 },
   { key: '_other', label: '2 others', value: 59.4 },
 ];
 
@@ -229,6 +229,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <ChartCard title="p95 latency" subtitle="Hours with no calls left out">
           <LineChart series={P95} buckets={HOURS} format={duration} label="p95 latency" height={H} />
         </ChartCard>
+        <ChartCard title="Error rate" subtitle="The threshold named in the legend, off its line: a limit that only warns">
+          <LineChart series={RATE} buckets={HOURS} format={percent} label="Error rate against a warning" threshold={{ value: 0.05, label: `Warns over ${percent(0.05)} for 10 minutes`, tone: 'warn', legend: true }} height={H} />
+        </ChartCard>
         <Clickable />
         <ChartCard title="Calls by outcome" subtitle="Per day, today so far">
           <BarChart
@@ -327,9 +330,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </ChartCard>
         <ChartCard title="Errors by model" subtitle="Failed calls, last 7 days" total={count(574)}>
           <BarList label="Errors by model" format={count} rows={[
-            { key: 'large-1', label: 'large-1', value: 412, tone: 'fail', mono: true, href: HERE },
-            { key: 'small-2', label: 'small-2', value: 131, tone: 'fail', mono: true, href: HERE },
-            { key: 'embed-1', label: 'embed-1', value: 31, tone: 'fail', mono: true, href: HERE },
+            { key: 'large-1', label: 'large-1', value: 412, tone: 'fail', href: HERE },
+            { key: 'small-2', label: 'small-2', value: 131, tone: 'fail', href: HERE },
+            { key: 'embed-1', label: 'embed-1', value: 31, tone: 'fail', href: HERE },
           ]} />
         </ChartCard>
       </div>

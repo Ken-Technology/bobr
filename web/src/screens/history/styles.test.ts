@@ -23,7 +23,7 @@ describe('history stylesheet', () => {
 
   it('sets no color of its own: no violet, red, amber or green, only the text tokens', () => {
     expect(css).not.toMatch(/violet|--red|--amber|--green|#[0-9a-f]{3,8}\b/i);
-    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--mono', '--muted', '--text', '--well']);
+    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--muted']);
   });
 
   it("draws the actor's badge as a ring, never the kit's filled disc, which is the color of a selection", () => {
@@ -36,11 +36,6 @@ describe('history stylesheet', () => {
     // The table is laid out by its columns' widths, and the sentence's column is the one with none: it gets the rest.
     expect(css).toMatch(/@media \(min-width:768px\)\{[\s\S]*\.hs \.peek-layout:not\(\[data-peek\]\) \.dtbl\{table-layout:fixed;min-width:940px\}/);
     expect(css.replace(/@media[\s\S]*/, '')).not.toMatch(/\.hs-(line|obj|by)[^{}]*\{[^}]*max-width:\d/);
-  });
-
-  it('draws a changed line by its mark and a tint, and never as struck-out text', () => {
-    expect(css).toMatch(/\.hs \.hs-diff del,\.hs \.hs-diff ins\{[^}]*text-decoration:none/);
-    expect(css).toMatch(/\.hs \.hs-diff del\{background:var\(--well\);color:var\(--muted\)\}/);
   });
 
   it('lets the object and who made the change wrap in the peek', () => {

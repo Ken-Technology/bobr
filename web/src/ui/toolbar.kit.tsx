@@ -83,7 +83,8 @@ function OneHeight() {
         <RangeChip value={range} options={RANGES} onChange={setRange} />
         <Select aria-label="Suite" style={{ width: 180 }} value={suite} onChange={setSuite}
           options={[{ value: 'support-quality', label: 'support-quality' }, { value: 'search-answers', label: 'search-answers' }]} />
-        <SearchField value={q} onChange={setQ} placeholder="Search runs" />
+        <SearchField value={q} onChange={setQ} placeholder="Search runs" helpTitle="What it searches"
+          help={[{ term: 'words', says: 'Runs whose suite or note has every word' }]} />
         <Button size="sm">Compare</Button>
         <Button>Start a run</Button>
       </Toolbar>
@@ -141,7 +142,7 @@ const OP_NOUN = ['operation', 'operations'] as const;
 const OP_COLS: Column<Op>[] = [
   { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (o) => <StatusIcon tone={STATE_TONE[o.state]} label={STATE_WORD[o.state]} /> },
   { key: 'name', header: 'Name', cell: (o) => o.name, sort: (a, b) => a.name.localeCompare(b.name) },
-  { key: 'model', header: 'Model', cell: (o) => <Chip outline icon="model" href={`#/models/${o.model}`}><span className="mono">{o.model}</span></Chip> },
+  { key: 'model', header: 'Model', cell: (o) => <Chip outline icon="model" href={`#/models/${o.model}`}>{o.model}</Chip> },
   { key: 'group', header: 'Group', cell: (o) => o.group, phone: 'hide' },
   { key: 'calls', header: 'Calls, 7 d', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls, phoneLabel: true },
   { key: 'usd', header: 'Spend, 7 d', cell: (o) => money(o.usd), align: 'right', sort: (a, b) => a.usd - b.usd, phone: 'end' },

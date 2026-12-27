@@ -3,7 +3,7 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -25,7 +25,7 @@ import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes } from '../../ui/RouteView';
+import { RouteLanes, RouteTags } from '../../ui/RouteView';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { type BulkResult, howMany } from '../../lib/changeSets';
@@ -68,23 +68,6 @@ const modelText = (o: ApiObject) => {
 // isType is the one term the Types switch shows: "type is chat". Another term of the type (a typed -type:embedding)
 // is a chip, as every term the switch cannot show is.
 const isType = (f: Filter) => f.key === 'type' && f.op === 'eq' && !f.negate && f.values.length === 1;
-
-// RouteTags is a model's route on the list: each vendor a tag that opens its page, tier by tier, with an arrow
-// between the tiers.
-function RouteTags({ route }: { route: ModelSpec['route'] }) {
-  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
-  if (!tiers.length) return <span className="faint">No route</span>;
-  return (
-    <span className="mb-route">
-      {tiers.map((t, i) => (
-        <Fragment key={i}>
-          {i > 0 && <span className="mb-then">→</span>}
-          <span className="mb-tier">{t.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}</span>
-        </Fragment>
-      ))}
-    </span>
-  );
-}
 
 const IN = (p: Price) => [p.input];
 const OUT = (p: Price) => [p.output];
@@ -161,7 +144,7 @@ const COLUMNS: Column<ApiObject>[] = [
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', phone: 'hide', cell: (o) => <RouteTags route={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', phone: 'hide', cell: (o) => <RouteTags tiers={specOf<ModelSpec>(o).route} /> },
 ];
 
 // The list's sort is in the address, written by the helper the Vendors and the Catalog lists use

@@ -203,9 +203,9 @@ describe('route load', () => {
       'The operator key is skipped for 8 more minutes: fake-c said its account has no money 2 min ago.Release fake-c',
       `Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.Release fake-a`,
     ]);
-    // The key id and the vendor are names, in mono.
+    // The key's id is an id, in the code font; the vendor's name is a name, in the text face.
     expect(within(list).getByText(TENANT_B_KEY).classList.contains('mono')).toBe(true);
-    expect(within(list).getByText('fake-c').classList.contains('mono')).toBe(true);
+    expect(within(list).getByText('fake-c').className).toBe('nm');
   });
 
   it('says a hold for a reason other than billing as bobr\'s own', () => {

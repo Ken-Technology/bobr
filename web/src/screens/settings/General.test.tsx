@@ -149,17 +149,17 @@ describe('Settings > General', () => {
     unfold(f);
     const row = (field: string) => f.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
     for (const field of ['defaults.model', 'defaults.thinking', 'capture_days', 'change_webhook_url', 'tests.imported_output_days', 'prompts.locked', 'cache_hot_share']) {
-      expect([field, row(field).querySelectorAll('.stg-what').length]).toEqual([field, 1]);
+      expect([field, row(field).querySelectorAll('.field-hint').length]).toEqual([field, 1]);
       // The label and its help are at the left, the field at the right.
-      expect(row(field).querySelector('.stg-t label')).toBeTruthy();
-      expect(row(field).querySelector('.stg-c :is(input,select)')).toBeTruthy();
+      expect(row(field).querySelector('.field-t label')).toBeTruthy();
+      expect(row(field).querySelector('.field-c :is(input,select)')).toBeTruthy();
     }
     const imported = row('tests.imported_output_days');
-    expect(imported.querySelector('.stg-what')!.textContent).toBe('From the import. 0 keeps them for good.');
+    expect(imported.querySelector('.field-hint')!.textContent).toBe('From the import. 0 keeps them for good.');
     expect(within(imported).getByRole('tooltip', { hidden: true }).textContent)
       .toBe('Left empty, imports follow Keep eval outputs for when that is set, and are kept when it is not. Applies to imports made after it is set.');
     // The line describes the control, for a screen reader too.
-    expect(num(f, 'Keep imported eval outputs for').getAttribute('aria-describedby')!.split(' ')).toContain(imported.querySelector('.stg-what')!.id);
+    expect(num(f, 'Keep imported eval outputs for').getAttribute('aria-describedby')!.split(' ')).toContain(imported.querySelector('.field-hint')!.id);
   });
 
   it('says what an unset default does in the field itself, not in a line of its own', async () => {

@@ -86,7 +86,7 @@ export const SECTIONS: Section[] = [
       { path: 'evals', label: 'Runs' },
       { path: 'suites', label: 'Suites' },
       { path: 'judges', label: 'Judges' },
-      { path: 'labels', label: 'Labels' },
+      { path: 'labels', label: 'Label queues' },
       { path: 'datasets', label: 'Datasets' },
     ],
   },

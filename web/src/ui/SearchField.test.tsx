@@ -370,6 +370,13 @@ describe('SearchField', () => {
       ['key:val*', 'Values that start with val'],
     ]);
     expect(within(panel).getByText(/Typed only:/).textContent).toBe('Typed only: type: and meta.<key>:');
+    // The list's title is "Typed filters" unless the caller names it: a search of plain words has no typed filter.
+    expect(panel.querySelector('.pop-lbl')!.textContent).toBe('Typed filters');
+    await user.keyboard('{Escape}');
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search runs" helpTitle="What it searches"
+      help={[{ term: 'words', says: 'Runs whose suite or note has them' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.pop-lbl')!.textContent).toBe('What it searches');
     // Escape closes it and gives the focus back to the button; the field keeps its text.
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();

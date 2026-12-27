@@ -218,6 +218,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Meter value={0.6} label="fake-a monthly used" size="sm" />
           <small>size sm: 4px, for a table's cell</small>
         </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={0.91} label="tenant-a cap used" mark={0.8} markTone="warn" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>markTone warn past a mark at 80%: only the part past the mark is tinted</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.2} label="tenant-b cap used" text="120% used" mark={0.8} markTone="fail" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>markTone fail: full, and red from the mark on</small>
+        </div>
       </div>
     ),
   },

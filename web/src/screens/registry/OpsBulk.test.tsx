@@ -51,7 +51,7 @@ describe('operations: selecting rows', () => {
   it("shows a group's own model on its line", async () => {
     renderWithApp({ routes: ROUTES, hash: '#/operations?group=support' });
     await screen.findByRole('link', { name: 'support.reply' });
-    expect(within(lineOf('support')).getByText('small-1', { selector: '.rg-gm .mono' }).parentElement!.textContent).toBe('Model small-1');
+    expect(within(lineOf('support')).getByRole('link', { name: 'small-1' }).closest('.rg-gm')!.textContent).toBe('Model small-1');
     window.location.hash = '#/operations?group=search';
     await waitFor(() => expect(lineOf('search').querySelector('.rg-gm')).toBeNull());
   });
@@ -63,7 +63,7 @@ describe('operations: selecting rows', () => {
   });
 
   // said is a row's route in words: the vendors of a tier by commas, the tiers by an arrow.
-  const said = (row: HTMLElement) => [...row.querySelectorAll('.rg-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent).join(', ')).join(' → ');
+  const said = (row: HTMLElement) => [...row.querySelectorAll('.rv-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent).join(', ')).join(' → ');
 
   it('lists the vendors each operation calls, in route order, narrowed by its own vendor order', async () => {
     renderWithApp({ routes: ROUTES, hash: '#/operations' });
@@ -101,12 +101,12 @@ describe('operations: selecting rows', () => {
     const row = async (name: string) => (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
     expect(said(await row('agents.family'))).toBe('fake-a, fake-b → fake-c');
     const stray = await row('agents.stray');
-    expect(stray.querySelector('.rg-vendors')).toBeNull();
+    expect(stray.querySelector('.rv-tags')).toBeNull();
     const warn = stray.querySelector('.rg-warn') as HTMLElement;
     expect(warn.textContent).toBe('fake-x is not on the route');
     expect(within(warn).getByRole('link', { name: 'fake-x' }).getAttribute('href')).toBe('#/vendors/fake-x');
     const gone = await row('agents.gone');
-    expect(gone.querySelector('.rg-vendors, .rg-warn')).toBeNull();
+    expect(gone.querySelector('.rv-tags, .rg-warn')).toBeNull();
   });
 
   it('marks a sensitive operation with a grey Sensitive chip, where the A/B chip sits', async () => {
