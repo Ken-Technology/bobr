@@ -16,8 +16,6 @@
 .ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* a header only a screen reader and the columns menu read: the status column is as narrow as its icon */
-.ky .ky-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* a client: its icon, muted, then its words */
 .ky .ky-client{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .ky .ky-client > svg{flex:none;color:var(--muted)}
@@ -44,9 +42,8 @@
 }
 
 /* the New key sheet: its sections space the fields; the roles are choices with their line, the chosen one outlined
-   in violet. The legend of the roles names the group for a screen reader only: the section's title says it to the eye */
+   in violet. The legend of the roles is for a screen reader only (the kit's sr): the section's title says it to the eye */
 .nk-form .nk-roles{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
-.nk-form .nk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .nk-form .nk-role{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .nk-form .nk-role:has(input:checked){border-color:var(--violet)}
 .nk-form .nk-role input{margin:3px 0 0;flex:none;accent-color:var(--violet)}

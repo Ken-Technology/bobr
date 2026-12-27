@@ -28,6 +28,11 @@ const headers = (tab = 'Agents') => within(table(tab)).getAllByRole('columnheade
 const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
 const cell = (name: string, header: string, tab = 'Agents') => row(name, tab).children[headers(tab).indexOf(header)] as HTMLElement;
 const value = (name: string, header: string, tab = 'Agents') => cell(name, header, tab).querySelector('.dtbl-v')?.textContent ?? cell(name, header, tab).textContent;
+// withCreated ticks Created in the columns menu: the column is off until someone asks for it.
+const withCreated = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Created' }));
+};
 // line is the line of figures under the table: who spent how much, and the revoked keys.
 const line = () => screen.getByText(/ this month\.|under Revoked\./).textContent;
 const scope = (user: { click(e: Element): Promise<void> }, name: 'Live' | 'Revoked') =>
@@ -74,6 +79,7 @@ describe('agents, API keys and people', () => {
     expect(value('admin', 'Calls, 7 days')).toBe('0');
     // The role and who created a key.
     expect(value('ci-deploy', 'Role')).toBe('change');
+    withCreated();
     expect(cell('ci-deploy', 'Created').querySelector('[title]')!.getAttribute('title')).toMatch(/by ana@example\.com$/);
     // The lines under the table: how many of the rows listed spent how much and the tab's revoked keys, on one
     // line, then what a quota counts. No how-to line.
@@ -137,9 +143,8 @@ describe('agents, API keys and people', () => {
     expect(value('dashboard-reader', 'Last used')).toBe('Dec 3');
     expect(value('ci-deploy', 'Last used')).toBe(NONE);
 
-    // Newest first puts the keys never used last.
+    // The first press of a time is newest first, and puts the keys never used last.
     const head = within(within(table()).getByRole('columnheader', { name: /Last used/ })).getByRole('button');
-    await user.click(head);
     await user.click(head);
     expect(names()).toEqual(['admin', 'support-bot', 'dashboard-reader', 'ci-deploy']);
     cleanup();
@@ -164,6 +169,7 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: [used, ...routes()], hash: '#/keys' });
     expect(value('old-cron', 'Last used', 'API keys')).toBe('Nov 20, 2025');
     expect(value('nightly', 'Last used', 'API keys')).toBe('Jan 5');
+    withCreated();
     expect(value('nightly', 'Created', 'API keys')).toBe('Jan 10, 2025');
   });
 
@@ -201,6 +207,7 @@ describe('agents, API keys and people', () => {
 
   it("places each cell in a phone's two-line row: the name and the spend first, Last used kept, Created left off", async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
+    withCreated();
     expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(false);
     expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(false);
     expect(cell('support-bot', 'Spend').classList.contains('dtbl-aside')).toBe(true);
@@ -233,6 +240,7 @@ describe('agents, API keys and people', () => {
 
   it('keeps every cell to one line: a date alone, with who made the key on its hover', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
+    withCreated();
     for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']) {
       const made = cell(name, 'Created').querySelector('.dtbl-v')!;
       expect(made.children).toHaveLength(1);
@@ -311,7 +319,7 @@ describe('agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: [answer([['ci-deploy', 40, 10], ['support-bot', 5, 300], ['admin', 20, 70]]), ...keyFixtures()], hash: '#/agents' });
     expect(names().slice(0, 3)).toEqual(['ci-deploy', 'admin', 'support-bot']);
     const head = (name: string) => within(within(table()).getByRole('columnheader', { name: new RegExp(name) })).getByRole('button');
-    await user.click(head('Calls, 7 days'));
+    // The first press of a number is its highest first.
     await user.click(head('Calls, 7 days'));
     expect(names().slice(0, 3)).toEqual(['support-bot', 'admin', 'ci-deploy']);
     await user.click(head('Name'));
@@ -362,8 +370,14 @@ describe('agents, API keys and people', () => {
     const revoked = [...table('API keys').querySelectorAll('.ky-nw')].filter((d) => d.getAttribute('title')?.startsWith('Revoked '));
     expect(revoked.map((d) => d.textContent)).toEqual(['Dec 6 by ana']);
     expect(revoked[0].getAttribute('title')).toMatch(/^Revoked Dec 6, 2026, \d{2}:\d{2} by ana@example\.com$/);
-    // Under Revoked the last use and the date it was made stay, each one line.
-    expect(headers('API keys')).toEqual(['Status', 'Name', 'Revoked', 'Last used', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days', 'Created']);
+    // Under Revoked the last use stays, and the date it was made once Created is ticked, each one line. A revoked
+    // row is dimmed.
+    expect(headers('API keys')).toEqual(['Status', 'Name', 'Revoked', 'Last used', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    withCreated();
+    expect(headers('API keys').at(-1)).toBe('Created');
+    expect(row('old-ingest', 'API keys').classList.contains('dtbl-dim')).toBe(true);
+    await scope(user, 'Live');
+    expect(row('checkout-web', 'API keys').classList.contains('dtbl-dim')).toBe(false);
   });
 
   it('shows someone who is not an admin the callers and their spend, without kinds', async () => {
@@ -441,10 +455,10 @@ describe('agents, API keys and people', () => {
     expect(screen.queryByText(/made calls/)).toBeNull();
     // The keys are known: the API keys tab still says there are none.
     const tabs = within(screen.getByRole('navigation', { name: 'Agents' }));
-    await user.click(tabs.getByRole('link', { name: 'API keys' }));
+    await user.click(tabs.getByRole('link', { name: /^API keys/ }));
     expect(await screen.findByText('No API keys yet')).toBeTruthy();
 
-    await user.click(tabs.getByRole('link', { name: 'People' }));
+    await user.click(tabs.getByRole('link', { name: /^People/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('no spend');
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));

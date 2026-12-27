@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { components } from '../../api/schema';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -35,6 +35,11 @@ const cell = (name: string, header: string, tab = 'Agents') => {
 };
 // value is what a cell shows, without the label a phone draws before it.
 const value = (name: string, header: string, tab = 'Agents') => cell(name, header, tab).querySelector('.dtbl-v')?.textContent ?? cell(name, header, tab).textContent;
+// withCreated ticks Created in the columns menu: the column is off until someone asks for it.
+const withCreated = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Created' }));
+};
 // scope shows the live keys or the revoked ones of a tab.
 const scope = (user: { click(e: Element): Promise<void> }, name: 'Live' | 'Revoked') =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
@@ -98,6 +103,9 @@ describe('keys', () => {
     expect(within(ci).getByRole('link', { name: 'change' })).toBeTruthy();
     // The tab says the kind: no Kind column.
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Kind');
+    // Created is a column to turn on.
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Created');
+    withCreated();
     // The date on one line. A key from another year shows the year; who made it is on the hover, with the full
     // date and time.
     const made = (name: string) => cell(name, 'Created').querySelector('.ky-nw') as HTMLElement;
@@ -132,6 +140,7 @@ describe('keys', () => {
     await renderSettled({ routes: keyFixtures(), hash: '#/keys?show=revoked' });
     expect(names('API keys')).toEqual(['old-ingest']);
     // The date of a key from another year, and who made it on its hover.
+    withCreated();
     const made = cell('old-ingest', 'Created', 'API keys').querySelector('.ky-nw') as HTMLElement;
     expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
     expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
@@ -184,7 +193,7 @@ describe('keys', () => {
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
     // A key that may change the project is an agent's: it lists under Agents, not among the API keys.
     expect(names('API keys')).not.toContain('release-bot');
-    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: 'Agents' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^Agents/ }));
     await waitFor(() => expect(names()).toContain('release-bot'));
     expect(within(row('release-bot')).getByText('release-bot').getAttribute('title')).toBe('release-bot, bobr_DEMOdem…');
     // Leaving Connect an agent dropped the key: the lists show its first 12 characters only.
@@ -228,6 +237,7 @@ describe('keys', () => {
     await shown();
     expect(names()).toHaveLength(4);
     // No author on any key's date.
+    withCreated();
     const dates = names().map((n) => cell(n!, 'Created').querySelector('.ky-nw')!.getAttribute('title'));
     expect(dates.join('|')).toMatch(/\d{4}, \d{2}:\d{2}/);
     expect(dates.join('|')).not.toMatch(/ by /);
@@ -247,7 +257,8 @@ describe('the three tabs', () => {
   it('list agents, API keys and people at their own addresses, and count them', async () => {
     await renderSettled({ routes: all(), hash: '#/agents' });
     const tabs = within(screen.getByRole('navigation', { name: 'Agents' })).getAllByRole('link');
-    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Agents', '#/agents'], ['API keys', '#/keys'], ['People', '#/people']]);
+    // Each tab says how many rows it lists.
+    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Agents 4', '#/agents'], ['API keys 1', '#/keys'], ['People 2', '#/people']]);
     expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
     expect(counted()).toBe('4 agents');
     cleanup();
@@ -315,7 +326,7 @@ describe('the three tabs', () => {
     expect(within(row('support-bot')).getByText('+2')).toBeTruthy();
     expect(row('support-bot').querySelectorAll('.pill')).toHaveLength(0);
     const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.filter((h) => h !== 'Created')).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     // A caller the week's query names has its rate; one with no calls has the dash.
     expect(row('support-bot').querySelector('.ky-err')!.getAttribute('title')).toMatch(/^[\d,]+ of [\d,]+ calls failed$/);
     expect(value('ci-deploy', 'Error rate, 7 days')).toBe('–');

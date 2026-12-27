@@ -20,9 +20,9 @@ const me = (role: string): FixtureRoute => ({
 const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/keys');
 // A tab's table is named as the tab. New key opens over API keys here.
 const table = (tab = 'API keys') => screen.getByRole('table', { name: tab });
-// openTab opens another tab of the section from its header.
+// openTab opens another tab of the section from its header; a tab's count follows its name.
 const openTab = (user: { click(e: Element): Promise<void> }, name: string) =>
-  user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name }));
+  user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: new RegExp(`^${name}`) }));
 
 describe('new key', () => {
   it('makes a key of the chosen role, with no note, and shows it once', async () => {

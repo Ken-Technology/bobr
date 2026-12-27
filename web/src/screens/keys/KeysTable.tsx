@@ -102,7 +102,7 @@ export const SPENDER_COLUMNS = (opts: {
 }): Column<Spender>[] => {
   // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
   const status: Column<Spender> = {
-    key: 'status', header: <span className="ky-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (r) => {
       if (!r.key) return null;
       const s = keyState(r.key, opts.quotas?.get(r.name), opts.now);
@@ -126,7 +126,7 @@ export const SPENDER_COLUMNS = (opts: {
   const used: Column<Spender> = {
     // A key not used since the server started recording has no last use: newest first lists it last. stamp, as
     // Created: a last use in another year gives its year.
-    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true,
+    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => (r.key?.last_used_at ? <span className="ky-nw muted" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
     sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
   };
@@ -141,12 +141,12 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => (a.role ?? '').localeCompare(b.role ?? ''),
   };
   const month: Column<Spender> = {
-    key: 'month', header: 'Spend', align: 'right', phone: 'end',
+    key: 'month', header: 'Spend', align: 'right', phone: 'end', sortFirst: 'desc',
     cell: (r) => (r.month_usd === undefined ? '-' : money(r.month_usd)), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
   };
   const quota: Column<Spender> = {
     // Sorted by the share used, a row with no quota under every row with one.
-    key: 'quota', header: 'Quota', phone: 'line', phoneLabel: true,
+    key: 'quota', header: 'Quota', phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => {
       const q = opts.quotas?.get(r.name);
       return q ? <QuotaLine q={q} /> : '-';
@@ -154,11 +154,11 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
   };
   const calls: Column<Spender> = {
-    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: true,
+    key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => (r.calls_7d === undefined ? '-' : count(r.calls_7d)), sort: (a, b) => num(a.calls_7d) - num(b.calls_7d),
   };
   const errors: Column<Spender> = {
-    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'line', phoneLabel: true,
+    key: 'errors', header: 'Error rate, 7 days', align: 'right', phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => {
       const rate = opts.rates?.get(r.name);
       return rate ? <ErrorCell rate={rate} /> : '-';
@@ -166,13 +166,14 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => num(opts.rates?.get(a.name)?.rate) - num(opts.rates?.get(b.name)?.rate),
   };
   const created: Column<Spender> = {
-    // The date on one line; who made the key is in its tooltip.
-    key: 'created', header: 'Created', phone: 'hide',
+    // The date on one line; who made the key is in its tooltip. Off until ticked in the columns menu, so the
+    // table keeps to its box at 1280px.
+    key: 'created', header: 'Created', phone: 'hide', hidden: true, sortFirst: 'desc',
     cell: (r) => (r.key ? <span className="ky-nw" title={when(r.key.created_at, opts.who.get(r.name)?.created)}>{stamp(r.key.created_at)}</span> : '-'),
     sort: (a, b) => (a.key?.created_at ?? '').localeCompare(b.key?.created_at ?? ''),
   };
   const revoked: Column<Spender> = {
-    key: 'revoked', header: 'Revoked', hideable: false, phone: 'line', phoneLabel: true,
+    key: 'revoked', header: 'Revoked', hideable: false, phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => {
       if (!r.key?.revoked_at) return '-';
       const by = opts.who.get(r.key.name)?.revoked;
@@ -253,6 +254,9 @@ function emptyOf(tab: KeysTab, o: { admin: boolean; revoked: boolean; onNewKey?(
 
 const SORT = { key: 'month', dir: 'desc' } as const;
 
+// TabCounts is how many rows each tab lists, for the count the header draws on it.
+export type TabCounts = Partial<Record<KeysTab, number>>;
+
 type Spend = { data?: SpendReport; error?: unknown; loading: boolean; reload(): void };
 type Quotas = ReturnType<typeof useQuotas>;
 
@@ -275,9 +279,10 @@ function spendLine(rows: Spender[], one: string, many: string): string {
 
 // Table draws a tab: the toolbar, the bulk bar, then the list with the lines under its table. keys is undefined
 // for someone who is not an admin. An admin ticks rows outside Revoked. loading and error are the key list's.
-function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine, reload, loading = false, error, onRetry, onNewKey }: {
+function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine, reload, loading = false, error, onRetry, onNewKey, onCounts }: {
   tab: KeysTab; query: URLSearchParams; admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas;
   rates?: Map<string, ErrorRate>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void;
+  onCounts?(counts: TabCounts | undefined): void;
 }) {
   const t = TAB[tab];
   const nouns = admin ? t.nouns : CALLERS;
@@ -301,6 +306,15 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
     const ofTab = (rows: Spender[]) => (admin ? rows.filter((r) => r.kind !== undefined && t.kinds.includes(r.kind)) : rows);
     return { listed: ofTab(revokedShown ? revoked : live), gone: admin ? ofTab(revoked).length : 0 };
   }, [error, admin, t, revokedShown, revoked, live]);
+  // The header's count on each tab: the live rows of its kinds. An admin's only, once the key list is read, and
+  // People's once spend has named the callers.
+  const keyed = admin && !loading && error === undefined;
+  const named = month.data !== undefined && week.data !== undefined;
+  const sizes = (Object.keys(TAB) as KeysTab[]).map((k) => live.filter((r) => r.kind !== undefined && TAB[k].kinds.includes(r.kind)).length).join(' ');
+  useEffect(() => {
+    const [agents, own, people] = sizes.split(' ').map(Number);
+    onCounts?.(keyed ? { agents, keys: own, people: named ? people : undefined } : undefined);
+  }, [onCounts, keyed, named, sizes]);
   const fields = useMemo(
     () => fieldsOf({ tab, keyed: admin, revoked: revokedShown, rows: listed, quotas: byCaller, now }),
     [tab, admin, revokedShown, listed, byCaller, now],
@@ -361,7 +375,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
       <ListBody label={t.label} density={density} loading={waiting} error={failure} onRetry={error !== undefined ? onRetry : again}
         {...tools.body} empty={emptyOf(tab, { admin, revoked: revokedShown, onNewKey })}>
         <DataTable label={t.label} rows={tools.rows} columns={cols.columns} rowKey={(r) => r.id} sort={SORT} stickyHeader density={density}
-          selected={selectable ? sel.selected : undefined} onSelect={selectable ? sel.onSelect : undefined} />
+          rowClass={(r) => (r.key?.revoked_at ? 'dtbl-dim' : undefined)} selected={selectable ? sel.selected : undefined} onSelect={selectable ? sel.onSelect : undefined} />
         <div className="ky-notes">
           {!callers && spendFailed && (
             <p className="ky-foot ky-failed">
@@ -386,8 +400,9 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
 // they answer. After a bulk write it reads the keys, their changes, both spend answers and the quotas again:
 // a rename moves a key's spend and its quota to its new name. The error rates are not read again: a rename moves
 // no call of the past week.
-function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey }: {
+function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, onCounts }: {
   tab: KeysTab; query: URLSearchParams; month: Spend; week: Spend; quotas: Quotas; rates: Map<string, ErrorRate>; round: number; onNewKey?(): void;
+  onCounts?(counts: TabCounts | undefined): void;
 }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
@@ -413,15 +428,18 @@ function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey }:
   // The list draws its own loading and failure, under the toolbar.
   return (
     <Table tab={tab} query={query} admin keys={list} who={who} month={month} week={week} quotas={quotas} rates={rates} mine={mine} reload={reload}
-      loading={!keys.data && keys.error === undefined} error={keys.data ? undefined : keys.error} onRetry={keys.reload} onNewKey={onNewKey} />
+      loading={!keys.data && keys.error === undefined} error={keys.data ? undefined : keys.error} onRetry={keys.reload} onNewKey={onNewKey} onCounts={onCounts} />
   );
 }
 
 const NO_AUTHORS = new Map<string, Authors>();
 
 // KeysTable is one tab's list: for an admin the tab's keys or people, else every caller and its spend on Agents.
-// round counts the keys made since the page opened: each new one reads the keys again.
-export function KeysTable({ tab, query, round = 0, onNewKey }: { tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void }): ReactElement {
+// round counts the keys made since the page opened: each new one reads the keys again. onCounts hears how many
+// rows each tab lists, for the header's tabs.
+export function KeysTable({ tab, query, round = 0, onNewKey, onCounts }: {
+  tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void; onCounts?(counts: TabCounts | undefined): void;
+}): ReactElement {
   const admin = can(useSession(), 'admin');
   // The month and the week start where the page opened, so the reads stay the same.
   const [since] = useState(() => {
@@ -444,6 +462,6 @@ export function KeysTable({ tab, query, round = 0, onNewKey }: { tab: KeysTab; q
     );
   }
   return admin
-    ? <AdminTable tab={tab} query={query} month={month} week={week} quotas={quotas} rates={rates} round={round} onNewKey={onNewKey} />
+    ? <AdminTable tab={tab} query={query} month={month} week={week} quotas={quotas} rates={rates} round={round} onNewKey={onNewKey} onCounts={onCounts} />
     : <Table tab={tab} query={query} admin={false} who={NO_AUTHORS} month={month} week={week} quotas={quotas} rates={rates} />;
 }

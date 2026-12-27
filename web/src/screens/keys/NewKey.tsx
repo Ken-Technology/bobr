@@ -107,7 +107,7 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
         <Section title="Role" hint="What the key may do.">
           <fieldset className="nk-roles">
             {/* The section's title says "Role" to the eye; the legend names the group of radios. */}
-            <legend className="nk-sr">Role</legend>
+            <legend className="sr">Role</legend>
             {ROLES.map((r) => (
               <label key={r.role} className="nk-role">
                 <input type="radio" name={`${id}-role`} value={r.role} checked={role === r.role} onChange={() => setRole(r.role)}

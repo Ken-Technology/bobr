@@ -207,7 +207,7 @@ describe('quotas on agents, API keys and people', () => {
       title: 'Remove the quota of 1 caller', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
     });
     // Another caller keeps its quota.
-    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: 'API keys' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^API keys/ }));
     await waitFor(() => expect(value('checkout-web', 'Quota', 'API keys')).toMatch(/% of \$8,000\.00$/));
   });
 
