@@ -92,6 +92,46 @@ describe('HoverCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('gives the focus back to the trigger when the pointer closes it with the focus inside', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<><Trace><a href="#/x">trace</a></Trace><button type="button">Next</button></>);
+    const a = screen.getByRole('link', { name: 'trace' });
+    const intoCard = async () => {
+      act(() => a.focus());
+      await wait(400);
+      fireEvent.keyDown(a, { key: 'ArrowDown' });
+      const card = screen.getByRole('dialog');
+      expect(card.contains(document.activeElement)).toBe(true);
+      return card;
+    };
+    // The pointer crosses the card and leaves it.
+    const card = await intoCard();
+    fireEvent.mouseEnter(card);
+    fireEvent.mouseLeave(card);
+    await wait(200);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(a);
+    // The focus coming back does not open it again.
+    await wait(1000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The pointer crosses the name and leaves it.
+    act(() => screen.getByRole('button', { name: 'Next' }).focus());
+    await intoCard();
+    fireEvent.mouseEnter(a);
+    fireEvent.mouseLeave(a);
+    await wait(200);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(a);
+    // A touch on the name closes it at once, and the focus is on the name too.
+    act(() => screen.getByRole('button', { name: 'Next' }).focus());
+    await intoCard();
+    fireEvent.touchStart(a);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(a);
+    await wait(1000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('closes when the focus leaves for something else, and on Escape from the trigger', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<><Trace><a href="#/x">trace</a></Trace><button type="button">Next</button></>);
