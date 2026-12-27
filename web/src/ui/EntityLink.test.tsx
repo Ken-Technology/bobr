@@ -57,6 +57,20 @@ describe('entityHref and callsHref', () => {
     expect(entityHref('vendor', 'fake-a')).toBe('#/vendors/fake-a');
   });
 
+  it('links the kinds the rebuilt pages name: an agent, a user, a session, a suite, a family, a catalog model', () => {
+    expect(entityHref('agent', 'key_4c1e9a02')).toBe('#/agents/key_4c1e9a02');
+    expect(entityHref('user', 'u 17')).toBe('#/traces/users/u%2017');
+    expect(entityHref('session', 's-9')).toBe('#/traces/sessions/s-9');
+    // A suite has no page of its own: it opens the runs of the suite.
+    expect(entityHref('suite', 'support-quality')).toBe('#/evals?suite=support-quality');
+    expect(entityHref('family', 'large')).toBe('#/families/large');
+    // A catalog identity is a path: each part of it is a part of the address.
+    expect(entityHref('catalog', 'fake/large-1')).toBe('#/catalog/fake/large-1');
+    expect(entityHref('budget', 'quota.caller.support-bot')).toBe('#/budget/quota.caller.support-bot');
+    expect(entityHref('dataset', 'support-cases')).toBe('#/datasets/support-cases');
+    expect(entityHref('experiment', 'reply-model')).toBe('#/experiments/reply-model');
+  });
+
   it('writes the call list with its filters, leaving out empty ones', () => {
     expect(callsHref({ operation: 'support.reply', since: '2026-12-01', model: undefined })).toBe('#/calls?operation=support.reply&since=2026-12-01');
     expect(callsHref()).toBe('#/calls');
@@ -313,6 +327,34 @@ describe('EntityLink as a tag', () => {
     };
     const drawn = (['operation', 'model', 'vendor', 'trace', 'alert'] as const).map(icon);
     expect(new Set(drawn).size).toBe(5);
+  });
+
+  it('draws the new kinds as a name or a tag with their own icon, sends nothing for them, and names an agent by its children', async () => {
+    const calls = serve();
+    render(
+      <>
+        <EntityLink kind="agent" name="key_4c1e9a02" variant="tag">support-bot</EntityLink>
+        <EntityLink kind="user" name="u-17" variant="tag" />
+        <EntityLink kind="session" name="s-9" variant="tag" />
+        <EntityLink kind="suite" name="support-quality" variant="tag" />
+        <EntityLink kind="family" name="large" variant="tag" />
+        <EntityLink kind="catalog" name="fake/large-1" />
+      </>,
+    );
+    const agent = screen.getByRole('link', { name: 'support-bot' });
+    expect([agent.className, agent.getAttribute('href')]).toEqual(['chip ol', '#/agents/key_4c1e9a02']);
+    const icons = ['support-bot', 'u-17', 's-9', 'support-quality', 'large'].map((n) => screen.getByRole('link', { name: n }).querySelector('svg')!.innerHTML);
+    expect(new Set(icons).size).toBe(5);
+    // A catalog identity is an id, so it is in the code font; the names are plain.
+    expect(screen.getByRole('link', { name: 'fake/large-1' }).className).toBe('ent mono');
+    // No card of their own: resting on one asks the server nothing.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    for (const link of [agent, screen.getByRole('link', { name: 'fake/large-1' })]) {
+      fireEvent.mouseEnter(link);
+      await act(() => vi.advanceTimersByTimeAsync(600));
+    }
+    expect(calls).toEqual([]);
+    expect(document.querySelector('.hc')).toBeNull();
   });
 
   it('opens the same card as the text link does', async () => {

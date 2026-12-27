@@ -36,6 +36,30 @@ describe('StatusIcon', () => {
     expect(screen.getByTestId('b').textContent).toBe('OK');
   });
 
+  it('draws a tone and a word a screen worked out, and does not read the status then', () => {
+    // An agent is stale by its last call, not by a status string: the page has the tone and the sentence already.
+    render(<StatusMark tone="warn" word="Stale: no calls in 7 days" data-testid="key" />);
+    const mark = screen.getByTestId('key');
+    expect([mark.className, mark.getAttribute('data-tone'), mark.textContent]).toEqual(['si-w', 'warn', 'Stale: no calls in 7 days']);
+    // The word is on the page, so the icon is decoration: a screen reader says the status once.
+    const icon = mark.querySelector('.si')!;
+    expect([icon.getAttribute('data-tone'), icon.getAttribute('aria-hidden'), icon.getAttribute('role')]).toEqual(['warn', 'true', null]);
+    expect(icon.querySelector('path')).not.toBeNull();
+    // The tone and the word win over a status given with them: "error" would read as a red cross and "Error".
+    render(<StatusMark value="error" tone="ok" word="Active: called 2 min ago" data-testid="won" />);
+    const won = screen.getByTestId('won');
+    expect([won.getAttribute('data-tone'), won.textContent]).toEqual(['ok', 'Active: called 2 min ago']);
+    expect(screen.queryByText('Error')).toBeNull();
+  });
+
+  it('keeps a status string as it was: the word beside it only when asked, a tone alone as the icon', () => {
+    render(<><StatusMark value="error" data-testid="icon" /><StatusMark value="error" word data-testid="word" /><StatusMark tone="off" label="Revoked Dec 9" data-testid="tone" /></>);
+    expect([screen.getByTestId('icon').className, screen.getByTestId('icon').getAttribute('aria-label')]).toEqual(['si', 'Error']);
+    expect(screen.getByTestId('word').textContent).toBe('Error');
+    const tone = screen.getByTestId('tone');
+    expect([tone.className, tone.getAttribute('data-tone'), tone.getAttribute('aria-label'), tone.textContent]).toEqual(['si', 'off', 'Revoked Dec 9', '']);
+  });
+
   it('draws a glyph for ok, fail, warn and off, each its own, and none for running and none', () => {
     const glyph = (tone: 'ok' | 'fail' | 'warn' | 'off' | 'run' | 'running' | 'none') => {
       const { container, unmount } = render(<StatusIcon tone={tone} label={tone} />);

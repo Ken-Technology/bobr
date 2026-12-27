@@ -82,6 +82,53 @@ describe('MoreMenu', () => {
     expect(screen.getByRole('menu', { name: 'More actions' }).className).toBe('more-list flip');
   });
 
+  it('draws a row that is off faint with its reason: it takes the focus, says why, and runs nothing', async () => {
+    const run = vi.fn();
+    const user = userEvent.setup();
+    render(<MoreMenu items={[
+      { key: 'rename', label: 'Rename', icon: 'prompt', run: () => run('rename') },
+      { key: 'revoke', label: 'Revoke key', icon: 'trash', danger: true, disabled: true, reason: 'Only an admin can revoke a key.', run: () => run('revoke') },
+      { key: 'copy', label: 'Copy key id', hint: 'For the API', disabled: true, run: () => run('copy') },
+    ]} />);
+    const button = screen.getByRole('button', { name: 'More' });
+    await user.click(button);
+    const off = screen.getByRole('menuitem', { name: 'Revoke key' });
+    // aria-disabled, not disabled: a disabled button drops out of the arrows' reach and of what a screen reader meets.
+    expect([off.getAttribute('aria-disabled'), (off as HTMLButtonElement).disabled, off.title]).toEqual(['true', false, 'Only an admin can revoke a key.']);
+    expect(off.classList.contains('more-off')).toBe(true);
+    // The reason is on the page as its description, so a screen reader says it after the name.
+    const said = off.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(said).toEqual(['Only an admin can revoke a key.']);
+    // The arrows stop on it like on any row.
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(off);
+    await user.keyboard('{Enter}');
+    await user.click(off);
+    expect(run).not.toHaveBeenCalled();
+    // The menu stays open, with the focus where it was.
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(document.activeElement).toBe(off);
+    // A row that is off with a hint and no reason keeps the hint as its description, and has no tooltip.
+    const copy = screen.getByRole('menuitem', { name: 'Copy key id' });
+    expect([copy.getAttribute('aria-disabled'), copy.title]).toEqual(['true', '']);
+    expect(document.getElementById(copy.getAttribute('aria-describedby')!)!.textContent).toBe('For the API');
+    // A row that is on is as it was.
+    const on = screen.getByRole('menuitem', { name: 'Rename' });
+    expect([on.getAttribute('aria-disabled'), on.title, on.className]).toEqual([null, '', 'menu-row']);
+    await user.click(on);
+    expect(run).toHaveBeenCalledWith('rename');
+  });
+
+  it('draws a row that is off faint in the sheet, a danger row too, with no hover', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/menu.css`, 'utf8');
+    expect(css).toContain('.more-list .more-off,.more-list .more-off svg,.more-list .more-off small{color:color-mix(in srgb,var(--text) 40%,transparent)}');
+    expect(css).toContain('.more-list .more-off,.more-list .more-off:hover{background:transparent;cursor:default}');
+    // It comes after the danger row's red, so a row that is both is faint.
+    expect(css.indexOf('.more-list .more-off,')).toBeGreaterThan(css.indexOf('.more-list .danger:hover'));
+  });
+
   it('draws nothing without items', () => {
     const { container } = render(<MoreMenu items={[]} />);
     expect(container.innerHTML).toBe('');
