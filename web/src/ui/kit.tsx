@@ -24,8 +24,10 @@ import {
 } from 'react';
 import { ApiError } from '../api/client';
 import { count as n } from '../lib/format';
+import { usePhone } from '../lib/usePhone';
 import { copyByField } from './copyByField';
 import { Icon, type IconName } from './Icon';
+import { MoreMenu } from './MoreMenu';
 import { useSideScroll } from './sideScroll';
 import '../styles/kit-more.css';
 
@@ -176,6 +178,7 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
 }
 
 // Tabs are underline tabs; each is a link. A label is text, or text with a count beside it. A row narrower than its tabs scrolls sideways (on a phone), shows the tab that is on and fades at an edge with more past it (useSideScroll).
+// In a page header on a phone the row runs from one edge of the header to the other, so a tab cut there fades out at the header's own edge (styles/kit.css).
 export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   { value: T; tabs: { value: T; label: ReactNode; href: string }[] } & HTMLAttributes<HTMLDivElement>) {
   const row = useRef<HTMLDivElement>(null);
@@ -263,10 +266,40 @@ export const HeaderRoot = createContext<{
 // after a prompt's name); without it the name is the title's text. A page with no name yet ends its line at the
 // last link. facts is one line of chips under the bar, for what the page is in numbers (a trace's time, tokens,
 // cost and steps): it is no part of the page's name, and a header without facts has no such line.
-// On a phone the bar is the same line: the icon, the title and the actions. A title too long for what the actions
-// leave is cut with an ellipsis, so the More button stays where a thumb looks for it: the title claims its own
-// width or half the bar, whichever is less, and what does not fit beside that (an id chip, a row of buttons)
-// takes the next line, as before (styles/kit.css). The h1 carries its text's length (--title-ch) for that.
+// On a phone the bar is the same line: the icon, the title and the actions. The h1 carries its text's length
+// (--title-ch) for the sheet, which gives the title its own width or half the bar, whichever is less
+// (styles/kit.css). The actions stay as the page wrote them while they fit on that line beside the whole title.
+// When they would take a line of their own, or cut the title, the bar folds them, a step at a time, and stops
+// at the first step that fits (data-acts on the bar says which):
+//   more   the plain buttons (FOLDS: an outline or ghost Button the page put straight in actions) go into one
+//          More button, drawn first, before the filled one. A row of its menu presses the button it stands for,
+//          and is off, with the button's reason, when the button is.
+//   icons  the filled button is drawn as its icon, when it has one; its words stay in the page as its name.
+// A button that opens a layer of its own (aria-haspopup), one the page wrapped, and anything that is no Button
+// are never folded: they are drawn as they are. A bar that already has a More menu folds nothing into a second
+// one. When no step brings the actions to the title's line (an id chip and a status fill it), they keep their own
+// line, whole, as before; when the title is cut at every step, the last step leaves it the most room, and the
+// ellipsis is what is left. The bar measures itself after each draw, and again when its width or the title's
+// box changes. A wide screen measures nothing and draws the actions as given.
+
+// FOLDS is what a phone's bar may fold into More, among the children of its actions: styles/kit.css hides the
+// same buttons in a folded bar.
+const FOLDS = ':scope > :is(button,a).btn:not(.pri):not([aria-haspopup])';
+// iconPri says a bar's actions hold a filled button that starts with an icon, which it can be drawn as.
+function iconPri(acts: Element): boolean {
+  return [...acts.querySelectorAll(':scope > .btn.pri')].some((b) => b.firstChild !== null && b.firstChild === b.firstElementChild && b.firstElementChild.matches('svg'));
+}
+
+type Acts = 'full' | 'more' | 'icons';
+interface Fold { label: string; off: boolean; why?: string }
+
+// foldsOf are the buttons of a bar's actions that More takes, in the order drawn: none in a bar with a menu of
+// its own.
+function foldsOf(acts: Element): HTMLElement[] {
+  if ([...acts.querySelectorAll('.more')].some((m) => !m.closest('.hdr-more'))) return [];
+  return [...acts.querySelectorAll<HTMLElement>(FOLDS)];
+}
+
 export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
@@ -290,6 +323,86 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     h1.current?.style.setProperty('--title-ch', String(h1.current.textContent?.length ?? 0));
   });
   const label = given ?? read;
+  // How a phone's bar draws its actions, and what its More holds.
+  const phone = usePhone();
+  const bar = useRef<HTMLDivElement>(null);
+  const [acts, setActs] = useState<Acts>('full');
+  const [folds, setFolds] = useState<Fold[]>([]);
+  // measured is the bar's width, its text and its folds at the last reading: a draw that changes none of them
+  // measures nothing.
+  const measured = useRef('');
+  // fit reads which step fits. It sets each step's mark on the bar for the reading and puts the bar's own back:
+  // nothing is painted in between.
+  const fit = useRef((again?: boolean) => {
+    const el = bar.current;
+    const box = el?.querySelector<HTMLElement>(':scope > .acts');
+    const t = h1.current;
+    // A bar with no actions, or one that is not laid out (not drawn yet, hidden), folds nothing and has no More.
+    if (!el || !box || !t || !t.getBoundingClientRect().height) {
+      measured.current = '';
+      setActs('full');
+      setFolds((was) => (was.length ? [] : was));
+      return;
+    }
+    const plain = foldsOf(box);
+    const next: Fold[] = plain.map((b) => ({
+      label: b.textContent?.trim() || b.getAttribute('aria-label') || b.title,
+      off: b.matches(':disabled,[aria-disabled="true"]'),
+      why: b.title || undefined,
+    }));
+    const said = JSON.stringify(next);
+    setFolds((was) => (JSON.stringify(was) === said ? was : next));
+    // More is measured with the bar: it is drawn after this draw, which measures again.
+    if (plain.length > 0 && !box.querySelector(':scope > .hdr-more')) return;
+    const now = `${el.clientWidth} ${el.textContent} ${said}`;
+    if (!again && now === measured.current) return;
+    measured.current = now;
+    // reads says how the bar is as marked now: the actions under the title's line, beside a title that is cut,
+    // or beside the whole title.
+    const reads = (): 'fits' | 'cut' | 'under' => {
+      if (box.getBoundingClientRect().top >= t.getBoundingClientRect().bottom) return 'under';
+      return t.scrollWidth > t.clientWidth + 1 ? 'cut' : 'fits';
+    };
+    const steps: Acts[] = ['full', ...(plain.length ? ['more' as const] : []), ...(iconPri(box) ? ['icons' as const] : [])];
+    const was = el.getAttribute('data-acts');
+    let pick: Acts | undefined;
+    let cut: Acts | undefined;
+    for (const step of steps) {
+      if (step === 'full') el.removeAttribute('data-acts');
+      else el.setAttribute('data-acts', step);
+      const read = reads();
+      if (read === 'cut') cut = step;
+      if (read !== 'fits') continue;
+      pick = step;
+      break;
+    }
+    if (was === null) el.removeAttribute('data-acts');
+    else el.setAttribute('data-acts', was);
+    setActs(pick ?? cut ?? 'full');
+  });
+  // After a draw: the title and the buttons change with the page and with what the person may do.
+  useLayoutEffect(() => {
+    if (phone) fit.current();
+    else {
+      measured.current = '';
+      setActs('full');
+      setFolds((was) => (was.length ? [] : was));
+    }
+  });
+  // And when the screen turns, or the title's own box changes (its font arrives).
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!phone || !el || typeof ResizeObserver !== 'function') return;
+    const watch = new ResizeObserver(() => fit.current(true));
+    watch.observe(el);
+    if (h1.current) watch.observe(h1.current);
+    return () => watch.disconnect();
+  }, [phone]);
+  // press presses the folded button a row of More stands for, found again when the row is pressed.
+  const press = (i: number) => {
+    const box = bar.current?.querySelector(':scope > .acts');
+    if (box) foldsOf(box)[i]?.click();
+  };
   const deep = !!crumbs?.length;
   const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
   const project = ctx?.project;
@@ -325,14 +438,23 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
           {ctx?.end}
         </nav>
       )}
-      <div className="hdr-bar">
+      <div className="hdr-bar" ref={bar} data-acts={phone && acts !== 'full' ? acts : undefined}>
         {icon && <Icon name={icon} size={18} />}
         <h1 className="title" ref={h1}>{title}</h1>
         {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}
         {status}
         {tabs}
         <span className="sp" />
-        {actions && <div className="acts">{actions}</div>}
+        {actions && (
+          <div className="acts">
+            {phone && folds.length > 0 && (
+              <span className="hdr-more">
+                <MoreMenu items={folds.map((f, i) => ({ key: String(i), label: f.label, disabled: f.off, reason: f.why, run: () => press(i) }))} />
+              </span>
+            )}
+            {actions}
+          </div>
+        )}
       </div>
       {facts !== undefined && facts !== null && facts !== false && <div className="hdr-facts">{facts}</div>}
     </header>
@@ -479,7 +601,8 @@ function stand(path: Element[], page: ParentNode): HTMLElement | null {
 // Three props are for the kit's own panels. onKey hears every other key pressed while this panel is the
 // one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
 // the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
-// fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar. closeNamed is Sheet's
+// fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar, Close as a chevron on a
+// wide screen and as the word Close on a phone. closeNamed is Sheet's
 // too: one of the actions is already a button named Close that does the same, so the panel's own close button
 // is for the pointer only. It is still drawn and still closes, out of the tab order and unnamed for a screen
 // reader, which then gets one Close and not two.
@@ -582,7 +705,13 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
       <div className="ph-acts">{actions}</div>
       {closeNamed
         ? <button type="button" className="ibtn ph-x" title="Close" aria-hidden="true" tabIndex={-1} onClick={() => close.current()}><Icon name="x" /></button>
-        : <IconButton icon="x" label="Close" className="ph-x" onClick={() => close.current()} />}
+        : (
+          // Close with its word in it: a phone draws the word, where a chevron alone does not say it closes (sheet.css).
+          <button type="button" className="ibtn ph-x" aria-label="Close" title="Close" onClick={() => close.current()}>
+            <Icon name="x" />
+            <span className="ph-xw">Close</span>
+          </button>
+        )}
     </>
   ) : (
     <>
