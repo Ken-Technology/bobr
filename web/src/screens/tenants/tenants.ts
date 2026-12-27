@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type Query, type WriteOptions } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, OverrideSpec, Quota, SpendRow } from '../../api/types';
-import { count } from '../../lib/format';
+import { howMany } from '../../lib/changeSets';
 import { statusOf, type StatusTone } from '../../ui/status';
 
 type S = components['schemas'];
@@ -159,8 +159,6 @@ export const STATE_WORD: Record<TenantStateName, string> = {
   blocked: 'Blocked', failing: 'Key failing', over: 'Over quota', stale: 'Stale pick', active: 'Active', idle: 'Idle',
 };
 
-const some = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
-
 // tenantState is a tenant's state, for its status mark on the list and on its page and for the Status filter. The
 // API sends no status for a tenant: it is the worst thing known about it, worked out here and nowhere else. A
 // quota that is used up and blocks comes first, then a failing key, a quota that is spent and only alerts or
@@ -169,11 +167,11 @@ const some = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? 
 export function tenantState(r: TenantRow, q?: { share: number; at_limit: Quota['at_limit'] }): TenantState {
   const as = (state: TenantStateName, tone: StatusTone, label: string): TenantState => ({ state, tone, label });
   if (q && q.share >= 1 && q.at_limit === 'block') return as('blocked', statusOf('blocked').tone, 'Blocked: its quota is used up');
-  if (r.failingKeys) return as('failing', 'fail', `${some(r.failingKeys, 'key', 'keys')} failing`);
+  if (r.failingKeys) return as('failing', 'fail', `${howMany(r.failingKeys, 'key')} failing`);
   if (q && q.share >= 1) return as('over', statusOf('over').tone, 'Over its quota');
-  if (r.stalePicks) return as('stale', statusOf('stale').tone, some(r.stalePicks, 'stale pick', 'stale picks'));
+  if (r.stalePicks) return as('stale', statusOf('stale').tone, howMany(r.stalePicks, 'stale pick'));
   if (r.calls === undefined) return as('idle', 'none', statusOf(undefined).word);
-  if (r.calls > 0) return as('active', statusOf('active').tone, `Active: ${some(r.calls, 'call', 'calls')} in 30 days`);
+  if (r.calls > 0) return as('active', statusOf('active').tone, `Active: ${howMany(r.calls, 'call')} in 30 days`);
   return as('idle', statusOf('idle').tone, 'Idle: no calls in 30 days');
 }
 

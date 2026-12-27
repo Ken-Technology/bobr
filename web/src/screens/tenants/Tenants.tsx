@@ -169,7 +169,7 @@ export function Tenants() {
         {...tools.body} filtered={!none && tools.filtered}
         empty={{
           icon: 'users', title: 'No tenants in the last 30 days',
-          body: 'A call names its tenant in the X-Bobr-Tenant header. A tenant with a key, a stored pick or a quota is listed too.',
+          body: 'A call names its tenant in the X-Bobr-Tenant header.',
           action: <SendCall />,
         }}>
         <DataTable label="Tenants" rows={tools.rows} columns={cols.columns} rowKey={tenantOf} rowHref={(r) => href('tenants', r.tenant)} stickyHeader density={density}
