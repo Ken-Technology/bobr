@@ -60,6 +60,13 @@ async function dark(): Promise<Record<string, string>> {
   return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
+// light reads the light theme's colors, the first block of tokens.css.
+async function light(): Promise<Record<string, string>> {
+  const css = await sheet('tokens.css');
+  const block = css.slice(css.indexOf(':root{'));
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
 // color resolves a hex, var(--token) and color-mix(in srgb,a N%,b) over the tokens, to red, green and blue. A
 // color mixed with transparent is drawn over the surface, which is what a person sees of it.
 function color(value: string, tokens: Record<string, string>): number[] {
@@ -82,6 +89,24 @@ function contrast(a: number[], b: number[]): number {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+describe('a field at rest', () => {
+  it('has an edge of 3:1 or more against every surface a form is drawn on, in both themes', async () => {
+    // WCAG 1.4.11: the boundary of a control. The hairline measured 1.26:1 in light and about 1.2:1 in dark.
+    for (const tokens of [await light(), await dark()]) {
+      for (const surface of ['--surface', '--sheet', '--raised']) {
+        // The strong line of the dark theme is a share of a light color over what is under it.
+        const under = color(`var(${surface})`, tokens);
+        const edge = color(tokens['--line-strong'], { ...tokens, '--surface': tokens[surface] });
+        expect(contrast(edge, under), `--line-strong on ${surface}`).toBeGreaterThanOrEqual(3);
+        const hair = color(tokens['--line'], { ...tokens, '--surface': tokens[surface] });
+        expect(contrast(hair, under), `--line on ${surface}`).toBeLessThan(3);
+      }
+    }
+    // The rule that draws it is form.css's, pinned in ui/form.test.tsx.
+    expect(await sheet('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+  });
+});
 
 describe('the refreshed rows, by their stylesheets', () => {
   it('cuts a long id in its chip with an ellipsis and never its copy icon', async () => {
@@ -216,7 +241,7 @@ describe('the ring of a field', () => {
     // form.css draws the ring of every field at rest, with the focus and with a problem, from :root, so it
     // outranks a field's own sheet. The older rules under it never showed and are gone.
     const form = await sheet('form.css');
-    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
     expect(form).toContain(':root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){');
     expect(form).toContain(':root :is(.input[aria-invalid="true"],.combo-box.bad,.combo-multi.bad){');
     const kit = await sheet('kit.css');

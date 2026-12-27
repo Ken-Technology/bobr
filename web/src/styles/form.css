@@ -47,13 +47,15 @@
 
 /* The ring of every field, in one place, so no field draws its own again: an input, a select, a text area and a
    date field (.input), the combobox's and the multi-select's box, and the number field, whose ring is drawn over
-   its unit's fill. At rest it is the hairline of the toolbar's controls. With the focus it is the violet ring and
+   its unit's fill. At rest it is the strong line, as the design's .input: the edge of a field is what says it is
+   one, so it is 3:1 or more against the surface in both themes (the hairline, which draws cards and dividers,
+   was 1.3:1). With the focus it is the violet ring and
    its halo, as the toolbar's search field has. A field with a problem keeps its red outline, inside the halo
    while it has the focus. Each rule starts at :root, so it outranks the one rule of the field's own sheet
    (.input:focus in kit.css, .combo-box.bad in combobox.css) whichever sheet the page loads last; among these the
    later wins, so their order is rest, focus, problem, problem with the focus. */
-:root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}
-:root .numf::after{box-shadow:inset 0 0 0 1px var(--line)}
+:root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}
+:root .numf::after{box-shadow:inset 0 0 0 1px var(--line-strong)}
 :root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 :root .numf:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 :root .numf:focus-within::after{box-shadow:inset 0 0 0 1px var(--violet)}
