@@ -69,7 +69,7 @@ export function Sentence({ text, item }: { text: string; item: InboxItem }): Rea
         const kind = p.token ? names.get(p.text) : undefined;
         if (kind === undefined) return <Fragment key={i}>{p.text}</Fragment>;
         const to = LINKS[kind];
-        return to ? <EntityLink key={i} kind={to} name={p.text} preview={false} /> : <span key={i} className="mono">{p.text}</span>;
+        return to ? <EntityLink key={i} kind={to} name={p.text} mono preview={false} /> : <span key={i} className="mono">{p.text}</span>;
       })}
     </>
   );

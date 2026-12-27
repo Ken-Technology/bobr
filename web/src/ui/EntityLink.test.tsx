@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
@@ -62,11 +63,23 @@ describe('entityHref and callsHref', () => {
 });
 
 describe('EntityLink', () => {
-  it('is a link to the page, in mono by default', () => {
+  it('is a link to the page: an id in the code font, a name plain', () => {
+    const cls = (ui: ReactNode) => {
+      const { container, unmount } = render(ui);
+      const found = container.querySelector('a')!.className;
+      unmount();
+      return found;
+    };
     render(<EntityLink kind="model" name="large-1" />);
-    const a = screen.getByRole('link', { name: 'large-1' });
-    expect(a.getAttribute('href')).toBe('#/models/large-1');
-    expect(a.className).toBe('ent mono');
+    expect(screen.getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    cleanup();
+    // Catalog ids and run, trace and batch ids keep the code font; the name of anything else is plain.
+    expect((['model', 'run', 'trace', 'batch'] as const).map((kind) => cls(<EntityLink kind={kind} name="x1" />))).toEqual(['ent mono', 'ent mono', 'ent mono', 'ent mono']);
+    expect((['operation', 'group', 'vendor', 'tenant', 'prompt', 'budget', 'experiment', 'dataset', 'judge', 'label', 'alert'] as const)
+      .map((kind) => cls(<EntityLink kind={kind} name="x1" />))).toEqual(Array(11).fill('ent'));
+    // The caller still decides either way.
+    expect(cls(<EntityLink kind="vendor" name="fake-a" mono />)).toBe('ent mono');
+    expect(cls(<EntityLink kind="model" name="large-1" mono={false} className="mine" />)).toBe('ent mine');
   });
 
   it("opens a vendor's page, from the name and from its preview", async () => {
