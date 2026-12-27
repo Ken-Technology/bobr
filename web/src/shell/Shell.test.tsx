@@ -307,9 +307,9 @@ describe('shell', () => {
     // The rename's page sends itself to the new name, in place of the old address, and says it is a rename.
     act(() => replaceHash('#/operations/support.answer', { renamed: true }));
     await screen.findByText('support.answer');
-    expect(recent('demo', ANA).map((r) => [r.href, r.label])).toEqual([
+    await waitFor(() => expect(recent('demo', ANA).map((r) => [r.href, r.label])).toEqual([
       ['#/operations/support.answer', 'support.answer'], ['#/operations/support.classify', 'support.classify'],
-    ]);
+    ]));
   });
 
   it('leaves a recently viewed page where it is when its address is replaced by another object\'s: a peek stepping to the next alert renames nothing', async () => {

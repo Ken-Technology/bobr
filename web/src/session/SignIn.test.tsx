@@ -91,6 +91,8 @@ describe('sign-in', () => {
       document.documentElement.className = 'dark';
       renderWithApp({ search: '?fixture=signed-out' });
       await screen.findByRole('link', { name: 'Continue with single sign-on' });
+      // The page listens to the device from an effect, which runs a moment after it is drawn.
+      await waitFor(() => expect(state.listeners.size).toBeGreaterThan(0));
       act(() => {
         state.light = true;
         state.listeners.forEach((fn) => fn());
