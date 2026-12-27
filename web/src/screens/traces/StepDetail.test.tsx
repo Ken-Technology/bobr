@@ -50,7 +50,7 @@ describe('step detail: a span', () => {
     expect(within(within(s2).getByRole('region', { name: 'Output' })).getByText('1 message')).toBeTruthy();
     // The records it ran for are linked tags under the measures.
     const tags = s2.querySelector<HTMLElement>('.sd-tags')!;
-    expect(within(tags).getByRole('link', { name: 'support-bot' }).getAttribute('href')).toBe('#/traces?q=agent%3Asupport-bot');
+    expect(within(tags).getByRole('link', { name: 'support-bot' }).getAttribute('href')).toBe('#/traces?q=agent%3Asupport-bot&range=all');   // All time: a step names no range
     expect(within(tags).getByRole('link', { name: 'support-bot.chat' }).getAttribute('href')).toBe('#/operations/support-bot.chat');
     expect(within(tags).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect([...tags.querySelectorAll('a')].every((a) => a.classList.contains('chip') && a.classList.contains('ol'))).toBe(true);

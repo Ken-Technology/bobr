@@ -130,7 +130,8 @@ describe('budget detail screen', () => {
     // Its tooltip is the state's sentence, as on the list.
     expect(st.getAttribute('title')).toMatch(/^Over, not blocking: spent, but its calls still go through/);
     expect(within(screen.getByRole('table', { name: 'Buckets' })).getAllByText('Over, not blocking', { selector: '.bud-st' })).toHaveLength(2);
-    expect(document.querySelector('.bud-fill.fail')).toBeNull();
+    expect(document.querySelector('.mtr-fill.fail')).toBeNull();
+    expect(document.querySelectorAll('.mtr-fill').length).toBeGreaterThan(0);
     expect(document.querySelector('.bdt [data-tone="fail"]')).toBeNull();
   });
 
@@ -603,9 +604,9 @@ describe('budget detail screen', () => {
     expect(within(row).getByText('Alert', { selector: '.bud-st' }).querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
     const meter = within(row).getByRole('meter', { name: 'tenant=t-big used' });
     expect(meter.getAttribute('aria-valuetext')).toBe('80% used');
-    expect(meter.querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     // The summary's bar, of the bucket shown, says the same.
-    expect(screen.getByRole('meter', { name: 'tenant-cap used' }).querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(screen.getByRole('meter', { name: 'tenant-cap used' }).querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     // On a phone a row is one line: the name, what it spent and its state; the limit and the bar are a wide screen's.
     const cells = [...row.querySelectorAll('td, th')].map((c) => c.className);
     expect(cells.filter((c) => c.includes('hide-phone'))).toHaveLength(2);

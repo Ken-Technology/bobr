@@ -46,6 +46,18 @@ describe('kit-more.css', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hdr-facts{padding:0 8px 10px 16px}');
   });
+  it('draws a failing note as the red tint with a red icon and its word in red, the sentence in the text color', async () => {
+    const css = await sheet('kit-more.css');
+    // A purge or a download that failed: red is for failing only, and the color is never the one thing that says
+    // so. The note has the failing icon and starts with its word in bold ("Purge failed:"); the reason after it
+    // reads in the text's own color, as a warning's sentence does.
+    expect(css).toContain('.note.fail{background:var(--red-bg);box-shadow:none;color:var(--text)}');
+    expect(css).toContain('.note.fail > svg{color:var(--red)}');
+    expect(css).toContain('.note.fail b{font-weight:600;color:var(--red)}');
+    // After the warning in the sheet: a note that is both is the failing one.
+    expect(css.indexOf('.note.fail{')).toBeGreaterThan(css.indexOf('.note.warn > svg{'));
+  });
+
   it('draws a note line, and a warning as the amber tint with an amber icon and its words in the text color', async () => {
     const css = await sheet('kit-more.css');
     // One sentence beside a step's fields, its icon on the first line of a sentence that wraps.
@@ -55,8 +67,9 @@ describe('kit-more.css', () => {
     // muted ones: the icon says warning, and the sentence reads in the text's own color.
     expect(css).toContain('.note.warn{background:var(--amber-bg);box-shadow:none;color:var(--text)}');
     expect(css).toContain('.note.warn > svg{color:var(--amber)}');
-    // Amber is the only warning color, and no note is violet, red or green.
-    expect(css).not.toMatch(/\.note[^{]*\{[^}]*var\(--(violet|red|green)/);
+    // Amber is the only warning color, and no note is violet or green. Red is the failing note's alone.
+    expect(css).not.toMatch(/\.note[^{]*\{[^}]*var\(--(violet|green)/);
+    expect(css.match(/\.note[^{]*\{[^}]*var\(--red[^}]*\}/g)?.every((rule) => rule.startsWith('.note.fail'))).toBe(true);
     // The sheet's own class: no other sheet draws a .note.
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string): string[] };

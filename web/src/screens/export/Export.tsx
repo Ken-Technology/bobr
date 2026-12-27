@@ -84,7 +84,7 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
             </Fragment>
           ))}
         </dl>
-        {failed && <p className="note warn ex-failed" role="alert"><Icon name="warn" size={14} /><span>Could not download the registry: {failed}</span></p>}
+        {failed && <p className="note fail ex-failed" role="alert"><Icon name="x-circle" size={14} /><span><b>Could not download the registry:</b> {failed}</span></p>}
         <p className="ex-foot">API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.</p>
       </>
     );

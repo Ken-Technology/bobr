@@ -28,7 +28,7 @@ import { CallStep, CallView, useCall } from '../calls/CallPanel';
 import { StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSection, useStepReveal } from '../calls/CallParts';
 import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
-import { listHref } from './list';
+import { ALL_TIME, listHref } from './list';
 import { type CallNode, fetchMedia, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan } from './traces';
 import { kindIcon, kindWords, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
@@ -170,7 +170,8 @@ function AddFeedback(): ReactElement {
 // agentTag is the agent a step ran for, as a tag. An agent has no page of its own: the tag opens the
 // traces of that agent, and its card says where that leads.
 function agentTag(agent: string): ReactElement {
-  const traces = listHref({ q: `agent:${quote(agent)}` });
+  // A step names no range, so the link asks for All time: the trace list's own range is the last 24 hours.
+  const traces = listHref({ q: `agent:${quote(agent)}`, range: ALL_TIME });
   return (
     <HoverCard key="agent" title={agent} icon="bot" label={`Agent ${agent}`} note="The agent this step ran for." links={[{ label: 'Its traces', href: traces }]}>
       <Chip href={traces} outline icon="bot">{agent}</Chip>

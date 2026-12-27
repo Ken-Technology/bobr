@@ -19,7 +19,6 @@ import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Status } f
 import { Peek } from '../../ui/Peek';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
-import { toast } from '../../ui/Toast';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
@@ -407,14 +406,9 @@ export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElem
   return <CallView id={id} call={call} {...step} />;
 }
 
-// copyLink puts the address of the page on the clipboard and says so, or says it could not.
-function copyLink() {
-  const done = () => toast('Copied the link to this call.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
-}
+// copyLink puts the address of the page, which holds the open call, on the clipboard and answers the
+// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
+const copyLink = () => navigator.clipboard.writeText(location.href);
 
 // CallPanel is the call in a peek, with every section open: a call is opened for its attempts and route as
 // often as for its text. Its bar is the trace peek's: the status mark, the name as the row that opened it

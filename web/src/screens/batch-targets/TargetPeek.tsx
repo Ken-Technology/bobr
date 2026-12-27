@@ -10,7 +10,7 @@ import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
-import { toast } from '../../ui/Toast';
+import { Progress } from '../../ui/Progress';
 import { KeyValues } from '../../ui/ValueRows';
 import { Lane } from '../batch-jobs/BatchJobs';
 import { busyRate, cancelMs, failRate, inFlight, num, sourceOf, span, type Target, targetName, times } from './targets';
@@ -18,27 +18,22 @@ import { busyRate, cancelMs, failRate, inFlight, num, sourceOf, span, type Targe
 // PRIORS is what the numbers of a target are before it has samples; the list says the same under its table.
 export const PRIORS = 'A target plans with its priors until it has 10 samples.';
 
-// InFlight is a target's vendor batches in flight against its max_active, "2 of 10", over a bar; nothing for a
-// lane that has no such limit.
+// InFlight is a target's vendor batches in flight against its max_active, "2 of 10", over the kit's Progress;
+// nothing for a lane that has no such limit.
 export function InFlight({ t }: { t: Target }) {
   const f = inFlight(t);
   if (!f) return null;
   return (
     <span className="bt-fl">
       {f.text}
-      <span className="bt-bar" aria-hidden="true"><i style={{ width: `${Math.round(f.fraction * 100)}%` }} /></span>
+      <Progress className="bt-prog" value={num(t.in_flight) ?? 0} max={t.max_active} label="Batches in flight" />
     </span>
   );
 }
 
-// copyLink puts the page's address, which holds the open target, on the clipboard and says so, or says it could not.
-function copyLink() {
-  const done = () => toast('Copied the link to this target.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
-}
+// copyLink puts the page's address, which holds the open target, on the clipboard and answers the clipboard's
+// promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
+const copyLink = () => navigator.clipboard.writeText(location.href);
 
 // lines are the target's facts, each a name and its value; a number the answer or the lane does not have is
 // left out, so no line reads as a dash.

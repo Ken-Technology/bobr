@@ -3,7 +3,9 @@
 
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. The list is
    the kit's: its toolbar, list body, table and docked bulk bar bring their own looks, and this sheet lays out only
-   what the list puts in a cell (the name, the scope, the meter) and the notes under the table. */
+   what the list puts in a cell (the scope, the one line under the meter) and the notes under the table. The
+   meter is the kit's (ui/Meter.tsx): a track, its fill, dark, amber from the first alert mark and red only when
+   the budget is spent and blocks, and a tick at each alert mark. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
 .bud .muted{color:var(--muted)}
@@ -11,16 +13,18 @@
 /* the state switch in the toolbar; the count after each state is the kit's (Segmented's count) */
 .bud .bud-filter{max-width:100%}
 
-/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page) */
-.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
+/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page), on one line
+   that is cut where the column ends, so every row is one height */
+.bud .bud-scope{display:block;min-width:180px;max-width:220px}
+.bud .bud-scope-l{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 
-/* used: the meter, then the amount on one small line; under it, when a budget runs out and whose calls a spent hard
-   budget on callers blocks */
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px;max-width:220px}
-.bud .bud-amt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.bud .bud-out{font-size:12px;color:var(--muted)}
-.bud .bud-blocks{font-size:12px;color:var(--muted)}
+/* used: the meter, then one small line, cut where the column ends: the amount and, after a dot, when the budget
+   runs out or whose calls a spent hard budget on callers blocks */
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px;max-width:170px}
+.bud .bud-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.bud .bud-amt{font-variant-numeric:tabular-nums}
+.bud :is(.bud-out,.bud-blocks)::before{content:"\00b7";margin:0 6px}
 
 /* under the table: What the states mean is the kit's fold, with one sentence per state shown; then one line says
    what a tick is. A note under a list is quieter than a section of a form: the fold's title is the note's size */
@@ -31,14 +35,6 @@
 .bud .bud-foot{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 /* the older dot and words (the Spend overview's card): only a budget that blocks has red words */
 .bud .st.bud-block{color:var(--red)}
-
-/* the meter: a track, its fill, and a tick at each alert_at. The fill is dark, amber from the first alert mark, and
-   red only when the budget is spent and blocks */
-.bud .bud-bar{position:relative;display:block;height:6px;border-radius:99px;background:var(--track)}
-.bud .bud-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--text-2)}
-.bud .bud-fill.warn{background:var(--amber-dot)}
-.bud .bud-fill.fail{background:var(--red-dot)}
-.bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 
 /* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
 .bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
@@ -56,9 +52,13 @@
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
 /* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent; when
-   it runs out and whose calls it blocks are on the budget's page */
+   it runs out and whose calls it blocks are on the budget's page. The second line stays one line: a window longer
+   than "Each month" is cut at 84px, and the bar with what was spent is as wide as that leaves at most (the row is
+   the screen less the page's 16px of margin and its own 60px of padding, the gap between the two is 8px), cut
+   there */
 @media (max-width:767px){
-  .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:none}
+  .bud .dtbl .dtbl-row td > .dtbl-cut{max-width:84px}
+  .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:calc(100vw - 172px)}
   .bud .bud-used > .bud-bar{flex:none;width:64px}
   .bud .bud-out,.bud .bud-blocks{display:none}
   .bud .bud-notes{padding:8px 16px 16px}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, NONE } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
@@ -21,10 +21,13 @@ async function cssOf(file: string): Promise<string> {
 
 const routes = () => [...keyFixtures(), ...spendFixtures];
 // A tab's table is named as the tab: Agents, API keys or People.
+// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
+// until asked for: the word is what a person reads in the header.
+const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 // names are the rows' names, top to bottom; the first cell of a row is its header.
 const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader').map((h) => h.querySelector('a.ent')?.textContent);
-const headers = (tab = 'Agents') => within(table(tab)).getAllByRole('columnheader').map((h) => h.textContent);
+const headers = (tab = 'Agents') => within(table(tab)).getAllByRole('columnheader').map(headText);
 // row is the row named name.
 const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
 const cell = (name: string, header: string, tab = 'Agents') => row(name, tab).children[headers(tab).indexOf(header)] as HTMLElement;
@@ -82,15 +85,14 @@ describe('agents, API keys and people', () => {
     expect(value('ci-deploy', 'Role')).toBe('Change');
     withCreated();
     expect(cell('ci-deploy', 'Created').querySelector('[title]')!.getAttribute('title')).toMatch(/by ana@example\.com$/);
-    // The footer's sentences: the tab's revoked keys and what the rows listed spent, then what a quota counts. No
-    // how-to line.
-    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. /);
+    // The footer's sentences, and no other: the tab's revoked keys, what the rows listed spent, then the
+    // project's month. No how-to line, and what a quota counts is the Quota header's help.
+    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. All \d+ callers spent \$[\d,.]+ this month\.$/);
     expect(line()).toContain(`${value('support-bot', 'Spend this month')} spent this month.`);
     expect(screen.queryByText(/key of any role with New key/)).toBeNull();
-    expect(screen.getByText(QUOTA_WORDS)).toBeTruthy();
     expect(screen.queryByText(/top 1,000/)).toBeNull();
-    // They are the list's footer, not paragraphs under the table.
-    expect(screen.getByText(QUOTA_WORDS).closest('.lbody-foot')).not.toBeNull();
+    expect(document.querySelector('.lbody-foot')!.textContent).not.toContain('A quota counts');
+    expect(within(within(table()).getByRole('columnheader', { name: /Quota/ })).getByRole('tooltip', { hidden: true }).textContent).toBe(QUOTA_WORDS);
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
     cleanup();
@@ -301,8 +303,10 @@ describe('agents, API keys and people', () => {
     const quota = await cssOf('quota.css');
     expect(quota).toMatch(/\.qt \.qt-t\{font-size:12px;color:var\(--muted\)\}/);
     expect(quota).not.toMatch(/\.qt\.(warn|over) \.qt-t\{/);
-    expect(quota).toMatch(/\.qt\.warn \.qt-fill\{background:var\(--amber-dot\)\}/);
-    expect(quota).toMatch(/\.qt\.over \.qt-fill\{background:var\(--red-dot\)\}/);
+    // The bar is the kit's Meter, which has the track, the fill and its amber and red: the sheet only says how
+    // wide it may be in a cell.
+    expect(quota).not.toMatch(/qt-fill|var\(--track\)|var\(--(amber|red)-dot\)/);
+    expect(quota).toMatch(/\.qt \.qt-bar\{max-width:160px\}/);
     expect(quota).toMatch(/\.qt \.qt-over\{[^}]*color:var\(--red\)/);
   });
 
@@ -677,6 +681,9 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: [quotaOf({ spent_usd: 4.5, share: 0.9 }), ...routes()], hash: '#/agents' });
     expect(value('support-bot', 'Quota')).toBe('90% of $5.00');
     expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt warn');
+    const bar = within(cell('support-bot', 'Quota')).getByRole('meter', { name: 'support-bot quota used' });
+    expect(bar.className).toBe('mtr sm qt-bar');
+    expect(bar.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
   });
 });
 
@@ -796,30 +803,53 @@ describe('a row, the sort and the footer of a tab', () => {
   it("says the tab in its footer as the mock does, the notes after it, and every caller's spend last", async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     expect(said()).toBe('4 agents');
-    expect(more()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. /);
-    expect(more()).toContain(`${value('support-bot', 'Spend this month')} spent this month.`);
+    // Three sentences after the count, one line at 1280px: the revoked keys, the tab's spend, the project's month.
+    const all = /^1 revoked\. (\$[\d,.]+) spent this month\. All ([\d,]+) callers spent (\$[\d,.]+) this month\.$/.exec(more())!;
+    expect(all).not.toBeNull();
+    expect(all[1]).toBe(value('support-bot', 'Spend this month'));
+    all.splice(1, 1);
     // The revoked ones are one press away, and so is Spend, by caller.
     expect(within(foot()).getByRole('link', { name: '1 revoked' }).getAttribute('href')).toBe('#/agents?show=revoked');
-    // What a quota counts is a sentence of the footer, not a paragraph under the table.
-    expect(more()).toContain(QUOTA_WORDS);
+    // What a quota counts is neither a sentence of the footer nor a paragraph under the table.
+    expect(foot().textContent).not.toContain('A quota counts');
     expect(document.querySelector('.ky-notes')).toBeNull();
     // The last sentence counts every caller of the project, whatever the tab.
-    const all = /All ([\d,]+) callers spent (\$[\d,.]+) this month\.$/.exec(more())!;
-    expect(all).not.toBeNull();
     expect(within(foot()).getByRole('link', { name: `All ${all[1]} callers` }).getAttribute('href')).toBe('#/spend?by=caller');
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/keys' });
     expect(said()).toBe('1 key');
-    expect(more()).toMatch(new RegExp(`^1 revoked\\. \\$[\\d,.]+ spent this month\\. .*All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    expect(more()).toMatch(new RegExp(`^1 revoked\\. \\$[\\d,.]+ spent this month\\. All ${all[1]} callers spent \\${all[2]} this month\\.$`));
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(said()).toBe('2 people');
-    expect(more()).toMatch(new RegExp(`^\\$[\\d,.]+ spent this month\\. .*All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    expect(more()).toMatch(new RegExp(`^\\$[\\d,.]+ spent this month\\. All ${all[1]} callers spent \\${all[2]} this month\\.$`));
     cleanup();
     // Revoked says how many are listed, and the project's line still.
     await renderSettled({ routes: routes(), hash: '#/agents?show=revoked' });
     expect(said()).toBe('1 agent');
     expect(more()).toBe(`All ${all[1]} callers spent ${all[2]} this month.`);
+  });
+
+  it("says what a quota counts in the Quota header's help, on hover, focus and a press, and the header still sorts", async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    const header = within(table()).getByRole('columnheader', { name: /Quota/ });
+    const word = within(header).getByText('Quota', { selector: '.term' });
+    // The kit's Term: the sentence is the word's description, hidden until asked for.
+    const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
+    expect(tip.textContent).toBe(QUOTA_WORDS);
+    expect(tip.hidden).toBe(true);
+    act(() => word.focus());
+    expect(tip.hidden).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(tip.hidden).toBe(true);
+    // A press on the word is the header's too: it sorts by the share used, highest first, and the word explains itself.
+    await user.click(word);
+    expect(window.location.hash).toBe('#/agents?sort=-quota');
+    expect(header.getAttribute('aria-sort')).toBe('descending');
+    expect(tip.hidden).toBe(false);
+    // The columns menu names the column by its word.
+    await user.click(screen.getByRole('button', { name: /^Columns/ }));
+    expect(screen.getByRole('checkbox', { name: 'Quota' })).toBeTruthy();
   });
 
   it('sums the rows a filter leaves, and counts every caller with the calls of none left out', async () => {

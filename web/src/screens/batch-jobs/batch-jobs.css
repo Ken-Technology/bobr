@@ -12,15 +12,13 @@
   .bj .dtbl[aria-label="Events"] .dtbl-row > :last-child{min-width:240px;color:var(--text-2)}
 }
 
-/* the done bar: the mock's progress bar, a neutral fill on the track */
+/* the rows done: the kit's Progress (ui/Progress.tsx), which takes the room the count leaves, then the count */
 .bj .bj-done{display:flex;align-items:center;gap:8px;min-width:130px}
-.bj .bj-track{flex:1;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
-.bj .bj-fill{height:100%;border-radius:6px;background:var(--text-2)}
 .bj .bj-done-t{font-size:12.5px;color:var(--text-2);white-space:nowrap}
 /* a phone row's second line says "Done 38 of 100": the count is enough there */
 @media (max-width:767px){
   .bj .dtbl .bj-done{min-width:0}
-  .bj .dtbl .bj-track{display:none}
+  .bj .dtbl .bj-done > .bj-prog{display:none}
 }
 
 /* rows per lane: the kit's neutral chips, side by side; a lane is told by its word and has no colour of its own */

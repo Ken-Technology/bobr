@@ -487,7 +487,9 @@ describe('prompt cache', () => {
 
     await user.click(within(peek).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this operation.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it('keeps every miss when one explanation fails', async () => {

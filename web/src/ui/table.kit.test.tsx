@@ -118,6 +118,9 @@ describe('the kit page\'s table group', () => {
     cleanup();
     const brief = draw('DataTable: brief, a short table in a card');
     expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();
+    // Beside it, the brief table that keeps a phone row's second line.
+    expect([...brief.container.querySelectorAll('.card table.dtbl')].map((t) => t.className)).toEqual(['dtbl brief click has-sort', 'dtbl brief two has-sort']);
+    expect(screen.getByRole('table', { name: 'Agents, two lines on a phone' }).querySelectorAll('tbody tr')).toHaveLength(4);
     cleanup();
     const grouped = draw('DataTable: group rows with a count and an action');
     expect([...grouped.container.querySelectorAll('.dtbl-band-in')].map((b) => b.textContent)).toEqual(['large-12 operations', 'small-11 operation']);

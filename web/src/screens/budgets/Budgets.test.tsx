@@ -111,8 +111,12 @@ describe('budgets screen', () => {
     expect(mark('fake-a-monthly').getAttribute('title')).toBe('Alert: past an alert mark, still under the limit.');
     const meter = screen.getByRole('meter', { name: 'fake-a-monthly used' });
     expect(meter.getAttribute('aria-valuenow')).toBe('82');
-    expect(meter.querySelectorAll('.bud-tick')).toHaveLength(1);
-    expect(meter.querySelector('.bud-fill')!.className).toContain('warn');
+    // The kit's Meter: its track, its fill in the state's tone and a tick at the alert mark.
+    expect(meter.className).toBe('mtr bud-bar');
+    expect(meter.getAttribute('aria-valuetext')).toBe('82% used');
+    expect(meter.querySelectorAll('.mtr-tick')).toHaveLength(1);
+    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
+    expect(document.querySelector('.bud-fill, .bud-tick')).toBeNull();
   });
 
   it('names what a budget counts, each name a link in the color of the text, and its type in an outlined chip', async () => {
@@ -132,8 +136,37 @@ describe('budgets screen', () => {
   it('says what the ticks on a bar mean', async () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     const meter = await screen.findByRole('meter', { name: 'fc used' });
-    expect([...meter.querySelectorAll('.bud-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
+    expect([...meter.querySelectorAll('.mtr-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
     expect(screen.getByText('A tick on a bar marks where the budget alerts.').className).toBe('bud-foot');
+  });
+
+  it('draws every row one height: a long scope, window or line under the bar is one line, cut, with all of it in its tooltip', async () => {
+    const now = new Date();
+    renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures(now)] });
+    await screen.findByRole('link', { name: 'fc' });
+    // The window is text: the table cuts it (the column's cut) and its tooltip holds all of it.
+    const win = within(rowOf('fc')).getByText(/^Total since .*, Europe\/Berlin$/);
+    expect(win.classList.contains('dtbl-cut')).toBe(true);
+    expect(win.getAttribute('title')).toBe(win.textContent);
+    expect(win.closest('td')!.style.getPropertyValue('--cut')).toBe('110px');
+    // The scope has links, so the sheet cuts its one line and the line's tooltip says it whole.
+    const scope = rowOf('new-one').querySelector('.bud-scope-l')!;
+    expect(scope.getAttribute('title')).toBe('model large-1 or small-2, not vendor fake-c');
+    // Under the bar there is one line: what was spent, then when it runs out or whose calls it blocks.
+    const line = (name: string) => rowOf(name).querySelector('.bud-used > .bud-line')!;
+    const out = `Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`;
+    expect([...line('fc').children].map((c) => [c.className, c.textContent])).toEqual([['bud-amt', '$300.00 of $500.00'], ['bud-out', out]]);
+    expect(line('fc').getAttribute('title')).toBe(`$300.00 of $500.00. ${out}.`);
+    expect([...line('fake-a-monthly').children].map((c) => c.className)).toEqual(['bud-amt', 'bud-blocks']);
+    expect(line('fake-a-monthly').getAttribute('title')).toBe('$6.00 of $5.00. Blocks calls from ana@example.com.');
+    expect(line('tenant-cap').getAttribute('title')).toBe('$9.60 across 5 tenants, $3.00 each');
+    for (const b of listed()) expect(rowOf(b).querySelector('.bud-used')!.children.length).toBe(2);
+    const css = await cssOf('budgets.css');
+    for (const part of ['bud-scope-l', 'bud-line']) {
+      expect(css).toMatch(new RegExp(`\\.bud \\.${part}\\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^}]*\\}`));
+    }
+    // The scope stacks no lines of its own any more.
+    expect(css).not.toMatch(/\.bud \.bud-scope\{[^}]*flex-direction:column/);
   });
 
   it('says whose calls a spent hard budget on callers blocks', async () => {
@@ -183,6 +216,10 @@ describe('budgets screen', () => {
     // Under the bar, when it runs out and whose calls it blocks are a wide screen's lines.
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
     expect(phone).toMatch(/\.bud \.bud-out,\.bud \.bud-blocks\{display:none\}/);
+    // The second line is one line for every budget: a long window is cut, and the bar with what was spent is
+    // as wide as that leaves at most, cut there.
+    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row td > \.dtbl-cut\{max-width:84px\}/);
+    expect(phone).toMatch(/\.bud \.bud-used\{[^}]*min-width:0;max-width:calc\(100vw - 172px\)\}/);
   });
 
   it('colors a bar by the state of its row, so a budget exactly at its alert mark is amber beside its amber mark', async () => {
@@ -199,7 +236,7 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: [atMark, ...routes] });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     expect(mark('fake-a-monthly').getAttribute('data-tone')).toBe('warn');
-    expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(rowOf('fake-a-monthly').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
   });
 
   it('draws red only for a budget that blocks, and says what each state shown means in one fold', async () => {
@@ -211,8 +248,8 @@ describe('budgets screen', () => {
     expect(read('watch')).toEqual(['Over, not blocking', 'warn']);
     expect(['tenant-cap', 'metered-op', 'new-one'].map((n) => read(n)[0])).toEqual(['Over, not blocking', 'Over, not blocking', 'Catching up']);
     expect(document.querySelectorAll('.bud [data-tone="fail"]')).toHaveLength(1);
-    expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill fail');
-    expect(rowOf('watch').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(rowOf('fake-a-monthly').querySelector('.mtr-fill')!.className).toBe('mtr-fill fail');
+    expect(rowOf('watch').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     // The state sentences sit in one closed fold, the kit's, then the tick line.
     expect(document.querySelector('.bud details')).toBeNull();
     const states = document.querySelector('section.bud-states') as HTMLElement;
@@ -276,9 +313,13 @@ describe('budgets screen', () => {
     const css = await cssOf('budgets.css');
     // The one line and its ellipsis are the table's (a title cell that is text): the sheet has no rule for the name.
     expect(css).not.toContain('bud-link');
-    // The meter is the mock's: 6px, fully rounded, dark unless the budget warns or blocks.
-    expect(css).toMatch(/\.bud \.bud-bar\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
-    expect(css).toMatch(/\.bud \.bud-fill\{[^}]*background:var\(--text-2\)\}/);
+    // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, dark unless the budget warns or
+    // blocks. The sheet draws no bar of its own; it only says how wide the bar is in a phone row.
+    expect(css).not.toMatch(/bud-fill|bud-tick|var\(--track\)|var\(--(amber|red)-dot\)/);
+    expect(css).not.toMatch(/\.bud \.bud-bar\{/);
+    const kit = await cssOf('../../styles/meter.css');
+    expect(kit).toMatch(/\.mtr\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
+    expect(kit).toMatch(/\.mtr-fill\{[^}]*background:var\(--text-2\)\}/);
     expect(css).toMatch(/\.bud \.bud-used\{[^}]*min-width:150px[^}]*\}/);
     expect(css).not.toMatch(/violet/);
   });

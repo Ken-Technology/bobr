@@ -103,8 +103,8 @@ function claims(k: TenantKeyItem): ReactNode {
 
 // keyColumns are a key's cells. The keys and the picks are the kit's short table in a card (brief), as the
 // overrides and the spend tables are. On a phone a brief row is one line, which has no room for what a key has to
-// say, and a key has no page of its own to say it on: the screen's sheet keeps these two tables' second line
-// (tn-rows2). So on a phone a key is two lines: its vendor, hint and calls, then whether it is verified, its mode,
+// say, and a key has no page of its own to say it on: these two tables ask the kit for the second line
+// (twoLine). So on a phone a key is two lines: its vendor, hint and calls, then whether it is verified, its mode,
 // its last good call, its last error and its buttons.
 function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | undefined): Column<TenantKeyItem>[] {
   const other = (k: TenantKeyItem) => (k.mode === 'exclusive' ? 'fallback' : 'exclusive');
@@ -325,7 +325,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
             <Block title="Keys" n={keys.data ? live.length : undefined}>
               {dotted ? <p className="tn-note">This tenant's keys cannot be read: its name is a path segment.</p> : (
                 <Guard label="Keys" loading={!keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
-                  {() => (live.length ? <div className="tn-rows2"><DataTable brief label="Keys" rows={live} columns={keyColumnsNow} rowKey={(k) => k.id} /></div> : (
+                  {() => (live.length ? <DataTable brief twoLine label="Keys" rows={live} columns={keyColumnsNow} rowKey={(k) => k.id} /> : (
                     <p className="tn-note">No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.</p>
                   ))}
                 </Guard>
@@ -336,7 +336,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
                 {() => (picks.items.length ? (
                   <>
                     {picks.more && <p className="tn-note">Showing the first 10,000 picks.</p>}
-                    <div className="tn-rows2"><DataTable brief label="Stored picks" rows={picks.items} columns={pickColumnsNow} rowKey={pickId} /></div>
+                    <DataTable brief twoLine label="Stored picks" rows={picks.items} columns={pickColumnsNow} rowKey={pickId} />
                   </>
                 ) : <p className="tn-note">No stored picks.</p>)}
               </Guard>

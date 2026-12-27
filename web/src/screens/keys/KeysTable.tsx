@@ -26,6 +26,7 @@ import { useColumns, useDensity } from '../../ui/columns';
 import type { Column, Sort } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Term } from '../../ui/form';
 import { parseTerm, splitTerms } from '../../ui/filter';
 import { Icon } from '../../ui/Icon';
 import { Button, Pill, Segmented } from '../../ui/kit';
@@ -77,7 +78,8 @@ const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent',
 // BOBR_HINT is the hover of the kind of bobr's own callers.
 const BOBR_HINT = 'Calls bobr makes on its own: evals for its eval runs, catalog for its catalog probes.';
 
-// QUOTA_LINE is the footer's sentences when a row has a quota: why its bar and Spend differ.
+// QUOTA_LINE is the Quota header's help (the kit's Term: on hover, on focus and on a press): why a quota's bar
+// and Spend differ. It was the footer's, where it made the line three lines long.
 export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.";
 
 // USED_HINT is the Last used header's hover.
@@ -148,7 +150,7 @@ export const SPENDER_COLUMNS = (opts: {
   };
   const quota: Column<Spender> = {
     // Sorted by the share used, a row with no quota under every row with one.
-    key: 'quota', header: 'Quota', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'quota', header: <Term help={QUOTA_LINE}>Quota</Term>, label: 'Quota', phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => {
       const q = opts.quotas?.get(r.name);
       return q ? <QuotaLine q={q} /> : '-';
@@ -464,7 +466,6 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   const spent = month.data && !revokedShown ? spentLine(tools.rows) : '';
   if (spent) parts.push(spent);
   if (folded) parts.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
-  if (byCaller && tools.rows.some((r) => byCaller.has(r.name))) parts.push(QUOTA_LINE);
   if (!admin) parts.push('Only an admin sees which callers are keys.');
   if (!callers && spendFailed) parts.push(<span className="ky-failed"><span>Could not read spend.</span><Button size="xs" onClick={again}>Try again</Button></span>);
   if (quotas.error !== undefined) parts.push(<span className="ky-failed"><span>Could not read the quotas.</span><Button size="xs" onClick={quotas.reload}>Try again</Button></span>);

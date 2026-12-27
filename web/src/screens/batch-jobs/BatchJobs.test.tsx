@@ -305,6 +305,29 @@ describe('batch jobs', () => {
     expect(escalated.children[0].textContent).toBe('10:04:00');
   });
 
+  it("draws the rows done as the kit's Progress, in the list and on the job's page, with no bar of its own", async () => {
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: '#/batch' });
+    const running = (await screen.findByText('38 of 100')).closest('tr')!;
+    // The kit's bar: a progressbar a screen reader hears as "Rows done", 38 of 100, beside the same numbers in words.
+    const bar = within(running).getByRole('progressbar', { name: 'Rows done' });
+    expect(bar.className).toBe('prog bj-prog');
+    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['38', '100']);
+    expect((bar.firstElementChild as HTMLElement).style.width).toBe('38%');
+    expect(bar.parentElement!.className).toBe('bj-done');
+    expect(document.querySelector('.bj-track, .bj-fill')).toBeNull();
+    cleanup();
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
+    const counts = await screen.findByTestId('counts');
+    expect(within(counts).getByRole('progressbar', { name: 'Rows done' }).getAttribute('aria-valuenow')).toBe('38');
+    // The sheet lays the bar out beside its count and hides it in a phone row; the track and the fill are the kit's.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/batch-jobs.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/bj-track|bj-fill|var\(--track\)/);
+    expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{display:none}');
+  });
+
   it('a failed row count is red only above zero', async () => {
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
@@ -417,7 +440,8 @@ describe('batch jobs', () => {
     const id = d.escalated.job.id;
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${id}` });
     const link = await screen.findByRole('link', { name: 'Calls of this job' });
-    expect(link.getAttribute('href')).toBe(`#/calls?job_id=${id}`);
+    // The link names its range, All time: a job older than the call list's last 24 hours still lists its calls.
+    expect(link.getAttribute('href')).toBe(`#/calls?job_id=${id}&range=all`);
   });
 
   it('explain not built', async () => {

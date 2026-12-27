@@ -17,10 +17,10 @@
 .bt .bt-facts{margin:0 0 16px}
 .bt .bt-facts > dd{display:flex;align-items:center;min-height:20px}
 
-/* batches in flight against max_active, with the mock's progress bar under the count */
+/* batches in flight against max_active, with the kit's Progress under the count: in this column the bar keeps
+   its own height and is as wide as the count's box */
 .bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
-.bt .bt-bar{display:block;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
-.bt .bt-bar i{display:block;height:100%;border-radius:6px;background:var(--text-2)}
+.bt .bt-fl > .bt-prog{flex:none}
 /* a phone's row keeps two lines: how often the vendor was busy is in the target's peek, as "Vendor busy" */
 @media (max-width:767px){
   .bt .dtbl .bt-sub{display:none}

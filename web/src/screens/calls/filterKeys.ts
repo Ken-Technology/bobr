@@ -47,6 +47,11 @@ export const CALL_FIELDS: FilterField[] = [
   typed('call_id', 'Call id'), typed('model_version', 'Model version', { number: true, format: written(count) }), typed('tagged', 'Tagged', YES_NO),
 ];
 
+// CALL_KEY_MENU is the search field's key menu (the kit's keyMenu): the keys "Add filter" offers, in its order.
+// A pick writes the key and its colon into the field, and the person types the value. The keys that are only
+// typed are named in the field's help.
+export const CALL_KEY_MENU: readonly { key: string; label: string }[] = CALL_FIELDS.filter((f) => !f.typed).map(({ key, label }) => ({ key, label }));
+
 // SEARCH_FIELDS are what the search field searches, each by the start of its value.
 export const SEARCH_FIELDS = [{ value: 'operation', label: 'Operation' }, { value: 'model', label: 'Model' }, { value: 'caller', label: 'Caller' }];
 

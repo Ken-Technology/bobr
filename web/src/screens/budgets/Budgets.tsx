@@ -27,6 +27,7 @@ import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
+import { Meter as KitMeter } from '../../ui/Meter';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
@@ -122,8 +123,10 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // type at the end; then the window and the bar with what was spent, each saying what it is without its
     // header. What it counts is on the budget's page there.
     { key: 'scope', header: 'Scope', phone: 'hide', cell: (b) => <Scope spec={b.spec} /> },
-    // Wide enough for "Each month" on one line when a full row squeezes the columns.
-    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: false, cell: (b) => windowLine(b.spec) },
+    // Wide enough for "Each month" on one line when a full row squeezes the columns. A longer one (a total with its
+    // start and time zone) is cut by the table, all of it in its tooltip and on the budget's page, so every row is
+    // one height.
+    { key: 'window', header: 'Window', width: '120px', cut: true, maxWidth: '110px', phone: 'line', phoneLabel: false, cell: (b) => windowLine(b.spec) },
     { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
   ];
@@ -223,56 +226,46 @@ function stateChip(b: BudgetStatus) {
   return <Chip size="sm" tone={tone} aria-hidden="true">{word}</Chip>;
 }
 
-// Used is a budget's bar and amount, when it runs out if the forecast says it does, and for a spent hard budget on
-// callers, whose calls it blocks.
+// Used is a budget's bar over one line: the amount, then when it runs out if the forecast says it does, and for a
+// spent hard budget on callers, whose calls it blocks. The line is cut where the column ends, so every row is one
+// height; its tooltip says all of it, and so does the budget's page.
 function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
   const out = b.forecast?.runs_out_at;
+  const more = [out && `Runs out ${dateShort(out)}`, who.length > 0 && `Blocks calls from ${who.join(' and ')}`].filter(Boolean);
+  const whole = more.length ? `${[usedText(b), ...more].join('. ')}.` : usedText(b);
   return (
     <span className="bud-used">
       <Meter b={b} />
-      <span className="bud-amt">{usedText(b)}</span>
-      {out && <span className="bud-out">Runs out {dateShort(out)}</span>}
-      {who.length > 0 && (
-        <span className="bud-blocks">
-          {'Blocks calls from '}
-          {who.map((c, i) => <Fragment key={c}>{i > 0 && ' and '}{c}</Fragment>)}
-          {'.'}
-        </span>
-      )}
+      <span className="bud-line" title={whole}>
+        <span className="bud-amt">{usedText(b)}</span>
+        {out && <span className="bud-out">Runs out {dateShort(out)}</span>}
+        {who.length > 0 && <span className="bud-blocks">Blocks calls from {who.join(' and ')}.</span>}
+      </span>
     </span>
   );
 }
 
-// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is. Its color is the
-// state's, the one the row's mark shows.
+// Meter is the used share as a bar, the kit's Meter (ui/Meter.tsx), with a tick at each alert_at, whose title
+// says what it is. Its color is the state's, the one the row's mark shows.
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
-  const pct = Math.round(b.used * 100);
   return (
-    <span
-      className="bud-bar"
-      role="meter"
-      aria-label={`${b.name} used`}
-      aria-valuenow={pct}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuetext={`${percent(b.used)} used`}
-    >
-      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec), b.state)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
-      {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
-    </span>
+    <KitMeter className="bud-bar" value={b.used} label={`${b.name} used`} text={`${percent(b.used)} used`}
+      tone={fillTone(b.used, at, blocks(b.spec), b.state) || undefined}
+      ticks={at.map((f) => ({ at: f, title: `Alerts at ${percent(f)} of the limit` }))} />
   );
 }
 
 // SCOPE_PAGE is the kind of page a scope's names open. A caller has none and opens its calls this month instead; a payer opens nothing.
 const SCOPE_PAGE: Partial<Record<keyof BudgetScope, EntityKind>> = { vendor: 'vendor', model: 'model', group: 'group', operation: 'operation', tenant: 'tenant' };
 
-// Scope is what a budget counts, each kind in grey words and each name in the color of the text, a link when it has a page.
+// Scope is what a budget counts, each kind in grey words and each name in the color of the text, a link when it has
+// a page. It is one line, cut where the column ends, with all of it in its tooltip and on the budget's page.
 function Scope({ spec }: { spec: BudgetSpec }) {
   return (
     <span className="bud-scope">
-      <span className="bud-scope-l">
+      <span className="bud-scope-l" title={scopeWords(spec)}>
         {scopeParts(spec).map((p, i) => (
           <Fragment key={i}>
             {i > 0 && ', '}

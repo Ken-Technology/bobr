@@ -504,10 +504,10 @@ describe('tenants', () => {
     expect(err.querySelector('.si-w')?.textContent).toBe('auth, 2 h ago');
     expect((err.querySelector('.si-w') as HTMLElement).dataset.tone).toBe('fail');
     // The keys are the kit's short table in a card, as the picks, the overrides and the spend tables are. A phone
-    // row keeps its second line (tenants.css, tested in styles.test.ts): the vendor, its hint and its calls, then
-    // the rest; only the claims and the creation are left off.
-    expect(table('Keys').classList.contains('brief')).toBe(true);
-    expect(table('Keys').closest('.tn-rows2')).toBeTruthy();
+    // row keeps its second line, which the table asks the kit for (twoLine): the vendor, its hint and its calls,
+    // then the rest; only the claims and the creation are left off.
+    expect(table('Keys').className.split(' ').slice(0, 3)).toEqual(['dtbl', 'brief', 'two']);
+    expect(document.querySelector('.tn-rows2')).toBeNull();
     expect(cellAt('Keys', keyRow('fake-k'), 'Calls, 30 days').classList.contains('dtbl-aside')).toBe(true);
     const off = within(table('Keys')).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent);
     expect(off).toEqual(['Claims', 'Created']);
@@ -648,8 +648,7 @@ describe('tenants', () => {
     // Stale is amber, the kit's word and mark; a group's pick is never resolved.
     expect((cellAt('Stored picks', pickRow(/^operation/), 'Stale').querySelector('.si-w') as HTMLElement).dataset.tone).toBe('warn');
     // The picks are the kit's short table too, and a phone row keeps its model and who set it on a second line.
-    expect(table('Stored picks').classList.contains('brief')).toBe(true);
-    expect(table('Stored picks').closest('.tn-rows2')).toBeTruthy();
+    expect(table('Stored picks').className.split(' ').slice(0, 3)).toEqual(['dtbl', 'brief', 'two']);
     expect(pickCell(/^group/, 'Stale')).toBe('Not checked');
     expect(pickCell(/^operation/, 'Set')).toBe('by bo@example.com, Nov 10');
     expect(within(pickRow(/^operation/)).getByRole('link', { name: 'alt-1' }).getAttribute('href')).toBe('#/models/alt-1');

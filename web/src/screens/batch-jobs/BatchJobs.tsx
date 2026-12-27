@@ -21,6 +21,7 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Term } from '../../ui/form';
 import { Button, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { Progress } from '../../ui/Progress';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
@@ -68,16 +69,13 @@ export function BatchScope({ on }: { on: 'jobs' | 'targets' }) {
   );
 }
 
-// DoneBar is the rows done over all rows, as a bar and "38 of 100". words adds what the numbers count, "38 of 100
-// rows done", where no header says it.
+// DoneBar is the rows done over all rows, as the kit's Progress and "38 of 100". words adds what the numbers
+// count, "38 of 100 rows done", where no header says it.
 export function DoneBar({ job, words }: { job: Job; words?: string }) {
   const { done, total } = doneOf(job);
-  const pct = total > 0 ? Math.min(100, (done / total) * 100) : 0;
   return (
     <div className="bj-done">
-      <div className="bj-track" aria-hidden="true">
-        <div className="bj-fill" style={{ width: `${pct}%` }} />
-      </div>
+      <Progress className="bj-prog" value={done} max={total} label="Rows done" />
       <span className="bj-done-t num">{`${count(done)} of ${count(total)}${words ? ` ${words}` : ''}`}</span>
     </div>
   );

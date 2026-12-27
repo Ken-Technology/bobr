@@ -14,17 +14,12 @@ beforeAll(async () => {
 describe('tenants stylesheet', () => {
   const phone = () => css.slice(css.indexOf('@media (max-width:767px)'));
 
-  it("keeps the second line of a key's and a pick's phone row, which the kit's brief table would drop", () => {
-    // A key has no page of its own: its last error, its mode and its buttons are read here or nowhere. So the
-    // row wraps again, its cells come back after the break, and each says its label.
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-row\{flex-wrap:wrap;min-height:0;padding:11px 16px 12px;gap:6px 8px\}/);
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-row::before\{display:block\}/);
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-row > td\{order:4\}/);
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-row > \.dtbl-aside\{order:2;color:var\(--muted\);font-size:12\.5px\}/);
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-row:has\(\.dtbl-after\) > td:not\(\.dtbl-ic\):not\(\.dtbl-aside\):not\(\.dtbl-nil\)\{display:inline-flex\}/);
-    expect(phone()).toMatch(/\.tn \.tn-rows2 \.dtbl\.brief \.dtbl-named > \.dtbl-lbl\{position:static;width:auto;height:auto;overflow:visible;clip-path:none\}/);
-    // Only on a phone: a wide brief table is the kit's as it is.
-    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toMatch(/tn-rows2/);
+  it("leaves the second line of a key's and a pick's phone row to the kit (DataTable's twoLine)", () => {
+    // A key has no page of its own: its last error, its mode and its buttons are read here or nowhere. The
+    // tables ask the kit for the second line, and the sheet has no rule of its own for a table's row.
+    expect(css).not.toMatch(/tn-rows2/);
+    expect(css).not.toMatch(/\.dtbl/);
+    expect(phone()).not.toMatch(/dtbl-row|dtbl-aside|dtbl-lbl/);
   });
 
   it('colors nothing itself and names no kit mark or chip', () => {
