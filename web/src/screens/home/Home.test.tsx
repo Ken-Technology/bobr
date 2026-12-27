@@ -1,14 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sentenceText } from '../inbox/Sentence';
 import type { InboxList } from '../inbox/types';
+import { AGAIN_MS, SUMMARY_MS } from './Home';
 
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
 const NO_INBOX = get('/admin/v1/inbox', { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: false });
@@ -91,6 +92,155 @@ describe('Home', () => {
     expect(cards().map((c) => c.className)).toEqual(['stepc done', 'stepc done', 'stepc done', 'stepc next', 'stepc', 'stepc']);
     expect(cards()[2].getAttribute('href')).toBe('#/calls');
     expect(cards()[3].getAttribute('href')).toBe('#/agents?connect=');
+  });
+
+  it("does not check Connect an agent for the project's own admin key, which signing in marks as used", async () => {
+    const own = { id: 'k0', project: 'demo', name: 'admin', role: 'admin', prefix: 'bobr_x', created_at: '2026-03-01T00:00:00Z', last_used_at: new Date().toISOString() };
+    await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ keys: [own] })] });
+    expect(within(started()!).getByText('0 of 6 done')).toBeTruthy();
+    expect([cards()[3].className, cards()[3].getAttribute('href')]).toEqual(['stepc', '#/agents?connect=']);
+    expect(cards()[3].textContent).not.toContain('1 agent');
+  });
+
+  describe('the way to the sheet that sends a call', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const send = () => within(screen.getByRole('region', { name: 'Last 24 hours' })).queryByRole('link', { name: /^Send / });
+    const CALLS = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [3] } };
+    const answering = (body: unknown): FixtureRoute => ({ method: 'POST', path: '/admin/v1/query', reply: () => ({ body }) });
+    const hiddenRow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me',
+      reply: () => {
+        localStorage.setItem(KEY, 'true');
+        return { body: { project: 'demo', name: 'ana@example.com', kind: 'user', role: 'admin' } };
+      },
+    };
+
+    it('is the card itself before the first call: no second link to the same sheet', async () => {
+      await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR] })] });
+      expect(cards()[2].getAttribute('href')).toBe('#/quickstart');
+      expect(send()).toBeNull();
+    });
+
+    it('is a quiet "Send another call" beside the day\'s numbers once the card leads to the calls', async () => {
+      await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ vendors: [VENDOR], models: [MODEL], calls: [CALL] })] });
+      expect(cards()[2].getAttribute('href')).toBe('#/calls');
+      expect([send()!.textContent, send()!.getAttribute('href'), send()!.className]).toEqual(['Send another call', '#/quickstart', 'qlink']);
+      // Still no filled button of Home's own: the one fill is the next step.
+      expect(document.querySelector('main .btn.pri')).toBeNull();
+    });
+
+    it("takes the place of the heading's muted line on a phone, where both do not fit", async () => {
+      const day = { columns: [{ name: 'cost_usd', kind: 'measure' }, { name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [1.5, 3] } };
+      const routes = [NO_INBOX, answering(day), ...project({ calls: [CALL] })];
+      await renderSettled({ hash: '#/home', routes });
+      const block = () => screen.getByRole('region', { name: 'Last 24 hours' });
+      expect(within(block()).getByText('against the 24 hours before')).toBeTruthy();
+      cleanup();
+      vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+      await renderSettled({ hash: '#/home', routes });
+      expect(send()!.textContent).toBe('Send another call');
+      expect(within(block()).queryByText('against the 24 hours before')).toBeNull();
+    });
+
+    it('stays once the row is hidden, and says "Send a call" when the day has none', async () => {
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, ...project()] });
+      expect(started()).toBeNull();
+      expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send a call', '#/quickstart']);
+      cleanup();
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(CALLS), ...project()] });
+      expect(send()!.textContent).toBe('Send another call');
+    });
+  });
+
+  describe('reading again', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+    const TRACE = { trace_id: 't1', name: 'support.reply', status: 'ok', started_at: new Date().toISOString(), duration_ms: 1200, cost_usd: 0.002, failed_steps: [] };
+    const traces = () => screen.getByRole('region', { name: 'Recent traces' });
+    const asked = (calls: { path: string }[], path: string) => calls.filter((c) => c.path === path).length;
+    // The page opens at OPENED on the clock its returns are timed by; comeBack is the window taking the focus ms
+    // later, by default later than the least time between two reads.
+    const OPENED = Date.parse('2026-03-10T12:00:00Z');
+    const open = (routes: FixtureRoute[]) => {
+      vi.spyOn(Date, 'now').mockReturnValue(OPENED);
+      return renderSettled({ hash: '#/home', routes });
+    };
+    const comeBack = async (ms = AGAIN_MS) => {
+      vi.spyOn(Date, 'now').mockReturnValue(OPENED + ms);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+    };
+
+    it('reads the page again when the person comes back to it, and lists the trace that came in meanwhile', async () => {
+      let list: unknown[] = [];
+      const routes = [NO_INBOX, get('/admin/v1/keys', []), { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: list } }) } as FixtureRoute,
+        ...project({ vendors: [VENDOR], budgets: [QUOTA] })];
+      const { calls } = await open(routes);
+      expect(within(traces()).getByText('No traces yet')).toBeTruthy();
+      list = [TRACE];
+      // At once after the page opened is too soon: its reads are that new.
+      await comeBack(AGAIN_MS - 1);
+      expect(asked(calls, '/admin/v1/traces')).toBe(1);
+      await comeBack();
+      expect(within(screen.getByRole('table', { name: 'Recent traces' })).getByRole('link', { name: 'support.reply' })).toBeTruthy();
+      expect([...ROW, '/admin/v1/spend', '/admin/v1/traces'].map((p) => asked(calls, p))).toEqual([2, 2, 2, 2, 2, 2, 2, 2]);
+      expect(asked(calls, '/admin/v1/query')).toBe(4);
+      // The tab showing again and the window taking the focus are one return.
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(asked(calls, '/admin/v1/traces')).toBe(2);
+    });
+
+    it('keeps the row and the tables on the screen while the new answers are on their way', async () => {
+      let hold: Promise<void> | undefined;
+      let release = () => undefined as void;
+      const held = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: async () => {
+        await hold;
+        return { body };
+      } });
+      const routes = [NO_INBOX, held('/admin/v1/objects/vendor', [VENDOR]), held('/admin/v1/budgets', { budgets: [QUOTA] }), held('/admin/v1/traces', { traces: [TRACE] }), ...project()];
+      const { calls } = await open(routes);
+      expect(within(started()!).getByText('2 of 6 done')).toBeTruthy();
+      hold = new Promise<void>((done) => {
+        release = done;
+      });
+      await comeBack();
+      expect(asked(calls, '/admin/v1/objects/vendor')).toBe(2);
+      // Asked and not answered yet: nothing left the page.
+      expect(within(started()!).getByText('2 of 6 done')).toBeTruthy();
+      expect(screen.getByRole('table', { name: 'Recent traces' })).toBeTruthy();
+      expect(screen.getByRole('table', { name: 'Budgets nearest their limit' })).toBeTruthy();
+      await act(async () => {
+        release();
+      });
+      expect(within(started()!).getByText('2 of 6 done')).toBeTruthy();
+    });
+
+    it("reads the traces once more a moment after the page opens: a new trace's summary is written within seconds", async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let list: unknown[] = [];
+      const routes = [NO_INBOX, { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: list } }) } as FixtureRoute, ...project({ budgets: [QUOTA] })];
+      const { calls } = await open(routes);
+      expect(within(traces()).getByText('No traces yet')).toBeTruthy();
+      list = [TRACE];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SUMMARY_MS - 1);
+      });
+      expect(asked(calls, '/admin/v1/traces')).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(asked(calls, '/admin/v1/traces')).toBe(2);
+      expect(within(screen.getByRole('table', { name: 'Recent traces' })).getByRole('link', { name: 'support.reply' })).toBeTruthy();
+      // Only the traces: the other reads are asked once.
+      expect(ROW.map((p) => asked(calls, p))).toEqual([1, 1, 1, 1, 1, 1]);
+    });
   });
 
   it("counts an agent's quota as a budget", async () => {

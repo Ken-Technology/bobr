@@ -11,6 +11,7 @@ import './project-form.css';
 import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { NAME, patch, specKey, unlessDefault, useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { MultiSelect, type Option } from '../../ui/Combobox';
@@ -63,7 +64,7 @@ const badMember = (k: string) => `${k} must be a lowercase email, or @ and a dom
 
 // roleOf is the role members give email: its own entry, else its domain's.
 function roleOf(members: SettingsSpec['members'], email: string): string | undefined {
-  return members?.[email] ?? members?.[email.slice(email.indexOf('@'))];
+  return lookup(members, email) ?? lookup(members, email.slice(email.indexOf('@')));
 }
 
 interface MemberRow { who: string; role: Role }

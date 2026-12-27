@@ -65,16 +65,17 @@ describe('experiment list', () => {
     const concluded = within(rowOf('draft-concise'));
     expect(weightsOf('draft-concise')).toBe('default 50 / concise 50');
     // The same newest report as the experiment's page shows: phase 3, cost_per_call -90.3%.
-    for (const text of ['support.draft', 'Phase 3', '10 days', 'ok', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'guardrail']) {
+    for (const text of ['support.draft', 'Phase 3', '10 days', 'Split as planned', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'Guardrail broken']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
     // The state is the status mark, first in the row; no chip says it again.
     expect(concluded.getByRole('img', { name: 'Concluded' })).toBeTruthy();
     expect(concluded.queryByText('concluded')).toBeNull();
-    expect(concluded.getByText('ok').className.split(' ')).toContain('ok');
+    // The split check and a verdict say the words the experiment's page says, from ui/status.ts.
+    expect(concluded.getByText('Split as planned').className).toBe('chip ok');
     // The experiment's verdict replaces the metric's.
-    expect(concluded.getByText('guardrail').className.split(' ')).toContain('fail');
-    expect(concluded.queryByText('better')).toBeNull();
+    expect(concluded.getByText('Guardrail broken').className).toBe('chip fail');
+    expect(concluded.queryByText('Better')).toBeNull();
 
     const running = within(rowOf('reply-thinking'));
     expect(running.getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
@@ -83,7 +84,8 @@ describe('experiment list', () => {
     // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s.
     expect(running.getByText('\u22122.7%')).toBeTruthy();
     expect(running.getByText('[\u22128.1%, +2.7%]')).toBeTruthy();
-    expect(running.getByText('undecided').className).toBe('chip');
+    // A comparison that is not decided yet is no warning: a plain chip, not an amber one.
+    expect(running.getByText('Undecided').className).toBe('chip');
 
     const draft = within(rowOf('classify-small'));
     expect(draft.getByRole('img', { name: 'Draft' })).toBeTruthy();
@@ -152,11 +154,17 @@ describe('experiment list', () => {
     expect(window.location.hash).toBe('#/experiments');
   });
 
-  it('says under the search field why a state the address names is none, and filters nothing', async () => {
-    const { calls } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=bogus' });
+  it('shows no experiment for a state the address names that is none, and says why when it is typed in the search', async () => {
+    // An old link, or one written by hand: the list is the filtered one with no row, never every experiment.
+    const { calls, user } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=bogus' });
+    expect(await screen.findByText('No experiments match')).toBeTruthy();
+    const search = () => screen.getByLabelText('Search experiments') as HTMLInputElement;
+    expect(search().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await screen.findByRole('link', { name: 'draft-concise' });
-    expect(screen.getByText('State takes Draft, Running, Stopped or Concluded.')).toBeTruthy();
-    expect((screen.getByLabelText('Search experiments') as HTMLInputElement).value).toBe('state:bogus');
+    await user.type(search(), 'state:bogus{Enter}');
+    expect(await screen.findByText('State takes Draft, Running, Stopped or Concluded.')).toBeTruthy();
+    expect(search().value).toBe('state:bogus');
     expect(names()).toEqual(['reply-thinking', 'draft-concise', 'classify-small']);
     for (const c of listCalls(calls)) expect(c.query.has('state')).toBe(false);
   });
@@ -240,21 +248,21 @@ describe('experiment list', () => {
 
   it('shows a split mismatch in red words', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'mismatch', verdict: { status: 'untrustworthy', decided: false } })] })], hash: '#/experiments' });
-    const chip = await screen.findByText('split mismatch');
+    const chip = await screen.findByText('Shares off plan');
     expect(chip.className.split(' ')).toContain('fail');
     const row = within(rowOf('reply-short'));
-    expect(row.getByText('untrustworthy').className.split(' ')).toContain('fail');
-    expect(row.queryByText('undecided')).toBeNull();
+    expect(row.getByText('Untrustworthy').className.split(' ')).toContain('fail');
+    expect(row.queryByText('Undecided')).toBeNull();
   });
 
   it('shows too few units in neutral words and a split leak in red words', async () => {
     const leak = summary({ name: 'reply-leak', split: 'leak', verdict: { status: 'untrustworthy', decided: false } });
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), leak] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    const few = within(rowOf('reply-short')).getByText('too few');
+    const few = within(rowOf('reply-short')).getByText('Too few units yet');
     expect(few.className).toBe('chip');
     expect(few.getAttribute('title')).toBe('Too few units to check the split yet');
-    const leaked = within(rowOf('reply-leak')).getByText('split leak');
+    const leaked = within(rowOf('reply-leak')).getByText('Units leaked');
     expect(leaked.className.split(' ')).toContain('fail');
     expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
   });
@@ -262,7 +270,7 @@ describe('experiment list', () => {
   it('shows an equivalent arm in grey, as the experiment page does', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    expect(within(rowOf('reply-short')).getByText('equivalent').className).toBe('chip');
+    expect(within(rowOf('reply-short')).getByText('Equivalent').className).toBe('chip');
   });
 
   it('shows no interval when the report gives none', async () => {
@@ -302,10 +310,10 @@ describe('experiment list', () => {
     const row = within(rowOf('reply-short'));
     const short = row.getByText('short').closest('.exl-line') as HTMLElement;
     const long = row.getByText('long').closest('.exl-line') as HTMLElement;
-    expect(short.textContent).toBe('short\u22124.0%[\u22126.0%, \u22122.0%]better');
-    expect(long.textContent).toBe('long+12.0%[+8.0%, +16.0%]worse');
-    expect(within(short).getByText('better').className.split(' ')).toContain('ok');
-    expect(within(long).getByText('worse').className.split(' ')).toContain('fail');
+    expect(short.textContent).toBe('short\u22124.0%[\u22126.0%, \u22122.0%]Better');
+    expect(long.textContent).toBe('long+12.0%[+8.0%, +16.0%]Worse');
+    expect(within(short).getByText('Better').className.split(' ')).toContain('ok');
+    expect(within(long).getByText('Worse').className.split(' ')).toContain('fail');
   });
 
   it('counts whole days running', async () => {

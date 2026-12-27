@@ -6,9 +6,10 @@
 // draws in mono. A value it cannot say in a few words is never written as JSON: its line says only what changed
 // ("Changed the mapping for `chat` calls."). Tiers count from 0 everywhere in bobr, so a sentence names a tier by
 // its place instead of its number: tier 0 is "the first tier".
-import { type AlertSpec, valueText, windowWords } from '../screens/alerts/alerts';
+import { type AlertSpec, OVER, valueText, windowWords } from '../screens/alerts/alerts';
 import { RULE_KINDS, RULE_WORDS } from '../screens/upstream/rules';
 import { count, dateShort, duration, money, percent, timeOfDay } from './format';
+import { lookup } from './lookup';
 import { priceUsd, specKey } from './objects';
 
 type Obj = Record<string, unknown>;
@@ -41,7 +42,8 @@ export function namesIn(before: unknown, after: unknown): Map<string, 'vendor' |
     if (!isObj(v)) return;
     for (const [k, x] of Object.entries(v)) {
       if (FREE_MAPS.has(k)) continue;
-      if (NAME_KEYS[k]) put(x, NAME_KEYS[k]);
+      const kind = lookup(NAME_KEYS, k);
+      if (kind) put(x, kind);
       else if (k === 'vendors' && Array.isArray(x) && x.every((e) => typeof e === 'string')) x.forEach((e) => put(e, 'vendor'));
       else walk(x);
     }
@@ -237,7 +239,7 @@ const ENTRY: Table = [
   ['limits.concurrency', { label: 'the concurrency limit of {who}', zero: true, say: num((n) => `${count(n)} at once`) }],
   ['limits.rpm', { label: 'the request limit of {who}', zero: true, say: num((n) => `${count(n)} a minute`) }],
   ['limits.tpm', { label: 'the token limit of {who}', zero: true, say: num((n) => `${count(n)} tokens a minute`) }],
-  ['on.*', { label: 'the rule for {*} at {who}', key: (k) => FAILURE_WORDS[k] ?? code(k), say: words(ACTION_WORDS) }],
+  ['on.*', { label: 'the rule for {*} at {who}', key: (k) => lookup(FAILURE_WORDS, k) ?? code(k), say: words(ACTION_WORDS) }],
   ['timeout_ms', { label: 'the timeout of {who}', zero: true, say: ms }],
   ['first_token_ms', { label: 'the wait for the first output at {who}', zero: true, say: ms }],
   ['first_answer_ms', { label: 'the wait for the first answer text at {who}', zero: true, say: ms }],
@@ -380,11 +382,11 @@ const BUDGET: Table = [
   ['note', { label: 'the note', say: text }],
 ];
 
-const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+// An alert's comparison reads as its form and its list write it (OVER): over and under.
 const ALERT: Table = [
   ['measure', { label: 'the measure' }], ['where', { label: 'the filter' }], ['by', { label: 'what it splits by' }],
   ['window', { label: 'the window', say: alertTime }],
-  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OPS[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
+  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OVER[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
   ['compare', { label: 'what it compares with', say: words({ previous: 'the window before', week: 'the same window a week earlier' }) }],
   ['min_calls', { label: 'the fewest calls it decides on' }],
   ['for', { label: 'how long the condition must hold', say: alertTime }], ['repeat', { label: 'how often it notifies again', say: alertTime }],
@@ -456,7 +458,7 @@ function leaves(table: Table, b: unknown, a: unknown, path: string[], out: Leaf[
   if (!whole && (isObj(bv) || isObj(av)) && (isObj(bv) || bv === undefined) && (isObj(av) || av === undefined)) {
     const bo = bv ?? {};
     const ao = av ?? {};
-    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) leaves(table, bo[k], ao[k], [...path, k], out);
+    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) leaves(table, lookup(bo, k), lookup(ao, k), [...path, k], out);
     return;
   }
   if (!same(bv, av)) out.push({ path, before: bv, after: av });

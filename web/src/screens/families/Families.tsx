@@ -7,6 +7,7 @@
 // sorts them; the filter and the order are kept in the address. It is a tab of Models.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -96,7 +97,7 @@ function nextOf(stat: Stat | undefined) {
 export function FamilyList() {
   const list = useApi<ApiObject[]>('/admin/v1/objects/family');
   const stats = useStatuses(list.data);
-  const all = useMemo(() => list.data?.map((o): FamilyRow => ({ o, spec: familySpec(o), stat: stats[keyOf(o)] })), [list.data, stats]);
+  const all = useMemo(() => list.data?.map((o): FamilyRow => ({ o, spec: familySpec(o), stat: lookup(stats, keyOf(o)) })), [list.data, stats]);
   const tools = useListTools({ path: 'families', rows: all, fields: FIELDS, text: familyText, noun: NOUN, keep: KEEP });
   const order = useOrder('families', SORTS, OWN);
   const [density, setDensity] = useDensity('families');
@@ -108,8 +109,11 @@ export function FamilyList() {
   const columns = useMemo<Column<FamilyRow>[]>(() => [
     {
       key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      // The mark states a state only once the status is read: a newer member may wait, whatever the family's own
+      // record says. Until then, and when the read failed, it is the empty ring.
       cell: (r) => {
-        const s = familyState(r.spec, r.stat?.data);
+        if (!r.stat?.data) return <StatusIcon tone="none" label={r.stat?.error ? 'Status not read' : 'Reading the status'} />;
+        const s = familyState(r.spec, r.stat.data);
         return <StatusIcon tone={s.tone} label={s.label} />;
       },
     },

@@ -33,6 +33,10 @@ function cx(...names: (string | false | undefined)[]): string {
 // calls onClose, and neither the outline button nor primary. (A sheet has one filled button; with two ways
 // that both close, the chevron is the other.)
 //
+// A sheet has one button named Close. When the bar's own button says Close and closes (cancelLabel or done
+// is "Close": a sheet that only says something, a reader's view of a form, a key shown once), the chevron
+// is for the pointer only: still drawn, still closing, out of the tab order and unnamed for a screen reader.
+//
 // The body is the sheet's one scroll box: the form and, beside it, the preview, which sticks to the top and
 // scrolls by itself when it is taller. A layer a field opens (a filter's panel, a date range, a menu) is
 // therefore cut only where the sheet ends, and draws over the preview.
@@ -59,6 +63,8 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
   const titleId = useId();
   const split = preview !== undefined && preview !== null && preview !== false && preview !== '';
   const phone = usePhone();
+  // closeNamed: the bar's button is named as the chevron is and does what it does.
+  const closeNamed = done ? done === 'Close' : cancelLabel === 'Close' && !onCancel;
   const head = useRef<HTMLHeadingElement>(null);
   const [under, setUnder] = useState(false);
   // measured is the title's text and the sheet's width at the last reading: a draw that changes neither (a
@@ -104,6 +110,7 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
       data-title={under ? 'under' : undefined}
       modal
       actionsLast
+      closeNamed={closeNamed}
       title={
         <>
           <h2 ref={head} id={titleId} className="sht-t">{title}</h2>

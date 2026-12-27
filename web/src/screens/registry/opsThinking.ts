@@ -9,6 +9,7 @@
 import type { ChangeSetWriteItem, ModelSpec } from '../../api/types';
 import { patchWrite } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
+import { lookup } from '../../lib/lookup';
 import { nearestLevel } from '../../lib/thinking';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { effectiveRoute, effectiveSettings, type OpView } from './registry';
@@ -90,18 +91,18 @@ export function modelWrite(v: OpView, e: ModelEdit): ChangeSetWriteItem {
   const order = v.spec.settings?.vendors;
   if (order?.length && effectiveRoute(e.spec, order).missing) settings.vendors = null;
   if (e.level) settings.thinking = e.level;
-  else if (lacks.has(v.name)) settings.thinking = e.picks[v.name] ?? lacks.get(v.name)!.nearest ?? (off ? blankLevel(v) : null);
+  else if (lacks.has(v.name)) settings.thinking = lookup(e.picks, v.name) ?? lacks.get(v.name)!.nearest ?? (off ? blankLevel(v) : null);
   else if (off && !v.spec.settings?.thinking && blankLevel(v)) settings.thinking = 'none';
   const kept = e.level ? {} : keptLevels(v, settings.thinking, e.model);
   const patch: Record<string, unknown> = { settings };
   const variants = v.spec.variants ?? [];
-  if (variants.some((x) => lacks.has(`${v.name}/${x.name}`) || kept[x.name])) {
+  if (variants.some((x) => lacks.has(`${v.name}/${x.name}`) || lookup(kept, x.name))) {
     patch.variants = variants.map((x) => {
       const key = `${v.name}/${x.name}`;
-      if (kept[x.name]) return { ...x, settings: { ...x.settings, thinking: kept[x.name] } };
+      if (lookup(kept, x.name)) return { ...x, settings: { ...x.settings, thinking: kept[x.name] } };
       if (!lacks.has(key)) return x;
       const s: Record<string, unknown> = { ...x.settings };
-      const level = e.picks[key] ?? lacks.get(key)!.nearest;
+      const level = lookup(e.picks, key) ?? lacks.get(key)!.nearest;
       if (level) s.thinking = level;
       else delete s.thinking;
       return { ...x, settings: s };
