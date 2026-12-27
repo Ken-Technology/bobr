@@ -67,13 +67,13 @@ describe('users', () => {
     expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // the same toolbar as the sessions list: the saved views, the range, the scope, the search, Add filter
+    // the same toolbar as the sessions list: the scope, the saved views, the range, the search, Add filter
     const bar = screen.getByRole('toolbar', { name: 'Users' });
     expect(screen.getByRole('link', { name: 'Send a call' }).closest('.hdr-bar .acts')).toBeTruthy(); // the header's button, as on Traces
     const order = [
+      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
-      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('textbox', { name: 'Search users' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),

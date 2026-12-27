@@ -158,6 +158,41 @@ describe('the refreshed rows, by their stylesheets', () => {
     expect(sections).toContain('.hdr .tabs.sec-tabs{order:3;flex-basis:100%;height:36px;margin:0 0 -9px;overflow-x:auto;scrollbar-width:none}');
   });
 
+  it("runs a phone header's tabs from one edge of the header to the other, and fades a cut edge all the way out", async () => {
+    const rules = await phoneRules();
+    // The row ended 8px before the bar's padding and 16px before the header's edge, and its fade ended 8px before
+    // that: a tab cut there ("Datasets" without its last letter, a sliver of "Review") read as a word cut short
+    // in the middle of the header. The row now spans the header: its tabs start at the title's 16px, scroll
+    // under both edges, and a cut edge fades over 32px to nothing at the header's own edge. The element name
+    // outweighs shell/sections.css's rule for a section's tabs, whichever sheet loads last.
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs{flex-basis:calc(100% + 24px);max-width:none;margin:0 -8px -9px -16px;padding:0 16px;gap:16px}');
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}');
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}');
+    expect(rules).toContain('header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}');
+    // The fade is as wide as the room useSideScroll keeps between the tab that is on and an edge.
+    const side = await sheet('../ui/sideScroll.ts');
+    expect(side).toContain('const FADE = 32;');
+  });
+
+  it("folds a phone header's actions onto the title's line: the plain buttons into More, then the filled one to its icon", async () => {
+    const rules = await phoneRules();
+    const css = await sheet('kit.css');
+    // More is in the page on a phone whenever a bar has buttons to fold, and drawn only in a folded bar.
+    expect(css).toContain('.hdr-more{display:none}');
+    expect(css.indexOf('.hdr-more{display:none}')).toBeLessThan(css.indexOf('@media (max-width:767px)'));
+    expect(rules).toContain('.hdr-bar[data-acts] > .acts > .hdr-more{display:inline-flex}');
+    // The buttons it holds are not drawn: the same buttons ui/kit.tsx lists in it (FOLDS).
+    expect(rules).toContain('.hdr-bar[data-acts] > .acts > :is(button,a).btn:not(.pri):not([aria-haspopup]){display:none}');
+    const kit = await sheet('../ui/kit.tsx');
+    expect(kit).toContain("const FOLDS = ':scope > :is(button,a).btn:not(.pri):not([aria-haspopup])';");
+    // Its menu opens from the bar's right edge, so it is never cut at the screen's left.
+    expect(rules).toContain('.hdr-bar[data-acts] > .acts{position:relative}');
+    expect(rules).toContain('.hdr-more > .more{position:static}');
+    // The filled button as its icon: a square as high as the button, its words still in the page.
+    expect(rules).toContain('.hdr-bar[data-acts="icons"] > .acts > .btn.pri:has(> svg:first-child){width:36px;padding:0;gap:0;font-size:0}');
+    expect(rules).toContain('.hdr-bar[data-acts="icons"] > .acts > .btn.pri.sm:has(> svg:first-child){width:32px}');
+  });
+
   it('keeps a few letters of the page name in a crumb line too long for its box, so no slash ends the line', async () => {
     expect(await sheet('kit.css')).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
   });

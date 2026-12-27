@@ -1,19 +1,39 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Fragment, type HTMLAttributes, isValidElement, type ReactNode } from 'react';
+import { Children, createContext, Fragment, type HTMLAttributes, isValidElement, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { count as n } from '../lib/format';
+import { usePhone } from '../lib/usePhone';
+import { Button, Icon } from './kit';
+import { useListSorts } from './listSort';
+import { Sheet } from './Sheet';
 import '../styles/toolbar.css';
 
-// Toolbar is the one row of controls over a list, in one order on every page: saved view, time range, scope
-// switch, search, Add filter, and in end, at the right edge, the columns menu and the row height. It is a
-// toolbar named by label; Tab moves between its controls. The row wraps, so a search error and the filter
-// chips sit on a line of their own under the controls. An end that holds nothing draws no box. Extra props go
-// to the element.
+// Toolbar is the one row of controls over a list. It is a toolbar named by label; Tab moves between its
+// controls. The row wraps, so a search error and the filter chips sit on a line of their own under the controls.
+// An end that holds nothing draws no box. Extra props go to the element.
 //
-// A phone has its own order, the same on every list whatever order the page wrote (styles/toolbar.css): the
-// scope switch, the search on a line of its own, the view and the range, then Add filter with its label, and
-// last what a page keeps in end. The columns menu and the row height are not drawn there, and neither is an end
-// box left empty.
+// Its parts stand in one order on every page, whatever order the page wrote them: the scope switch, the saved
+// view, the time range, the page's quick filters, the search, Add filter, a button of the page's own, and at
+// the right edge the group menu, then end: the columns menu and the row height. The toolbar puts each child in a box of its own (tb-p,
+// which takes no room: its content is laid out as the row's own), reads what the child drew and moves the boxes,
+// so the order of the page, of Tab and of a screen reader is the order seen. A part is known by what it draws:
+// the search by SearchField's field, Add filter by FilterBuilder's button or chips, the scope by a Segmented,
+// the view and the range by their pickers' names ("View", "Time range"), the group menu by a picker whose words
+// start with "Group" (or the class tb-group), and a plain button or link is an action of the page's, which
+// stays after the search and Add filter. Anything else is a quick filter, and keeps its place among them.
+// Each box says what it holds in data-slot. A page that wrote its parts in this order is drawn once: the toolbar
+// draws again only when what it read moves a part, so a page's first effects run when they always did.
+//
+// A phone's toolbar is one row when it has a search: the search field and one button, Filters, with the count
+// of the filter's chips after the word (plus filters, for what a page counts itself: a scope off its default).
+// The button opens the kit's Sheet with every other part, each under its name and each applied as it changes:
+// the scope, the view, the range, the quick filters, Add filter with its chips, then Sort (the columns the
+// list's table sorts by, ui/listSort.ts: the table with the toolbar's label, or the one table beside it) and
+// end, where the row height draws itself for a sheet (ui/ColumnsMenu.tsx reads InFilters). The sheet's bar has
+// Clear filters, which calls onClear or, without it, presses the filter's own Clear all, and Done. The table the
+// sheet sorts is marked data-sort-in, and draws no bar of sort buttons over its rows. A phone's toolbar with no
+// search has nothing to fold around: it wraps as a wide one does.
 //
 // Beside an open peek, which is under any ancestor marked data-peek, only the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
@@ -47,21 +67,180 @@ function blank(node: ReactNode): boolean {
   return isValidElement<{ children?: ReactNode }>(node) && node.type === Fragment && blank(node.props.children);
 }
 
-export function Toolbar({ label, children, end, summary, onSummary, className, ...rest }:
-  { label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void } & HTMLAttributes<HTMLDivElement>) {
+// InFilters is true for what a phone's toolbar draws inside its Filters sheet: a control that is a small menu in
+// the row (the row height) draws itself whole there.
+export const InFilters = createContext(false);
+
+type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
+const RANK: Record<Slot, number> = { scope: 0, view: 1, range: 2, quick: 3, search: 4, filter: 5, act: 6, group: 7 };
+// NAMES is what the sheet writes over a part; a quick filter and a group menu say what they are themselves.
+const NAMES: Partial<Record<Slot, string>> = { scope: 'Show', view: 'View', range: 'Time range', filter: 'Filters' };
+
+// slotOf reads which part a box holds from what its child drew.
+function slotOf(box: Element): Slot {
+  const has = (what: string) => box.querySelector(`:scope > ${what}`) !== null;
+  if (has('.srch')) return 'search';
+  if (has('.fbld-wrap') || has('.tb-chips')) return 'filter';
+  if (has('.pop-wrap > .pick[aria-label^="View"]')) return 'view';
+  if (has('.pop-wrap > .pick[aria-label^="Time range"]')) return 'range';
+  if (has('.seg')) return 'scope';
+  if (has('.tb-group') || /^group/i.test(box.querySelector(':scope > .pop-wrap > .btn')?.textContent ?? '')) return 'group';
+  if (has(':is(button,a).btn')) return 'act';
+  return 'quick';
+}
+
+interface Part { key: string; node: ReactNode }
+type Placed = Part & { slot: Slot };
+
+// placed is the parts in the toolbar's order: by what each holds, then as the page wrote them.
+function placed(parts: Part[], slots: Record<string, Slot>): Placed[] {
+  return parts.map((p, at) => ({ ...p, at, slot: slots[p.key] ?? 'quick' })).sort((a, b) => RANK[a.slot] - RANK[b.slot] || a.at - b.at);
+}
+
+// drawn is what a draw takes from the slots: the order, which parts stand at the right, and on a phone that
+// folds, which part is which, for the sheet's names. Two readings with one answer draw the same toolbar.
+function drawn(parts: Part[], slots: Record<string, Slot>, phone: boolean): string {
+  const order = placed(parts, slots);
+  const fold = phone && order.some((p) => p.slot === 'search');
+  return JSON.stringify([order.map((p) => [p.key, p.slot === 'group']), fold && order.map((p) => p.slot)]);
+}
+
+// partsOf is the children one by one, each with a key that stays its own from draw to draw. A fragment is its
+// children: a page that writes two controls under one condition has two parts.
+function partsOf(children: ReactNode, under = ''): Part[] {
+  const out: Part[] = [];
+  Children.toArray(children).forEach((child, i) => {
+    const key = `${under}${isValidElement(child) && child.key !== null ? child.key : `.t${i}`}`;
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) out.push(...partsOf(child.props.children, `${key}/`));
+    else out.push({ key, node: child });
+  });
+  return out;
+}
+
+export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, className, ...rest }: {
+  label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void;
+  filters?: number; // what narrows the list besides the filter's chips, for the phone's count: a scope off its default
+  onClear?(): void; // what the sheet's Clear filters does; without it, what the filter's own Clear all does
+} & HTMLAttributes<HTMLDivElement>) {
+  const phone = usePhone();
+  const bar = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const boxes = useRef(new Map<string, HTMLElement>());
+  const [slots, setSlots] = useState<Record<string, Slot>>({});
+  const [chips, setChips] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [sorted, setSorted] = useState<HTMLTableElement>();
+  const sorts = useListSorts(phone);
+
+  const written = partsOf(children);
+  const parts = placed(written, slots);
+  const folded = phone && parts.some((p) => p.slot === 'search');
+  const shown = folded && open;
+
+  // After each draw: which part each box holds, and on a phone how many chips the filter has and which table the
+  // sheet sorts. Every one is read from what is drawn, and a reading that draws the same toolbar sets nothing.
+  useLayoutEffect(() => {
+    const next: Record<string, Slot> = {};
+    for (const [key, box] of boxes.current) {
+      next[key] = slotOf(box);
+      box.setAttribute('data-slot', next[key]);
+    }
+    if (drawn(written, slots, phone) !== drawn(written, next, phone)) setSlots(next);
+    const found = !phone ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
+    if (found !== chips) setChips(found);
+    // The list's table is the one with the toolbar's label, else the only one beside the toolbar: in its page,
+    // and in the same panel or in none.
+    const el = bar.current;
+    const near = !el || !folded ? [] : sorts.filter((s) => s.columns.length > 0 && s.table.isConnected
+      && (el.closest('.view') ?? document).contains(s.table) && s.table.closest('.panel') === el.closest('.panel'));
+    const table = (near.find((s) => s.label === label) ?? (near.length === 1 ? near[0] : undefined))?.table;
+    if (table !== sorted) setSorted(table);
+  });
+  // The table the sheet sorts draws no sort buttons of its own (datatable.css).
+  useLayoutEffect(() => {
+    if (!sorted) return undefined;
+    sorted.setAttribute('data-sort-in', 'filters');
+    return () => sorted.removeAttribute('data-sort-in');
+  }, [sorted]);
+  const sort = sorts.find((s) => s.table === sorted);
+
+  // data-slot is the layout effect's to write: it is what the box holds now, also when the draw did not change.
+  const box = (p: Placed) => (
+    <div key={p.key} className="tb-p" ref={(el) => {
+      if (el) boxes.current.set(p.key, el);
+      else boxes.current.delete(p.key);
+    }}>{p.node}</div>
+  );
+  const groups = parts.filter((p) => p.slot === 'group');
+  const row = parts.filter((p) => p.slot !== 'group');
+  const search = row.filter((p) => p.slot === 'search');
+  const others = [...row.filter((p) => p.slot !== 'search'), ...groups];
+  // The row is one list in both shapes, so a part that changes place as the row folds stays the part it was.
+  // Until the sheet opens a folded row keeps the other parts, drawn by nothing (toolbar.css): the filter's chips
+  // are counted from them.
+  const FILTERS = 'filters';
+  const inRow: (Placed | typeof FILTERS)[] = !folded ? row : open ? [...search, FILTERS] : [...search, FILTERS, ...others];
+  const set = chips + (filters ?? 0);
+  // clear is Clear filters: the page's own, else the filter's own Clear all, or its one chip's remove.
+  const clear = () => {
+    if (onClear) return onClear();
+    for (const line of sheet.current?.querySelectorAll('.tb-chips') ?? []) {
+      (line.querySelector<HTMLElement>(':scope > .btn') ?? line.querySelector<HTMLElement>('.fchip-x'))?.click();
+    }
+  };
+
   return (
-    <div {...rest} className={className ? `tb ${className}` : 'tb'} role="toolbar" aria-label={label}>
-      {children}
-      {!blank(end) && <div className="tb-r pk-hide">{end}</div>}
-      {!blank(summary) && (onSummary
-        ? (
-          <button type="button" className="tb-sum" title="Close the peek and show the full toolbar" onClick={(e) => {
-            const to = afterClose(e.currentTarget);
-            onSummary();
-            to?.focus();
-          }}>{summary}</button>
-        )
-        : <div className="tb-sum">{summary}</div>)}
-    </div>
+    <>
+      <div {...rest} ref={bar} className={['tb', folded && 'fold', className].filter(Boolean).join(' ')} role="toolbar" aria-label={label}>
+        {inRow.map((p) => (p !== FILTERS ? box(p) : (
+          <button key="tb-f" type="button" className="btn out tb-f" aria-haspopup="dialog" aria-expanded={open}
+            aria-label={set ? `Filters, ${n(set)} set` : 'Filters'} onClick={() => setOpen(true)}>
+            <Icon name="filter" size={14} />
+            Filters
+            {set > 0 && <span className="tb-fn">{n(set)}</span>}
+          </button>
+        )))}
+        {!folded && (groups.length > 0 || !blank(end)) && <div className="tb-r pk-hide">{groups.map(box)}{end}</div>}
+        {!blank(summary) && (onSummary
+          ? (
+            <button type="button" className="tb-sum" title="Close the peek and show the full toolbar" onClick={(e) => {
+              const to = afterClose(e.currentTarget);
+              onSummary();
+              to?.focus();
+            }}>{summary}</button>
+          )
+          : <div className="tb-sum">{summary}</div>)}
+      </div>
+      {shown && (
+        <Sheet title="Filters" className="tbs" done="Done" initialFocus="title" onClose={() => setOpen(false)}
+          more={<Button disabled={set === 0} onClick={clear}>Clear filters</Button>}>
+          <InFilters.Provider value>
+            <div className="tbs-in" ref={sheet} role="group" aria-label={label}>
+              {others.map((p) => (
+                <div key={p.key} className="tbs-row">
+                  {NAMES[p.slot] && <div className="tbs-l">{NAMES[p.slot]}</div>}
+                  {box(p)}
+                </div>
+              ))}
+              {sort && (
+                <div className="tbs-row">
+                  <div className="tbs-l">Sort</div>
+                  <div className="tbs-sort" role="group" aria-label="Sort">
+                    {sort.columns.map((c) => (
+                      <button key={c.key} type="button" className={c.on ? 'tbs-by on' : 'tbs-by'} aria-pressed={c.on}
+                        title={c.on ? (c.desc ? 'Highest first' : 'Lowest first') : undefined} onClick={() => sort.sortBy(c.key)}>
+                        {c.header}
+                        {c.on && <Icon name="down" size={12} className={c.desc ? undefined : 'tbs-up'} />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!blank(end) && <div className="tbs-row tbs-end">{end}</div>}
+            </div>
+          </InFilters.Provider>
+        </Sheet>
+      )}
+    </>
   );
 }

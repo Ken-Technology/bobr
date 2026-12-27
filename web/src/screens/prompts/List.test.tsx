@@ -295,7 +295,7 @@ describe('prompts list', () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const bar = await screen.findByRole('toolbar', { name: 'Prompts' });
     const sw = within(bar).getByRole('group', { name: 'Prompts' });
-    expect(bar.firstElementChild).toBe(sw);
+    expect(bar.firstElementChild?.firstElementChild).toBe(sw);
     expect(within(sw).getByRole('button', { name: 'All prompts' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(sw).getByRole('button', { name: 'Variables' }));
     await waitFor(() => expect(window.location.hash).toBe('#/prompt-variables'));
