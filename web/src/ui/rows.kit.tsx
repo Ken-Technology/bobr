@@ -286,8 +286,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="neutral, with an icon, mono">
             <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>large-1</Chip></span>
           </It>
-          <It note="ok, warn, fail">
-            <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
+          <It note="ok, run (the same green: bobr at work), warn, fail">
+            <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="run">Catching up</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
           </It>
           <It note="a tag is outlined; small is 20px, for a tree row">
             <span className="chips"><Chip outline>beta</Chip><Chip size="sm" icon="clock">210 ms</Chip><Chip size="sm" outline>retry</Chip></span>

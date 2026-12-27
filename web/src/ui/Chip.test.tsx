@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
+import { statusOf } from './status';
 
 describe('Chip', () => {
   it('is a neutral box by default, with an icon before its text when one is named', () => {
@@ -18,6 +19,24 @@ describe('Chip', () => {
     const chip = screen.getByText('stale');
     expect([chip.className, chip.title]).toEqual(['chip warn mono mine', 'why']);
     expect(chip.querySelector('svg')).toBeNull();
+  });
+});
+
+describe('Chip, the tones of a status', () => {
+  it('is green for what runs, as for what passes, and takes a status\'s tone as statusOf answers it', async () => {
+    render(<><Chip tone="run">Catching up</Chip><Chip tone="none">Equivalent</Chip><Chip tone="off">Paused</Chip><Chip tone={statusOf('worse').tone}>Worse</Chip></>);
+    expect(screen.getByText('Catching up').className).toBe('chip run');
+    // the empty ring and the slash of a status mark have no color: a neutral chip
+    expect(screen.getByText('Equivalent').className).toBe('chip');
+    expect(screen.getByText('Paused').className).toBe('chip');
+    expect(screen.getByText('Worse').className).toBe('chip fail');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
+    // tokens only: the green pair of the passing chip, which is the green of running too
+    expect(css).toContain('.chip.run{background:var(--green-bg);color:var(--green)}');
+    expect(css).toContain('.chip.ok{background:var(--green-bg);color:var(--green)}');
+    expect(css).toContain('.chip.ok svg,.chip.run svg,.chip.warn svg,.chip.fail svg{color:inherit}');
   });
 });
 

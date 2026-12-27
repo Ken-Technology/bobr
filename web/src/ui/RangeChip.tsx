@@ -8,6 +8,9 @@
 // The closed chip cuts a preset at its width, and never a custom range: an option that carries its dates (since,
 // until) is shown short, "Dec 21 to 27" (with its year when it is not this year's), and the caller's own text
 // whole, each with the whole text as the chip's title. Beside an open peek the chip is hidden, as the rest of a toolbar but its search (class pk-hide).
+// Among the actions of a peek's bar (a chart opened large) it stays in the bar at desktop widths, and its menu is
+// kept inside the peek, which clips it (Popover's room). On a phone it takes the line under the title, where the id
+// and the time are, as it is as wide as its value and the title would be left a few letters (styles/peek.css).
 import type { ReactElement, ReactNode } from 'react';
 import { utcStamp } from '../lib/format';
 import { Icon } from './kit';

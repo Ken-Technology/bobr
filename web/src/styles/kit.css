@@ -80,9 +80,8 @@
 .content{max-width:1064px;margin:0 auto;padding:24px 20px 56px}
 .content.wide{max-width:none}
 /* text only a screen reader gets: a column's name over a column of icons, what a mark says. The one class for it, so
-   no screen carries its own. Two older dialogs are rooted at a class of this name (screens/evals/start-run.css):
-   a dialog is passed over. */
-.sr:not([role="dialog"]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+   no screen carries its own, and nothing else is rooted at a class of this name. */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:8px;font-size:13px;font-weight:500;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
 .btn.sm{height:28px;border-radius:7px;font-size:12.5px}
 .btn.xs{height:26px;padding:0 9px;border-radius:7px;font-size:12.5px}

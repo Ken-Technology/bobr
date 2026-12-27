@@ -397,11 +397,11 @@ describe('alert panel', () => {
     expect(within(p.getByRole('list', { name: 'Details' })).getByRole('link', { name: 'pager' }).getAttribute('href')).toBe('#/channels');
 
     const thr = await p.findByLabelText('Threshold 50%');
-    // The label sits at the left end of the threshold line, away from where the live lines end.
+    // The label sits over the right end of the threshold line, where the line ends.
     const thrText = thr.parentElement!.querySelector('text')!;
     expect(thrText.textContent).toBe('Threshold 50%');
-    expect(thrText.getAttribute('text-anchor')).toBe('start');
-    expect(thrText.getAttribute('x')).toBe(thr.getAttribute('x1'));
+    expect(thrText.getAttribute('text-anchor')).toBe('end');
+    expect(thrText.getAttribute('x')).toBe(thr.getAttribute('x2'));
     const queries = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query');
     expect(queries).toHaveLength(1);
     expect(JSON.parse(queries[0].body!)).toEqual({
