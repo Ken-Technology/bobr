@@ -3,7 +3,7 @@
 
 import { type ReactNode, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type Column, DataTable, type Sort } from './DataTable';
 
@@ -365,8 +365,8 @@ describe('DataTable', () => {
     expect(screen.getByText('5 operations').closest('tfoot')).not.toBeNull();
   });
 
-  it('turns each row into a card on a phone', () => {
-    // jsdom applies no stylesheet, so this reads the classes datatable.css lays the phone cards out by.
+  it('marks each cell for its place in a phone row', () => {
+    // jsdom applies no stylesheet, so this reads the classes datatable.css lays the phone rows out by.
     const { container } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" stickyHeader />);
     expect(container.querySelector('table')!.classList.contains('sticky')).toBe(true);
     const row = container.querySelector('tbody tr')!;
@@ -378,19 +378,6 @@ describe('DataTable', () => {
     expect(calls.classList.contains('r')).toBe(true);
     expect(group.classList.contains('hide-phone')).toBe(true);
     expect(container.querySelector('thead th.hide-phone')?.textContent).toBe('Group');
-  });
-
-  it('keeps the checkbox in a phone card\'s left gutter when the card has an aside', async () => {
-    // On a phone a card with an aside is a grid whose rule spans every cell across it. A positioned cell
-    // placed on grid lines is positioned inside the card's padding, which put the checkbox over the title.
-    // jsdom lays nothing out, so this reads the stylesheet: the checkbox cell takes back an auto placement.
-    const fsName: string = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}');
-    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}');
   });
 
   it('draws a box canSelect refuses as off, not as one that takes a tick', async () => {
@@ -490,10 +477,10 @@ describe('DataTable', () => {
     const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phoneAside: true }, COLUMNS[2]];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
     const row = screen.getAllByRole('row')[1];
-    expect([...row.children].map((c) => `${c.tagName}.${c.className}`)).toEqual(['TD.dtbl-ck', 'TD.dtbl-ic', 'TH.dtbl-title mono', 'TD.r dtbl-aside', 'TD.hide-phone']);
+    expect([...row.children].map((c) => `${c.tagName}.${c.className}`)).toEqual(['TD.dtbl-ck', 'TD.dtbl-ic', 'TH.dtbl-title mono dtbl-cut', 'TD.r dtbl-aside', 'TD.hide-phone']);
     expect(within(row).getByRole('rowheader').textContent).toBe('support.reply');
     expect(within(row).getByRole('checkbox', { name: 'Select support.reply' })).toBeTruthy();
-    // An icon cell is the icon alone: no label line for the phone card.
+    // An icon cell is the icon alone: no label for a phone or a screen reader.
     expect(row.children[1].querySelector('.dtbl-lbl')).toBeNull();
     expect(within(row.children[1] as HTMLElement).getByRole('img', { name: 'Success' })).toBeTruthy();
     expect(container.querySelector('thead th.dtbl-ic')!.getAttribute('scope')).toBe('col');
@@ -539,11 +526,10 @@ describe('DataTable', () => {
     expect(css).toContain('@media (min-width:768px){');
     expect(css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'))).toContain('.card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}');
     expect(css).toContain(`${HIDE}{display:none}`);
-    // A status icon sits in a phone card's left gutter, after the checkbox when the table has one.
+    // A status icon sits in a phone row's left gutter; when the checkbox has the gutter, it starts the first line.
+    expect(phone).toContain('.dtbl.can-sel .dtbl-row,.dtbl .dtbl-row:has(> .dtbl-ic){padding-left:44px}');
     expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}');
-    expect(phone).toContain('.dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}');
-    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{padding-left:0}');
-    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}');
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{position:static;order:0;padding-left:0}');
   });
 
   it.each([false, true, '', 0, null, undefined])('draws no sub-row when subRows gives %j', (nothing) => {
@@ -703,7 +689,7 @@ describe('DataTable', () => {
     const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], keep: true }];
     const a = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" rowHref={(r) => `#/operations/${r.name}`} />);
     expect(screen.getByRole('rowheader').getAttribute('title')).toBe('support.reply');
-    // Only the title cell: a value cell has no tooltip of its own.
+    // Only the title cell: a value that is not text (a number, a chip) has no tooltip of its own.
     expect(a.container.querySelectorAll('tbody [title]')).toHaveLength(1);
     a.unmount();
     // A name that is not plain text, or an empty one, has none.
@@ -712,7 +698,7 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('rowheader').map((h) => h.hasAttribute('title'))).toEqual([false, false]);
   });
 
-  it('cuts a long name with an ellipsis beside a peek at the room the list has, on a wide screen only: a phone card\'s name still wraps', async () => {
+  it('cuts a long name with an ellipsis beside a peek at the room the list has, and on a phone at the room the first line has', async () => {
     // The name takes what the kept columns leave (width:100% over a max-width of 0), so it never widens the table
     // past the list; a fixed 320px would, in a list narrower than that plus its kept columns.
     const css = await sheet();
@@ -729,8 +715,8 @@ describe('DataTable', () => {
       expect(wide).toContain(rule);
       expect(css.split(rule)).toHaveLength(2);
     }
-    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-title{display:block;margin-bottom:2px;font-size:14px;font-weight:500;overflow-wrap:anywhere}');
-    expect(phone).not.toContain('ellipsis');
+    // On a phone the name is the first line of the row: one line, cut with an ellipsis, never wrapped.
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-title{display:block;order:1;flex:1 1 0;font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis}');
 
     // The rule reaches the name and the kept values of the table's own rows only.
     const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], keep: true }, COLUMNS[2]];
@@ -751,5 +737,245 @@ describe('DataTable', () => {
     expect(css).toContain('.dtbl .dtbl-ck + .dtbl-ic{width:30px;padding-left:8px}');
     // Without a checkbox the icon column is as narrow as its icon, as before.
     expect(css).toContain('.dtbl .dtbl-ic{width:1px;padding-right:0}');
+  });
+});
+
+// The refreshed row: the phone's two lines, cut text, density, group rows and the open row kept in view.
+describe('DataTable, the refreshed row', () => {
+  // WIDE is eight columns: a status icon, the name, and six values.
+  const v = (k: string, more: Partial<Column<Op>> = {}): Column<Op> => ({ key: k, header: k[0].toUpperCase() + k.slice(1), cell: (r) => `${k} of ${r.name}`, ...more });
+  const classes = (row: Element) => [...row.children].map((c) => c.className);
+
+  it('lays a phone row out in two lines: the icon, the title and one end cell, then the other cells with no label on screen', async () => {
+    const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phone: 'end' }, v('model'), v('steps', { phoneLabel: true })];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    const [icon, title, calls, model, steps] = container.querySelector('tbody tr')!.children;
+    expect(icon.classList.contains('dtbl-ic')).toBe(true);
+    expect(title.classList.contains('dtbl-title')).toBe(true);
+    // The end cell is the one beside the title; the others follow on the second line.
+    expect(calls.classList.contains('dtbl-aside')).toBe(true);
+    expect(model.className).toBe('');
+    // Every value still carries its column's name, for a screen reader; one column asked to show it.
+    expect([calls, model, steps].map((c) => c.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Calls', 'Model', 'Steps']);
+    expect(steps.classList.contains('dtbl-named')).toBe(true);
+    expect(model.classList.contains('dtbl-named')).toBe(false);
+
+    // jsdom lays nothing out, so the rest reads the stylesheet's phone block.
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.dtbl .dtbl-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:11px 16px 12px;border-bottom:1px solid var(--line)}');
+    expect(phone).toContain('.dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;align-items:center;gap:5px;order:4;height:auto;min-width:0;max-width:100%;padding:0;border:0;font-size:13px;text-align:left}');
+    // Text is one line (dtbl-cut); a name or a value a screen drew itself, a sentence or a stack of chips, wraps inside the row.
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-title:not(.dtbl-cut),.dtbl .dtbl-v:not(.dtbl-cut){overflow-wrap:anywhere}');
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-aside{order:2;');
+    // the break between the two lines
+    expect(phone).toContain('.dtbl .dtbl-row::before{content:"";order:3;flex-basis:100%;height:0;margin-top:-6px}');
+    // A label is hidden from the eye, not from a screen reader: never display:none on a phone.
+    // The wide screen's display:none would hide it from a screen reader too, so the phone takes it back.
+    expect(css).toContain('.dtbl .dtbl-lbl{display:none}');
+    expect(phone).toContain('.dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
+    expect(phone).toContain('.dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;');
+    // no card of label and value lines any more
+    expect(phone).not.toContain('grid-template-columns');
+  });
+
+  it('gives the title line one end cell: the first column that asks, by phone or by the older phoneAside', () => {
+    const cols: Column<Op>[] = [COLUMNS[0], v('model', { phoneAside: true }), v('steps', { phone: 'end' })];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    expect(classes(container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', 'dtbl-aside', '']);
+    // phone outranks phoneAside and hidePhone on the same column
+    const b = render(<DataTable rows={OPS.slice(0, 1)} columns={[COLUMNS[0], v('model', { phoneAside: true, phone: 'line' }), v('steps', { hidePhone: true, phone: 'end' })]} rowKey={key} label="Others" />);
+    expect(classes(b.container.querySelector('tbody tr')!)).toEqual(['dtbl-title mono dtbl-cut', '', 'dtbl-aside']);
+  });
+
+  it('leaves a column past the sixth off a phone unless it says where it goes, and never a column with no header, in a table that places its columns', () => {
+    const cols: Column<Op>[] = [
+      ICON, COLUMNS[0], v('a'), v('b', { phone: 'hide' }), v('c'), v('d'),
+      v('e'), v('f', { phone: 'line' }), v('g', { hidePhone: true }), { key: 'act', header: '', cell: () => <button type="button">Edit</button> },
+    ];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    const hidden = (els: HTMLCollection) => [...els].map((c) => c.classList.contains('hide-phone'));
+    //                                                          icon   name   a      b     c      d      e     f      g     act
+    expect(hidden(container.querySelector('tbody tr')!.children)).toEqual([false, false, false, true, false, false, true, false, true, false]);
+    // its header goes with it, so a phone offers no sort for a column it does not show
+    expect(hidden(container.querySelector('thead tr')!.children)).toEqual([false, false, false, true, false, false, true, false, true, false]);
+    cleanup();
+    // A list that predates phone (hidePhone and phoneAside only) says itself what a phone drops: it keeps the rest.
+    const old = render(<DataTable rows={OPS.slice(0, 1)} columns={cols.map(({ phone: _, ...c }) => c)} rowKey={key} label="Operations" />);
+    expect(hidden(old.container.querySelector('tbody tr')!.children)).toEqual([false, false, false, false, false, false, false, false, true, false]);
+  });
+
+  it('puts select all on the line of the sort control on a phone, one line that scrolls sideways', async () => {
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.dtbl .dtbl-hd{display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}');
+    expect(phone).not.toMatch(/\.dtbl-hd\{[^}]*flex-wrap:wrap/);
+    // With no sort the box is not alone on its line: the line says what it ticks.
+    expect(phone).toContain('.dtbl.can-sel:not(.has-sort) .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}');
+    const a = render(<DataTable rows={OPS} columns={COLUMNS.map((c) => ({ ...c, sort: undefined }))} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
+    expect(a.container.querySelector('table.can-sel:not(.has-sort)')).not.toBeNull();
+    a.unmount();
+    const b = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
+    expect(b.container.querySelector('table.can-sel.has-sort')).not.toBeNull();
+  });
+
+  it('cuts a long text value inside its column with an ellipsis, and holds all of it in the tooltip', async () => {
+    const long = 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy';
+    const cols: Column<Op>[] = [
+      { ...COLUMNS[0], cell: () => long },
+      { key: 'note', header: 'Note', cell: () => long, maxWidth: '180px' },
+      { key: 'chip', header: 'Chip', cell: () => <b>{long}</b>, maxWidth: '180px' },
+      COLUMNS[1],
+    ];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    const [title, note, chip, calls] = container.querySelector('tbody tr')!.children as unknown as HTMLElement[];
+    expect(title.classList.contains('dtbl-cut')).toBe(true);
+    expect(title.title).toBe(long);
+    const text = note.querySelector<HTMLElement>('.dtbl-v')!;
+    expect(text.classList.contains('dtbl-cut')).toBe(true);
+    expect(text.title).toBe(long);
+    expect(note.style.getPropertyValue('--cut')).toBe('180px');
+    // What is not text draws as the caller made it: a chip, a link, a number.
+    expect(chip.querySelector('.dtbl-cut')).toBeNull();
+    expect(chip.querySelector('[title]')).toBeNull();
+    expect(calls.querySelector('.dtbl-cut')).toBeNull();
+    const css = await sheet();
+    expect(css).toContain('.dtbl .dtbl-cut{max-width:var(--cut,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}');
+    // On a phone a value has the row's width at most.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut{max-width:100%}');
+  });
+
+  it('draws 44px rows, or 36px ones when compact', async () => {
+    const a = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" />);
+    expect(a.container.querySelector('table')!.classList.contains('compact')).toBe(false);
+    a.unmount();
+    const b = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" density="comfortable" />);
+    expect(b.container.querySelector('table')!.classList.contains('compact')).toBe(false);
+    b.unmount();
+    const c = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" density="compact" />);
+    expect(c.container.querySelector('table')!.classList.contains('compact')).toBe(true);
+    const css = await sheet();
+    expect(css).toContain('.dtbl:where(.compact) tbody th,.dtbl:where(.compact) tbody td{height:36px;padding-top:3px;padding-bottom:3px}');
+  });
+
+  it('draws a muted group row above each run of rows with the same value, and steps over it with the arrow keys', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} onRowClick={() => undefined} />);
+    const lines = () => [...container.querySelectorAll('tbody tr')].map((r) => (r.classList.contains('dtbl-band') ? `[${r.textContent}]` : r.querySelector('th')!.textContent));
+    // support comes twice: a run is rows that follow each other, in the order drawn
+    expect(lines()).toEqual(['[support]', 'support.reply', '[docs]', 'docs.summarize', '[search]', 'search.rerank', '[agents]', 'agents.plan', '[support]', 'support.triage']);
+    const band = container.querySelector('tr.dtbl-band > td')!;
+    expect(band.getAttribute('colspan')).toBe('3');
+    // A group row is no row of the list: the arrows pass it.
+    const rows = screen.getAllByRole('row').filter((r) => r.classList.contains('dtbl-row'));
+    rows[0].focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(rows[1]);
+    // Sorted, the runs follow the new order; a row with no group value has no group row.
+    cleanup();
+    const again = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" sort={{ key: 'name', dir: 'asc' }} groupBy={(r) => (r.group === 'support' ? 'support' : '')} />);
+    const drawn = [...again.container.querySelectorAll('tbody tr')].map((r) => (r.classList.contains('dtbl-band') ? `[${r.textContent}]` : r.querySelector('th')!.textContent));
+    expect(drawn).toEqual(['agents.plan', 'docs.summarize', 'search.rerank', '[support]', 'support.reply', 'support.triage']);
+    const css = await sheet();
+    expect(css).toContain('.dtbl tbody .dtbl-band > td{height:28px;padding:0 16px 0 20px;background:var(--well);font-size:12px;font-weight:500;color:var(--muted);border-bottom:1px solid var(--line)}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl tbody .dtbl-band > td{display:flex;align-items:center;padding:0 16px}');
+  });
+
+  it('keeps a group row beside a peek, across the kept columns', () => {
+    const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], keep: true }, COLUMNS[2]];
+    const { container } = render(<BesidePeek><DataTable rows={OPS.slice(0, 2)} columns={cols} rowKey={key} label="Operations" groupBy={(r) => r.group} /></BesidePeek>);
+    expect(tags(container.querySelectorAll(HIDE))).toEqual(['COL', 'TH Group', 'TD Groupsupport', 'TD Groupdocs']);
+    expect(container.querySelector('tr.dtbl-band > td')!.hasAttribute('data-keep')).toBe(true);
+  });
+
+  describe('the open row', () => {
+    // A list 200px high under a 36px header, with 44px rows: jsdom lays nothing out, so the boxes are given.
+    const TOP = 100;
+    function lay(box: HTMLElement) {
+      Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+      Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 36 + 44 * OPS.length });
+      const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) });
+      return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this === box) return rect(TOP, 200);
+        if (this.tagName === 'THEAD') return rect(TOP, 36);
+        const at = [...box.querySelectorAll('tbody tr')].indexOf(this as HTMLTableRowElement);
+        return rect(TOP + 36 + 44 * at - box.scrollTop, 44);
+      });
+    }
+    function List({ active, sticky }: { active?: string; sticky?: boolean }) {
+      return (
+        <div data-testid="box" style={{ overflowY: 'auto' }}>
+          <DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined} activeKey={active} stickyHeader={sticky} />
+        </div>
+      );
+    }
+
+    it('scrolls into view inside the box the table scrolls in when activeKey changes: by the least, at once, and never the page', () => {
+      const into = vi.fn();
+      Element.prototype.scrollIntoView = into;
+      const page = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+      try {
+        const { rerender } = render(<List active="support.reply" />);
+        const box = screen.getByTestId('box');
+        const rects = lay(box);
+        // the last row ends at 100 + 36 + 5 * 44 = 356, the box at 300: 56px down
+        rerender(<List active="support.triage" />);
+        expect(box.scrollTop).toBe(56);
+        // a row in view moves nothing
+        rerender(<List active="agents.plan" />);
+        expect(box.scrollTop).toBe(56);
+        // the first row starts at 136 - 56 = 80, above the box's 100: back to the top
+        rerender(<List active="support.reply" />);
+        expect(box.scrollTop).toBe(36);
+        // closing the peek moves nothing
+        rerender(<List />);
+        expect(box.scrollTop).toBe(36);
+        expect(into).not.toHaveBeenCalled();
+        expect(page).not.toHaveBeenCalled();
+        rects.mockRestore();
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+        page.mockRestore();
+      }
+    });
+
+    it('stops under a sticky header, and above what the box keeps clear at its foot', () => {
+      const { rerender } = render(<List active="support.triage" sticky />);
+      const box = screen.getByTestId('box');
+      box.style.setProperty('scroll-padding-bottom', '48px');
+      const rects = lay(box);
+      box.scrollTop = 100;
+      // the first row is at 136 - 100 = 36; under the sticky header it starts at 136: all the way back
+      rerender(<List active="support.reply" sticky />);
+      expect(box.scrollTop).toBe(0);
+      // the last row ends at 356; the box's clear height ends at 300 - 48 = 252
+      rerender(<List active="support.triage" sticky />);
+      expect(box.scrollTop).toBe(104);
+      rects.mockRestore();
+    });
+
+    it('leaves a page that scrolls as a whole where it is', () => {
+      const { rerender } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined} activeKey="support.reply" />);
+      const page = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+      rerender(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined} activeKey="support.triage" />);
+      expect(document.documentElement.scrollTop).toBe(0);
+      expect(page).not.toHaveBeenCalled();
+      page.mockRestore();
+    });
+  });
+
+  it('keeps its header in view inside the list beside a peek: nothing between the table and that list scrolls', async () => {
+    const { container } = render(<BesidePeek><DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" stickyHeader /></BesidePeek>);
+    // With stickyHeader the wrapper is no scroll box, so the header sticks to the list, which is one.
+    expect(container.querySelector('.peek-list > .dtbl-wrap')!.className).toBe('dtbl-wrap');
+    const css = await sheet();
+    expect(css).toContain('.dtbl-wrap{min-width:0}');
+    expect(css).toContain('.dtbl.sticky thead{position:sticky;top:0;z-index:2}');
+    expect(css).not.toMatch(/\.dtbl-wrap\{[^}]*overflow/);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const peek = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/peek.css`, 'utf8');
+    expect(peek).toMatch(/\.peek-list\{[^}]*overflow:auto/);
   });
 });
