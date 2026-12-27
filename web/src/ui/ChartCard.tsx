@@ -12,9 +12,11 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(' ');
 }
 
-// onExpand makes the expand control a button; expandHref makes it a link and wins over onExpand. The body
-// is the first that applies: loading, error (the request's message, with Try again when onRetry is set),
-// empty, the children. The legend shows only with the children. span 2 takes both columns of a .cgrid.
+// onExpand makes the expand control a button; expandHref makes it a link and wins over onExpand. actions
+// sit before it, on its center line. The body is the first that applies: loading, error (the request's
+// message, with Try again when onRetry is set), empty, the children. An empty that draws nothing ('', 0,
+// false, null) is no empty state. The legend shows only with the children. span 2 takes both columns of a
+// .cgrid.
 export function ChartCard({ title, subtitle, onExpand, expandHref, legend, actions, loading, error, onRetry, empty, span = 1, children, className, ...rest }: {
   title: string;
   subtitle?: string;
@@ -31,7 +33,7 @@ export function ChartCard({ title, subtitle, onExpand, expandHref, legend, actio
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const id = useId();
   const failed = error !== undefined && error !== null;
-  const blank = empty !== undefined && empty !== null && empty !== false;
+  const blank = Boolean(empty);
   const plot = !loading && !failed && !blank;
   return (
     <section {...rest} className={cx('cc', span === 2 && 'span2', className)} aria-labelledby={id}>
@@ -41,7 +43,7 @@ export function ChartCard({ title, subtitle, onExpand, expandHref, legend, actio
           {subtitle && <p>{subtitle}</p>}
         </div>
         <span className="cc-sp" />
-        {actions}
+        {actions ? <span className="cc-a">{actions}</span> : null}
         {expandHref ? (
           <a className="ibtn" href={expandHref} aria-label={`Expand ${title}`} title={`Expand ${title}`}>
             <Icon name="expand" />

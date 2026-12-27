@@ -3,20 +3,24 @@
 
 // StatTile is one number of a page: what it is, the number, and under it what it changed by and against
 // what. The caller writes every text with lib/format.ts; the tile only lays them out. With href the whole
-// tile is a link to the dashboard that explains the number.
-import type { ReactElement } from 'react';
+// tile is a link to the dashboard that explains the number: a chevron by its label shows on hover and on
+// keyboard focus (cards.css), never the arrow of a link that leaves the app.
+import type { CSSProperties, ReactElement } from 'react';
 import { NONE } from '../lib/format';
-import { ICONS } from './icons';
-import { Icon, type IconName } from './kit';
+import { Icon } from './kit';
 import '../styles/cards.css';
 
-// The arrow by the label of a tile that is a link. `ext` is not one of the icons yet; until it is, the
-// chevron stands in.
-const GO = ('ext' in ICONS ? 'ext' : 'chevr') as IconName;
+// digits is how wide a value is, counted in digits: a comma, a point, a colon or a space is half of one.
+// cards.css reads it as --ch and draws a value too long for its tile one or two sizes smaller.
+function digits(value: string): number {
+  return value.length - (value.match(/[.,:' ]/g)?.length ?? 0) / 2;
+}
 
 // delta.tone says what the change means, not its sign: ok is green (fewer errors), fail is red (more
 // errors), neutral or none is plain. hint follows the change: "vs $533.75". A value that is NONE (nothing to
-// show yet) is drawn faint. loading draws a skeleton in place of the number and the line under it.
+// show yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
+// is never cut silently: a long one is drawn smaller, then wraps at a space, and one that still does not fit
+// ends in an ellipsis; the value's tooltip always holds it whole.
 export function StatTile({ label, value, delta, hint, href, loading }: {
   label: string;
   value: string;
@@ -30,9 +34,9 @@ export function StatTile({ label, value, delta, hint, href, loading }: {
     <>
       <span className="tile-l">
         {label}
-        {href && <Icon name={GO} size={14} />}
+        {href && <Icon name="chevr" size={14} className="go" />}
       </span>
-      {loading ? <span className="tile-load" /> : <span className="tile-v">{value}</span>}
+      {loading ? <span className="tile-load" /> : <span className="tile-v" title={value} style={{ '--ch': digits(value) } as CSSProperties}>{value}</span>}
       {!loading && (delta || hint) && (
         <span className="tile-d">
           {delta && <b className={delta.tone === 'ok' ? 'good' : delta.tone === 'fail' ? 'bad' : ''}>{delta.text}</b>}

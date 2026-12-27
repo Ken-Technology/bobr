@@ -170,6 +170,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr-crumbs a{margin:-7px -4px;padding:7px 4px}
   .qlink{position:relative}
   .qlink::after{content:"";position:absolute;inset:-7px -4px}
+  /* an icon button takes a tap as far around it, drawn as large as before */
+  .ibtn{position:relative}
+  .ibtn::after{content:"";position:absolute;inset:-7px -4px}
   .content{padding:18px 16px 32px}
   .empty{padding:40px 20px}
   /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
