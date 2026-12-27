@@ -1,30 +1,35 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The review queue: what bobr would not decide alone, open items first, each in the sentence the inbox
-// uses for it. An admin accepts an item, an editor rejects one or reopens a rejected unmatched id; each
-// asks for a reason. Every value of an item comes from outside bobr, so it is shown as text and cut; a name its details
-// hold is set in mono, and links to its page when it has one. The whole queue arrives in one request, so the
-// browser searches and filters it.
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
+// The review queue: what bobr would not decide alone, open items first, each drawn as the inbox draws an item: its
+// status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. An admin
+// accepts an item, an editor rejects one or reopens a rejected unmatched id; each asks for a reason in a form under
+// the row. One form is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an
+// item comes from outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has
+// one, and an id is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Button, Field, Pill } from '../../ui/kit';
+import { Icon } from '../../ui/Icon';
+import { Button, Field } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { NoteField } from '../../ui/NoteField';
 import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
-import { StatusMark } from '../../ui/StatusIcon';
+import { statusOf as statusRead } from '../../ui/status';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { sentenceParts } from '../inbox/Sentence';
+import { dayWords, sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
+  acceptable, acceptLabel, cut, detailsOf, kindsOfItem, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
   sortItems, sourceOf, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
@@ -59,14 +64,21 @@ function refusal(e: unknown): string {
 
 const Mono = ({ text }: { text: string }) => <span className="mono">{text}</span>;
 
-// Named draws an item's sentence with each name its details hold in mono, a link where it has a page.
-function Named({ text, names }: { text: string; names: Map<string, string | undefined> }) {
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Named draws an item's sentence as the inbox draws one: each name its details hold is a link where its kind has a
+// page (a vendor, a family, a model, a catalog identity), an id with no page is in the code font, a source's name
+// stays a word, and a date the server writes (YYYY-MM-DD) reads "Nov 22, 2026".
+function Named({ text, item }: { text: string; item: ReviewItem }) {
+  const names = kindsOfItem(item);
   return (
     <>
       {sentenceParts(text).map((p, i) => {
-        if (!p.token || !names.has(p.text)) return <Fragment key={i}>{p.text}</Fragment>;
-        const to = names.get(p.text);
-        return to ? <a key={i} className="mono ent" href={to}>{p.text}</a> : <span key={i} className="mono">{p.text}</span>;
+        if (p.token && DATE.test(p.text)) return <Fragment key={i}>{dayWords(p.text)}</Fragment>;
+        const kind = p.token ? names.get(p.text) : undefined;
+        if (kind === undefined || kind === 'word') return <Fragment key={i}>{p.text}</Fragment>;
+        if (kind === 'id') return <span key={i} className="mono">{p.text}</span>;
+        return <EntityLink key={i} kind={kind} name={p.text} preview={false} />;
       })}
     </>
   );
@@ -125,7 +137,7 @@ function AcceptNote({ item }: { item: ReviewItem }) {
     case 'tie':
       note = (
         <>
-          {closes}: {fam}{current && <> stays on <Mono text={current} /> and</>} moves to neither model{date && <> released on <Mono text={date} /></>}.
+          {closes}: {fam}{current && <> stays on <Mono text={current} /> and</>} moves to neither model{date && <> released on {DATE.test(date) ? dayWords(date) : <Mono text={date} />}</>}.
           {' '}bobr opens a new item after the next catalog run while the tie lasts.
           {page && <> To pick one, use Move on {page}.</>}
         </>
@@ -162,8 +174,13 @@ function AcceptNote({ item }: { item: ReviewItem }) {
   );
 }
 
-// Decide is the inline form that accepts or rejects one item, or reopens a rejected unmatched id.
-function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; onDone(): void }) {
+// actId is the row button that opens an item's form: the keyboard goes back to it when the form closes.
+const actId = (id: number, action: Action) => `rv-act-${id}-${action}`;
+const formId = (id: number) => `rv-form-${id}`;
+
+// Decide is the form under a row that accepts or rejects its item, or reopens a rejected unmatched id. It takes the
+// keyboard when it opens (the picked identity of an unmatched id, else the note), and Escape closes it.
+function Decide({ item, action, onCancel, onDone }: { item: ReviewItem; action: Action; onCancel(): void; onDone(): void }) {
   const unmatched = action === 'accept' && item.kind === 'unmatched';
   const suggestions = suggestionsOf(item);
   const [pick, setPick] = useState<string | null>(suggestions[0] ?? null); // null is Another identity
@@ -174,8 +191,16 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   const label = action === 'accept' ? acceptLabel(item) : LABELS[action];
+  const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    const first = !unmatched ? 'input' : suggestions.length ? 'input[type="radio"]:checked' : '.rv-typed';
+    form.current?.querySelector<HTMLElement>(first)?.focus();
+    // Once, when the form opens: a new action on the row is a new form (its key).
+  }, []);
 
   const submit = async () => {
+    if (busy) return;
     const identity = pick ?? typed.trim();
     const found = {
       identity: unmatched && !identity ? 'Pick or type the identity this id is.' : undefined,
@@ -203,11 +228,18 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
 
   return (
     <form
+      ref={form}
+      id={formId(item.id)}
       className="rv-form"
       aria-label={`${label} ${cut(item.subject)}`}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || busy) return;
+        e.stopPropagation();
+        onCancel();
       }}
     >
       {action === 'accept' && <AcceptNote item={item} />}
@@ -241,110 +273,156 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
         </fieldset>
       )}
       <div className="rv-fields">
-        <NoteField value={reason} onChange={setReason} error={problems.reason} autoFocus={!unmatched} />
+        <NoteField value={reason} onChange={setReason} error={problems.reason} />
         <Field label="On behalf of" hint="Optional: the issue or person this is for" error={problems.behalf}>
           <input className="input" value={behalf} autoComplete="off" onChange={(e) => setBehalf(e.target.value)} />
         </Field>
       </div>
-      <div className="rv-acts">
-        <Button type="submit" variant="primary" size="sm" disabled={busy}>{label}</Button>
+      {failure && <div className="dlg-err" role="alert">{failure}</div>}
+      <div className="rv-ends">
+        <Button size="sm" held={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" size="sm" held={busy}>{label}</Button>
       </div>
-      {failure && <p className="rv-err" role="alert">{failure}</p>}
     </form>
   );
 }
 
-// Item is one row of the queue, with its form when one is open.
-function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolean; editor: boolean; onDone(): void }) {
-  const [form, setForm] = useState<Action | null>(null);
+// markOf is a row's mark, read as the inbox reads an item's: an open item waits for a decision (amber), or is red
+// while its test calls fail now; a decided one says how it ended.
+function markOf(item: ReviewItem) {
+  if (item.status !== 'open') return statusRead(item.status, { of: 'review' });
+  return item.kind === 'probe' ? { tone: 'fail' as const, word: 'Failing' } : statusRead('waiting');
+}
+
+const reopens = (item: ReviewItem) => item.status === 'rejected' && item.kind === 'unmatched';
+
+// aboutOf is the item as its toast names it: "source demo", "family swift", or the bare id.
+function aboutOf(item: ReviewItem): string {
+  const label = subjectLabel(item);
+  return [label.lead.toLowerCase(), cut(label.name)].filter(Boolean).join(' ');
+}
+
+// What is a row's text: the sentence, the lines the sentence leaves out, how a decided item ended, and a last line
+// with its kind, what it is about and when it opened.
+function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
   const isOpen = item.status === 'open';
-  const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
-  const buttons = (isOpen && ((admin && acceptable(item)) || editor)) || (reopenable && editor);
   const routed = routedLine(item);
   const label = subjectLabel(item);
-  // about is the item as its row names it under the sentence: "source demo", "family swift", or the bare id.
-  const about = [label.lead.toLowerCase(), cut(label.name)].filter(Boolean).join(' ');
-  // The kit has no red pill: failing test calls are the screen's own red on a neutral one.
-  const tone = kindTone(item.kind);
+  // A family and a source have a name, written as the sentence writes it; an offer and a vendor's id are ids.
+  const named = label.lead === 'Family' || label.lead === 'Source';
+  const when = <time dateTime={item.opened_at}>{ago(item.opened_at)}</time>;
   return (
-    <div className="rv-item">
-      <div className="rv-row">
-        <Pill tone={tone === 'red' ? 'neutral' : tone} className={tone === 'red' ? 'rv-kind rv-red' : 'rv-kind'}>{kindWords(item.kind)}</Pill>
-        <div className="rv-main">
-          <div className="rv-subj">
-            {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
-            <span className="rv-sentence">
-              {item.sentence ? <Named text={cut(item.sentence, 2 * LINE)} names={namesOfItem(item)} /> : cut(item.subject, 2 * LINE)}
-            </span>
-          </div>
-          <div className="rv-idline">
-            <span className="muted rv-subject" title={item.subject}>
-              {label.lead && `${label.lead} `}<span className="mono">{cut(label.name)}</span>{label.tail && `, ${label.tail}`}
-            </span>
-            {item.project === '' && <span className="muted rv-shared" title="An item about the shared catalog">· shared catalog</span>}
-          </div>
-          {reasonLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}
-          {routed && <div className="muted rv-line rv-routed">{routed}</div>}
-          {!isOpen && (
-            <div className="rv-res">
-              <StatusMark value={item.status} of="review" size={14} word />
-              {item.resolved_by && <span className="muted">by {cut(item.resolved_by)}</span>}
-              {item.resolved_at && <span className="muted">{ago(item.resolved_at)}</span>}
-            </div>
-          )}
-          {!isOpen && item.reason && <div className="rv-why"><span className="muted">Reason: </span>{cut(item.reason)}</div>}
-          {reopenable && (
-            <p className="muted rv-plain rv-undo">
-              {UNDO}
-              {!editor && ' A person with the change role can reopen it.'}
-            </p>
-          )}
-        </div>
-        <span className="muted rv-when">{ago(item.opened_at)}</span>
-        {buttons && (
-          <div className="rv-btns">
-            {form ? (
-              <Button size="xs" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
-            ) : isOpen ? (
-              <>
-                {admin && acceptable(item) && <Button size="xs" onClick={() => setForm('accept')}>{acceptLabel(item)}</Button>}
-                {editor && <Button size="xs" variant="ghost" onClick={() => setForm('reject')}>Reject</Button>}
-              </>
-            ) : (
-              <Button size="xs" onClick={() => setForm('reopen')}>Reopen</Button>
-            )}
-          </div>
-        )}
+    <div className="rv-what">
+      {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
+      <div className="rv-sentence">
+        {item.sentence ? <Named text={cut(item.sentence, 2 * LINE)} item={item} /> : cut(item.subject, 2 * LINE)}
       </div>
-      {form && (isOpen || form === 'reopen') && (
-        <Decide
-          key={form}
-          item={item}
-          action={form}
-          onDone={() => {
-            setForm(null);
-            toast(`${DONE[form]} the review item about ${about}.`);
-            onDone();
-          }}
-        />
+      {reasonLines(item).map((l, i) => <div key={i} className="rv-line">{l}</div>)}
+      {routed && <div className="rv-line rv-routed">{routed}</div>}
+      {!isOpen && (
+        <div className="rv-line rv-res">
+          {markOf(item).word}
+          {item.resolved_by && ` by ${cut(item.resolved_by)}`}
+          {item.resolved_at && <> · <time dateTime={item.resolved_at}>{ago(item.resolved_at)}</time></>}
+        </div>
       )}
+      {!isOpen && item.reason && (
+        <p className="note rv-why"><Icon name="info" size={14} /><span><span className="muted">Reason: </span>{cut(item.reason)}</span></p>
+      )}
+      {reopens(item) && (
+        <div className="rv-line rv-undo">
+          {UNDO}
+          {!editor && ' A person with the change role can reopen it.'}
+        </div>
+      )}
+      <div className="rv-sub">
+        {kindWords(item.kind)}
+        {' · '}
+        <span className="rv-subject" title={item.subject}>
+          {label.lead && `${label.lead} `}{named ? cut(label.name) : <span className="mono">{cut(label.name)}</span>}{label.tail && `, ${label.tail}`}
+        </span>
+        {item.project === '' && <> · <span className="rv-shared">Shared catalog</span></>}
+        {' · '}
+        {isOpen ? when : <>Opened {when}</>}
+      </div>
     </div>
   );
 }
 
-// Queue is the list under the page's toolbar. lead is the two switches the page puts first in it.
-export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode }) {
+// QueueCounts is how many items the Show switch's choices hold, as far as the queue has read them: the open ones
+// from either list, every one once All was read.
+export interface QueueCounts { open?: number; all?: number }
+
+// Queue is the list under the page's toolbar. lead is the switches the page puts first in it; as a function it
+// is given the counts for the Show switch.
+export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode | ((counts: QueueCounts) => ReactNode) }) {
   const session = useSession();
   const source = sourceOf(query);
-  const list = useApi<ReviewList>('/admin/v1/catalog/review', { status: statusOf(query), ...(source ? { source } : {}) });
+  const status = statusOf(query);
+  const list = useApi<ReviewList>('/admin/v1/catalog/review', { status, ...(source ? { source } : {}) });
   const items = useMemo(() => (list.data ? sortItems(list.data.items ?? []) : undefined), [list.data]);
   const tools = useListTools({ path: 'review', rows: items, fields: QUEUE_FIELDS, text: itemText, noun: NOUN, keep: KEEP });
   const admin = can(session, 'admin');
   const editor = can(session, 'change');
+
+  // seen keeps the count of the list that is not on screen: All's while Open shows. One source's items are a list
+  // of their own, so its counts start again.
+  const [seen, setSeen] = useState<QueueCounts & { source?: string }>({});
+  useEffect(() => {
+    if (!items) return;
+    const open = items.filter((i) => i.status === 'open').length;
+    setSeen((was) => ({ ...(was.source === source ? was : { source }), open, ...(status === 'all' ? { all: items.length } : {}) }));
+  }, [items, status, source]);
+  const counts: QueueCounts = seen.source === source ? { open: seen.open, all: seen.all } : {};
+
+  // One form is open at a time: opening another row's, or the row's other action, closes it.
+  const [form, setForm] = useState<{ id: number; action: Action } | null>(null);
+  const columns = useMemo<Column<ReviewItem>[]>(() => {
+    const press = (item: ReviewItem, action: Action, label: string, quiet = false) => {
+      const on = form?.id === item.id && form.action === action;
+      return (
+        <Button id={actId(item.id, action)} size="sm" variant={quiet ? 'ghost' : 'outline'} aria-expanded={on} aria-controls={on ? formId(item.id) : undefined}
+          onClick={() => setForm(on ? null : { id: item.id, action })}>
+          {label}
+        </Button>
+      );
+    };
+    return [
+      // The mark's column is as narrow as the mark, so its header is for a screen reader.
+      { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+        cell: (i) => <StatusIcon {...markOf(i)} /> },
+      { key: 'what', header: 'What needs a decision', hideable: false, cell: (i) => <What item={i} editor={editor} /> },
+      {
+        key: 'act', header: 'Action', align: 'right', hideable: false, phone: 'line', phoneLabel: false,
+        cell: (i) => {
+          const accept = i.status === 'open' && admin && acceptable(i);
+          const reject = i.status === 'open' && editor;
+          const reopen = reopens(i) && editor;
+          if (!accept && !reject && !reopen) return null;
+          return (
+            <div className="rv-acts">
+              {accept && press(i, 'accept', acceptLabel(i))}
+              {reject && press(i, 'reject', LABELS.reject, true)}
+              {reopen && press(i, 'reopen', LABELS.reopen)}
+            </div>
+          );
+        },
+      },
+    ];
+  }, [admin, editor, form]);
+
+  // shown is the open form's row, when the item can still take that action.
+  const shown = (i: ReviewItem) => form?.id === i.id && (form.action === 'reopen' ? reopens(i) : i.status === 'open');
+  const close = () => {
+    const was = form;
+    setForm(null);
+    if (was) document.getElementById(actId(was.id, was.action))?.focus();
+  };
+
   return (
     <>
       <Toolbar label="Review">
-        {lead}
+        {typeof lead === 'function' ? lead(counts) : lead}
         <SearchField {...tools.search} placeholder="Search review items" help={HELP} />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
@@ -355,18 +433,30 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
         </p>
       )}
-      <ListBody label="Review items" loading={list.loading && !list.data} error={list.error} onRetry={list.reload} {...tools.body}
+      <ListBody className="rv-list" label="Review items" loading={list.loading && !list.data} error={list.error} onRetry={list.reload} {...tools.body}
         empty={{
           icon: 'check-circle',
           title: 'Nothing to review',
           body: 'bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.',
-          action: statusOf(query) === 'all'
+          action: status === 'all'
             ? <Button href={href('catalog')}>Open the catalog</Button>
             : <Button href={reviewHref(query, { status: 'all' })}>Show all items</Button>,
         }}>
-        <div className="rv-list">
-          {tools.rows.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
-        </div>
+        <DataTable label="Review items" rows={tools.rows} columns={columns} rowKey={(i) => String(i.id)} stickyHeader
+          rowClass={() => 'rv-item'}
+          subRows={(i) => (form && shown(i) ? (
+            <Decide
+              key={form.action}
+              item={i}
+              action={form.action}
+              onCancel={close}
+              onDone={() => {
+                toast(`${DONE[form.action]} the review item about ${aboutOf(i)}.`);
+                close();
+                list.reload();
+              }}
+            />
+          ) : undefined)} />
       </ListBody>
     </>
   );

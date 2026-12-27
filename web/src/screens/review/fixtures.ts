@@ -91,9 +91,14 @@ const STATUSES = ['open', 'accepted', 'rejected', 'closed', 'all'];
 // reviewRoutes answers the review and retiring routes from items and rows, and records each accept,
 // reject and reopen in writes. The list answers its status like the server (all when none is given).
 // Accepting, rejecting or reopening (reject with undo=true, a rejected unmatched item only) answers the
-// item and leaves the list as it is.
+// item and keeps it, so the next list holds what the toast said: a decided item leaves Open and shows under All.
+// The routes keep their own copy of items, so the caller's list stays as it was given.
 export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[]; writes?: ApiRequest[] } = {}): FixtureRoute[] {
-  const items = opts.items ?? reviewItems();
+  const items = [...(opts.items ?? reviewItems())];
+  const keep = (next: ReviewItem) => {
+    items[items.findIndex((i) => i.id === next.id)] = next;
+    return { body: { item: next, change: null, run: null } };
+  };
   const rows = opts.rows ?? retiringRows();
   return [
     {
@@ -119,18 +124,16 @@ export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[];
           if (item.kind !== 'unmatched' || item.status !== 'rejected') {
             return err(409, 'conflict', `review item ${item.id} is not a rejected unmatched item, so it cannot be reopened`);
           }
-          const reopened: ReviewItem = { ...item, status: 'open', resolved_at: undefined, resolved_by: undefined, reason: undefined };
-          return { body: { item: reopened, change: null, run: null } };
+          return keep({ ...item, status: 'open', resolved_at: undefined, resolved_by: undefined, reason: undefined });
         }
         if (item.status !== 'open') return err(409, 'conflict', `review item ${item.id} is ${item.status}, not open`);
-        const resolved: ReviewItem = {
+        return keep({
           ...item,
           status: m![2] === 'accept' ? 'accepted' : 'rejected',
           resolved_at: new Date().toISOString(),
           resolved_by: 'ana@example.com',
           reason: req.headers['X-Bobr-Reason'] ?? '',
-        };
-        return { body: { item: resolved, change: null, run: null } };
+        });
       },
     },
     {

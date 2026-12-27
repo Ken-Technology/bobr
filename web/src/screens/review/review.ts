@@ -6,7 +6,7 @@
 import { money } from '../../lib/format';
 import { href } from '../../shell/route';
 import { entityHref } from '../../ui/EntityLink';
-import type { Details, ReviewItem, ReviewKind, RetiringRow } from './types';
+import type { Details, ReviewItem, RetiringRow } from './types';
 
 // LINE is the longest line the screen shows of a value that comes from outside bobr.
 export const LINE = 200;
@@ -59,15 +59,12 @@ export const REOPEN_NOTE = 'Reopening puts this id back in the queue as an open 
 // ALIAS is the line under a moving alias, which the sentence does not tell apart from any unmatched id.
 export const ALIAS = 'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.';
 
-// STATUS_WORDS says how a decided item ended.
-export const STATUS_WORDS: Record<string, string> = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed by bobr' };
-
 const KIND_WORDS: Record<string, string> = {
   unmatched: 'No catalog match', conflict: 'Sources disagree', tie: 'Versions tie', hold: 'Family held', probe: 'Test calls fail',
   guard: 'Source to check',
 };
 
-// kindWords names a kind in its pill; a kind it does not know stays as it is.
+// kindWords names a kind, in a row's last line and in the filter; a kind it does not know stays as it is.
 export const kindWords = (kind: string): string => KIND_WORDS[kind] ?? kind;
 
 // reasonLines are what an item's sentence leaves out: why a moving alias cannot be mapped, and how a probe failed.
@@ -103,19 +100,17 @@ export function sortRetiring(rows: RetiringRow[]): RetiringRow[] {
   return [...rows].sort((a, b) => a.days_left - b.days_left || b.spend_usd - a.spend_usd);
 }
 
-// daysTone is red under a week, amber under a month.
-export function daysTone(days: number): 'fail' | 'warn' | 'none' {
-  if (days < 8) return 'fail';
-  if (days < 31) return 'warn';
-  return 'none';
+// daysTone is amber under a month: a model that retires soon is a warning, however soon. Red is for what fails,
+// and nothing has failed yet.
+export function daysTone(days: number): 'warn' | 'none' {
+  return days < 31 ? 'warn' : 'none';
 }
 
-// kindTone is a kind's pill: amber for what stopped a change, red for test calls that fail, grey for what only
-// informs. Violet is kept for selection, focus and the active tab.
-export function kindTone(kind: ReviewKind | string): 'amber' | 'neutral' | 'red' {
-  if (kind === 'guard' || kind === 'hold') return 'amber';
-  if (kind === 'probe') return 'red';
-  return 'neutral';
+// soonWords says a retiring row's mark in words: the week and the month are told apart here, not by color.
+export function soonWords(days: number): string {
+  if (days < 8) return 'Retires within a week';
+  if (days < 31) return 'Retires within a month';
+  return 'Retires in more than a month';
 }
 
 // objectHref links an object that names a model: an operation, a variant's operation, a family or the
@@ -142,25 +137,37 @@ export function catalogHref(identity: string): string {
   return href('catalog', ...identity.split('/'));
 }
 
-// namesOfItem is each name an item's details hold, with its page when it has one. A vendor, a family, a catalog
-// identity (acme/swift-4) and the family's current model link there; a vendor's id, an offer, a source and a model
-// named without its lab have no page. The sentence comes from the server, so only the item's own details say what
-// is a name.
-export function namesOfItem(item: ReviewItem): Map<string, string | undefined> {
+// NameKind is what a name in an item's sentence is: a thing with a page (a vendor, a family, a model of the project,
+// a catalog identity), an id with no page (a vendor's id, an offer, a model named without its lab), or a word (a
+// catalog source's name).
+export type NameKind = 'vendor' | 'family' | 'model' | 'catalog' | 'id' | 'word';
+
+// kindsOfItem is each name an item's details hold, with what it is. The sentence comes from the server, so only the
+// item's own details say what is a name.
+export function kindsOfItem(item: ReviewItem): Map<string, NameKind> {
   const d = detailsOf(item);
-  const names = new Map<string, string | undefined>();
-  const put = (v: unknown, to?: (s: string) => string | undefined) => {
-    if (typeof v === 'string' && v && !names.has(v)) names.set(v, to?.(v));
+  const names = new Map<string, NameKind>();
+  const put = (v: unknown, kind: NameKind | ((s: string) => NameKind)) => {
+    if (typeof v === 'string' && v && !names.has(v)) names.set(v, typeof kind === 'function' ? kind(v) : kind);
   };
-  const identity = (s: string) => (s.includes('/') ? catalogHref(s) : undefined);
-  put(d.vendor, (s) => entityHref('vendor', s));
-  put(d.family, (s) => href('families', s));
-  put(d.current, (s) => entityHref('model', s));
-  for (const k of ['model', 'identity', 'kept', 'refused']) put(d[k], identity);
-  for (const k of ['id', 'source', 'offer']) put(d[k]);
+  put(d.vendor, 'vendor');
+  put(d.family, 'family');
+  put(d.current, 'model');
+  // A catalog identity is lab/model (acme/swift-4); a model named without its lab has no catalog page.
+  for (const k of ['model', 'identity', 'kept', 'refused']) put(d[k], (s) => (s.includes('/') ? 'catalog' : 'id'));
+  put(d.id, 'id');
+  put(d.source, 'word');
+  put(d.offer, 'id');
   // A conflict's subject is offer:<offer>, a price guard's <source>:offer:<offer> <price>.
-  put(/^(?:[^:\s]+:)?offer:(\S+)/.exec(item.subject)?.[1]);
+  put(/^(?:[^:\s]+:)?offer:(\S+)/.exec(item.subject)?.[1], 'id');
   return names;
+}
+
+// namesOfItem is each name an item's details hold, with its page when it has one. A vendor, a family, a catalog
+// identity and the family's current model link there; a vendor's id, an offer, a source and a model named without
+// its lab have no page.
+export function namesOfItem(item: ReviewItem): Map<string, string | undefined> {
+  return new Map([...kindsOfItem(item)].map(([name, kind]) => [name, kind === 'id' || kind === 'word' ? undefined : entityHref(kind, name)]));
 }
 
 // GUARD_WORDS say what a source's guard checks, after the source's name: "Source demo, size check".
