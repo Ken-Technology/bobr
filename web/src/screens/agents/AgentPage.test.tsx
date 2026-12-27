@@ -572,6 +572,28 @@ describe("an agent's page", () => {
     expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
   });
 
+  it("reads the budget list again when the quota changes, so the card's head says the new window's reset", async () => {
+    // The budget list answers the quota's budget as the quota is at that read: a month's window, then a day's.
+    let reads = 0;
+    const budgets: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/budgets',
+      reply: () => ({ body: { budgets: [
+        { name: 'quota.caller.support-bot', spec: { timezone: 'UTC' }, resets_at: reads++ ? '2026-12-16T00:00:00Z' : '2027-01-01T00:00:00Z' },
+      ] } }),
+    };
+    const { user } = await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(within(card('Quota')).getByText('Resets Jan 1, 00:00 UTC')).toBeTruthy();
+    await user.click(within(card('Quota')).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
+    await user.click(within(dialog).getByRole('button', { name: 'Day' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: /^Apply / }));
+    await toast();
+    await waitFor(() => expect(within(card('Quota')).getByText(/^of \$3,000\.00 a day\./)).toBeTruthy());
+    await waitFor(() => expect(within(card('Quota')).getByText('Resets Dec 16, 00:00 UTC')).toBeTruthy());
+    expect(within(card('Quota')).queryByText('Resets Jan 1, 00:00 UTC')).toBeNull();
+  });
+
   it("draws the quota's meter grey, amber from its alert on and red past its limit", async () => {
     const quotaAt = (share: number): FixtureRoute => ({
       method: 'GET', path: '/admin/v1/quotas',

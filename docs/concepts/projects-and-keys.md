@@ -42,7 +42,7 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Agents, or an agent's key with Connect an agent there, which starts a coding agent on the `change` role; the app also shows the key only once.
 
 ```sh test
 out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
@@ -177,7 +177,7 @@ A revoked key keeps its name. Calls keep the caller name they were made with, an
 
 ## People
 
-People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
+People sign in to the web app with a key of the role `read` or higher, such as the admin key. Once OpenID Connect is set up they sign in as members, and the app takes no key. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
 
 ```sh
 bobr member set ana@example.com --role change --note "joins the support team"
