@@ -204,7 +204,7 @@ export function List() {
 
   return (
     <>
-      <SectionHeader tab="prompts"
+      <SectionHeader tab="prompts" counts={{ prompts: all?.length }}
         actions={newHref && !none && <Button variant="primary" size="sm" icon="plus" href={newHref}>New prompt</Button>} />
       <Toolbar label="Prompts" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <PromptParts value="prompts" />

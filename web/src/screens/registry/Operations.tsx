@@ -385,7 +385,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     <>
       <SectionHeader
         tab="operations"
-        counts={r.loading || r.error !== undefined ? undefined : { operations: views.length }}
+        counts={{ operations: r.loading || r.error !== undefined ? undefined : views.length }}
         actions={(canGroup || canEdit) && (
           <>
             {canGroup && <Button size="sm" onClick={() => setEditing({})}>New group</Button>}
