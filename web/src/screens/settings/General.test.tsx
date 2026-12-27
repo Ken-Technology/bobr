@@ -7,6 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 import { PROJECT_SECTIONS, SHEET_SECTIONS } from '../registry/ProjectForm';
 import { GENERAL_SECTIONS } from './General';
 
@@ -79,7 +80,7 @@ beforeAll(() => {
 });
 
 describe('Settings > General', () => {
-  it('draws the settings as label-left sections with their values, and one filled Save changes that waits for a change', async () => {
+  it('draws the settings as short sections of rows with their values, and one filled Save changes that waits for a change', async () => {
     const { routes } = serve();
     renderWithApp({ routes, hash: '#/settings' });
     const f = await form();
@@ -89,7 +90,7 @@ describe('Settings > General', () => {
     expect(SHEET_SECTIONS).toEqual(['members', 'access']);
     expect([...GENERAL_SECTIONS, ...SHEET_SECTIONS].sort()).toEqual(Object.keys(PROJECT_SECTIONS).sort());
     expect([...f.querySelectorAll(':scope > .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual([
-      'Defaults for every operation', 'Capture and retention', 'Config change webhook', 'A/B experiments', 'Tests and evals', 'Batch jobs',
+      'Defaults for every operation', 'Capture and retention', 'Config change webhook', 'Tests and evals', 'A/B experiments', 'Batch jobs',
       'Model catalog', 'Prompt rules', 'Cache limits',
     ]);
     expect([...f.querySelectorAll(':scope > .fsec > .fsec-d')].map((d) => d.textContent)).toEqual(GENERAL_SECTIONS.map((s) => PROJECT_SECTIONS[s].hint));
@@ -104,6 +105,74 @@ describe('Settings > General', () => {
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(document.querySelector('.view .card')).toBeNull();
     expect(screen.getByText('Version 3, changed Nov 20 by ana@example.com')).toBeTruthy();
+  });
+
+  it('starts the groups few projects set folded, each with a line that says what is inside and how much of it is set', async () => {
+    const { routes } = serve({ settings: { ...STORED, defaults: { thinking: 'low', capture: false }, batch: { results_days: 3, max_running_jobs: 5 }, cache_hot_share: 0.9 } });
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const f = await form();
+    const toggle = (title: string) => within(f).getByRole('button', { name: title });
+    const folds = [...f.querySelectorAll<HTMLElement>('.fsec-tg')];
+    expect(folds.map((t) => t.textContent)).toEqual([
+      'Cache', 'Text and evals', 'Privacy and picks', 'A/B experiments', 'Batch jobs', 'Model catalog', 'Prompt rules', 'Cache limits',
+    ]);
+    expect(folds.map((t) => t.getAttribute('aria-expanded'))).toEqual(folds.map(() => 'false'));
+    const head = (title: string) => toggle(title).closest('.fsec-h') as HTMLElement;
+    expect(folds.map((t) => t.closest('.fsec-h')!.querySelector('.sf-in')?.textContent).every(Boolean)).toBe(true);
+    expect(head('Batch jobs').querySelector('.sf-in')!.textContent).toBe('Limits for batch jobs, and where a finished job is announced.');
+    expect(['Text and evals', 'Batch jobs', 'Cache limits', 'Model catalog'].map((t) => head(t).querySelector('.chip')?.textContent)).toEqual(['1 set', '2 set', '1 set', undefined]);
+    // A setting in a fold is one press away.
+    expect(within(f).queryByRole('spinbutton', { name: 'Jobs at once' })).toBeNull();
+    await user.click(toggle('Batch jobs'));
+    expect(num(f, 'Jobs at once').value).toBe('5');
+  });
+
+  it('opens a folded group whose field has a problem, with the focus in the field', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const f = await form();
+    const fold = within(f).getByRole('button', { name: 'Batch jobs' });
+    await user.click(fold);
+    await user.type(num(f, 'Keep results for'), '99');
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    await user.click(saveChanges());
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(num(f, 'Keep results for'));
+    expect(writes).toHaveLength(0);
+  });
+
+  it('says one line of help a field, and keeps the rest behind a help mark beside the label', async () => {
+    const { routes } = serve();
+    renderWithApp({ routes, hash: '#/settings' });
+    const f = await form();
+    unfold(f);
+    const row = (field: string) => f.querySelector<HTMLElement>(`[data-field="${field}"]`)!;
+    for (const field of ['defaults.model', 'defaults.thinking', 'capture_days', 'change_webhook_url', 'tests.imported_output_days', 'prompts.locked', 'cache_hot_share']) {
+      expect([field, row(field).querySelectorAll('.stg-what').length]).toEqual([field, 1]);
+      // The label and its help are at the left, the field at the right.
+      expect(row(field).querySelector('.stg-t label')).toBeTruthy();
+      expect(row(field).querySelector('.stg-c :is(input,select)')).toBeTruthy();
+    }
+    const imported = row('tests.imported_output_days');
+    expect(imported.querySelector('.stg-what')!.textContent).toBe('From the import. 0 keeps them for good.');
+    expect(within(imported).getByRole('tooltip', { hidden: true }).textContent)
+      .toBe('Left empty, imports follow Keep eval outputs for when that is set, and are kept when it is not. Applies to imports made after it is set.');
+    // The line describes the control, for a screen reader too.
+    expect(num(f, 'Keep imported eval outputs for').getAttribute('aria-describedby')!.split(' ')).toContain(imported.querySelector('.stg-what')!.id);
+  });
+
+  it('says what an unset default does in the field itself, not in a line of its own', async () => {
+    const { routes } = serve({ settings: {} });
+    renderWithApp({ routes, hash: '#/settings' });
+    const f = await form();
+    unfold(f);
+    expect((within(f).getByRole('combobox', { name: 'Model' }) as HTMLInputElement).placeholder).toBe('Not set: the model the request names');
+    expect(num(f, 'Max tokens').placeholder).toBe("Not set: the model's default");
+    const first = (name: string) => (within(f).getByRole('combobox', { name }) as HTMLSelectElement).options[0].textContent;
+    expect(['Thinking', 'Capture', 'Eval gate', 'Tenant keys'].map(first))
+      .toEqual(["Not set: the model's default", 'Not set: on', 'Not set: off', "Not set: use a tenant's own key first"]);
+    expect([...f.querySelectorAll('.sf-src:not(.sr)')]).toEqual([]);
   });
 
   it('saves a change after a dry run that says it in words, with the note typed, and says so in a toast', async () => {
@@ -349,7 +418,8 @@ describe('Settings > General', () => {
     // The button left with the changes: the focus is on the page's heading, not lost.
     expect(document.activeElement).toBe(header.querySelector('.title'));
 
-    // Text typed in a field and not added counts as unsaved, and goes too.
+    // Text typed in a field and not added counts as unsaved, and goes too. The fold it is in stays open.
+    await user.click(within(f).getByRole('button', { name: 'Prompt rules' }));
     const labels = within(f).getByRole('combobox', { name: 'Protected labels' }) as HTMLInputElement;
     await user.type(labels, 'stag');
     await waitFor(() => expect(discard()).not.toBeNull());

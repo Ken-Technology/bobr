@@ -65,7 +65,8 @@ describe('experiment result', () => {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();
-    expect(res.querySelector('.xr-ic')!.className).toContain('warn');
+    // Undecided is no warning, here as on the list and beside the metric.
+    expect(res.querySelector('.xr-ic')!.className).toContain('none');
   });
 
   it('lists what each variant sent, with its share of the calls', async () => {
@@ -83,7 +84,7 @@ describe('experiment result', () => {
     const model = within(arm('low-thinking')).getByRole('link', { name: 'large-1' });
     expect(model.getAttribute('href')).toBe('#/models/large-1');
     expect(model.className.split(' ')).toEqual(expect.arrayContaining(['chip', 'ol']));
-    expect(within(arm('low-thinking')).getByRole('link', { name: 'support/reply-system' }).className.split(' ')).toContain('chip');
+    expect(within(arm('low-thinking')).getByRole('link', { name: 'support/reply-system v3' }).className.split(' ')).toContain('chip');
   });
 
   it("draws what a variant ran in the kit's table, which names each cell's column for a phone row", async () => {
@@ -263,14 +264,14 @@ describe('withNames', () => {
 });
 
 describe('resultTone', () => {
-  it('reads good, bad, waiting or neither from the status', () => {
+  it('reads good, bad or neither from the status: waiting is no warning', () => {
     expect(resultTone({ status: 'better' })).toBe('ok');
     expect(resultTone({ status: 'equivalent', winner: 'b' })).toBe('ok');
     expect(resultTone({ status: 'equivalent' })).toBe('none');
     expect(resultTone({ status: 'worse' })).toBe('fail');
     expect(resultTone({ status: 'guardrail' })).toBe('fail');
     expect(resultTone({ status: 'untrustworthy' })).toBe('fail');
-    expect(resultTone({ status: 'undecided' })).toBe('warn');
-    expect(resultTone({ status: 'no_control' })).toBe('warn');
+    expect(resultTone({ status: 'undecided' })).toBe('none');
+    expect(resultTone({ status: 'no_control' })).toBe('none');
   });
 });

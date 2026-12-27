@@ -28,8 +28,13 @@ describe('inbox stylesheet', () => {
     expect(css).not.toMatch(/\.ent\s*[,{]/); // no rule styles a link itself
   });
 
-  it('sets the cost of a price change in the text color, under the sentence', () => {
-    expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
+  it("makes a row's sentence its one heavier line, and the cost under it regular", () => {
+    // The sentence is the headline. The line under it was the heavier one and read first.
+    expect(css).toMatch(/\.ib \.ib-title\{color:var\(--text\);font-weight:500;line-height:1\.5;overflow-wrap:anywhere\}/);
+    expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:400;line-height:1\.5;color:var\(--text-2\)\}/);
+    const rules = css.match(/[^{}]+\{[^}]*\}/g) ?? [];
+    const heavy = rules.filter((r) => /\.ib \.ib-(cost|meta|marks|sub|k|names)\b/.test(r) && /font-weight:(5|6|7)00/.test(r));
+    expect(heavy).toEqual([]);
   });
 
   it("wraps a row's buttons under its sentence on a phone, from the sentence's left edge, and leaves \"Select all\" to the table", () => {

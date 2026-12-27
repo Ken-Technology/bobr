@@ -15,6 +15,8 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 const names = () => within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('rowheader').map((h) => h.textContent);
+// callsOf is a prompt's number of calls as the wide list writes it: the words beside it are a phone's (.only-phone).
+const callsOf = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).firstChild?.textContent ?? '';
 const listCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/prompts').length;
 
 // FakeObserver stands in for IntersectionObserver, which jsdom lacks: a test says which rows came
@@ -87,10 +89,9 @@ describe('prompts list', () => {
   it('shows the calls of the last 7 days, the sum over every version', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
-    const calls = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).textContent;
-    await waitFor(() => expect(calls('support/reply-system')).toBe('1,500'));
-    expect(calls('support/triage')).toBe('860');
-    expect(calls('support/tone')).toBe('0');
+    await waitFor(() => expect(callsOf('support/reply-system')).toBe('1,500'));
+    expect(callsOf('support/triage')).toBe('860');
+    expect(callsOf('support/tone')).toBe('0');
   });
 
   it('shows a dash for a prompt whose stats did not load', async () => {
@@ -100,7 +101,7 @@ describe('prompts list', () => {
     renderWithApp({ routes: [failing, ...promptFixtures()], hash: '#/prompts' });
     await screen.findByRole('link', { name: 'tone' });
     await waitFor(() => expect(rowOf('tone').querySelector('td.r .dtbl-v')!.textContent).toBe(NONE));
-    await waitFor(() => expect(screen.getByTitle('Calls of support/reply-system in the last 7 days').textContent).toBe('1,500'));
+    await waitFor(() => expect(callsOf('support/reply-system')).toBe('1,500'));
   });
 
   it('filters label:, type: and the words in the browser, with no new request', async () => {
@@ -202,9 +203,8 @@ describe('prompts list', () => {
       io.show(10);
       await waitFor(() => expect(asked).toHaveLength(10));
       expect(asked).toEqual(names.slice(0, 10));
-      const calls = (name: string) => screen.getByTitle(`Calls of ${name} in the last 7 days`).textContent;
-      await waitFor(() => expect(calls('team/p09')).toBe('7'));
-      expect(calls('team/p10')).toBe('');
+      await waitFor(() => expect(callsOf('team/p09')).toBe('7'));
+      expect(callsOf('team/p10')).toBe('');
 
       io.show(15);
       await waitFor(() => expect(asked).toHaveLength(15));
@@ -245,7 +245,7 @@ describe('prompts list', () => {
       expect(io.rows.map((r) => (r as HTMLElement).dataset.prompt)).toEqual(names);
       io.show(201);
       await waitFor(() => expect(asked).toHaveLength(201));
-      await waitFor(() => expect(screen.getByTitle('Calls of team/p200 in the last 7 days').textContent).toBe('7'));
+      await waitFor(() => expect(callsOf('team/p200')).toBe('7'));
     } finally {
       vi.unstubAllGlobals();
     }
@@ -357,12 +357,18 @@ describe('prompts list', () => {
     expect(more.getAttribute('aria-label')).toBe('2 more: group support, billing.note. Open Used by');
   });
 
-  it('puts the calls at the right of the name on a phone, and leaves Last change and Used by out', async () => {
+  it('puts the calls, with their word, at the right of the name on a phone, keeps Used by and leaves Last change out', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const table = await screen.findByRole('table', { name: 'Prompts' });
     const hidden = (name: string) => within(table).getByRole('columnheader', { name }).classList.contains('hide-phone');
-    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'].map(hidden)).toEqual([false, false, false, true, true, false]);
-    expect(rowOf('reply-system').querySelector('td.r')!.classList.contains('dtbl-aside')).toBe(true);
+    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'].map(hidden)).toEqual([false, false, false, true, false, false]);
+    const aside = rowOf('reply-system').querySelector('td.r')!;
+    expect(aside.classList.contains('dtbl-aside')).toBe(true);
+    // A phone row has no column headers: the number says what it counts, and Used by carries its label.
+    await waitFor(() => expect(aside.querySelector('.only-phone')?.textContent).toBe(' calls, 7 days'));
+    const used = within(rowOf('reply-system')).getByRole('link', { name: 'support.reply' }).closest('td')!;
+    expect(used.classList.contains('dtbl-named')).toBe(true);
+    expect(used.querySelector('.dtbl-lbl')!.textContent).toBe('Used by');
   });
 
   it('docks the bulk bar under the list, as the last thing of the page', async () => {

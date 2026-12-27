@@ -15,19 +15,21 @@
 //           reason. While older runs are not loaded the footer says so ("3 of 50 runs loaded") and keeps Load more.
 //   order   ?order=cost.desc. A press on Started or Cost orders the loaded runs; out of the order of time the
 //           rows are not under their day, and each says its date.
-// The server pages the list: Load more adds the next 50, and a new filter starts over. A run that is not done
-// says so in words after its id, with why it stopped; on a phone the words are the row's second line.
+// The server pages the list: Load more adds the next 50, and a new filter starts over. A row's first mark is the
+// run's state said once: a finished run's is its verdict, as a suite's row draws it (the green check passed, the
+// red cross failed, the empty ring undecided), and a run that is not done has its status's (the spinning ring
+// while it runs). A run that is not done also says so in plain words after its id, with why it stopped; on a
+// phone the words are the row's second line. Result, Kind and Cost are plain text: the mark holds the color.
 // The suites have a tab of their own (Suites.tsx).
 import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count, utcStamp, utcTime } from '../../lib/format';
+import { count, money, utcStamp, utcTime } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip, CostChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -39,15 +41,17 @@ import { ListBody } from '../../ui/ListBody';
 import { matchesText, useListFilter } from '../../ui/listFilter';
 import { fromAddress, toAddress } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
-import { SearchField } from '../../ui/SearchField';
+import { SearchField, type SearchForm } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
 import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
 import { kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runText, sinceOf, sortOf } from './runs';
+import { ResultMark } from './RunResult';
 import { RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
-import { RESULT_WORDS, resultTone } from './verdicts';
+import { RESULT_WORDS } from './verdicts';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -113,6 +117,12 @@ function useFields(): FilterField[] {
   }, [suites]);
 }
 
+// SEARCH_HELP is what the search's info button says: the search takes plain words and no typed filter, which
+// Add filter is for.
+const SEARCH_HELP: SearchForm[] = [
+  { term: 'smoke', says: "Runs with the word in their id, suite, operation, kind, result, status or stop reason" },
+];
+
 // Search is the toolbar's search field over ?q=. Each keystroke narrows the loaded runs at once and writes the
 // address in place (onType); Enter, or the focus leaving the field, makes what was typed one step of the history
 // (onSettle), so one Back undoes one search. The text follows the address when that changes under the field
@@ -125,7 +135,7 @@ function Search({ q, onType, onSettle }: { q: string; onType(q: string): void; o
     if (text.trim() !== q) setText(q);
   }
   return (
-    <SearchField value={text} placeholder="Search runs" onCommit={(v) => onSettle(v.trim())}
+    <SearchField value={text} placeholder="Search runs" help={SEARCH_HELP} onCommit={(v) => onSettle(v.trim())}
       onChange={(v) => {
         setText(v);
         onType(v.trim());
@@ -150,15 +160,24 @@ const byCost = (desc: boolean) => (a: RunListItem, b: RunListItem): number => {
   return x - y;
 };
 
+// RunMark is a row's first mark. A done run's is its verdict, the mark a suite's row leads with (ResultMark): the
+// list then reads passed, failed and undecided at a glance, and not every finished run as a green check. A done
+// run with no verdict (a calibration, a run an older server lists) is the empty ring under its own name. A run
+// that is not done has its status's mark, named with why it stopped (RunState).
+function RunMark({ run }: { run: RunListItem }) {
+  if (run.status !== 'done' || run.stop_reason) return <RunState run={run} />;
+  return run.verdict ? <ResultMark result={run.verdict.result} /> : <StatusIcon tone="none" label="Done: no result" />;
+}
+
 // columnsOf are the table's columns. A run that is not done says so in words: on a wide screen after its id, on a
-// phone before its result in the row's second line, where a long stop reason has the room to wrap (phone). A chip
+// phone before its result in the row's second line, where a long stop reason has the room to wrap (phone). A tag
 // says what it is, so none shows its column's label there. dated is false while the rows sit under their day:
 // Started is then the time alone. desc says the list is ordered highest first, which Cost's order reads.
 function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunListItem>[] {
   return [
     {
       key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
-      cell: (r) => <RunState run={r} />,
+      cell: (r) => <RunMark run={r} />,
     },
     { key: 'run', header: 'Run', mono: true, cell: (r) => r.id, after: phone ? undefined : (r) => <RunWhy run={r} /> },
     {
@@ -177,15 +196,15 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       key: 'operation', header: 'Operation', phone: 'hide',
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
-    { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => kindWords(r) },
+    { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
     {
       key: 'result',
       header: 'Result',
       phone: 'line',
       phoneLabel: false,
       cell: (r) => {
-        const result = r.verdict
-          && <Chip className="rl-res" tone={resultTone(r.verdict.result)} title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</Chip>;
+        // The word alone: the row's mark holds the verdict's color, and the sentence is the word's title.
+        const result = r.verdict && <span className="rl-res" title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</span>;
         if (!phone || (r.status === 'done' && !r.stop_reason)) return result ?? null;
         return <span className="rl-how"><RunWhy run={r} whole />{result}</span>;
       },
@@ -193,10 +212,11 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-      key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, sort: byCost(desc), sortFirst: 'desc',
+      // A plain number at the right, as every list but the calls' shows a cost; a phone names it.
+      key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, sort: byCost(desc), sortFirst: 'desc',
       cell: (r) => {
         const usd = costOf(r);
-        return usd === undefined ? null : <CostChip usd={usd} />;
+        return usd === undefined ? null : money(usd);
       },
     },
     {

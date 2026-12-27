@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { TemplateEditor } from './ChatRows';
@@ -45,7 +46,7 @@ function write(view: EditorView, insert: string, from = view.state.doc.length, t
 
 const input = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
-const variableNames = () => within(screen.getByRole('list', { name: 'Variables' })).queryAllByRole<HTMLInputElement>('textbox', { name: /^Variable \d+ name$/ }).map((i) => i.value);
+const variableNames = () => within(screen.getByRole('table', { name: 'Variables' })).queryAllByRole<HTMLInputElement>('textbox', { name: /^Variable \d+ name$/ }).map((i) => i.value);
 // cellsOf is the text of a kit table's cells, row by row, without the label each cell carries for a phone.
 const cellsOf = (table: HTMLElement) => within(table).getAllByRole('row').map((r) => [...r.querySelectorAll('th,td')].map((c) => {
   const copy = c.cloneNode(true) as HTMLElement;
@@ -103,11 +104,12 @@ describe('prompt editor', () => {
     expect(head.querySelector('.acts')?.lastElementChild?.textContent).toBe('Save');
     // Cancel goes back to the prompt's page.
     expect(within(head).getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system');
-    // The shell starts the line at the project and the section; the page adds its list.
+    // The shell starts the line at the project and the section; the page adds its list and the prompt it edits.
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts', 'support/reply-system']);
     expect(within(crumbs).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
-    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Edit support/reply-system');
+    expect(within(crumbs).getByRole('link', { name: 'support/reply-system' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system');
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Edit');
     // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
@@ -115,11 +117,30 @@ describe('prompt editor', () => {
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 
-  it("names the page alone in the breadcrumb line: the chip beside the title is not part of its name", async () => {
+  it('is Edit under the prompt in the breadcrumb line, and its whole name in the recently viewed pages', async () => {
     renderWithApp({ hash: REPLY, routes: editorFixtures() });
     expect(await screen.findByText('draft of v2')).toBeTruthy();
     const here = screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('.crumb-here')!;
-    await waitFor(() => expect(here.getAttribute('data-label')).toBe('Edit support/reply-system'));
+    await waitFor(() => expect(here.getAttribute('data-label')).toBe('Edit'));
+    // By its whole name: "Edit" alone would not say of what.
+    expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: REPLY, label: 'Edit support/reply-system' });
+  });
+
+  it('opens the stored version in the playground, and offers no such link for a prompt not stored yet', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    const head = screen.getByRole('heading', { level: 1, name: 'Edit support/reply-system' }).closest('header')!;
+    const actions = [...head.querySelectorAll<HTMLElement>('.acts .btn')];
+    expect(actions.map((b) => b.textContent)).toEqual(['Try in the playground', 'Cancel', 'Save']);
+    expect(actions[0].getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=2');
+    cleanup();
+
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/team%2Fnew-one' });
+    await user.click(await screen.findByRole('button', { name: 'Start team/new-one as a new prompt' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'New prompt team/new-one' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Try in the playground' })).toBeNull();
+    // There is no page of the prompt to go back to yet either.
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').at(-1)!.textContent).toBe('Prompts');
   });
 
   it('flags an undeclared variable', async () => {
@@ -239,12 +260,14 @@ describe('prompt editor', () => {
     expect(body.spec.variables).toEqual([VARS[0], { name: 'customer_name', required: false, default: 'there', description: 'Who writes in' }]);
   });
 
-  // Each declared variable is a block of kit fields, and every field carries its name above it at every width:
-  // no field is named by its placeholder alone.
-  it('names every field of a declared variable above it', async () => {
+  // The declared variables are one table: Name, Default and Description stand once, as its column headers, and each
+  // field still has a label of its own, which a phone shows (.pe-vtable) and a screen reader reads.
+  it('heads the declared variables with their columns once, and keeps a label on every field', async () => {
     renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
-    const first = within(screen.getByRole('list', { name: 'Variables' })).getAllByRole('listitem')[0];
+    const table = screen.getByRole('table', { name: 'Variables' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Default', 'Description', 'Required', 'Remove']);
+    const first = within(table).getAllByRole('row')[1];
     expect([...first.querySelectorAll('.field > label')].map((l) => l.textContent)).toEqual(['Name', 'Default', 'Description']);
     expect(first.querySelector('.swt-t label')?.textContent).toBe('Required');
     for (const name of ['Variable 1 name', 'Variable 1 default', 'Variable 1 description']) {
@@ -252,6 +275,15 @@ describe('prompt editor', () => {
       expect(field.placeholder).toBe('');
       expect(field.closest('.field')?.querySelector('label')?.getAttribute('for')).toBe(field.id);
     }
+  });
+
+  it('shows a whole description: its field wraps and grows, and a line break typed there is a space', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    const field = input('Variable 2 description');
+    expect([field.tagName, field.classList.contains('ta-grow')]).toEqual(['TEXTAREA', true]);
+    await user.type(field, 'Who writes{Enter}in');
+    expect(field.value).toBe('Who writes in');
   });
 
   // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)

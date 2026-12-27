@@ -4,16 +4,17 @@
 // The prompt editor: a draft of a prompt's newest version, with the variables it uses, what it does
 // wrong, the prefix a vendor prompt cache can keep, its examples, and a Save that writes it as the
 // next version. With no name it starts a new prompt, in a sheet over the list of prompts.
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { paths } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { guardNavigation, href, navigate } from '../../shell/route';
+import { findScreen } from '../../shell/screens';
 import { Chip } from '../../ui/Chip';
 import { MultiSelect } from '../../ui/Combobox';
 import { ConfirmDialog, Section, TextArea } from '../../ui/form';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, PageHeader, Segmented } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { List } from '../prompts/List';
@@ -53,12 +54,23 @@ export function Editor({ name }: { name?: string }) {
   return name ? <Draft name={name} /> : <NewPrompt />;
 }
 
-// header draws a page's header: the crumb back to Prompts (the shell writes the project and the section before it),
+// Header draws a page's header: the crumb back to Prompts (the shell writes the project and the section before it),
 // a title that says what the page does with the prompt (it edits it; the prompt's own page carries the bare name),
-// what the draft is of as a chip, and the page's actions at the right.
-const header = (title: string, o: { status?: ReactNode; actions?: ReactNode } = {}) => (
-  <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} status={o.status} actions={o.actions} />
-);
+// what the draft is of as a chip, and the page's actions at the right. With of, the stored prompt it edits, the
+// line goes on through that prompt's page and ends in Edit, so it does not write the name twice. The list of
+// recently viewed pages still hears the whole title: "Edit" alone would not say of what.
+function Header({ title, of, status, actions }: { title: string; of?: string; status?: ReactNode; actions?: ReactNode }) {
+  const shell = useContext(HeaderRoot);
+  const hear = shell?.viewed;
+  const viewed = useCallback((v: { href: string; label: string }) => hear?.({ ...v, label: title }), [hear, title]);
+  const root = useMemo(() => ({ ...shell, viewed }), [shell, viewed]);
+  return (
+    <HeaderRoot.Provider value={root}>
+      <PageHeader icon="prompt" title={title} label={of ? 'Edit' : undefined} status={status} actions={actions}
+        crumbs={[{ label: 'Prompts', href: href('prompts') }, ...(of ? [{ label: of, href: href('prompts', of) }] : [])]} />
+    </HeaderRoot.Provider>
+  );
+}
 
 // TypeField is the choice between a text and a chat prompt, named as a kit field is.
 function TypeField({ value, onChange }: { value: PromptType; onChange(v: PromptType): void }) {
@@ -235,7 +247,7 @@ function Draft({ name }: { name: string }) {
     } else if (loaded.error) {
       body = <ErrorState error={loaded.error} onRetry={loaded.reload} />;
     }
-    return <>{header(name)}{body}</>;
+    return <><Header title={name} />{body}</>;
   }
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
@@ -246,6 +258,10 @@ function Draft({ name }: { name: string }) {
   const actions = (
     <>
       {held && <span className="pe-why" id={why}>{held}</span>}
+      {/* The playground runs the version this draft starts from: a stored one. */}
+      {!!base?.version && findScreen('playground') && (
+        <Button size="sm" href={`#/playground?${new URLSearchParams({ prompt: name, version: String(base.version) })}`}>Try in the playground</Button>
+      )}
       <Button size="sm" href={base?.version ? href('prompts', name) : href('prompts')}>Cancel</Button>
       <Button variant="primary" size="sm" disabled={!!held} aria-describedby={held ? why : undefined} onClick={() => setSaving(true)}>Save</Button>
     </>
@@ -253,7 +269,7 @@ function Draft({ name }: { name: string }) {
 
   return (
     <>
-      {header(base?.version ? `Edit ${name}` : `New prompt ${name}`, { status, actions })}
+      <Header title={base?.version ? `Edit ${name}` : `New prompt ${name}`} of={base?.version ? name : undefined} status={status} actions={actions} />
       <div className="scroll">
         <div className="content">
           {!allowed && <p className="pe-note">{NO_ROLE}. You can read this draft but not change it.</p>}
@@ -270,9 +286,9 @@ function Draft({ name }: { name: string }) {
               </ul>
             )}
             <div className="pe-split">
-              <Card>
+              <Card className="pe-tpl">
                 <CardHeader title="Template">
-                  <Pill tone="neutral">{draft.type === 'chat' ? 'Chat' : 'Text'}</Pill>
+                  <span className="pe-muted">{draft.type === 'chat' ? 'Chat' : 'Text'}</span>
                 </CardHeader>
                 <div className="pe-body">
                   {draft.type === 'chat' ? (

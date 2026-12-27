@@ -18,6 +18,7 @@ import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
@@ -46,27 +47,29 @@ const lostLock = (e: unknown) => e instanceof ApiError && (e.status === 404 || e
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 // JudgeNeeds names each judge of the queue's rubric that still needs held-out labels, with the count its page shows.
+// The judge is the kit's entity link, as a judge is drawn everywhere: a name in the text face that opens its page.
 function JudgeNeeds({ queue }: { queue: Queue }) {
   if (queue.judges.length === 0) return null;
   return (
     <span className="lb-needs muted">
       {queue.judges.map((j, i) => (
-        <span key={j.judge}>{i > 0 && ' '}Judge <span className="mono">{j.judge}</span> {judgeNeeds(j)}.</span>
+        <span key={j.judge}>{i > 0 && ' '}Judge <EntityLink kind="judge" name={j.judge} /> {judgeNeeds(j)}.</span>
       ))}
     </span>
   );
 }
 
-// NewRubric is the list's one filled button: it opens the editor on a new rubric and, once saved, that rubric's
-// queue. The editor is drawn inside a header or the empty state (a sheet has no portal), so .rb-host gives it back
+// NewRubric opens the editor on a new rubric and, once saved, that rubric's queue. It is the list's filled button
+// while no queue has an answer to label; with one, Start labelling is, and outline draws this one before it.
+// The editor is drawn inside a header or the empty state (a sheet has no portal), so .rb-host gives it back
 // the page's alignment and text size, as RubricEditor's own buttons do, and .lb-host the page's text colour,
 // which the empty state mutes. header draws it at the size of a list header's button, as every list's create button
 // is; in the empty state it is the page's one action, at the full size.
-function NewRubric({ header }: { header?: boolean }) {
+function NewRubric({ header, outline }: { header?: boolean; outline?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="primary" icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New rubric</Button>
+      <Button variant={outline ? 'outline' : 'primary'} icon="plus" size={header ? 'sm' : 'md'} onClick={() => setOpen(true)}>New rubric</Button>
       {open && (
         <div className="rb-host lb-host">
           <RubricEditor onClose={() => setOpen(false)} onSaved={(o) => {
@@ -82,18 +85,25 @@ function NewRubric({ header }: { header?: boolean }) {
 // What the filter builder offers, and what the plain words of the search look in.
 const QUEUE_FIELDS: ListField<Queue>[] = [
   { key: 'pending', label: 'To label', number: true, get: (q) => q.pending },
-  { key: 'done', label: 'Done', number: true, get: (q) => q.done },
+  { key: 'done', label: 'Labelled', number: true, get: (q) => q.done },
 ];
 const queueText = (q: Queue) => [q.rubric, ...q.judges.map((j) => j.judge)];
 
-// The rubric first, as the row's link (rowHref): a queue is worked on, so its row opens its page, as an
-// experiment's and a dataset's do. A queue has no status to draw, so there is no status mark. Work left is not a
-// warning; it is the plain number under To label. On a phone the counts keep their labels on the second line.
+// A row is one label queue, named by its rubric. Its status mark comes first: the empty ring while answers wait
+// (work left is not a warning) and the green check once every one is labelled. The rubric is the row's link
+// (rowHref): a queue is worked on, so its row opens its page, as an experiment's and a dataset's do. Labelled is
+// the progress, labelled of all the queue holds, and the row ends with Label, which starts on its answers: an
+// outline button, since the page's filled one is the header's. On a phone the counts keep their labels on the
+// second line and Label stays at the end of the first.
 const QUEUE_COLUMNS: Column<Queue>[] = [
+  { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    cell: (q) => <StatusMark value={q.pending > 0 ? 'open' : 'done'} /> },
   { key: 'rubric', header: 'Rubric', hideable: false, cell: (q) => q.rubric },
+  { key: 'done', header: 'Labelled', align: 'right', phone: 'line', phoneLabel: true, nowrap: true, cell: (q) => `${num(q.done)} of ${num(q.done + q.pending)}` },
   { key: 'pending', header: 'To label', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.pending) },
-  { key: 'done', header: 'Done', align: 'right', phone: 'line', phoneLabel: true, cell: (q) => num(q.done) },
   { key: 'judges', header: 'Judges that need labels', phone: 'line', phoneLabel: false, cell: (q) => (q.judges.length ? <JudgeNeeds queue={q} /> : null) },
+  { key: 'actions', header: <span className="sr">Actions</span>, label: 'Actions', align: 'right', phone: 'end', phoneLabel: false, hideable: false,
+    cell: (q) => (q.pending > 0 ? <Button size="sm" href={href('labels', q.rubric)} aria-label={`Label ${q.rubric}`}>Label</Button> : null) },
 ];
 
 export function LabelQueues() {
@@ -109,15 +119,18 @@ export function LabelQueues() {
     if (only) location.replace(href('labels', only));
   }, [only]);
 
-  const tools = useListTools({ path: 'labels', rows: queues, fields: QUEUE_FIELDS, text: queueText, noun: ['queue', 'queues'] });
+  const tools = useListTools({ path: 'labels', rows: queues, fields: QUEUE_FIELDS, text: queueText, noun: ['label queue', 'label queues'] });
   const cols = useColumns('labels', QUEUE_COLUMNS);
   const [density, setDensity] = useDensity('labels');
   // none: no rubric has a queue yet. idle: there are queues, and none has an answer left: the page says how
   // answers reach one, in place of a table of finished queues. The server lists a queue only for a rubric that
   // has answers sent to it, so a queue says a rubric exists and an empty list says nothing about rubrics: with
   // none the one action is New rubric, with idle it is the way to the eval runs and New rubric stays in the header.
+  // The header's filled button is the page's next step: Start labelling, which opens the first queue with answers,
+  // while there is one, and New rubric before it as an outline button; else New rubric alone, filled.
   const none = !!queues && queues.length === 0;
   const idle = !!queues && open.length === 0;
+  const first = only ? undefined : open[0];
   const empty: ListEmpty = none ? {
     icon: 'label', title: 'No label queues yet',
     body: `A rubric says what people and judges mark, and its queue shows here once answers are sent to it to label.${mayCreate ? '' : ' A person with the change role creates a rubric here.'}`,
@@ -129,7 +142,12 @@ export function LabelQueues() {
   };
   return (
     <div className="lb-page">
-      <SectionHeader tab="labels" counts={{ labels: queues?.length }} actions={mayCreate && !none ? <NewRubric header /> : undefined} />
+      <SectionHeader tab="labels" counts={{ labels: queues?.length }} actions={none || (!mayCreate && !first) ? undefined : (
+        <>
+          {mayCreate && <NewRubric header outline={!!first} />}
+          {first && <Button variant="primary" size="sm" href={href('labels', first.rubric)}>Start labelling</Button>}
+        </>
+      )} />
       {!idle && !only && !!queues && (
         <Toolbar label="Label queues" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search label queues" help />
@@ -488,7 +506,8 @@ function InputCard({ input }: { input: Item['input'] }) {
   );
 }
 
-// OutputCard is the answer to label, as the message card of the model's turn, then where it came from.
+// OutputCard is the answer to label, as the message card of the model's turn, then where it came from: the run,
+// the operation and the model are the kit's entity links, each to its own page, and a case or a variant is an id.
 function OutputCard({ item }: { item: Item }) {
   return (
     <Card className="lb-out">
@@ -497,11 +516,11 @@ function OutputCard({ item }: { item: Item }) {
       <div className="lb-meta">
         {item.call_id && <span>call <a className="ent mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
         {!item.call_id && item.run_id && (
-          <span>run <span className="mono">{item.run_id}</span>{item.case_id && <>, case <span className="mono">{item.case_id}</span></>}</span>
+          <span>run <EntityLink kind="run" name={item.run_id} />{item.case_id && <>, case <span className="mono">{item.case_id}</span></>}</span>
         )}
-        {item.operation && <span className="mono">{item.operation}</span>}
+        {item.operation && <EntityLink kind="operation" name={item.operation} />}
         {item.variant && <span className="mono">{item.variant}</span>}
-        {item.model && <span className="mono">{item.model}</span>}
+        {item.model && <EntityLink kind="model" name={item.model} />}
         <span>{reasonText(item.reason)}</span>
       </div>
     </Card>

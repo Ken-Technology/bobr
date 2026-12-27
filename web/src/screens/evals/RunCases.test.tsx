@@ -11,6 +11,14 @@ import { candidatesOf, type RunCasePage } from './evals';
 import { calibrationRoute, explains, fixtures, runs } from './fixtures';
 import { casePage } from './fixtures.cases';
 
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a rule is read from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
 // The cases are the kit's table: a row per case, the open case in a row of its own under its row.
@@ -258,26 +266,33 @@ describe('a run: cases', () => {
     expect(text.closest('article')!.getAttribute('aria-label')).toBe('Assistant message');
     expect(within(d).getAllByRole('article', { name: 'Assistant message' })).toHaveLength(1);
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
-    expect(within(helpful).getByRole('img', { name: 'Failed' }).getAttribute('data-tone')).toBe('fail');
+    // run-q1 passes and fails on the code checks: the judge's check is shown and not counted, so it carries no
+    // pass or fail mark that the side's verdict would contradict.
+    expect(within(helpful).queryByRole('img')).toBeNull();
+    expect(within(helpful).getByText('Not counted')).toBeTruthy();
     // A check's source is a kind, not a state: a neutral chip, never violet.
     expect(within(helpful).getByText('Judge').className).toBe('chip sm');
     expect(within(helpful).getByText('0.000')).toBeTruthy();
+    // The check's name is said once: its criterion has the same name.
+    expect(within(helpful).getAllByText('helpful')).toHaveLength(1);
     expect(within(helpful).queryByText('The reply does not answer the question.')).toBeNull();
     const format = within(d).getByText('format', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(format).getByRole('img', { name: 'Passed' }).getAttribute('data-tone')).toBe('ok');
     expect(within(format).getByText('Code').className).toBe('chip sm');
     // run-q1 has no baseline, so no gate to say the judge is left out of.
     expect(within(d).getByText('scored by helpful')).toBeTruthy();
-    // The result's status is the kit's mark with the kit's word, and its state in words.
-    expect(within(d).getAllByText('Success').map((e) => e.getAttribute('data-tone'))).toEqual(['ok']);
-    expect(within(d).getAllByText('Scored').length).toBeGreaterThan(0);
+    // The side's verdict is its row's, at the head of its column: no second mark says the call succeeded.
+    expect(within(d).queryByText('Success')).toBeNull();
+    expect(within(d).queryByText('Scored')).toBeNull();
+    const head = d.querySelector('.ev-colh') as HTMLElement;
+    expect(scoreOf(head)).toEqual(scoreOf(row('c12').children[4] as HTMLElement));
 
     // The judge's reasons come after the answer and its checks, labelled.
     const why = within(d).getByRole('heading', { name: 'Why the judge scored it this way', level: 4 }).parentElement as HTMLElement;
     expect(text.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(helpful.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(why).getByText('helpful v2')).toBeTruthy();
-    expect(within(why).getByText('helpful')).toBeTruthy();
+    expect(within(why).queryByText('helpful')).toBeNull();
     expect(within(why).getByText('model v1')).toBeTruthy();
     expect(within(why).getByText('The reply does not answer the question.')).toBeTruthy();
 
@@ -290,6 +305,61 @@ describe('a run: cases', () => {
     expect(window.location.hash).toBe('#/evals/runs/run-q1');
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Case / })).toBeNull());
     expect(history.length).toBe(depth);
+  });
+
+  // The graders opened c12 of the demo's run-q2 and read a green check and 1.000 on both sides of its row, then
+  // "Success, score 0.000" and a red cross on the judge's "no" under it. The row reads the code checks' score, as
+  // the heading says; the opened case now reads the same field, once per side.
+  it('gives each side of an opened case the verdict its row shows, and no mark that contradicts it', async () => {
+    const { user } = at('#/evals/runs/run-q2');
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    const c12 = row('c12');
+    const rowSays = [scoreOf(c12.children[4] as HTMLElement), scoreOf(c12.children[5] as HTMLElement)];
+    expect(rowSays).toEqual([['Passed', 'ok', '1.000'], ['Passed', 'ok', '1.000']]);
+    await user.click(c12.children[2] as HTMLElement);
+    const d = await detail('c12');
+    await within(d).findByRole('heading', { name: 'Answers', level: 3 });
+    const sides = [...d.querySelectorAll<HTMLElement>('.ev-col')];
+    expect(sides.map((s) => s.querySelector('.ev-colh .mono')!.textContent)).toEqual(candidatesOf(runs['run-q2']));
+    // One verdict per side, the row's own, at the head of its column, with what it read.
+    expect(sides.map((s) => scoreOf(s.querySelector('.ev-colh') as HTMLElement))).toEqual(rowSays);
+    expect(sides.map((s) => s.querySelector('.ev-colh')!.textContent)).toEqual(['variant:default1.000on the code checks', 'variant:concise1.000on the code checks']);
+    for (const side of sides) {
+      // Nothing under the head says pass or fail again but the checks that count: here the code check.
+      const marks = [...side.querySelectorAll('[role="img"]')].map((m) => [m.closest('.ev-colh, .ev-sc')!.className.split(' ')[0], m.getAttribute('aria-label')]);
+      expect(marks).toEqual([['ev-colh', 'Passed'], ['ev-sc', 'Passed']]);
+      expect(side.textContent).not.toContain('Success');
+      expect(side.querySelector('[data-tone="fail"]')).toBeNull();
+    }
+    // The judge said no to the default's answer: its score is there, named as what it is, and not counted.
+    const judge = within(sides[0]).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
+    expect(judge.textContent).toBe('helpfulJudgeno0.000Not counted');
+    expect(within(sides[0]).getByText('Score with the judge 0.000, not counted')).toBeTruthy();
+  });
+
+  it('reads the verdict of a case the list does not hold from the same field', async () => {
+    // Page 1 of 20 does not hold c30: it opens pinned above the table, with no row to read.
+    at('#/evals/runs/run-q2?case=c30', [paged('run-q2')]);
+    const d = await detail('c30');
+    await within(d).findByRole('heading', { name: 'Answers', level: 3 });
+    const heads = [...d.querySelectorAll<HTMLElement>('.ev-colh')];
+    expect(heads.map(scoreOf)).toEqual([['Passed', 'ok', '1.000'], ['Passed', 'ok', '1.000']]);
+  });
+
+  it('keeps the header of the cases in view while they scroll, for a run whose columns fit', async () => {
+    at('#/evals/runs/run-q2');
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    const table = screen.getByRole('table', { name: 'Cases' });
+    expect(table.classList.contains('sticky')).toBe(true);
+    // The table is then not its own sideways scroll box, so its columns share the card's width.
+    expect(await cssOf('run-cases.css')).toMatch(/\.cs-card > \.dtbl-wrap > \.dtbl\.sticky\{min-width:0\}/);
+  });
+
+  it('sets an answer and a reason in the text face: the code face is for ids', async () => {
+    const css = [await cssOf('run-cases.css'), await cssOf('evals.css')].join('\n');
+    expect(css).not.toMatch(/\.cs-1\{[^}]*font-family:var\(--mono\)/);
+    expect(css).not.toMatch(/\.ev-text\{[^}]*font-family:var\(--mono\)/);
+    expect(css).not.toMatch(/\.cs-n b\{[^}]*font-family:var\(--mono\)/);
   });
 
   it('words a failed answer and its kind in the opened case', async () => {

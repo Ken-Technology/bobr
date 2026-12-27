@@ -4,6 +4,11 @@
 // One case of a run, opened in place under its row (or above the table when the list leaves it out): its input
 // and expected answer, a trace case's steps, each candidate's answer side by side with its checks marked passed
 // or failed, then why the judge scored it so, labelled with the judge. A link opens the trace while it is kept.
+// Each side says its verdict once, at the head of its column, and it is the one its row shows: the same answer
+// of the cases route when the row is on the page (answers), else the same field read from the side's one result
+// (measure: the code checks' score while no judge counts, else the full score). A check that is shown and not
+// counted says so in words and carries no pass or fail mark, so nothing under the head contradicts it. Answers
+// and reasons are sentences, in the text face; the code face is for ids.
 // A message of the case and each answer is the kit's message card (ui/MessageCard.tsx), as a step's input and
 // output are on the trace page; a state is the kit's status mark with the kit's word (ui/status.ts). Case text,
 // answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only that it is
@@ -21,7 +26,45 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { statusOf } from '../../ui/status';
 import { Transcript } from '../../ui/Transcript';
 import { ValueRows } from '../../ui/ValueRows';
-import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded, type Score } from './evals';
+import {
+  type CaseAnswer, type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded,
+  type RunCasePage, type Score,
+} from './evals';
+import { headlineVerdict } from './verdicts';
+
+type Measure = NonNullable<RunCasePage['measure']>;
+
+// AnswerMark is one side's verdict on a case as the kit's mark: its error with the kind in words, that nothing
+// scored it, or the passed or failed mark before its score. A case's row and its opened panel both draw it.
+export function AnswerMark({ a }: { a: Pick<CaseAnswer, 'status' | 'score' | 'passed' | 'error'> }): ReactElement {
+  if (a.status === 'error') {
+    return <StatusMark value="error" word size={14} label={a.error ? `${statusOf('error').word}: ${a.error.replace(/_/g, ' ')}` : undefined} />;
+  }
+  if (a.score === null || a.score === undefined) return <StatusMark tone="warn" word="No score" size={14} />;
+  return (
+    <span className="cs-n">
+      <StatusMark value={a.passed ? 'passed' : 'failed'} size={14} />
+      <b>{fmtScore(a.score)}</b>
+    </span>
+  );
+}
+
+// scoreOn is the score of one result that a case's pass or fail reads: the code checks' while no judge counts,
+// else the full score once it is scored.
+function scoreOn(r: EvalResult, measure: Measure): number | null {
+  if (r.status === 'error' || r.status === 'skipped') return null;
+  if (measure === 'code_score') return r.code_score ?? null;
+  return r.state === 'scored' ? r.score ?? null : null;
+}
+
+// sideAnswer is a side's verdict for a case the list does not hold, read from the field its row would read. One
+// result has one score to read; a side with repeats has no row to say their mean, so each repeat says its own.
+function sideAnswer(rs: EvalResult[], measure: Measure, itemPass: number): Pick<CaseAnswer, 'status' | 'score' | 'passed' | 'error'> | undefined {
+  if (rs.length !== 1) return undefined;
+  const [r] = rs;
+  const score = scoreOn(r, measure);
+  return { status: r.status, score, passed: score === null ? null : score >= itemPass, error: r.error_kind };
+}
 
 type Part = components['schemas']['ContentPart'];
 type Message = components['schemas']['Message'];
@@ -29,9 +72,12 @@ type Message = components['schemas']['Message'];
 // A check's source in words: where its score came from. It is a kind and no state, so it is a neutral chip.
 const SOURCE_WORDS: Record<string, string> = { code: 'Code', judge: 'Judge', human: 'Person', feedback: 'Feedback', imported: 'Imported' };
 
-// ResultState is a result's status as the kit's mark and word; a failure names its kind after the word,
-// "Error: rate limit".
+// ResultState is what a result's status adds to its side's verdict: a failure as the kit's mark and word with its
+// kind, "Error: rate limit", and a skipped or reused answer in plain words. An answer that came back says
+// nothing here: its verdict is at the head of its column.
 function ResultState({ r }: { r: EvalResult }) {
+  if (r.status === 'ok') return null;
+  if (r.status !== 'error') return <span>{statusOf(r.status).word}</span>;
   const kind = r.error_kind?.replace(/_/g, ' ');
   return <StatusMark value={r.status} word size={14} label={kind ? `${statusOf(r.status).word}: ${kind}` : undefined} />;
 }
@@ -72,28 +118,32 @@ function Expected({ value }: { value: unknown }) {
   );
 }
 
-type Mark = 'passed' | 'failed' | 'none';
+type Mark = 'passed' | 'failed' | 'none' | 'aside';
 
 // scoreMark is whether a check passed: a score at least item_pass passes, a lower one fails. A grader error, an
-// unscored check and a pairwise judge's preference (which compares two answers) are neither.
-function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>): Mark {
+// unscored check and a pairwise judge's preference (which compares two answers) are neither. A judge's check
+// while the code checks alone count (measure) is aside: shown, not counted, so it neither passes nor fails.
+function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>, measure: Measure): Mark {
   if (s.state !== 'scored' || s.value === null || s.value === undefined || pairwise.has(s.name)) return 'none';
+  if (measure === 'code_score' && s.source === 'judge') return 'aside';
   return s.value >= itemPass ? 'passed' : 'failed';
 }
 
-// ScoreLine is one check of an answer: its mark, name, criterion, source, state, choice and value. A judge's
-// scored reason is left to Why; a grader error's reason and any other source's stay under the line.
+// ScoreLine is one check of an answer: its mark, name, criterion (when it has another name than the check),
+// source, state, choice and value, then "Not counted" for a check that is aside. A judge's scored reason is left
+// to Why; a grader error's reason and any other source's stay under the line.
 function ScoreLine({ s, mark }: { s: Score; mark: Mark }) {
   return (
     <li className="ev-sc">
       <div className="ev-sch">
-        {mark === 'none' ? <span className="cs-mk" aria-hidden="true" /> : <StatusMark value={mark} size={14} />}
+        {mark === 'none' || mark === 'aside' ? <span className="cs-mk" aria-hidden="true" /> : <StatusMark value={mark} size={14} />}
         <b>{s.name}</b>
-        {s.criterion && <span className="muted">{s.criterion}</span>}
+        {s.criterion && s.criterion !== s.name && <span className="muted">{s.criterion}</span>}
         <Chip size="sm">{SOURCE_WORDS[s.source] ?? s.source}</Chip>
         {s.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : s.state !== 'scored' && <span className="muted">{statusOf(s.state).word}</span>}
-        {s.choice && <span className="mono">{s.choice}</span>}
-        {s.value !== null && s.value !== undefined && <span className="mono">{fmtScore(s.value)}</span>}
+        {s.choice && <span>{s.choice}</span>}
+        {s.value !== null && s.value !== undefined && <span className="cs-num">{fmtScore(s.value)}</span>}
+        {mark === 'aside' && <span className="muted">Not counted</span>}
       </div>
       {s.reason && (s.source !== 'judge' || s.state !== 'scored') && <div className="ev-text ev-reason">{s.reason}</div>}
     </li>
@@ -113,8 +163,8 @@ function Why({ scores }: { scores: Score[] }) {
           <li key={s.id || `${s.name} ${s.criterion ?? ''}`}>
             <div className="ev-judge muted">
               <span>{`${s.judge ?? s.name}${s.judge_version ? ` v${s.judge_version}` : ''}`}</span>
-              {s.criterion && <span>{s.criterion}</span>}
-              {s.choice && <span className="mono">{s.choice}</span>}
+              {s.criterion && s.criterion !== s.name && s.criterion !== s.judge && <span>{s.criterion}</span>}
+              {s.choice && <span>{s.choice}</span>}
               {s.judge_model_version ? <span>{`model v${s.judge_model_version}`}</span> : null}
             </div>
             <div className="ev-text ev-reason">{s.reason}</div>
@@ -125,9 +175,17 @@ function Why({ scores }: { scores: Score[] }) {
   );
 }
 
-function Output({ r, run, gate, itemPass, pairwise }: { r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string> }) {
+// Output is one answer of a side: the answer, a line of what its verdict does not say (a failure, a repeat's own
+// score, a state that is not scored, the judges' score while it does not count, who decided it, its cost and
+// time), its checks and the judges' reasons. own is set for a side with repeats: each then says its own score.
+function Output({ r, run, gate, itemPass, pairwise, measure, own }: {
+  r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string>; measure: Measure; own: boolean;
+}) {
   const imported = run.kind === 'import';
   const scores = r.scores ?? [];
+  const mine = scoreOn(r, measure);
+  // While the code checks alone count, the score the judges gave is shown beside who gave it, as not counted.
+  const aside = measure === 'code_score' && r.state === 'scored' && r.score !== null && r.score !== undefined;
   return (
     <div className="ev-out">
       {r.repeat > 0 && <div className="ev-rep muted">{`Repeat ${r.repeat}`}</div>}
@@ -136,15 +194,16 @@ function Output({ r, run, gate, itemPass, pairwise }: { r: EvalResult; run: Eval
         : <p className="ev-box muted">Output not stored</p>}
       <div className="ev-of">
         <ResultState r={r} />
-        <span>{`score ${r.score === null || r.score === undefined ? NONE : fmtScore(r.score)}`}</span>
-        {r.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : r.state && <span>{statusOf(r.state).word}</span>}
+        {own && r.status !== 'error' && <span>{`score ${mine === null ? NONE : fmtScore(mine)}`}</span>}
+        {r.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : r.state && r.state !== 'scored' && <span>{statusOf(r.state).word}</span>}
+        {aside && <span>{`Score with the ${scores.filter((s) => s.source === 'judge').length > 1 ? 'judges' : 'judge'} ${fmtScore(r.score)}, not counted`}</span>}
         {r.decided_by && <span>{decidedText(run, r.decided_by, gate)}</span>}
         {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
         {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}
       </div>
       {scores.length > 0 && (
         <ul className="cs-checks" aria-label="Checks">
-          {scores.map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} mark={scoreMark(s, itemPass, pairwise)} />)}
+          {scores.map((s) => <ScoreLine key={s.id || `${s.name} ${s.criterion ?? ''}`} s={s} mark={scoreMark(s, itemPass, pairwise, measure)} />)}
         </ul>
       )}
       <Why scores={scores} />
@@ -161,7 +220,9 @@ function TraceLink({ id }: { id: string }) {
     : <p className="muted">Trace no longer kept</p>;
 }
 
-function Explain({ run, gate, data }: { run: EvalRunDetail; gate?: GateDecision; data: CaseExplain }) {
+function Explain({ run, gate, data, answers, measure }: {
+  run: EvalRunDetail; gate?: GateDecision; data: CaseExplain; answers?: CaseAnswer[]; measure: Measure;
+}) {
   const known = candidatesOf(run);
   const cands = [...known.filter((c) => data.results.some((r) => r.candidate === c)), ...new Set(data.results.map((r) => r.candidate).filter((c) => !known.includes(c)))];
   const c = data.case;
@@ -178,21 +239,33 @@ function Explain({ run, gate, data }: { run: EvalRunDetail; gate?: GateDecision;
       <section className="ev-sec">
         <h3>Answers</h3>
         <div className="ev-outs">
-          {cands.map((cand) => (
-            <div key={cand} className="ev-col">
-              <div className="ev-colh mono">{cand}</div>
-              {data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat)
-                .map((r) => <Output key={r.id} r={r} run={run} gate={gate} itemPass={itemPass} pairwise={pairwise} />)}
-            </div>
-          ))}
+          {cands.map((cand) => {
+            const rs = data.results.filter((r) => r.candidate === cand).sort((a, b) => a.repeat - b.repeat);
+            // The side's verdict is its row's own answer when the row is on the page, so the two never differ.
+            const verdict = answers?.find((a) => a.candidate === cand) ?? sideAnswer(rs, measure, itemPass);
+            return (
+              <div key={cand} className="ev-col">
+                <div className="ev-colh">
+                  <span className="mono ev-cand" title={cand}>{cand}</span>
+                  {verdict && <AnswerMark a={verdict} />}
+                  {verdict && measure === 'code_score' && verdict.status !== 'error' && <span className="muted">on the code checks</span>}
+                </div>
+                {rs.map((r) => <Output key={r.id} r={r} run={run} gate={gate} itemPass={itemPass} pairwise={pairwise} measure={measure} own={rs.length > 1} />)}
+              </div>
+            );
+          })}
         </div>
       </section>
     </>
   );
 }
 
-// CaseDetail is one case opened in place: it reads the case's results with their answers and scores.
-export function CaseDetail({ run, caseId, gate }: { run: EvalRunDetail; caseId: string; gate?: GateDecision }): ReactElement {
+// CaseDetail is one case opened in place: it reads the case's results with their answers and scores. answers are
+// the case's answers as its row shows them, and measure the score the cases' page says they pass and fail on; a
+// case opened with neither reads the measure the run's verdict read.
+export function CaseDetail({ run, caseId, gate, answers, measure }: {
+  run: EvalRunDetail; caseId: string; gate?: GateDecision; answers?: CaseAnswer[]; measure?: RunCasePage['measure'];
+}): ReactElement {
   const { data, error, reload } = useApi<CaseExplain>(`/admin/v1/eval/runs/${encodeURIComponent(run.id)}/results/${encodeURIComponent(caseId)}`);
   let body = null;
   if (error instanceof ApiError && error.status === 403) {
@@ -202,7 +275,8 @@ export function CaseDetail({ run, caseId, gate }: { run: EvalRunDetail; caseId: 
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (data) {
-    body = <Explain run={run} gate={gate} data={data} />;
+    const on: Measure = measure ?? (headlineVerdict(run.verdicts)?.measure === 'code_score' ? 'code_score' : 'score');
+    body = <Explain run={run} gate={gate} data={data} answers={answers} measure={on} />;
   }
   return <section className="cs-detail" aria-label={`Case ${caseId}`}>{body}</section>;
 }
