@@ -57,6 +57,20 @@ async function editor(user: UserEvent, name: string | RegExp, opens: string | Re
   return drawn(opens);
 }
 
+// start presses a New button, then a card of the template step it opens on, and returns the object editor once its
+// form is drawn.
+async function start(user: UserEvent, name: string, card: string, opens: RegExp): Promise<HTMLElement> {
+  await press(user, name);
+  await user.click(await within(await dialog(opens)).findByRole('button', { name: card }));
+  return drawn(opens);
+}
+
+// filled checks that a template's form opened under the name it suggests, and returns the editor.
+function filled(drawer: HTMLElement, name: string): HTMLElement {
+  expect(drawer.querySelector<HTMLInputElement>('.oe-name input')?.value).toBe(name);
+  return drawer;
+}
+
 // fromMenu opens a More menu (a list row's or a card's), chooses one of its rows, and returns the object editor it
 // opens, once its form is drawn.
 async function fromMenu(user: UserEvent, menu: string | RegExp, item: string, opens: string | RegExp): Promise<HTMLElement> {
@@ -69,7 +83,9 @@ const OP = /^operation support\.reply/;
 
 const PATHS: Path[] = [
   // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
-  { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
+  { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => start(u, 'New operation', 'Empty operation', /^New operation/) },
+  { screen: 'registry', name: 'new operation, from a template', route: '#/operations',
+    open: async (u) => filled(await start(u, 'New operation', 'Classifier', /^New operation/), 'tickets.classify') },
   { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
   { screen: 'registry', name: 'edit a group, from its card menu', route: '#/operations',
     open: (u) => fromMenu(u, /^More for group/, 'Edit group', /group /) },
@@ -144,7 +160,9 @@ const PATHS: Path[] = [
     open: (u) => editor(u, 'Register shop-api.chat', /^New operation shop-api\.chat/) },
 
   // Budgets: web/src/screens/budgets and web/src/screens/budget.
-  { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => editor(u, 'New budget', /^New budget/) },
+  { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => start(u, 'New budget', 'Empty budget', /^New budget/) },
+  { screen: 'budgets', name: 'new budget, from a template', route: '#/budgets',
+    open: async (u) => filled(await start(u, 'New budget', 'Project cap, watch only', /^New budget/), 'project-monthly') },
   { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },
   { screen: 'budget', name: 'edit a budget, from its page', route: '#/budget/fake-a-monthly', open: (u) => editor(u, 'Edit', /^budget fake-a-monthly/) },
 
@@ -170,7 +188,9 @@ const PATHS: Path[] = [
     open: (u) => editor(u, 'Edit rubric', /^rubric tone/) },
 
   // Eval suites: web/src/screens/evals.
-  { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
+  { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => start(u, 'New suite', 'Empty suite', /^New suite/) },
+  { screen: 'evals', name: 'new suite, from a template', route: '#/suites',
+    open: async (u) => filled(await start(u, 'New suite', 'Exact answers', /^New suite/), 'classify-exact') },
   { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
   { screen: 'evals', name: 'start a run', route: '#/evals', open: (u) => pressThen(u, 'Start a run', 'Start a run') },
 

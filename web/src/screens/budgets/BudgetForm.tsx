@@ -24,11 +24,13 @@ import {
   ChannelsPicker, GroupPicker, type MultiPickerProps, ModelPicker, ModelsPicker, OperationPicker, OperationsPicker, TenantPicker, TenantsPicker,
   VendorPicker, VendorsPicker,
 } from '../../ui/pickers';
+import { TemplateStart } from '../registry/TemplateStart';
 import {
   amount, type Badge, badge, type BudgetExemption, type BudgetMetric, type BudgetScope, type BudgetSpec, budgetProblem, dayKeyIn, exemptState,
   holdsExemption, inWords, PAYER_WORDS, recountWhy, SCOPE_ORDER, sameExemption, sameMoment, setWhenSpent, share, soFar, switchAllowed, unit,
   zoneMidnight,
 } from './budgets';
+import { BUDGET_TEMPLATES, type BudgetTemplate } from './budgetTemplates';
 import './budget-form.css';
 import { ReviewPreview } from './Preview';
 
@@ -845,7 +847,9 @@ function channelsOf(settings: ApiObject[] | undefined): string[] | undefined {
 // BudgetEditor is the drawer that creates and edits a budget: the budget form in ObjectEditor, the budget in
 // words above it, then a review that says the change, whether saving starts a recount, and what the budget
 // would have done (the preview). object is the stored budget; without it, name reads the stored budget
-// first; with neither it creates one. With onDeleted, a stored budget can be deleted from the More menu.
+// first; with neither it creates one. A new budget starts on the template step: a card picks the template the form
+// opens filled from (it says which beside its title), and Empty budget opens it empty; Review and create waits for a
+// limit. With onDeleted, a stored budget can be deleted from the More menu.
 // Save sends the whole spec with the version the drawer opened at, so a budget changed by someone else
 // meanwhile is refused (409), not overwritten.
 export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
@@ -859,6 +863,9 @@ export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
   const read = useApi<ApiObject>(object || name === undefined ? null : objectPath(name));
   const settings = useObjects('settings');
   const channels = useMemo(() => channelsOf(settings.data), [settings.data]);
+  // start is what a new budget starts from: undefined while the template step is open, then the template picked, or
+  // 'scratch'. A stored budget, given or read by name, has no step.
+  const [start, setStart] = useState<BudgetTemplate | 'scratch' | undefined>(object || name !== undefined ? 'scratch' : undefined);
   const stored = object ?? read.data;
   if (!stored && name !== undefined) {
     return (
@@ -870,8 +877,18 @@ export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
       </Panel>
     );
   }
+  if (start === undefined) {
+    return (
+      <TemplateStart title="New budget" question="What should it limit?"
+        lede="A template fills the limit, the window and what happens when it is spent. Everything stays editable before you create it."
+        templates={BUDGET_TEMPLATES} onPick={(key) => setStart(BUDGET_TEMPLATES.find((t) => t.key === key))}
+        scratch="Empty budget" onScratch={() => setStart('scratch')} onClose={onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
   return (
-    <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={stored} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<BudgetSpec> kind="budget" noun="budget" object={stored} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={(draft) => typeof draft.limit === 'number'} nameHint={NAME_HINT}
       problem={(draft, _name, before) => budgetProblem(draft, before, undefined, channels)} summary={(draft) => <InWords spec={draft} />}
       notice={notice} extra={extra} onClose={onClose}
       onSaved={(saved) => {
