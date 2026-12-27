@@ -5,11 +5,13 @@
 // the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
 // row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
 // of its newest stored report: the split check, the primary metric's change and the verdict, a column each. A cell
-// holds one line per fact, two at most, so the rows share a height. The list asks once, for every experiment, and
+// holds one line per fact, two at most, so the rows share a height. The eight columns need more room than a 1280px
+// window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its box (STEPS).
+// The list asks once, for every experiment, and
 // filters in the browser (useListTools): the state and the operation sit in the address under their keys, the plain
 // words of the search under q. New experiment, for the change role, opens the experiment form (ExperimentForm.tsx)
 // over the list, on the operation the address names; a created draft opens its page.
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { components } from '../../api/schema';
 import { delta } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
@@ -126,20 +128,23 @@ function Primary({ e }: { e: Summary }) {
 }
 
 // Verdict is what the report concludes: a mark and its word per treatment arm, on the line of the arm's change, or
-// the one verdict that overrules them.
-function Verdict({ e }: { e: Summary }) {
+// the one verdict that overrules them. A folded table has no Split column: there (split) a split that is not as
+// planned is said on the line after, and one as planned takes no line.
+function Verdict({ e, split }: { e: Summary; split?: boolean }) {
   const over = overruled(e);
-  if (over) return <StatusMark value={over} word title={VERDICT_TITLE[over]} />;
   const comparisons = e.primary?.comparisons ?? [];
-  const many = comparisons.length > 1;
+  const many = !over && comparisons.length > 1;
+  const off = split && e.split && e.split !== 'ok' ? <StatusMark value={e.split} of="split" word title={SPLIT_TITLE[e.split]} /> : null;
+  if (over && !off) return <StatusMark value={over} word title={VERDICT_TITLE[over]} />;
   return (
     <span className={many ? 'exl-res many' : 'exl-res'}>
-      {comparisons.map((c) => (
+      {over ? <StatusMark value={over} word title={VERDICT_TITLE[over]} /> : comparisons.map((c) => (
         <span key={c.variant} className="exl-line">
           {many && <span className="exl-arm">{c.variant}</span>}
           <StatusMark value={c.verdict} of="comparison" word />
         </span>
       ))}
+      {off}
     </span>
   );
 }
@@ -200,6 +205,50 @@ const WORD: Column<Summary> = {
   cell: (e) => <span className="exl-word">{statusOf(stateOf(e)).word}</span>,
 };
 
+// The table's box is the window less the sidebar, and no cell of the eight columns breaks its line: with the demo's
+// rows they need 1,057px, which a 1280px window does not have. So the table gives up columns before it would scroll
+// sideways in its box, in three steps, and a phone draws its own rows from all eight:
+//   - under 1340px (NO_SPLIT) the Split column goes: a split as planned takes no room, and one that is not is said
+//     on the line after the verdict (Verdict);
+//   - under 1280px (FOLDED) the operation's tag goes under the name, in the name's cell (list.css stacks the two in
+//     a row with the class exl-fold), and how long it runs goes on the phase's line;
+//   - under 1024px (NARROW), in a box of 532px and up, the phase is left to the experiment's page, and no cell holds
+//     its line by force: a long metric name, interval or verdict wraps inside its cell.
+const STEPS = ['(max-width: 1339px)', '(max-width: 1279px)', '(max-width: 1023px)'] as const;
+const by = (key: string) => COLUMNS.find((c) => c.key === key)!;
+const RESULT: Column<Summary> = {
+  ...by('result'), cell: (e) => (overruled(e) || e.primary?.comparisons?.length || (e.split && e.split !== 'ok') ? <Verdict e={e} split /> : null),
+};
+const NO_SPLIT: Column<Summary>[] = COLUMNS.filter((c) => c.key !== 'split').map((c) => (c.key === 'result' ? RESULT : c));
+const FOLDED: Column<Summary>[] = [
+  by('state'),
+  { ...by('name'), after: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" /> },
+  {
+    ...by('phase'),
+    cell: (e) => (e.phase ? (
+      <span className="exl-phase">
+        <span>{[`Phase ${e.phase.number}`, daysRunning(e, Date.now())].filter(Boolean).join(', ')}</span>
+        <span className="exl-sub exl-w" title={weights(e.phase)}>{weights(e.phase)}</span>
+      </span>
+    ) : <span className="muted">Not started</span>),
+  },
+  by('metric'),
+  RESULT,
+];
+const NARROW: Column<Summary>[] = FOLDED.filter((c) => c.key !== 'phase').map((c) => ({ ...c, nowrap: false }));
+// The table of each step, the widest first: all eight columns where none of the steps applies.
+const TABLES = [COLUMNS, NO_SPLIT, FOLDED, NARROW];
+
+// useMedia says whether the window matches query, and follows it across the breakpoint, as usePhone does.
+function useMedia(query: string): boolean {
+  const subscribe = useCallback((fn: () => void) => {
+    const m = window.matchMedia?.(query);
+    m?.addEventListener('change', fn);
+    return () => m?.removeEventListener('change', fn);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia?.(query).matches ?? false);
+}
+
 export function List({ query }: { query: URLSearchParams }) {
   // One request answers every experiment; the toolbar filters them in the browser.
   const list = useApi<S['ExperimentList']>(PATH);
@@ -209,8 +258,13 @@ export function List({ query }: { query: URLSearchParams }) {
     return [STATE_FIELD, { key: 'operation', label: 'Operation', values: ops.length ? ops : undefined, negatable: true, get: (e) => e.spec.operation }];
   }, [all]);
   const tools = useListTools({ path: 'experiments', rows: all, fields, text: searched, noun: ['experiment', 'experiments'] });
-  const cols = useColumns('experiments', COLUMNS);
   const phone = usePhone();
+  // How many of the steps the window is under: 0 on a window that holds all eight columns, and on a phone, which
+  // draws rows of its own from them.
+  const under = [useMedia(STEPS[0]), useMedia(STEPS[1]), useMedia(STEPS[2])].filter(Boolean).length;
+  const step = phone ? 0 : under;
+  const folded = step >= 2;
+  const cols = useColumns('experiments', TABLES[step]);
   const shown = useMemo(() => {
     if (!phone) return cols.columns;
     const at = cols.columns.findIndex((c) => c.key === 'name') + 1;
@@ -242,7 +296,7 @@ export function List({ query }: { query: URLSearchParams }) {
           action: creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined,
         }}>
         <DataTable label="Experiments" rows={tools.rows} columns={shown} rowKey={(e) => e.name}
-          rowHref={(e) => href('experiments', e.name)} stickyHeader density={density} />
+          rowHref={(e) => href('experiments', e.name)} rowClass={folded ? () => 'exl-fold' : undefined} stickyHeader density={density} />
       </ListBody>
       {creating && (
         // The form starts on the operation the address filters by.

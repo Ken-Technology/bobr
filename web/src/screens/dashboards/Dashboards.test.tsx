@@ -23,7 +23,11 @@ const quiet: FixtureRoute = {
 const reader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rui@example.com', kind: 'user', role: 'read' } }),
 };
-const queries = (calls: ApiRequest[]): QuerySpec[] => calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
+const asked = (calls: ApiRequest[]): QuerySpec[] => calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
+// listCount is the question under an error rate's tile: how many calls its link lists (failedAttemptSpec). It is no
+// chart's, so queries, the questions the charts ask, leaves it out.
+const listCount = (q: QuerySpec) => q.grain === 'attempts' && q.measures?.join() === 'calls' && !q.interval;
+const queries = (calls: ApiRequest[]): QuerySpec[] => asked(calls).filter((q) => !listCount(q));
 const strip = () => within(screen.getByRole('navigation', { name: 'Dashboards' }));
 const cards = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 const box = (title: string) => screen.getByRole('heading', { level: 3, name: title }).closest('section')!;
@@ -62,6 +66,17 @@ describe('dashboards', () => {
     expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
     expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    // The error rate counts the calls that ended failed or refused. Its link lists every call with an attempt that
+    // failed, as the call list filters attempts: the tile says how many that is, counted for the link's own filter
+    // and window.
+    const window = { since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z' };
+    const count = { grain: 'attempts', measures: ['calls'], where: '-status:ok', ...window } as QuerySpec;
+    expect(asked(calls).filter(listCount)).toEqual([count]);
+    const listed = (answer(count, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
+    const failed = (answer({ grain: 'calls', measures: ['failed_calls'], ...window }, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
+    expect(listed).toBeGreaterThan(failed);
+    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d% vs the 7 days before · ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    expect(tiles[2].getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(window.since)}&until=${encodeURIComponent(window.until)}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
     // The dashed step into the day that still runs is named beside it.

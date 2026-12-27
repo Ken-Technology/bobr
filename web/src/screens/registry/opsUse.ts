@@ -73,12 +73,19 @@ export function useOpUse(name: string | undefined): { use: OpUse; unread: boolea
   return { use: name === undefined ? {} : useIn(day.data, name), unread: day.error !== undefined };
 }
 
+// failedOf is the filter and the start of the call list an operation's error rate opens. The rate counts the calls
+// that ended failed or refused; the list filters attempts, as the API does, so it holds every call with an attempt
+// that failed or was refused, also one the next vendor then answered. The tile says that number under the rate
+// (analytics' useFailedAttempts).
+export function failedOf(name: string, now: number = Date.now()): { q: string; since: string } {
+  return { q: `${operationIs(name)} -status:ok`, since: dayStart(now) };
+}
+
 // callsOf is the call list behind an operation's numbers: its calls of the same 24 hours, or the highest of a column
-// first (sort, as the call list writes it). failed is the filter every error rate of the app opens: the calls with an
-// attempt that failed or was refused, so also a call the next vendor then answered, which the rate does not count.
+// first (sort, as the call list writes it). failed is the list failedOf names.
 export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' | 'cost' } = {}, now: number = Date.now()): string {
   return filterHref('calls', {
-    q: [operationIs(name), o.failed && '-status:ok'].filter(Boolean).join(' '), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '',
+    q: o.failed ? failedOf(name, now).q : operationIs(name), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '',
   });
 }
 

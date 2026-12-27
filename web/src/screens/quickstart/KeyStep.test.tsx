@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
@@ -76,13 +76,12 @@ describe('KeyStep', () => {
     expect(JSON.parse(posts()[0].body!)).toEqual({ name: 'quickstart', role: 'call' });
     expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'call' });
     expect(screen.getByRole('img', { name: 'Created' })).toBeTruthy();
-    // The name stays in its field, read-only and in the text font; the secret is in the code font.
-    const named = screen.getByLabelText('Key name') as HTMLInputElement;
-    expect([named.value, named.readOnly, named.classList.contains('mono')]).toEqual(['quickstart', true, false]);
+    // The name's field went with the form: the name is said by the done card. The secret is in the code font, in
+    // the kit's field: a label over an input with the class input.
+    expect(screen.queryByLabelText('Key name')).toBeNull();
     const key = screen.getByLabelText('Key') as HTMLInputElement;
     expect([key.value, key.readOnly, key.classList.contains('mono')]).toEqual([SECRET, true, true]);
-    // Both are the kit's field: a label over an input with the class input.
-    expect([named, key].map((f) => f.classList.contains('input') && f.parentElement!.classList.contains('field'))).toEqual([true, true]);
+    expect(key.classList.contains('input') && key.parentElement!.classList.contains('field')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Create a key' })).toBeNull();
     // The button that had the focus is gone: the focus is on the next thing to press, not lost.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy key' }));
@@ -90,6 +89,34 @@ describe('KeyStep', () => {
     expect(screen.getByText('This key is shown once. Copy it now.').closest('p')!.className).toBe('note warn');
     // The step itself says nothing in a toast: the surface that holds it does, when it closes.
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says a made key in a done card: the passing mark, its name, "Created just now" and a labelled Copy key', async () => {
+    const { user } = mount({ defaultName: 'ci-runner' });
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    const mark = await screen.findByRole('img', { name: 'Created' });
+    const card = mark.closest('.qs-made') as HTMLElement;
+    // The card reads in order: the mark, the name the server answered over when it was made, then the button.
+    expect([...card.children].map((c) => c.textContent)).toEqual(['', 'ci-runnerCreated just now', 'Copy key']);
+    const name = within(card).getByText('ci-runner');
+    expect([name.tagName, name.classList.contains('mono')]).toEqual(['B', true]);
+    expect(within(card).getByText('Created just now').tagName).toBe('SMALL');
+    // One button copies, and its name is the words on it: the kit's small outline button with the copy icon.
+    const copies = screen.getAllByRole('button', { name: 'Copy key' });
+    expect(copies).toHaveLength(1);
+    expect([card.contains(copies[0]), copies[0].textContent, copies[0].className, copies[0].getAttribute('aria-label'), copies[0].querySelector('svg') !== null])
+      .toEqual([true, 'Copy key', 'btn out sm', null, true]);
+    expect(document.activeElement).toBe(copies[0]);
+    // The key itself is under the card as before: once, in its read-only field, over the same warning.
+    const key = screen.getByLabelText('Key') as HTMLInputElement;
+    const warning = screen.getByText('This key is shown once. Copy it now.');
+    expect([key.value, key.readOnly]).toEqual([SECRET, true]);
+    expect(card.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(key.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText('This key is shown once. Copy it now.')).toHaveLength(1);
+    await user.click(copies[0]);
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(SECRET));
   });
 
   it('moves no focus for a key its caller already held', () => {

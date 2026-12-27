@@ -3,10 +3,12 @@
 
 // One column of the playground: what it runs (a saved version, a label, a draft, or the
 // operation's own prompt) and its overrides, then its output, which has its place from the start: beside the
-// settings of a single column, under them when several stand side by side (playground.css).
+// settings of a single column, under them when several stand side by side (playground.css). Three or four
+// columns are narrow and their fields stack, so there the overrides (model, thinking, max tokens, temperature)
+// fold into one line, closed while none is set: the output's place is then in view without a scroll.
 import { useState } from 'react';
 import { Button, Card, CardHeader, Field, IconButton, Segmented } from '../../ui/kit';
-import { NumberField, Select } from '../../ui/form';
+import { NumberField, Section, Select } from '../../ui/form';
 import { ObjectPicker } from '../../ui/pickers';
 import { StatusMark } from '../../ui/StatusIcon';
 import { ThinkingSelect } from '../../ui/ThinkingSelect';
@@ -34,7 +36,7 @@ function DraftEditor(props: Parameters<typeof CodeEditor>[0]) {
 
 const defaultLabel = (s?: PromptSummary) => (s && 'production' in s.labels ? 'production' : (Object.keys(s?.labels ?? {})[0] ?? 'latest'));
 
-export function Column({ n, col, spec, detail, summaries, models, opModel, result, busy, onChange, onRemove, onSaved }: {
+export function Column({ n, col, spec, detail, summaries, models, opModel, result, busy, compact, onChange, onRemove, onSaved }: {
   n: number; // its place, from 1
   col: ColumnState;
   spec?: PromptSpec; // the spec the column fills: the loaded version, or the draft
@@ -44,6 +46,7 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
   opModel?: string; // the model the column's operation runs, when known
   result?: ColumnResult;
   busy?: boolean; // its run is on the way
+  compact?: boolean; // three or four columns stand side by side: the overrides fold
   onChange: (col: ColumnState) => void;
   onRemove?: () => void; // absent for the last column
   onSaved: () => void; // a draft became a version: the summaries are stale
@@ -79,6 +82,36 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
   const versions = newest ? Array.from({ length: newest }, (_, i) => newest - i) : col.baseVersion ? [col.baseVersion] : [];
   const labelOptions = [...new Set([...Object.keys(summary?.labels ?? {}), 'latest', ...(col.label ? [col.label] : [])])];
   const labelsAt = (v: number) => Object.entries(summary?.labels ?? {}).filter(([, at]) => at === v).map(([l]) => l);
+
+  // What the column's call overrides of its operation. With three or four columns side by side these four fold
+  // into one line (compact), so the output's place is in view under what the column runs.
+  const overridden = [col.model, col.thinking, col.maxTokens, col.temperature].filter((v) => v !== undefined && v !== '').length;
+  const operation = (
+    <Field label="Operation" className="pg-wide" hint={col.source === 'none' ? "The operation's own prompt fills the call, if it binds one." : undefined}>
+      <ObjectPicker kind="operation" value={col.operation || null} allowCustom clearable placeholder="No operation" onChange={(v) => set({ ...col, operation: (v ?? '').trim() })} />
+    </Field>
+  );
+  const model = (
+    <Field label="Model" className="pg-wide">
+      <Select value={col.model} onChange={(m) => set({ ...col, model: m })}
+        options={[{ value: '', label: "the operation's" },
+          ...(col.model && !models.includes(col.model) ? [col.model, ...models] : models).map((m) => ({ value: m, label: m }))]} />
+    </Field>
+  );
+  const limits = (
+    <div className="pg-row">
+      <Field label="Thinking">
+        <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel="the operation's"
+          onChange={(t) => set({ ...col, thinking: (t ?? '') as ThinkingLevel | '' })} />
+      </Field>
+      <Field label="Max tokens" error={errorOf('maxTokens')}>
+        <NumberField integer min={1} value={col.maxTokens ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, maxTokens: v ?? undefined })} />
+      </Field>
+      <Field label="Temperature">
+        <NumberField min={0} step={0.1} value={col.temperature ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, temperature: v ?? undefined })} />
+      </Field>
+    </div>
+  );
 
   return (
     <Card className="pg-col" role="region" aria-label={`Column ${n}`}>
@@ -155,35 +188,33 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
           {detail?.error !== undefined && <p className="pg-err" role="alert">{detail.error instanceof Error ? detail.error.message : 'This version did not load.'}</p>}
 
           {/* A name the list does not hold is taken as typed: the run answers for an operation that does not exist. */}
-          <div className="pg-row">
-            <Field label="Operation" className="pg-wide" hint={col.source === 'none' ? "The operation's own prompt fills the call, if it binds one." : undefined}>
-              <ObjectPicker kind="operation" value={col.operation || null} allowCustom clearable placeholder="No operation" onChange={(v) => set({ ...col, operation: (v ?? '').trim() })} />
-            </Field>
-            <Field label="Model" className="pg-wide">
-              <Select value={col.model} onChange={(model) => set({ ...col, model })}
-                options={[{ value: '', label: "the operation's" },
-                  ...(col.model && !models.includes(col.model) ? [col.model, ...models] : models).map((m) => ({ value: m, label: m }))]} />
-            </Field>
-          </div>
-          <div className="pg-row">
-            <Field label="Thinking">
-              <ThinkingSelect model={col.model || opModel} value={col.thinking || undefined} unsetLabel="the operation's"
-                onChange={(t) => set({ ...col, thinking: (t ?? '') as ThinkingLevel | '' })} />
-            </Field>
-            <Field label="Max tokens" error={errorOf('maxTokens')}>
-              <NumberField integer min={1} value={col.maxTokens ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, maxTokens: v ?? undefined })} />
-            </Field>
-            <Field label="Temperature">
-              <NumberField min={0} step={0.1} value={col.temperature ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, temperature: v ?? undefined })} />
-            </Field>
-          </div>
+          {compact ? (
+            <>
+              <div className="pg-row">{operation}</div>
+              {/* What a closed fold holds stays drawn, so a column keeps and sends what was set under it. A wrong
+                  value under it holds Run off, so the fold stays open over it (problem). */}
+              <Section fold title="Overrides" className="pg-over" defaultOpen={overridden > 0} foldNote={overridden ? `${overridden} set` : 'None set'}
+                problem={errorOf('maxTokens') !== undefined}>
+                <div className="pg-row">{model}</div>
+                {limits}
+              </Section>
+            </>
+          ) : (
+            <>
+              <div className="pg-row">
+                {operation}
+                {model}
+              </div>
+              {limits}
+            </>
+          )}
         </div>
       </div>
       <div className="pg-out" role="group" aria-label={`Output of column ${n}`}>
         <h3 className="pg-out-h">Output</h3>
         {result ? <Result result={result} />
           : busy ? <StatusMark value="running" word="Running" className="pg-out-w" />
-            : <p className="pg-note pg-out-w">The answer shows here after a run.</p>}
+            : <p className="pg-note pg-out-w">Run to see the output</p>}
       </div>
     </Card>
   );

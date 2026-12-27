@@ -273,12 +273,27 @@ function put<S>(into: Summed<S>, tally: Tally<S>, keys: string[], sums: S, t: nu
   tally.add(cell, sums);
 }
 
+// The keys every attempt of a call shares (callLevelKeys in internal/analytics/planner.go).
+const CALL_LEVEL = ['operation', 'group', 'variant', 'caller', 'source', 'trusted', 'tagged', 'payer'];
+
 // sumUp adds every row of the ledger that started in [since, until) and by now and passes the filters into one
-// group per key.
-function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string): Summed<Sums> {
+// group per key. At the attempts grain the server counts the distinct call ids of the rows that pass, so a call
+// counts once when any of its attempts passes. A filter on what the attempts of a call do not share (the status,
+// the vendor) can leave out its last one: with split the call then counts under its last attempt that passes, so
+// -status:ok counts every call with a failed attempt, as the call list lists them.
+function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string, split = false): Summed<Sums> {
   const out: Summed<Sums> = { groups: new Map(), total: zero() };
+  const lastPass = new Map<string, number>();
+  if (split) {
+    scan(since, until, now, (e) => {
+      if (matches(filters, e.row)) lastPass.set(e.row.call_id!, Math.max(lastPass.get(e.row.call_id!) ?? 0, e.row.attempt ?? 0));
+    });
+  }
   scan(since, until, now, (e) => {
-    if (matches(filters, e.row)) put(out, LEDGER, by.map((b) => fieldOf(e.row, b)), sumsOf(e), e.t, interval);
+    if (!matches(filters, e.row)) return;
+    const sums = sumsOf(e);
+    if (split) sums.calls = lastPass.get(e.row.call_id!) === (e.row.attempt ?? 0) ? 1 : 0;
+    put(out, LEDGER, by.map((b) => fieldOf(e.row, b)), sums, e.t, interval);
   });
   return out;
 }
@@ -481,7 +496,8 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = [], em
   const frame: Frame = { measures, by, interval, limit, by1: om[2], dir: om[1] ?? '', shift, filters };
   const windows: [number, number][] = [[since, until], ...(compare ? [[since - shift, until - shift] as [number, number]] : [])];
   if (!traced) {
-    const [cur, prev] = windows.map(([from, to]) => (empty ? { groups: new Map<string, Group<Sums>>(), total: zero() } : sumUp(from, to, now, by, filters, interval)));
+    const split = grain === 'attempts' && filters.some((f) => !CALL_LEVEL.includes(f.key));
+    const [cur, prev] = windows.map(([from, to]) => (empty ? { groups: new Map<string, Group<Sums>>(), total: zero() } : sumUp(from, to, now, by, filters, interval, split)));
     return { body: tabulate(frame, LEDGER, cur, prev) };
   }
   const shown = empty ? [] : TRACES.filter(match!);

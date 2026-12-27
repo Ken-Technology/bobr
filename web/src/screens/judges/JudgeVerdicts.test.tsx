@@ -354,7 +354,8 @@ describe("a judge's recent verdicts", () => {
 
   it('leaves the judges list as it was: the list reads no verdicts', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges' });
-    await screen.findByRole('link', { name: 'tone' });
+    // The judge's own link, and its rubric's tag of the same name.
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'tone' }).some((a) => a.classList.contains('dtbl-link'))).toBe(true));
     expect(calls.some((c) => c.path.endsWith('/verdicts'))).toBe(false);
     expect(screen.queryByRole('heading', { name: 'Recent verdicts' })).toBeNull();
   });

@@ -63,30 +63,33 @@ export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
   );
 }
 
+// copyKey copies a key just made and says in a toast whether it did. Where the page has no clipboard (plain http)
+// or the browser refused it, the kit's hidden field copies.
+export async function copyKey(value: string): Promise<void> {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(value);
+    ok = true;
+  } catch {
+    ok = copyByField(value);
+  }
+  // One toast call per sentence, each a literal: Toast.wording.test.ts reads them.
+  if (ok) toast('Copied the key.');
+  else toast({ message: 'Could not copy the key. Select it in the field and copy it.', tone: 'fail' });
+}
+
 // ShownOnce is a key just made: a read-only field that selects itself, a Copy button and the warning that it is
 // not shown again. It is the one way the app shows a new key. The caller holds the key in its own state only,
-// and drops it when its surface closes.
-export function ShownOnce({ value }: { value: string }) {
-  // Where the page has no clipboard (plain http) or the browser refused it, the kit's hidden field copies.
-  const copy = async () => {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(value);
-      ok = true;
-    } catch {
-      ok = copyByField(value);
-    }
-    // One toast call per sentence, each a literal: Toast.wording.test.ts reads them.
-    if (ok) toast('Copied the key.');
-    else toast({ message: 'Could not copy the key. Select it in the field and copy it.', tone: 'fail' });
-  };
+// and drops it when its surface closes. button false leaves the Copy button out, for a caller that draws its own
+// over the field (the key step's done card, with copyKey).
+export function ShownOnce({ value, button = true }: { value: string; button?: boolean }) {
   return (
     <div className="ag-shown">
       <div className="ag-shown-row">
         <Field label="Key">
           <input className="input mono" readOnly value={value} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
         </Field>
-        <IconButton icon="copy" label="Copy key" onClick={() => void copy()} />
+        {button && <IconButton icon="copy" label="Copy key" onClick={() => void copyKey(value)} />}
       </div>
       <p className="note warn"><Icon name="warn" size={14} /><span>This key is shown once. Copy it now.</span></p>
     </div>

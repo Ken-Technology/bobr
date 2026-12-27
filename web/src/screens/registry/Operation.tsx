@@ -23,12 +23,13 @@ import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { WhereUsed } from '../../ui/WhereUsed';
+import { useFailedAttempts } from '../analytics/analytics';
 import { Changes } from './Changes';
 import { DeleteObjectDialog } from './DeleteObject';
 import { OperationEditor, ownParts, PrivacyEditor, TYPE_LABEL } from './OperationForm';
 import { ModelTag } from './Operations';
 import { OverridesCard } from './OverridesCard';
-import { callsOf, health, healthWord, type OpUse, RANGE, useOpUse } from './opsUse';
+import { callsOf, failedOf, health, healthWord, type OpUse, RANGE, useOpUse } from './opsUse';
 import { RenameSaid } from './RenameSaid';
 import { USE_WORDS } from './PrivacyFields';
 import {
@@ -422,16 +423,21 @@ const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as s
 
 // UseTiles is the operation's last 24 hours, the numbers of its row in the list, each a link to the calls it counts:
 // all of them, the slowest first, the ones that failed, the dearest first. With no call there is nothing to open.
+// The error rate counts the calls that ended failed or refused, and its list holds every call with an attempt that
+// failed (failedOf): the line under the rate says how many the list holds, so the two numbers are not read as one.
 function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boolean }) {
   const loading = !unread && use.calls === undefined;
   const hint = unread ? 'Could not be read' : `Last ${RANGE}`;
   const link = (o?: Parameters<typeof callsOf>[1]) => (use.calls ? callsOf(name, o) : undefined);
   const said = (n: number | undefined, words: (n: number) => string) => (n === undefined ? NONE : words(n));
+  const failed = use.calls && use.errorRate ? failedOf(name) : null;
+  const listed = useFailedAttempts(failed);
   return (
     <div className="tiles op-tiles">
       <StatTile label="Calls" value={said(use.calls, count)} hint={hint} href={link()} loading={loading} />
       <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link({ sort: 'duration' })} loading={loading} />
-      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={hint} href={use.errorRate ? link({ failed: true }) : undefined} loading={loading} />
+      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={listed.words ?? hint} href={failed ? link({ failed: true }) : undefined}
+        loading={loading || listed.loading} />
       <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link({ sort: 'cost' })} loading={loading} />
     </div>
   );

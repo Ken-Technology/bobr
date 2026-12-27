@@ -322,6 +322,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
                 opModel={opModelOf(r, e.col.operation)}
                 result={e.result}
                 busy={busy}
+                compact={entries.length >= 3}
                 onChange={(col) => update(e.key, (x) => ({ ...x, col }))}
                 onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
                 onSaved={() => {

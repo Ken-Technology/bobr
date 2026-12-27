@@ -169,7 +169,7 @@ describe("an agent's page", () => {
 
   it('draws the three chart cards, each from its own read', async () => {
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    for (const title of ['Spend by day', 'Calls by operation', 'Errors by vendor']) expect(screen.getByRole('region', { name: title })).toBeTruthy();
+    for (const title of ['Spend by day', 'Calls by operation', 'Failed attempts by vendor']) expect(screen.getByRole('region', { name: title })).toBeTruthy();
     const spend = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend').map((c) => c.query);
     const daily = spend.find((q) => q.get('interval') === 'day');
     expect([daily?.get('by'), daily?.get('caller'), daily?.get('since')]).toEqual(['caller', 'support-bot', '2026-12-02T00:00:00.000Z']);
@@ -193,13 +193,13 @@ describe("an agent's page", () => {
     const week = '#/calls?q=caller%3Asupport-bot&since=2026-11-22&until=2026-11-29';
     expect(total('Spend by day').getAttribute('href')).toBe(week);
     expect(total('Calls by operation').getAttribute('href')).toBe(week);
-    expect(total('Errors by vendor').getAttribute('href')).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-11-22&until=2026-11-29');
+    expect(total('Failed attempts by vendor').getAttribute('href')).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-11-22&until=2026-11-29');
   });
 
   it('gives each chart card an expand control: the chart large on a dashboard, for this agent and this week', async () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     const now = new Date();
-    for (const [title, chart] of [['Spend by day', 'spend'], ['Calls by operation', 'calls'], ['Errors by vendor', 'errors']] as const) {
+    for (const [title, chart] of [['Spend by day', 'spend'], ['Calls by operation', 'calls'], ['Failed attempts by vendor', 'errors']] as const) {
       const expand = within(screen.getByRole('region', { name: title })).getByRole('link', { name: `Expand ${title}` });
       expect(expand.getAttribute('href'), title).toBe(chartHref('support-bot', [], now, chart));
       expect(expand.getAttribute('href'), title).toContain('where=caller%3Asupport-bot');
@@ -215,12 +215,32 @@ describe("an agent's page", () => {
     expect(number(tile('Calls, 7 days'))).toBeGreaterThan(0);
     expect(total('Calls by operation')).toBe(tile('Calls, 7 days'));
     expect(total('Spend by day')).toBe(tile('Spend, 7 days'));
-    // The errors card counts failed attempts. The rate is of the calls no attempt answered, so it is no more than
-    // the attempts' share of the calls the tile counts.
-    const failed = number(total('Errors by vendor'));
+    // The card counts failed attempts and is named for them; the tile's rate is of the calls no attempt answered. So
+    // the rate is no more than the attempts' share of the calls the tile counts, and the two names do not read as one.
+    const failed = number(total('Failed attempts by vendor'));
     expect(failed).toBeGreaterThan(0);
     expect(number(tile('Error rate, 7 days'))).toBeGreaterThan(0);
     expect(number(tile('Error rate, 7 days'))).toBeLessThanOrEqual((failed / number(tile('Calls, 7 days'))) * 100 + 0.05);
+  });
+
+  it('names the tile and the card for what each counts: the rate of failed calls, and the failed attempts by vendor', async () => {
+    vi.setSystemTime(new Date('2026-11-28T12:00:00Z'));
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(screen.getByText('Error rate, 7 days').closest('.tile')).toBeTruthy();
+    const card = within(screen.getByRole('region', { name: 'Failed attempts by vendor' }));
+    expect(card.getByRole('list', { name: 'Failed attempts by vendor' })).toBeTruthy();
+    expect(card.getByRole('link', { name: 'Expand Failed attempts by vendor' })).toBeTruthy();
+    expect(screen.queryByText(/Errors by vendor/)).toBeNull();
+  });
+
+  it('says no failed attempts, not no failed calls, when the week had none', async () => {
+    const none: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: () => ({ body: { columns: [{ name: 'errors', kind: 'measure', unit: 'count', additive: true }], filters: [], source: 'rollup', approximate: false, rows: [], totals: { keys: [], values: [0] } } }),
+    };
+    await renderSettled({ routes: [none, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const card = within(screen.getByRole('region', { name: 'Failed attempts by vendor' }));
+    expect(card.getByText('No failed attempts in the last 7 days')).toBeTruthy();
   });
 
   it('counts every call in Calls by operation: the busiest ten by calls, the rest as Others', async () => {

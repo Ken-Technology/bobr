@@ -309,8 +309,17 @@ describe('alert form', () => {
     const legend = d.getByRole('list', { name: 'Legend' });
     expect(legend.closest('.cc')).not.toBeNull();
     expect([...legend.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['Error rate', 'Threshold 5.0%']);
-    // One line is told by its stroke, and the threshold by its own dashed one.
-    expect([...legend.querySelectorAll('li i')].map((i) => i.className)).toEqual(['ch-s1 ch-sw ch-ln', 'al-thr-k']);
+    // One line is told by its stroke, and the threshold by its own dashed one. A new alert is a warning, so its
+    // threshold is amber, on the plot and in the legend.
+    expect([...legend.querySelectorAll('li i')].map((i) => i.className)).toEqual(['ch-s1 ch-sw ch-ln', 'al-thr-k al-thr-warn']);
+    const line = () => drawer.querySelector('.ch-thr line') as SVGLineElement;
+    expect(line().getAttribute('style')).toContain('var(--amber-dot)');
+    // A critical alert's threshold is red, the plot's own color for a line that fails.
+    await user.click(within(d.getByRole('group', { name: 'Severity' })).getByRole('button', { name: 'Critical' }));
+    await waitFor(() => expect(line().getAttribute('style') ?? '').toBe(''));
+    expect(d.getByRole('list', { name: 'Legend' }).querySelector('li:last-child i')!.className).toBe('al-thr-k');
+    await user.click(within(d.getByRole('group', { name: 'Severity' })).getByRole('button', { name: 'Warning' }));
+    await waitFor(() => expect(line().getAttribute('style')).toContain('var(--amber-dot)'));
     // The hours hold 2.0% and 3.0%: neither is over 5.0%.
     expect(d.getByRole('heading', { name: 'Would not have fired' })).toBeTruthy();
     expect(d.getByText('No hour of the last 24 was over 5.0%.')).toBeTruthy();
