@@ -197,7 +197,23 @@ describe('a chart the address describes', () => {
     await user.type(form.getByRole('textbox', { name: 'Name' }), 'Support costs');
     await user.click(form.getByRole('button', { name: 'Save' }));
     expect(form.getByText('Support costs is a dashboard. Pick another name.')).toBeTruthy();
+    // It never offers to replace one: the dashboard's charts would be gone.
+    expect(form.queryByText(/^Replace /)).toBeNull();
     expect(writes(sent)).toEqual([]);
+  });
+
+  it('shows the server\'s sentence when a dashboard took the name after the list was read', async () => {
+    const refused = 'view late-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first';
+    const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\/late-board$/, reply: () => ({ status: 409, body: { error: { code: 'conflict', message: refused } } }) };
+    const { calls: sent, user } = await renderSettled({ routes: [put, ...routes()], hash: '#/dashboards?measure=cost_usd&by=operation' });
+    await user.click((await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
+    const form = within(await screen.findByRole('form', { name: 'Save view' }));
+    await user.type(form.getByRole('textbox', { name: 'Name' }), 'Late board');
+    await user.click(form.getByRole('button', { name: 'Save' }));
+    expect((await form.findByRole('alert')).textContent).toBe(refused);
+    expect(writes(sent).map((w) => w.slice(0, 2))).toEqual([['PUT', '/admin/v1/views/late-board']]);
+    // The form stays, with the name, for another one.
+    expect((form.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Late board');
   });
 
   it('deletes a view of the person, and takes its name off the address', async () => {

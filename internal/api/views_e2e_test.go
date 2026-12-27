@@ -626,3 +626,137 @@ func TestViewCLI(t *testing.T) {
 		t.Fatalf("view show errs after the delete: exit %d, want %d", code, cli.ExitAPI)
 	}
 }
+
+// A PUT that names the updated_at it read replaces the view only while the stored one still has it, so two people
+// who change a shared dashboard at once do not undo each other. A PUT that names none replaces whatever is stored.
+func TestViewsExpectedUpdatedAt(t *testing.T) {
+	srv := servertest.Start(t)
+	a, b := viewsKey(t, srv, "a", core.RoleChange), viewsKey(t, srv, "b", core.RoleChange)
+	const path = "/admin/v1/views/team-board?shared=true"
+	chart := func(title string) string {
+		return `{"title":"` + title + `","type":"line","query":{"measures":["calls"]},"span":1}`
+	}
+	board := func(readAt time.Time, charts ...string) string {
+		expected := ""
+		if !readAt.IsZero() {
+			at, err := json.Marshal(readAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected = `,"expected_updated_at":` + string(at)
+		}
+		return `{"page":"dashboard","charts":[` + strings.Join(charts, ",") + `]` + expected + `}`
+	}
+	titles := func(v core.View) string {
+		var out []string
+		for _, c := range v.Charts {
+			out = append(out, c.Title)
+		}
+		return strings.Join(out, ",")
+	}
+
+	// Both read the dashboard with one chart.
+	read := viewDo(t, srv, a, "PUT", path, board(time.Time{}, chart("One")))
+	// A adds X against what it read: stored.
+	afterA := viewDo(t, srv, a, "PUT", path, board(read.UpdatedAt, chart("One"), chart("X")))
+	if titles(afterA) != "One,X" || !afterA.UpdatedAt.After(read.UpdatedAt) {
+		t.Fatalf("A's write answered %+v", afterA)
+	}
+	// B adds Y against the list it still holds: refused, and X stays.
+	resp, body := viewsAs(t, srv, b, "PUT", path, board(read.UpdatedAt, chart("One"), chart("Y")))
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view team-board was changed by another write since it was read")
+	if got := viewDo(t, srv, b, "GET", path, ""); titles(got) != "One,X" || !got.UpdatedAt.Equal(afterA.UpdatedAt) || got.UpdatedBy != "a" {
+		t.Fatalf("after the refused write the dashboard is %+v, want A's", got)
+	}
+	// B reads again and sends its one change again: both charts are kept.
+	afterB := viewDo(t, srv, b, "PUT", path, board(afterA.UpdatedAt, chart("One"), chart("X"), chart("Y")))
+	if titles(afterB) != "One,X,Y" || afterB.UpdatedBy != "b" {
+		t.Fatalf("B's second write answered %+v", afterB)
+	}
+
+	// With no expected_updated_at the write replaces whatever is stored, as the CLI's and the MCP tool's do.
+	if v := viewDo(t, srv, a, "PUT", path, board(time.Time{}, chart("Z"))); titles(v) != "Z" {
+		t.Fatalf("a write with no precondition answered %+v", v)
+	}
+	if v := viewDo(t, srv, a, "PUT", path, `{"page":"dashboard","charts":[],"expected_updated_at":null}`); len(v.Charts) != 0 {
+		t.Fatalf("a write with a null precondition answered %+v", v)
+	}
+
+	// A view deleted since it was read is not made again, and one that never was is not created.
+	gone := viewDo(t, srv, a, "GET", path, "")
+	if resp, body := viewsAs(t, srv, a, "DELETE", path, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	resp, body = viewsAs(t, srv, b, "PUT", path, board(gone.UpdatedAt, chart("Y")))
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view team-board was deleted since it was read")
+	resp, body = viewsAs(t, srv, b, "GET", path, "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view team-board not found")
+
+	// The precondition is checked against the view of the same owner: a's own is not the shared one.
+	own := viewDo(t, srv, a, "PUT", "/admin/v1/views/mine", board(time.Time{}, chart("One")))
+	resp, body = viewsAs(t, srv, b, "PUT", "/admin/v1/views/mine", board(own.UpdatedAt, chart("Y")))
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view mine was deleted since it was read")
+
+	resp, body = viewsAs(t, srv, a, "PUT", "/admin/v1/views/mine", `{"page":"dashboard","expected_updated_at":"yesterday"}`)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid"`) {
+		t.Fatalf("a precondition that is no time: %d %s", resp.StatusCode, body)
+	}
+}
+
+// A view of one query does not replace a dashboard of the same owner and name, nor the reverse: the charts of
+// one, or the query of the other, would be gone with no change row to restore them from. The answer says which
+// the stored one is, and the CLI and the MCP tool print it.
+func TestViewsKindsDoNotReplaceEachOther(t *testing.T) {
+	srv := servertest.Start(t)
+	const board = `{"page":"dashboard","charts":[{"title":"Calls","type":"line","query":{"measures":["calls"]},"span":1}]}`
+	const plain = `{"page":"analytics","query":{"measures":["calls"]}}`
+	const isBoard = "view team-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first"
+	const isView = "view errs is a view of the analytics page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first"
+
+	// The admin key's own, and the project's: each is checked against the view of its own owner.
+	for _, shared := range []string{"", "?shared=true"} {
+		if resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board"+shared, board); resp.StatusCode != http.StatusOK {
+			t.Fatalf("save the dashboard%s: %d %s", shared, resp.StatusCode, body)
+		}
+		if resp, body := srv.Do(t, "PUT", "/admin/v1/views/errs"+shared, plain); resp.StatusCode != http.StatusOK {
+			t.Fatalf("save the view%s: %d %s", shared, resp.StatusCode, body)
+		}
+		resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board"+shared, plain)
+		wantError(t, resp, body, http.StatusConflict, "conflict", isBoard)
+		resp, body = srv.Do(t, "PUT", "/admin/v1/views/errs"+shared, board)
+		wantError(t, resp, body, http.StatusConflict, "conflict", isView)
+		resp, body = srv.Do(t, "PUT", "/admin/v1/views/errs"+shared, `{"page":"dashboard"}`)
+		wantError(t, resp, body, http.StatusConflict, "conflict", isView)
+	}
+	var kept core.View
+	resp, body := srv.Do(t, "GET", "/admin/v1/views/team-board", "")
+	if err := json.Unmarshal(body, &kept); err != nil || resp.StatusCode != http.StatusOK || kept.Page != "dashboard" || len(kept.Charts) != 1 {
+		t.Fatalf("the dashboard after the refused saves: %d %s", resp.StatusCode, body)
+	}
+
+	// A view of one query still moves to another page, and a dashboard is still replaced by a dashboard.
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/errs", `{"page":"traces","query":{"measures":["calls"]}}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("move the view to the traces page: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board", `{"page":"dashboard"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("empty the dashboard: %d %s", resp.StatusCode, body)
+	}
+	// Another owner's view of the name is not in the way: only the caller's own was a dashboard here.
+	ana := viewsKey(t, srv, "ana", core.RoleRead)
+	if v := viewDo(t, srv, ana, "PUT", "/admin/v1/views/own-board", plain); v.Owner != "ana" {
+		t.Fatalf("ana's view: %+v", v)
+	}
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/own-board", board); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the admin's dashboard beside ana's view of the name: %d %s", resp.StatusCode, body)
+	}
+
+	// bobr view save and its MCP tool print the server's sentence.
+	out, errOut, code := srv.CLI(t, "view", "save", "team-board", "--measure", "calls")
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, isBoard) {
+		t.Fatalf("view save over a dashboard: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	res := mcpTool(t, srv, "view_save", map[string]any{"name": "team-board", "measure": "calls", "shared": true})
+	if res["isError"] != true || !strings.Contains(mcpText(res), isBoard) {
+		t.Fatalf("the MCP tool view_save over a dashboard answered %v", res)
+	}
+}
