@@ -1,0 +1,31 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { kit } from './controls.kit';
+
+const entry = (start: string) => kit.find((e) => e.title.startsWith(start))!;
+
+describe('the kit page\'s controls', () => {
+  it('shows the button in each variant, the danger one beside the others', () => {
+    render(<>{entry('Button: its variants').render()}</>);
+    const classes = ['Send a call', 'New alert', 'See all', 'Revoke key'].map((name) => screen.getByRole('button', { name }).className);
+    expect(classes).toEqual(['btn pri', 'btn out', 'btn gh', 'btn gh dng']);
+    // All four stand in one row, so the red one is seen against the others.
+    const row = screen.getByRole('button', { name: 'Revoke key' }).parentElement!;
+    expect(row.querySelectorAll('button')).toHaveLength(4);
+    // Off, it is faint like any button that is off and says why.
+    const off = screen.getByRole('button', { name: 'Revoke' });
+    expect(off.className).toBe('btn gh dng sm');
+    expect((off as HTMLButtonElement).disabled).toBe(true);
+    expect(off.title).toBe('This is the key you are signed in with.');
+  });
+
+  it('shows the danger variant as a link too', () => {
+    render(<>{entry('Button as a link').render()}</>);
+    const link = screen.getByRole('link', { name: 'Revoke key' });
+    expect(link.className).toBe('btn gh dng');
+    expect(link.getAttribute('href')).toBe('#/kit/controls');
+  });
+});
