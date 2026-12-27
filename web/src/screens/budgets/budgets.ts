@@ -117,8 +117,14 @@ export function ticks(spec: BudgetSpec): number[] {
 export const blocks = (s: BudgetSpec): boolean => badge(s) === 'hard' && !s.switch_to;
 
 // fillTone is the bar's color: plain below the first tick, amber from it, and once spent red for a budget that
-// blocks and amber for one that does not.
-export function fillTone(used: number, at: number[], blocking = true): '' | 'warn' | 'fail' {
+// blocks and amber for one that does not. With state, the server's word for the row, the color is the state's, so a
+// bar never disagrees with the mark beside it: a bucket exactly at its alert mark is "alert" there while its share,
+// 2.4 of 3, is a hair under 0.8 in floating point. Catching up says nothing of how far the row is, so the share
+// decides it, as it does with no state.
+export function fillTone(used: number, at: number[], blocking = true, state?: BudgetLevel): '' | 'warn' | 'fail' {
+  if (state === 'exhausted' || state === 'over') return blocking ? 'fail' : 'warn';
+  if (state === 'alert') return 'warn';
+  if (state === 'ok') return '';
   if (used >= 1) return blocking ? 'fail' : 'warn';
   return used >= Math.min(...at) ? 'warn' : '';
 }
@@ -331,7 +337,7 @@ export function budgetProblem(spec: BudgetSpec, stored?: BudgetSpec, now = new D
   }
   if (own.some((n) => !(n > 0))) return { field: 'bucket_limits', message: 'Each own limit needs an amount above 0.' };
   const missing = channels && (spec.notify ?? []).find((n) => !channels.includes(n));
-  if (missing !== undefined) return { field: 'notify', message: `No channel named ${missing}. Add it on Observability first.` };
+  if (missing !== undefined) return { field: 'notify', message: `No channel named ${missing}. Add it under Settings > Notifications > Channels first.` };
   if (spec.switch_to !== undefined) {
     // A cheaper model the budget cannot have comes first: picking one would not help.
     const sw = switchAllowed(spec);

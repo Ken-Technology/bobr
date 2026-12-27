@@ -351,7 +351,11 @@ describe('shell', () => {
 
   it('shows "Not in this build yet" for a section with no screen', async () => {
     renderWithApp({ hash: '#/models' });
-    expect(await screen.findByText('Not in this build yet')).toBeTruthy();
+    const empty = (await screen.findByText('Not in this build yet')).closest('.empty') as HTMLElement;
+    // The kit's empty state: an icon, a sentence, and one filled button home.
+    expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(empty).getByText('This build of bobr does not draw this page yet.')).toBeTruthy();
+    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Home', '#/home', 'btn pri']]);
     expect(screen.getByRole('heading', { name: 'Models' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
@@ -476,10 +480,16 @@ describe('shell', () => {
     expect(location.hash).toBe('#/observability/ingest?x=1');
   });
 
-  it('shows "Nothing here" for an unknown path, with a link to Home', async () => {
+  it('shows "Nothing here" for an unknown path: an icon, a sentence and one filled button home', async () => {
     renderWithApp({ hash: '#/nope' });
-    expect(await screen.findByText('Nothing here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('#/home');
+    const empty = (await screen.findByText('Nothing here')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(empty).getByText('No page has this address. The link may be old, or mistyped.')).toBeTruthy();
+    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Home', '#/home', 'btn pri']]);
+    // The header has its icon, as every page's has, and the page's one filled button is the way home.
+    expect(document.querySelector('header.hdr svg')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Not found' })).toBeTruthy();
+    expect(document.querySelectorAll('.view .btn.pri')).toHaveLength(1);
   });
 
   it('shows Home for an empty hash', async () => {

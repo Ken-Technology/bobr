@@ -147,7 +147,7 @@ type API struct {
 
 	lookups       *keyLookups[core.APIKey]         // the key check's lookups in the database; see authenticate
 	tenantLookups *keyLookups[core.TenantKeyState] // the tenant key check's lookups in the database; see checkTenantKeys
-	keyUse        *keyUse                          // when each API key was last accepted, until KeyUseJob writes it
+	keyUse        *keyUse                          // when each API key was last accepted, until KeyUseJob or writeFirstKeyUse writes it
 
 	sockets *realtimeSockets // the realtime sockets open in the process: the cap, the gauge, DrainRealtime
 
@@ -205,7 +205,7 @@ func New(p Parts) *API {
 	a.tenantLookups = newKeyLookups(func(ctx context.Context, ids []string) (map[string]core.TenantKeyState, error) {
 		return a.p.Store.TenantKeyStates(ctx, ids)
 	})
-	a.keyUse = &keyUse{used: map[string]time.Time{}}
+	a.keyUse = newKeyUse()
 	// inbox: built from a.p, the parts after the defaults and every test tweak. It reads nothing until a request
 	// comes, so a nil Store (api.New(api.Parts{}) in the roles test) is fine.
 	a.inbox = inbox.New(inbox.Deps{Store: a.p.Store, Registry: a.p.Registry, Catalog: a.p.Catalog, Prober: a, Clock: a.p.Clock, Log: a.p.Log})

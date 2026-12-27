@@ -165,7 +165,8 @@ const PATHS: Path[] = [
       await u.click(await screen.findByRole('menuitem', { name: 'Rotate key' }));
       return dialog(/^Rotate key/);
     } },
-  { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
+  // Settings > General is the project settings as a form on the page: what opens is the form itself.
+  { screen: 'settings', name: 'the project settings', route: '#/settings', open: () => screen.findByRole('group', { name: 'Project settings' }) },
   { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
 
   // Families: web/src/screens/families (FamilyEditor). Register: the operation form, opened from Settings > Integrations > Ingest.

@@ -109,6 +109,19 @@ describe('budgets: words', () => {
     expect(fillTone(1, [0.5], false)).toBe('warn');
   });
 
+  it('takes the bar\'s color from the state when it has one, so a bucket exactly at its alert mark is amber', () => {
+    // 2.4 of 3 is 0.7999999999999999 in floating point: under the 0.8 mark by the ratio, at it by the server's state.
+    expect(2.4 / 3 >= 0.8).toBe(false);
+    expect(fillTone(2.4 / 3, [0.8], true)).toBe('');
+    expect(fillTone(2.4 / 3, [0.8], true, 'alert')).toBe('warn');
+    expect(fillTone(0.85, [0.8], true, 'ok')).toBe('');
+    expect(fillTone(0.999, [0.8], true, 'exhausted')).toBe('fail');
+    expect(fillTone(1.2, [0.8], false, 'over')).toBe('warn');
+    // Catching up says nothing of how far the bucket is: the share decides.
+    expect(fillTone(0.9, [0.8], true, 'counting')).toBe('warn');
+    expect(fillTone(0.2, [0.8], true, 'counting')).toBe('');
+  });
+
   it('says what a budget spent in its unit, and across what its buckets are', () => {
     const byName = (n: string) => budgetList().find((b) => b.name === n)!;
     expect(usedText(byName('fake-a-monthly'))).toBe('$4.10 of $5.00');
@@ -137,6 +150,7 @@ describe('budgets: words', () => {
     for (const b of budgetList()) {
       const s = shownState(b.spec, b.state);
       if (s !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec), blocks(b.spec))]).toEqual([b.name, tone[s]]);
+      if (s !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state)]).toEqual([b.name, tone[s]]);
     }
     // tenant-cap is hard but switches to small-1, watch only observes, metered-op is soft: none of them blocks.
     expect(budgetList().map((b) => shownState(b.spec, b.state)).sort()).toEqual(['alert', 'counting', 'ok', 'over', 'over', 'over']);
@@ -229,7 +243,7 @@ describe('budgets: recounts and checks', () => {
   it('refuses a channel that is not set up, as the alert form does, once the channels are read', () => {
     const spec: BudgetSpec = { limit: 5, notify: ['ops-hook', 'slak-ops'] };
     expect(budgetProblem(spec, undefined, undefined, ['ops-hook', 'slack-ops']))
-      .toEqual({ field: 'notify', message: 'No channel named slak-ops. Add it on Observability first.' });
+      .toEqual({ field: 'notify', message: 'No channel named slak-ops. Add it under Settings > Notifications > Channels first.' });
     expect(budgetProblem({ ...spec, notify: ['ops-hook', 'slack-ops'] }, undefined, undefined, ['ops-hook', 'slack-ops'])).toBeUndefined();
     // Before the settings are read there is no list to check against: the server takes any name.
     expect(budgetProblem(spec)).toBeUndefined();

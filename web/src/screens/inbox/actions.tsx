@@ -25,6 +25,9 @@ export interface ActionProps {
   // on to, and tone 'fail' a refusal, worded by notDone. A page builds it with notifyToast.
   notify(text: string, undo?: () => Promise<void>, link?: { href: string; label: string }, tone?: 'fail'): void;
   done(): void; // the item moved on: read the list and the count again
+  // outline: the box asks for outlines (ItemActions outline), so the item's first action, which its own file
+  // draws filled, is an outline button too.
+  outline?: boolean;
 }
 export type ActionButton = (p: ActionProps) => ReactNode;
 
@@ -137,8 +140,9 @@ const WRITES = new Set(['apply_price', 'follow_price', 'add_model', 'apply_limit
 
 // outline draws every action as an outline button, on any page: an item's first action is drawn filled by its own
 // file, and a page whose one filled button is another's (Home), or that has none (the Inbox), asks for outlines.
-// The box is then marked, and inbox.css draws the filled button in it as the outline it stands beside.
-export function ItemActions({ outline, ...p }: ActionProps & { outline?: boolean }) {
+// Each action gets the word and draws the kit's outline button itself; the box keeps its mark, ib-outline.
+export function ItemActions(p: ActionProps & { outline?: boolean }) {
+  const { outline } = p;
   const drawn = p.item.actions.flatMap((a) => {
     const Draw = ACTIONS[a];
     return Draw && (p.canChange || !WRITES.has(a)) ? [[a, Draw] as const] : [];

@@ -67,7 +67,7 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
   else if (docs.loading || !docs.data) body = null;
   else if (!docs.data.length) {
     body = (
-      <EmptyState icon="layers" title="This project has no objects yet." action={<Button href={href('operations')}>Go to Operations</Button>}>
+      <EmptyState icon="layers" title="No objects yet" action={<Button variant="primary" href={href('operations')}>Go to Operations</Button>}>
         The file holds every vendor, model, operation and budget once the project has one.
       </EmptyState>
     );
