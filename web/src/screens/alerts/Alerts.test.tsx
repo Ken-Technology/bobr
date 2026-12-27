@@ -102,7 +102,8 @@ const table = async () => within(await screen.findByRole('table', { name: 'Alert
 const rowOf = (t: ReturnType<typeof within>, name: string) => t.getByRole('link', { name }).closest('tr')!;
 // listed is the alerts' names in the order drawn: each row's header cell. A row also holds the links of its scope and its channels.
 const listed = (t: ReturnType<typeof within>) => t.getAllByRole('rowheader').map((h: HTMLElement) => h.textContent);
-const foot = () => document.querySelector('.lbody-foot [role="status"]')!.textContent;
+// foot is the list's footer: the count of the rows, then the states the page adds after it.
+const foot = () => [...document.querySelectorAll('.lbody-foot > span')].map((x) => x.textContent);
 const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textContent);
 const search = () => screen.getByRole('textbox', { name: 'Search alerts' }) as HTMLInputElement;
 
@@ -151,7 +152,10 @@ describe('alerts table', () => {
     expect(within(latency).getByText('Inbox only')).toBeTruthy();
     // Any other filter shows as written.
     expect(within(rowOf(t, 'bad-filter')).getByText('operation:')).toBeTruthy();
-    expect(foot()).toBe('7 alerts, 1 firing, 1 muted, 1 off');
+    expect(foot()).toEqual(['7 alerts', '1 firing, 1 muted, 1 off']);
+    // The tab counts the alerts firing now, and the status header is for a screen reader only.
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 1' }).getAttribute('aria-current')).toBe('page');
+    expect(t.getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
 
     // The cells of a row: its checkbox, its status, its name (a th), its rule.
     await user.click(row.querySelector('td:nth-child(4)')!);
@@ -171,6 +175,8 @@ describe('alerts table', () => {
     expect(muted.textContent).toContain('80%');
 
     expect(mark('old-check', 'Off').getAttribute('data-tone')).toBe('off');
+    // An alert that is off is the one dimmed row.
+    expect([...screen.getByRole('table', { name: 'Alerts' }).querySelectorAll('.dtbl-dim')]).toEqual([rowOf(t, 'old-check')]);
     expect(mark('zz-extra', 'Not evaluated').getAttribute('data-tone')).toBe('none');
     // A filter that does not parse judges nothing until a person fixes it: the kit draws it as failing.
     expect(mark('bad-filter', 'Bad filter').getAttribute('data-tone')).toBe('fail');
@@ -254,7 +260,7 @@ describe('alerts table', () => {
     await waitFor(() => expect(listed(t)).toEqual(['cost-spike']));
     expect(window.location.hash).toBe('#/alerts?state=muted');
     expect(chips()).toEqual(['State is Muted']);
-    expect(foot()).toBe('1 of 7 alerts');
+    expect(foot()).toEqual(['1 of 7 alerts']);
     expect(screen.queryByRole('group', { name: 'Selected alerts' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Remove filter: State is Muted' }));
@@ -296,7 +302,11 @@ describe('alerts table', () => {
     await waitFor(() => expect(listed(t)).toEqual(['shop-latency']));
     expect(window.location.hash).toBe('#/alerts?q=latency');
     expect(search().value).toBe('latency');
-    expect(screen.getByRole('button', { name: 'Search help' })).toBeTruthy();
+    // The help lists the two forms these fields take, and no prefix.
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = screen.getByRole('dialog', { name: 'Search help' }).textContent!;
+    expect(help).toContain('-key:value');
+    expect(help).not.toContain('key:val*');
   });
 
   it('a state the list does not know filters nothing and says why', async () => {

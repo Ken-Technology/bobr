@@ -32,14 +32,14 @@ import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListTools } from '../../ui/listTools';
 import { PeekLayout } from '../../ui/Peek';
-import { SearchField } from '../../ui/SearchField';
+import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
 import {
-  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, ruleText, scopeOne, sortAlerts, stateOf, stateTally, valueText,
-  worstSeries,
+  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, ruleText, scopeOne, sortAlerts, stateKey, stateOf, stateTally,
+  valueText, worstSeries,
 } from './alerts';
 import { alertActions } from './AlertsBulk';
 import './alerts.css';
@@ -126,7 +126,7 @@ export function Alerts({ openName }: { openName?: string }) {
   const columns: Column<AlertStatus>[] = [
     {
       // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-      key: 'status', header: <span className="al-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (a) => {
         const s = stateOf(a, now);
         return <StatusMark value={s.status} label={s.muted ? `${s.text}, muted` : s.text} />;
@@ -157,17 +157,19 @@ export function Alerts({ openName }: { openName?: string }) {
       <Toolbar label="Alerts"
         end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
         summary={tools.counts} onSummary={() => navigate(hrefOf())}>
-        <SearchField {...tools.search} placeholder="Search alerts" help />
+        {/* The help names the forms these fields take: a value, and a value left out. None takes a prefix. */}
+        <SearchField {...tools.search} placeholder="Search alerts" help={[SEARCH_FORMS.exact, SEARCH_FORMS.not]} />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       {may && bulk.bar}
     </>
   );
 
-  // The footer counts what the state switch used to: "7 alerts, 1 firing, 1 muted, 1 off". Under a filter it is
-  // the count alone, "2 of 7 alerts". ListBody's footer says the count and the noun, so the states ride in the noun.
-  const tally = stateTally(alerts, now);
-  const noun: string | [string, string] = tally && !tools.filtered ? [`alert, ${tally}`, `alerts, ${tally}`] : tools.body.noun;
+  // The footer counts what the state switch used to, after the count of the rows: "7 alerts" and "1 firing, 1
+  // muted, 1 off". Under a filter it is the count alone, "2 of 7 alerts".
+  const tally = tools.filtered ? '' : stateTally(alerts, now);
+  // The tab says how many alerts fire now, as the footer counts them: not the muted ones, not the ones that are off.
+  const firing = alerts.filter((a) => stateKey(a, now) === 'firing').length;
 
   // The open alert's place among the shown rows gives the peek its position and its neighbours. An alert the
   // filter leaves out still opens, with neither. Opening is a step of the history; Previous and Next replace
@@ -190,10 +192,10 @@ export function Alerts({ openName }: { openName?: string }) {
   return (
     <div className="al">
       {/* One filled button on the page, last in the header: the empty state's when the project has no alert. */}
-      <SectionHeader tab="alerts" actions={headerButton} />
+      <SectionHeader tab="alerts" actions={headerButton} counts={{ alerts: firing || undefined }} />
       <PeekLayout toolbar={toolbar} peek={peek}>
         <ListBody label="Alerts" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload}
-          {...tools.body} noun={noun}
+          {...tools.body} footer={tally}
           // With no alert at all the first-alert state shows, whatever filter the address holds.
           filtered={tools.filtered && !none}
           empty={{
@@ -209,6 +211,8 @@ export function Alerts({ openName }: { openName?: string }) {
           }}>
           <DataTable rows={shown} columns={cols.columns} rowKey={(a) => a.name} label="Alerts" stickyHeader density={density}
             activeKey={openName} rowHref={(a) => hrefOf(a.name)} onRowClick={(a) => navigate(hrefOf(a.name))}
+            // An alert that is off is the kit's dimmed row: its mark, the slash, keeps its color.
+            rowClass={(a) => (a.spec.disabled ? 'dtbl-dim' : undefined)}
             {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         </ListBody>
       </PeekLayout>

@@ -5,8 +5,6 @@
 .al{display:flex;flex-direction:column;flex:1;min-height:0}
 .al .al-sub{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .al .al-warn{color:var(--amber)}
-/* a header only a screen reader and the columns menu read: the status column is as narrow as its icon */
-.al .al-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .al .al-bad{margin:0 0 14px;padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
 .al .al-note{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .al .al-msg{font-size:13px;color:var(--muted)}
