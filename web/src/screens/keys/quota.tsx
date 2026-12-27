@@ -3,13 +3,14 @@
 
 // Quotas: a quota is a budget limited to one caller (a key, an agent's key, a person) or one tenant. The
 // server lists them with what each has spent in its current window (GET /admin/v1/quotas). QuotaCell is a
-// list row's quota: a thin bar over "$412.06 of $1,000.00 a month", red past the limit with what that does to
-// the calls, or "No quota".
+// list row's quota: the kit's Meter, thin, over "$412.06 of $1,000.00 a month", red past the limit with what
+// that does to the calls, or "No quota".
 import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { Quota, QuotaList } from '../../api/types';
 import { money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { EntityLink } from '../../ui/EntityLink';
+import { Meter } from '../../ui/Meter';
 import './quota.css';
 
 export type { Quota } from '../../api/types';
@@ -50,6 +51,13 @@ export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
   return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
 }
 
+// QuotaBar is a quota's used share as the kit's Meter in its small size: grey, amber from the quota's alert on and
+// red past its limit. It is named by whose quota it is ("ci-bot quota used"), and the text beside it says the amounts.
+export function QuotaBar({ q }: { q: Quota }): ReactElement {
+  const tone = q.share >= 1 ? 'fail' : q.share >= q.alert_at ? 'warn' : undefined;
+  return <Meter className="qt-bar" size="sm" value={q.share} tone={tone} label={`${q.caller ?? q.tenant ?? q.budget} quota used`} />;
+}
+
 // QuotaCell is a row's quota: its bar amber from the quota's alert on, red past the limit with what that does to the
 // calls. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
 // keeps to one line where the table has room, else wraps after "of", so the column takes little of a full table.
@@ -60,9 +68,7 @@ export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: b
   const [spent, limit] = quotaParts(q);
   return (
     <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
-      <span className="qt-bar" aria-hidden="true">
-        <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
-      </span>
+      <QuotaBar q={q} />
       <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
       {over && (linkBudget && q.at_limit === 'block'
         ? <span className="qt-over">{'Blocked by '}<EntityLink kind="budget" name={q.budget} preview={false} className="qt-bud" title={q.budget} /></span>

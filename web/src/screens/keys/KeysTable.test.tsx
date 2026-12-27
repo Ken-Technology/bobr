@@ -301,8 +301,10 @@ describe('agents, API keys and people', () => {
     const quota = await cssOf('quota.css');
     expect(quota).toMatch(/\.qt \.qt-t\{font-size:12px;color:var\(--muted\)\}/);
     expect(quota).not.toMatch(/\.qt\.(warn|over) \.qt-t\{/);
-    expect(quota).toMatch(/\.qt\.warn \.qt-fill\{background:var\(--amber-dot\)\}/);
-    expect(quota).toMatch(/\.qt\.over \.qt-fill\{background:var\(--red-dot\)\}/);
+    // The bar is the kit's Meter, which has the track, the fill and its amber and red: the sheet only says how
+    // wide it may be in a cell.
+    expect(quota).not.toMatch(/qt-fill|var\(--track\)|var\(--(amber|red)-dot\)/);
+    expect(quota).toMatch(/\.qt \.qt-bar\{max-width:160px\}/);
     expect(quota).toMatch(/\.qt \.qt-over\{[^}]*color:var\(--red\)/);
   });
 
@@ -677,6 +679,9 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: [quotaOf({ spent_usd: 4.5, share: 0.9 }), ...routes()], hash: '#/agents' });
     expect(value('support-bot', 'Quota')).toBe('90% of $5.00');
     expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt warn');
+    const bar = within(cell('support-bot', 'Quota')).getByRole('meter', { name: 'support-bot quota used' });
+    expect(bar.className).toBe('mtr sm qt-bar');
+    expect(bar.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
   });
 });
 

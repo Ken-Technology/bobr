@@ -27,6 +27,7 @@ import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
+import { Meter as KitMeter } from '../../ui/Meter';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
@@ -244,24 +245,14 @@ function Used({ b }: { b: BudgetStatus }) {
   );
 }
 
-// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is. Its color is the
-// state's, the one the row's mark shows.
+// Meter is the used share as a bar, the kit's Meter (ui/Meter.tsx), with a tick at each alert_at, whose title
+// says what it is. Its color is the state's, the one the row's mark shows.
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
-  const pct = Math.round(b.used * 100);
   return (
-    <span
-      className="bud-bar"
-      role="meter"
-      aria-label={`${b.name} used`}
-      aria-valuenow={pct}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuetext={`${percent(b.used)} used`}
-    >
-      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec), b.state)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
-      {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
-    </span>
+    <KitMeter className="bud-bar" value={b.used} label={`${b.name} used`} text={`${percent(b.used)} used`}
+      tone={fillTone(b.used, at, blocks(b.spec), b.state) || undefined}
+      ticks={at.map((f) => ({ at: f, title: `Alerts at ${percent(f)} of the limit` }))} />
   );
 }
 

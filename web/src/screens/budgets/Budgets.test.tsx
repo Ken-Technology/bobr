@@ -111,8 +111,12 @@ describe('budgets screen', () => {
     expect(mark('fake-a-monthly').getAttribute('title')).toBe('Alert: past an alert mark, still under the limit.');
     const meter = screen.getByRole('meter', { name: 'fake-a-monthly used' });
     expect(meter.getAttribute('aria-valuenow')).toBe('82');
-    expect(meter.querySelectorAll('.bud-tick')).toHaveLength(1);
-    expect(meter.querySelector('.bud-fill')!.className).toContain('warn');
+    // The kit's Meter: its track, its fill in the state's tone and a tick at the alert mark.
+    expect(meter.className).toBe('mtr bud-bar');
+    expect(meter.getAttribute('aria-valuetext')).toBe('82% used');
+    expect(meter.querySelectorAll('.mtr-tick')).toHaveLength(1);
+    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
+    expect(document.querySelector('.bud-fill, .bud-tick')).toBeNull();
   });
 
   it('names what a budget counts, each name a link in the color of the text, and its type in an outlined chip', async () => {
@@ -132,7 +136,7 @@ describe('budgets screen', () => {
   it('says what the ticks on a bar mean', async () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     const meter = await screen.findByRole('meter', { name: 'fc used' });
-    expect([...meter.querySelectorAll('.bud-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
+    expect([...meter.querySelectorAll('.mtr-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
     expect(screen.getByText('A tick on a bar marks where the budget alerts.').className).toBe('bud-foot');
   });
 
@@ -199,7 +203,7 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: [atMark, ...routes] });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     expect(mark('fake-a-monthly').getAttribute('data-tone')).toBe('warn');
-    expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(rowOf('fake-a-monthly').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
   });
 
   it('draws red only for a budget that blocks, and says what each state shown means in one fold', async () => {
@@ -211,8 +215,8 @@ describe('budgets screen', () => {
     expect(read('watch')).toEqual(['Over, not blocking', 'warn']);
     expect(['tenant-cap', 'metered-op', 'new-one'].map((n) => read(n)[0])).toEqual(['Over, not blocking', 'Over, not blocking', 'Catching up']);
     expect(document.querySelectorAll('.bud [data-tone="fail"]')).toHaveLength(1);
-    expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill fail');
-    expect(rowOf('watch').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    expect(rowOf('fake-a-monthly').querySelector('.mtr-fill')!.className).toBe('mtr-fill fail');
+    expect(rowOf('watch').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     // The state sentences sit in one closed fold, the kit's, then the tick line.
     expect(document.querySelector('.bud details')).toBeNull();
     const states = document.querySelector('section.bud-states') as HTMLElement;
@@ -276,9 +280,13 @@ describe('budgets screen', () => {
     const css = await cssOf('budgets.css');
     // The one line and its ellipsis are the table's (a title cell that is text): the sheet has no rule for the name.
     expect(css).not.toContain('bud-link');
-    // The meter is the mock's: 6px, fully rounded, dark unless the budget warns or blocks.
-    expect(css).toMatch(/\.bud \.bud-bar\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
-    expect(css).toMatch(/\.bud \.bud-fill\{[^}]*background:var\(--text-2\)\}/);
+    // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, dark unless the budget warns or
+    // blocks. The sheet draws no bar of its own; it only says how wide the bar is in a phone row.
+    expect(css).not.toMatch(/bud-fill|bud-tick|var\(--track\)|var\(--(amber|red)-dot\)/);
+    expect(css).not.toMatch(/\.bud \.bud-bar\{/);
+    const kit = await cssOf('../../styles/meter.css');
+    expect(kit).toMatch(/\.mtr\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
+    expect(kit).toMatch(/\.mtr-fill\{[^}]*background:var\(--text-2\)\}/);
     expect(css).toMatch(/\.bud \.bud-used\{[^}]*min-width:150px[^}]*\}/);
     expect(css).not.toMatch(/violet/);
   });

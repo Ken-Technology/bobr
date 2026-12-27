@@ -18,6 +18,7 @@ import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Section } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { Meter as KitMeter } from '../../ui/Meter';
 import { SearchField } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
 import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, fillTone, ticks, usedText } from '../budgets/budgets';
@@ -201,15 +202,12 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   );
 }
 
-// Meter is a used share as a bar, with a tick at each alert_at, as on the list: red once spent only when the
+// Meter is a used share as the kit's Meter, with a tick at each alert_at, as on the list: red once spent only when the
 // budget blocks. Its color is the state's, the one the mark beside it shows.
 function Meter({ used, at, label, blocking, state }: { used: number; at: number[]; label: string; blocking: boolean; state: BudgetLevel }) {
   return (
-    <span className="bud-bar" role="meter" aria-label={label} aria-valuenow={Math.round(used * 100)} aria-valuemin={0} aria-valuemax={100}
-      aria-valuetext={`${percent(used)} used`}>
-      <i className={`bud-fill ${fillTone(used, at, blocking, state)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
-      {at.map((f) => <b key={f} className="bud-tick" style={{ left: `${f * 100}%` }} />)}
-    </span>
+    <KitMeter className="bud-bar" value={used} label={label} text={`${percent(used)} used`}
+      tone={fillTone(used, at, blocking, state) || undefined} ticks={at.map((f) => ({ at: f }))} />
   );
 }
 

@@ -3,7 +3,9 @@
 
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. The list is
    the kit's: its toolbar, list body, table and docked bulk bar bring their own looks, and this sheet lays out only
-   what the list puts in a cell (the name, the scope, the meter) and the notes under the table. */
+   what the list puts in a cell (the name, the scope, the amount under the meter) and the notes under the table. The
+   meter is the kit's (ui/Meter.tsx): a track, its fill, dark, amber from the first alert mark and red only when
+   the budget is spent and blocks, and a tick at each alert mark. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
 .bud .muted{color:var(--muted)}
@@ -31,14 +33,6 @@
 .bud .bud-foot{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 /* the older dot and words (the Spend overview's card): only a budget that blocks has red words */
 .bud .st.bud-block{color:var(--red)}
-
-/* the meter: a track, its fill, and a tick at each alert_at. The fill is dark, amber from the first alert mark, and
-   red only when the budget is spent and blocks */
-.bud .bud-bar{position:relative;display:block;height:6px;border-radius:99px;background:var(--track)}
-.bud .bud-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--text-2)}
-.bud .bud-fill.warn{background:var(--amber-dot)}
-.bud .bud-fill.fail{background:var(--red-dot)}
-.bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 
 /* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
 .bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
