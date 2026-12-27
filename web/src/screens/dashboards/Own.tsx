@@ -1,0 +1,214 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// One of the project's own dashboards, drawn and changed: Add chart in the header, a menu on each card to
+// edit, move or remove it, and the dashboard's own menu to delete it. NewDashboard is the last item of the
+// strip, which names a new one.
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { navigate } from '../../shell/route';
+import { ConfirmDialog, Dialog, Switch } from '../../ui/form';
+import { Button, EmptyState, Field, Icon } from '../../ui/kit';
+import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
+import { toast } from '../../ui/Toast';
+import { viewSlug, viewWords } from '../../ui/ViewPicker';
+import type { SavedView } from '../analytics/analytics';
+import { AddChart } from './AddChart';
+import { type DashAddress, dashHref } from './address';
+import { Board } from './Board';
+import type { ChartDef, DashboardChart } from './presets';
+import { dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, saveDashboard, type Stored } from './store';
+
+const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
+
+// New dashboard asks for a name, and who sees it, on a small dialog: one field is no sheet's worth. A person
+// types plain words; the store keeps viewSlug of them and every page shows viewWords of that.
+export function NewDashboard({ views, me, canShare, onMade }: {
+  views: SavedView[];
+  me: string;
+  canShare: boolean; // the person may change the project, so may make a dashboard everyone sees
+  onMade(name: string): void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [shared, setShared] = useState(canShare);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const name = viewSlug(typed);
+  const label = viewWords(name);
+  // A name that cannot be kept as typed (a comma, a capital inside it) says how it will read, as a view's does.
+  const reads = name !== '' && label.toLowerCase() !== typed.trim().toLowerCase() ? `It will read "${label}".` : undefined;
+  const close = () => {
+    setOpen(false);
+    setTyped('');
+    setError('');
+  };
+  const make = () => {
+    if (busy) return;
+    const problem = nameProblem(name, shared && canShare, views, me);
+    if (problem) return setError(problem);
+    setBusy(true);
+    saveDashboard({ name, shared: shared && canShare, charts: [] }).then(() => {
+      setBusy(false);
+      close();
+      // The address first, then the word: the toast is read on the page it leads to.
+      onMade(name);
+      toast(`Created the dashboard ${label}.`);
+    }, (e: unknown) => {
+      setBusy(false);
+      setError(said(e, 'The dashboard was not created.'));
+    });
+  };
+  return (
+    <>
+      <button type="button" className="dash-tab dash-new" onClick={() => setOpen(true)}><Icon name="plus" size={14} />New dashboard</button>
+      {open && (
+        <Dialog title="New dashboard" onClose={close}
+          actions={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={!name} held={busy} onClick={make}>Create dashboard</Button></>}>
+          <form className="dash-form" onSubmit={(e) => { e.preventDefault(); make(); }}>
+            <Field label="Name" error={error || undefined} hint={reads}>
+              <input className="input" value={typed} maxLength={128} placeholder="Support team" autoComplete="off"
+                onChange={(e) => { setTyped(e.target.value); setError(''); }} />
+            </Field>
+            {canShare && (
+              <Switch label="Everyone in the project sees it" hint="Off, it is yours alone." checked={shared}
+                onChange={(v) => { setShared(v); setError(''); }} />
+            )}
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
+  stored: Stored;
+  address: DashAddress;
+  tabs: ReactNode;
+  views: SavedView[];
+  canEdit: boolean; // a shared dashboard is changed by who may change the project; one's own always
+  onChanged(): void; // the dashboard was stored again: read the list again
+}): ReactElement {
+  // adding is the place of the chart being changed, -1 for a new one, undefined for no sheet.
+  const [adding, setAdding] = useState<number>();
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const label = viewWords(stored.name);
+  const full = stored.charts.length >= MAX_CHARTS;
+  const last = stored.charts.length - 1;
+  // held is the charts as last stored or read. An Undo pressed later puts its chart back among them, so it
+  // takes nothing away that was added, moved or removed since. It follows the list when what is read changes.
+  const held = useRef(stored.charts);
+  const read = JSON.stringify(stored.charts);
+  const seen = useRef(read);
+  if (seen.current !== read) {
+    seen.current = read;
+    held.current = stored.charts;
+  }
+  // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts there.
+  const follow = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (follow.current === undefined) return;
+    document.querySelector<HTMLElement>(`.dash-menu[data-place="${follow.current}"] [aria-haspopup]`)?.focus();
+    follow.current = undefined;
+  }, [stored.charts]);
+
+  // put stores the charts, reads the list again and says what happened. undo, when given, is what the toast's
+  // Undo stores (from the charts held then) and says.
+  async function put(charts: DashboardChart[], done: string, undo?: { charts(now: DashboardChart[]): DashboardChart[]; done: string }): Promise<void> {
+    await saveDashboard({ ...stored, charts });
+    held.current = charts;
+    onChanged();
+    toast(undo ? { message: done, action: { label: 'Undo', run: () => change(undo.charts(held.current), undo.done) } } : done);
+  }
+  // change is put for a press with no form to show a refusal in: a toast says what did not happen.
+  function change(charts: DashboardChart[], done: string, undo?: { charts(now: DashboardChart[]): DashboardChart[]; done: string }): void {
+    void put(charts, done, undo).catch((e: unknown) => {
+      follow.current = undefined;
+      toast({ message: said(e, 'The dashboard was not saved.'), tone: 'fail' });
+    });
+  }
+  const move = (c: ChartDef, from: number, to: number) => {
+    follow.current = to;
+    change(moved(stored.charts, from, to), `Moved the chart ${c.title} ${to < from ? 'earlier' : 'later'}.`);
+  };
+  // keyed() names a chart c1, c2, ... by its place.
+  const at = (c: ChartDef) => Number(c.key.slice(1)) - 1;
+  const menuOf = (c: ChartDef): ReactNode => {
+    const i = at(c);
+    const chart = stored.charts[i];
+    // A move that cannot be made stays in its place, off: the first chart has no earlier place, the last no later one.
+    const only = last === 0 ? 'It is the only chart.' : undefined;
+    const items: MoreItem[] = [
+      { key: 'edit', label: 'Edit chart', run: () => setAdding(i) },
+      { key: 'earlier', label: 'Move earlier', disabled: i === 0, reason: only ?? 'It is the first chart.', run: () => move(c, i, i - 1) },
+      { key: 'later', label: 'Move later', disabled: i === last, reason: only ?? 'It is the last chart.', run: () => move(c, i, i + 1) },
+      {
+        key: 'remove', label: 'Remove chart', icon: 'trash',
+        run: () => change(stored.charts.filter((_, j) => j !== i), `Removed the chart ${c.title}.`, {
+          // Back at its place, or at the end of a list that has grown shorter since.
+          charts: (now) => [...now.slice(0, i), chart, ...now.slice(i)],
+          done: `Put back the chart ${c.title}.`,
+        }),
+      },
+    ];
+    return <div className="dash-menu" data-place={i}><MoreMenu label={`More for ${c.title}`} items={items} /></div>;
+  };
+  // The page's one filled button: the header's while the dashboard has charts, the empty state's when it has none.
+  const add = (
+    <Button variant="primary" icon="plus" disabled={full} title={full ? `A dashboard holds at most ${MAX_CHARTS} charts.` : undefined} onClick={() => setAdding(-1)}>Add chart</Button>
+  );
+  const remove = () => {
+    setBusy(true);
+    deleteDashboard(stored).then(() => {
+      // The address first, then the word: the toast is read on the page it leads to. Overview keeps the range and the filter.
+      navigate(dashHref({ ...address, name: 'overview', group: undefined, chart: undefined }));
+      onChanged();
+      toast({
+        message: `Deleted the dashboard ${label}.`,
+        action: {
+          label: 'Undo',
+          run: () => void saveDashboard({ ...stored, charts: held.current }).then(() => {
+            onChanged();
+            toast(`Put back the dashboard ${label}.`);
+          }, (e: unknown) => toast({ message: said(e, 'The dashboard was not put back.'), tone: 'fail' })),
+        },
+      });
+    }, (e: unknown) => {
+      setBusy(false);
+      setError(said(e, 'The dashboard was not deleted.'));
+    });
+  };
+
+  return (
+    <>
+      <Board dashboard={dashboardOf(stored)} address={address} tabs={tabs}
+        actions={canEdit && (
+          <>
+            <MoreMenu label={`More for ${label}`} items={[{ key: 'delete', label: 'Delete dashboard', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />
+            {stored.charts.length > 0 && add}
+          </>
+        )}
+        cardActions={canEdit ? menuOf : undefined}
+        empty={(
+          <EmptyState icon="chart" title="No charts yet" action={canEdit ? add : undefined}>
+            {canEdit ? 'Add the first chart: pick a metric, a grouping and a chart type.' : 'Whoever owns this dashboard has not added a chart yet.'}
+          </EmptyState>
+        )} />
+      {adding !== undefined && (
+        <AddChart editing={adding < 0 ? undefined : stored.charts[adding]} address={address} views={views} onClose={() => setAdding(undefined)}
+          onSave={(chart) => (adding < 0
+            ? put([...stored.charts, chart], `Added the chart ${chart.title}.`)
+            : put(stored.charts.map((c, j) => (j === adding ? chart : c)), `Saved the chart ${chart.title}.`))} />
+      )}
+      {deleting && (
+        <ConfirmDialog title={`Delete ${label}?`} confirmLabel="Delete dashboard" danger busy={busy} error={error || undefined}
+          onClose={() => { setDeleting(false); setError(''); }} onConfirm={remove}>
+          {stored.charts.length === 0
+            ? `It has no charts yet${stored.shared ? ', and it goes for everyone in the project' : ''}.`
+            : `Its ${stored.charts.length === 1 ? 'chart goes' : `${stored.charts.length} charts go`} with it${stored.shared ? ', for everyone in the project' : ''}. The calls they count stay.`}
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}

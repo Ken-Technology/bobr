@@ -39,6 +39,8 @@ describe('dashboards', () => {
     expect(strip().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Overview', '#/dashboards'], ['Cost and tokens', '#/dashboards/cost-and-tokens'], ['Latency', '#/dashboards/latency'],
       ['Errors', '#/dashboards/errors'], ['Vendors', '#/dashboards/vendors'], ['Cache', '#/dashboards/cache'], ['Agents', '#/dashboards/agents'],
+      // The demo's person has one dashboard of her own, after bobr's seven.
+      ['Support costs', '#/dashboards/support-costs'],
     ]);
     expect(strip().getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
     expect(cards()).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95', 'Fallback rate', 'Tokens']);
