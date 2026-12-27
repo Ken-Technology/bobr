@@ -154,6 +154,10 @@ export function summarize(input: {
 export type TenantStateName = 'blocked' | 'failing' | 'over' | 'stale' | 'active' | 'idle';
 export interface TenantState { state: TenantStateName; tone: StatusTone; label: string }
 
+// SPEND_WORD names a tenant's three amounts of the last 30 days, the same on the list and on the tenant's page: all
+// it spent, the part the operator's keys paid and the part the tenant's own keys paid.
+export const SPEND_WORD = { all: 'Spend, 30 days', operator: 'Spend, operator', tenant: 'Spend, tenant keys' } as const;
+
 // STATE_WORD is each state in the words of the list's Status filter.
 export const STATE_WORD: Record<TenantStateName, string> = {
   blocked: 'Blocked', failing: 'Key failing', over: 'Over quota', stale: 'Stale pick', active: 'Active', idle: 'Idle',

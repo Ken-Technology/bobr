@@ -196,7 +196,7 @@ describe('budgets bulk', () => {
     expect(await screen.findByText(/^Edited 1 budget\./)).toBeTruthy();
     const fc = () => within(screen.getByRole('link', { name: 'fc' }).closest('tr')!);
     await waitFor(() => expect(fc().getByText('Hard')).toBeTruthy());
-    expect(fc().getByText(/^Total since .*, Europe\/Berlin$/)).toBeTruthy();
+    expect(fc().getByText(/^Total since /).textContent).toMatch(/, Europe\/Berlin$/);
   });
 
   it('undoes a bulk edit in one step from the banner', async () => {
