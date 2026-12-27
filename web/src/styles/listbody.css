@@ -66,7 +66,7 @@
   .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:44px !important;padding-right:6px !important}
   .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:76px !important}
   /* a loading list on the page has the mark where a row's status icon is and the name where a row's name is
-     (datatable.css: 44px and 76px in), so nothing moves sideways when the rows come */
+     (above: 44px and 76px in), so nothing moves sideways when the rows come */
   .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}
   .lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}
 }

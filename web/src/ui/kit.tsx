@@ -331,6 +331,20 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   // measured is the bar's width, its text and its folds at the last reading: a draw that changes none of them
   // measures nothing.
   const measured = useRef('');
+  // said is what the bar last set, so a reading that finds the same sets nothing: a state set after a draw,
+  // even to what it was, can make React draw the page again and run its effects early.
+  const said = useRef({ acts: 'full' as Acts, folds: '[]' });
+  const sayActs = (to: Acts) => {
+    if (said.current.acts === to) return;
+    said.current.acts = to;
+    setActs(to);
+  };
+  const sayFolds = (to: Fold[]) => {
+    const text = JSON.stringify(to);
+    if (said.current.folds === text) return;
+    said.current.folds = text;
+    setFolds(to);
+  };
   // fit reads which step fits. It sets each step's mark on the bar for the reading and puts the bar's own back:
   // nothing is painted in between.
   const fit = useRef((again?: boolean) => {
@@ -340,8 +354,8 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     // A bar with no actions, or one that is not laid out (not drawn yet, hidden), folds nothing and has no More.
     if (!el || !box || !t || !t.getBoundingClientRect().height) {
       measured.current = '';
-      setActs('full');
-      setFolds((was) => (was.length ? [] : was));
+      sayActs('full');
+      sayFolds([]);
       return;
     }
     const plain = foldsOf(box);
@@ -350,11 +364,11 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
       off: b.matches(':disabled,[aria-disabled="true"]'),
       why: b.title || undefined,
     }));
-    const said = JSON.stringify(next);
-    setFolds((was) => (JSON.stringify(was) === said ? was : next));
+    const listed = JSON.stringify(next);
+    sayFolds(next);
     // More is measured with the bar: it is drawn after this draw, which measures again.
     if (plain.length > 0 && !box.querySelector(':scope > .hdr-more')) return;
-    const now = `${el.clientWidth} ${el.textContent} ${said}`;
+    const now = `${el.clientWidth} ${el.textContent} ${listed}`;
     if (!again && now === measured.current) return;
     measured.current = now;
     // reads says how the bar is as marked now: the actions under the title's line, beside a title that is cut,
@@ -378,15 +392,15 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     }
     if (was === null) el.removeAttribute('data-acts');
     else el.setAttribute('data-acts', was);
-    setActs(pick ?? cut ?? 'full');
+    sayActs(pick ?? cut ?? 'full');
   });
   // After a draw: the title and the buttons change with the page and with what the person may do.
   useLayoutEffect(() => {
     if (phone) fit.current();
     else {
       measured.current = '';
-      setActs('full');
-      setFolds((was) => (was.length ? [] : was));
+      sayActs('full');
+      sayFolds([]);
     }
   });
   // And when the screen turns, or the title's own box changes (its font arrives).
