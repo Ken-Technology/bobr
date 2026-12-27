@@ -88,7 +88,7 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
   // The list's address with this step in it takes the place of the one on screen; the list is then told,
   // and its own move to the same address adds no entry.
   const pick = (id: string) => {
-    replaceHash(listHref({ ...listParams(query), span: id, tab: undefined }));
+    replaceHash(listHref({ ...listParams(query), span: id }));
     onStep(id);
   };
 

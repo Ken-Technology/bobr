@@ -130,7 +130,8 @@ function VariablePeek({ name, v, loaded, position, onPrev, onNext, onClose }: {
     <Peek title={<span className="mono">{name}</span>} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose}
       meta={v && <span>{many(v.prompts.length, 'prompt')}{words ? `, ${words}` : v.prompts.length === 1 ? ', required' : ', required in each'}</span>}>
       {!v ? (loaded && (
-        <EmptyState gone className="sm" icon="prompt" title={`No variable named ${name} here`}>
+        <EmptyState gone className="sm" icon="prompt" title={`No variable named ${name} here`}
+          action={<Button size="sm" href={href('prompt-variables')}>All variables</Button>}>
           No prompt in this list uses it. Another label or tag may read versions that do.
         </EmptyState>
       )) : (

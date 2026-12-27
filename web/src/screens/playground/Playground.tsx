@@ -283,7 +283,8 @@ export function Playground({ query }: { query: URLSearchParams }) {
                     if (ex) fill(ex.variables);
                   }}
                 />
-                <LoadFromCall operation={entries[0].col.operation} onLoad={fill} />
+                <LoadFromCall operation={entries[0].col.operation} onLoad={fill}
+                  onSetOperation={() => document.querySelector<HTMLElement>('.pg-col [role="combobox"]')?.focus()} />
               </CardHeader>
               <div className="pg-body">
                 {variables.length

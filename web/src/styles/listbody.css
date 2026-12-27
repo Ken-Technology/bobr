@@ -3,7 +3,10 @@
 
 /* ListBody (ui/ListBody.tsx): the box a list scrolls in, with what stands in the list's place while it loads, when
    it failed and when it holds nothing, and the footer that counts the rows and loads more. */
-.lbody{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto}
+/* --row-icon and --row-name are where a list's row starts, from the table's left edge: its status icon and its name.
+   They are read by what stands under a row (a call's attempts), and by the rules below that put the two there. The
+   first pair is a list beside an open peek, then a list on the page (or one with checkboxes), then a phone. */
+.lbody{--row-icon:20px;--row-name:46px;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;position:relative}
 /* the list keeps its own height; the footer takes the foot of the box when the list is shorter than it */
 .lbody > *{flex:none}
 .lbody > .empty{flex:1 0 auto}
@@ -57,14 +60,16 @@
      with no checkbox, no icon or neither keeps their room, so the names of two lists line up whatever each has.
      The widths are the list's own: !important outranks the tighter gutters a screen sets between its columns,
      which would move the name by their difference. */
+  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief),
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief){--row-icon:44px;--row-name:76px}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic + *{padding-left:10px !important}
   .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + :not(.dtbl-ic){padding-left:40px !important}
   /* Without a checkbox the icon stands where it stands beside one, and a name with neither where every name
      does. Not beside an open peek: the narrowed list has no room to keep empty, and starts at its edge. */
-  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:44px !important;padding-right:6px !important}
-  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:76px !important}
+  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:var(--row-icon) !important;padding-right:6px !important}
+  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:var(--row-name) !important}
   /* a loading list on the page has the mark where a row's status icon is and the name where a row's name is
      (above: 44px and 76px in), so nothing moves sideways when the rows come */
   .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}
@@ -74,6 +79,7 @@
 /* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips
    on its second line (21px, 12px between, 22.5px), so the list does not shift when it loads */
 @media (max-width:767px){
+  .lbody{--row-icon:16px;--row-name:44px}
   .lbody-foot{padding-left:16px}
   .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child{border-bottom:1px solid var(--line)}
   .lbody-skh{height:45px;background:transparent;border-top:0}

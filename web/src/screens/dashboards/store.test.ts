@@ -116,6 +116,14 @@ describe("the project's own dashboards", () => {
     expect(stored).toEqual([]);
   });
 
+  it('say the server\'s own sentence when the person\'s dashboard is gone and the project has one of its name', async () => {
+    setTransport(fixtureTransport(viewFixtures([view('team', '', 'dashboard', [chart])])));
+    const refused = await deleteDashboard({ name: 'team', shared: false, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
+    // An Outdated, so the page reads its list again.
+    expect(refused).toBeInstanceOf(Outdated);
+    expect((refused as Error).message).toBe("view team is the project's shared view, not your own: send the delete with shared=true");
+  });
+
   it('move a chart to another place', () => {
     expect(moved(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c']);
     expect(moved(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b']);

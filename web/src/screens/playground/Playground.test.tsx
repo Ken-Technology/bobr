@@ -201,6 +201,12 @@ describe('playground', () => {
     expect(calls.some((c) => c.path === '/admin/v1/calls')).toBe(false);
     await user.click(button('Close', sheet));
     expect(screen.queryByRole('dialog', { name: 'Load from a call' })).toBeNull();
+    // Its button leaves the sheet for the field it asks for.
+    await user.click(button('Load from call'));
+    await user.click(await screen.findByRole('button', { name: 'Set the operation' }));
+    expect(screen.queryByRole('dialog', { name: 'Load from a call' })).toBeNull();
+    const operation = within(screen.getByRole('region', { name: 'Column 1' })).getByRole('combobox', { name: 'Operation' });
+    await waitFor(() => expect(document.activeElement).toBe(operation));
   });
 
   it('loads variables from a call', async () => {

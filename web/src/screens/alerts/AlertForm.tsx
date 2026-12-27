@@ -10,7 +10,7 @@
 import { type HTMLAttributes, type ReactElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
-import { code, describeChange } from '../../lib/describeChange';
+import { asReview, code, describeChange } from '../../lib/describeChange';
 import { count } from '../../lib/format';
 import { patch, useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -111,14 +111,14 @@ const spanText = (a: Span) => (a.n === null ? '' : `${a.n}${a.u}`);
 const measureLabel = (name: string): string | undefined => MEASURE_OPTIONS.find((o) => o.value === name)?.label;
 
 // reviewLines is the change as the review says it: describeChange's sentences, with the measure by the name the
-// form gives it ("Set the measure to Cost.") in place of its identifier. A measure the form has no name for stays
+// form gives it ("Sets the measure to Cost.") in place of its identifier. A measure the form has no name for stays
 // as it is written.
 export function reviewLines(before: AlertSpec | undefined, after: AlertSpec): string[] {
   const named = (line: string, measure: string | undefined) => {
     const label = measure ? measureLabel(measure) : undefined;
     return label ? line.replace(code(measure!), label) : line;
   };
-  return describeChange('alert', before ?? null, after).map((line) => (line.includes(' the measure ') ? named(named(line, after.measure), before?.measure) : line));
+  return asReview(describeChange('alert', before ?? null, after)).map((line) => (line.includes(' the measure ') ? named(named(line, after.measure), before?.measure) : line));
 }
 
 // durationWords is a duration in words, "90 minutes"; one that does not read stays as written.

@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -78,7 +78,7 @@ function routes(log: Log, answer: unknown = PASSED, put?: FixtureRoute['reply'],
 const button = (in_: HTMLElement, name: string | RegExp) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HTMLElement;
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((l) => l.textContent);
-const said = (before: unknown, after: unknown) => describeChange('vendor', before, after).map((l) => l.replaceAll('`', ''));
+const said = (before: unknown, after: unknown) => asReview(describeChange('vendor', before, after)).map((l) => l.replaceAll('`', ''));
 const field = (in_: HTMLElement, label: string) => within(in_).getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
 const pre = (in_: HTMLElement, label: string) => within(in_).getByText(label).parentElement!.querySelector('pre')!.textContent!;
 const evaluation = FAKE_J.mapping!.evaluation;

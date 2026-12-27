@@ -58,14 +58,15 @@ const calibratesHere = (what: JudgeOverview['what']) => !what.runner && what.kin
 // (to_go counts the ones people already gave, before the first calibration too), otherwise calibrating is, unless
 // the scores already count, when neither is filled. size is the buttons' (small in a page header). runInto is
 // where the line about a calibration run is drawn (CalibrateButton), for buttons that sit where a sentence has
-// no room. A runner judge and a pairwise one have neither button.
-export function JudgeSteps({ overview, onChanged, size, runInto }: {
-  overview: JudgeOverview; onChanged(): void; size?: 'md' | 'sm'; runInto?: HTMLElement | null;
+// no room. alsoInto is where a second Calibrate is drawn (CalibrateButton). A runner judge and a pairwise one have
+// neither button.
+export function JudgeSteps({ overview, onChanged, size, runInto, alsoInto }: {
+  overview: JudgeOverview; onChanged(): void; size?: 'md' | 'sm'; runInto?: HTMLElement | null; alsoInto?: HTMLElement | null;
 }): ReactElement | null {
   const { trust: t, what } = overview;
   if (!calibratesHere(what)) return null;
   const labelFirst = !t.counts && t.to_go > 0;
-  const calibrate = (primary: boolean) => <CalibrateButton overview={overview} primary={primary} size={size} runInto={runInto} onDone={onChanged} />;
+  const calibrate = (primary: boolean) => <CalibrateButton overview={overview} primary={primary} size={size} runInto={runInto} alsoInto={alsoInto} onDone={onChanged} />;
   return (
     <>
       {labelFirst && calibrate(false)}

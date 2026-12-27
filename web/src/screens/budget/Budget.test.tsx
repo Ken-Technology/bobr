@@ -219,8 +219,15 @@ describe('budget detail screen', () => {
     const calm = (await screen.findByText('No alerts yet')).closest('.empty') as HTMLElement;
     expect(calm.className).toBe('empty sm');
     expect(within(calm).getByText('A line shows here each time this budget passes an alert mark.')).toBeTruthy();
-    // Nothing a person can press makes a bucket or an alert: neither state has an action.
-    expect(none.querySelector('a,button') ?? calm.querySelector('a,button')).toBeNull();
+    // Only a call makes a bucket. An alert waits on the budget's marks, which its editor sets: an admin gets that step.
+    expect(none.querySelector('a,button')).toBeNull();
+    expect(within(calm).getByRole('link', { name: 'Edit the budget' }).getAttribute('href')).toBe('#/budget/tenant-cap?edit');
+    cleanup();
+
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: [signedInAs('change'), bare, quiet, ...routes] });
+    const read = (await screen.findByText('No alerts yet')).closest('.empty') as HTMLElement;
+    await screen.findByText('No buckets yet');
+    expect(read.querySelector('a,button')).toBeNull();
   });
 
   it('draws the burn as the kit\'s line chart in a chart card: the spend, the forecast dashed, the limit and where it alerts', async () => {

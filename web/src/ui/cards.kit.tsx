@@ -194,12 +194,13 @@ export const kit: { title: string; render(): ReactNode }[] = [
   },
   { title: 'ChartCard: a chart with its total, actions, loading, failed, empty, bare, spanning', render: () => <Charts /> },
   {
-    title: 'StatTile: a link, good, bad, plain, nothing to show, loading',
+    title: 'StatTile: a link, good, bad, a second line, plain, nothing to show, loading',
     render: () => (
       <div className="tiles">
         <StatTile label="Spend" value={money(512.4)} delta={{ text: delta(-0.04) }} hint={`vs ${money(533.75)}`} href="#/kit/cards" />
         <StatTile label="p95 latency" value={duration(4200)} delta={{ text: duration(-300), tone: 'ok' }} hint={`vs ${duration(4500)}`} href="#/kit/cards" />
         <StatTile label="Error rate" value={percent(0.018)} delta={{ text: `${sig4(0.6, true)} pt`, tone: 'fail' }} hint={`vs ${percent(0.012)}`} href="#/kit/cards" />
+        <StatTile label="Error rate" value={percent(0.025)} delta={{ text: `${sig4(-0.1, true)} pt`, tone: 'ok' }} hint={`vs ${percent(0.026)}`} note="96 calls with a failed attempt" href="#/kit/cards" />
         <StatTile label="Calls" value={count(3902)} delta={{ text: delta(0.061), tone: 'neutral' }} hint={`vs ${count(3678)}`} />
         <StatTile label="Cache savings" value={NONE} hint="No cached answers yet" />
         <StatTile label="Savings" value={money(-12.4)} tone="fail" hint="A value in its own tone: the batch cost more" />

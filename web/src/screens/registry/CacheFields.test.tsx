@@ -9,7 +9,7 @@ import { type ApiRequest, setTransport } from '../../api/client';
 import type { ApiObject, GroupSpec, Settings } from '../../api/types';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { patch } from '../../lib/objects';
 import { SessionProvider } from '../../session/session';
 import { ObjectEditor } from '../../ui/ObjectEditor';
@@ -82,7 +82,7 @@ const alert = () => within(document.querySelector('.oe-foot') as HTMLElement).qu
 // said is the review's lines for a change of the group's settings, as describeChange words them, with the
 // backticks ChangeLine draws as mono taken out.
 const said = (before: Settings, after: Settings) =>
-  describeChange('group', { settings: before }, { settings: after }).map((l) => l.replace(/`/g, ''));
+  asReview(describeChange('group', { settings: before }, { settings: after })).map((l) => l.replace(/`/g, ''));
 const linesNow = () => [...document.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 
 describe('cache block', () => {
