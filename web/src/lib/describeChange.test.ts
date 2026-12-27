@@ -545,6 +545,12 @@ describe('asReview', () => {
     expect(asReview(describeChange('operation', { group: 'support' }, null))).toEqual(['Deletes the operation.']);
   });
 
+  it('knows the verbs only a bulk sheet writes: a label put on a version, a cap taken from the project', () => {
+    expect(asReview(['Put `staging` on v1.', "Took the project's spend cap again (was $10.00)."])).toEqual([
+      'Puts `staging` on v1.', "Takes the project's spend cap again (was $10.00).",
+    ]);
+  });
+
   it('gives a verb that names no object the word it', () => {
     expect(asReview(['Deleted.', 'Revoked.', 'Unmuted.', 'Muted until Dec 19, 00:00.', 'Renamed from `a`.', 'Locked it: only an admin changes it now.'])).toEqual([
       'Deletes it.', 'Revokes it.', 'Unmutes it.', 'Mutes it until Dec 19, 00:00.', 'Renames it from `a`.', 'Locks it: only an admin changes it now.',

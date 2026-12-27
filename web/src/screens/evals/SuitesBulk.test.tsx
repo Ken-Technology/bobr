@@ -214,7 +214,7 @@ describe('suites bulk edits, more', () => {
     await user.selectOptions(within(dialog).getByLabelText('Spend cap'), 'project');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Took the project's spend cap again (was $10.00).");
+    expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Takes the project's spend cap again (was $10.00).");
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
     expect((await said()).textContent).toContain("Set the project's spend cap on 2 suites.");
     expect(specOf('support-quality')).not.toHaveProperty('cap_usd');

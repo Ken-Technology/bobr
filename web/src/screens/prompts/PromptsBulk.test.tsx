@@ -39,7 +39,7 @@ describe('prompts bulk', () => {
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
       'support/reply-systemMoves staging to v3 (was v2).',
-      'support/tonePut staging on v1.',
+      'support/tonePuts staging on v1.',
     ]);
     expect(within(review).getAllByText('staging').every((s) => s.className === 'mono')).toBe(true);
     expect(JSON.parse(seen[0].body!)).toEqual({

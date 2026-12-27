@@ -634,8 +634,8 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
 // PRESENT is each verb a sentence of a change starts with, as a review writes it while nothing is saved.
 const PRESENT: Record<string, string> = {
   Added: 'Adds', Changed: 'Changes', Cleared: 'Clears', Created: 'Creates', Deleted: 'Deletes', Locked: 'Locks', Lowered: 'Lowers', Made: 'Makes',
-  Marked: 'Marks', Moved: 'Moves', Muted: 'Mutes', Raised: 'Raises', Removed: 'Removes', Renamed: 'Renames', Reordered: 'Reorders', Revoked: 'Revokes',
-  Saved: 'Saves', Set: 'Sets', Turned: 'Turns', Unlocked: 'Unlocks', Unmuted: 'Unmutes',
+  Marked: 'Marks', Moved: 'Moves', Muted: 'Mutes', Put: 'Puts', Raised: 'Raises', Removed: 'Removes', Renamed: 'Renames', Reordered: 'Reorders', Revoked: 'Revokes',
+  Saved: 'Saves', Set: 'Sets', Took: 'Takes', Turned: 'Turns', Unlocked: 'Unlocks', Unmuted: 'Unmutes',
 };
 
 // asReview is a change's sentences for a review, where the change is checked and not made: "Creates the alert.",
