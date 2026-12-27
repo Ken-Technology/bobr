@@ -294,13 +294,13 @@ export function SuitesPage(): ReactElement {
   const cols = useColumns('suites', columns);
   // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.
   const none = !!all && all.length === 0;
-  // A sheet is drawn where its button is, so .su-new gives the editor back the page's alignment, text size and
-  // color, which the empty state would pass down to it.
+  // The editor's sheet is drawn where its button is, inside the empty state. A sheet starts its own text over
+  // (sheet.css), so it takes none of the empty state's centered, muted text.
   const empty: ListEmpty = changer
     ? {
       icon: 'eval', title: 'No suites yet',
       body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
-      action: <span className="su-new"><NewSuiteButton onSaved={suites.reload} /></span>,
+      action: <NewSuiteButton onSaved={suites.reload} />,
       link: HOW,
     }
     : {

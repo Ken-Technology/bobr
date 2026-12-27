@@ -131,9 +131,14 @@ export function ConnectPage({ client }: { client: string }): ReactElement {
               <p>Pick the client. bobr makes its key, fills in its config and waits for its first call.</p>
             </div>
           </div>
-          <TemplateGrid label="Start from a client" templates={CLIENTS.map((c) => ({ key: c.slug, title: c.title, hint: c.hint, icon: c.icon }))}
+          {/* The card whose sheet is open is ringed under it. */}
+          <TemplateGrid label="Start from a client"
+            templates={CLIENTS.map((c) => ({ key: c.slug, title: c.title, hint: c.hint, icon: c.icon, on: picked?.slug === c.slug }))}
             onPick={(slug) => navigate(connectHref(slug))}
-            scratch={{ label: JUST_A_KEY.title, hint: JUST_A_KEY.hint, icon: JUST_A_KEY.icon, onPick: () => navigate(connectHref(JUST_A_KEY.slug)) }} />
+            scratch={{
+              label: JUST_A_KEY.title, hint: JUST_A_KEY.hint, icon: JUST_A_KEY.icon, on: picked?.slug === JUST_A_KEY.slug,
+              onPick: () => navigate(connectHref(JUST_A_KEY.slug)),
+            }} />
         </div>
       </div>
       {/* A sheet per client: another client's sheet starts with its own name and role, and never shows this one's key. */}

@@ -2045,6 +2045,9 @@ describe('the editor\'s bar and its filled button', () => {
       .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
     // The dividing line under the Name row is the row's own: the form's first section draws none above it.
     expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
+    // One line between Name and the form's first section, not two: the kit keeps the line of a section that is
+    // first in a wrapper after a section, and the Name row is one.
+    expect(css).toContain('.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}');
   });
 
   it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {

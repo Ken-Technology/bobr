@@ -312,7 +312,7 @@ describe('Sheet', () => {
     // The form is at least as tall as the body, so its padding ends where the sheet does.
     expect(wide).toContain('.sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}');
     // The preview stays in view while the form scrolls, as tall as the body, and scrolls by itself when taller.
-    expect(wide).toMatch(/\.sht-aside\{position:sticky;top:0;flex:0 0 min\(400px,40%\);height:100%;overflow:auto;/);
+    expect(wide).toMatch(/\.sht-aside\{position:sticky;top:0;flex:0 0 min\(360px,40%\);height:100%;overflow:auto;/);
     // Nothing in the sheet's own rules gives a layer a new box to be cut by.
     expect(wide).not.toMatch(/\.sht-(scroll|body)[^{}]*\{[^}]*(overflow:hidden|overflow:clip|contain:)/);
   });
