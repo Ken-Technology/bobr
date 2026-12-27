@@ -7,6 +7,7 @@
 // key or person that made it. The API has no kind of key: a key made for a client, and any key whose role
 // is not call, is an agent's; any other call key is an app's API key.
 import type { APIKey, Role4Key, SpendReport } from '../../api/types';
+import type { KeysTab } from './Keys';
 
 export type SpenderKind = 'key' | 'agent' | 'person' | 'bobr';
 
@@ -31,6 +32,23 @@ const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
 // API key. So an agent that only calls, on a call key, still lists as an agent.
 export function kindOf(k: APIKey): SpenderKind {
   return k.client || k.role !== 'call' ? 'agent' : 'key';
+}
+
+// TAB_KINDS are the kinds of row each tab lists: Agents the agents' keys, API keys the other keys, People the
+// callers that match no key, bobr's own included.
+export const TAB_KINDS: Record<KeysTab, readonly SpenderKind[]> = { agents: ['agent'], keys: ['key'], people: ['person', 'bobr'] };
+
+// tabRows is the rows a tab lists, of rows whose kind is known (the key list was read): the one rule behind a
+// tab's table, its count in the header and its footer.
+export function tabRows(tab: KeysTab, rows: Spender[]): Spender[] {
+  const kinds = TAB_KINDS[tab];
+  return rows.filter((r) => r.kind !== undefined && kinds.includes(r.kind));
+}
+
+// agentKeys is the keys the Agents tab lists: the live keys of kind agent. Home's Agents table and its "See all"
+// count call it, so the two pages name the same agents.
+export function agentKeys(keys: APIKey[] | undefined): APIKey[] {
+  return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent');
 }
 
 // monthStart is the first of now's month, 00:00 UTC.

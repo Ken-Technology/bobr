@@ -184,5 +184,18 @@ export function ago(iso: string, now: Date = new Date()): string {
   return dateShort(iso);
 }
 
+// stamp is when something was made, used or revoked, for a list's cell: "3 h ago" within a day, then the date,
+// with the year when it isn't now's: "Nov 26", "Nov 26, 2025".
+export function stamp(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (now.getTime() - d.getTime() < 86_400_000 || d.getFullYear() === now.getFullYear()) return ago(iso, now);
+  return `${dateShort(iso)}, ${d.getFullYear()}`;
+}
+
+// stampFull is the date and the minute with the year, for where a cell's stamp is said in full: "Nov 26, 2025, 14:03".
+export function stampFull(iso: string): string {
+  return `${dateShort(iso)}, ${new Date(iso).getFullYear()}, ${timeOfDay(iso).slice(0, 5)}`;
+}
+
 // NONE is what an empty cell shows: an en dash, drawn faint, so it does not read as a minus sign.
 export const NONE = '–';

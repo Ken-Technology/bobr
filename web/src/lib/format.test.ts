@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, compactMoney, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  ago, compact, compactMoney, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
   utcWhen,
 } from './format';
 
@@ -192,3 +192,22 @@ describe('decimal', () => {
     expect(NONE).toBe('–');
   });
 });
+
+describe('stamp', () => {
+  const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m, d, h, min).toISOString();
+
+  it('is how long ago within a day, then the date, with the year only when it is not now\'s', () => {
+    const now = new Date(2026, 11, 2, 12, 0);
+    expect(stamp(at(2026, 11, 2, 9, 0), now)).toBe('3 h ago');
+    expect(stamp(at(2026, 10, 26), now)).toBe('Nov 26');
+    expect(stamp(at(2025, 10, 26), now)).toBe('Nov 26, 2025');
+    // Within a day of now it is how long ago, across a new year too.
+    expect(stamp(at(2026, 11, 31, 23, 0), new Date(2027, 0, 1, 1, 0))).toBe('2 h ago');
+    expect(stamp(at(2026, 11, 30), new Date(2027, 0, 1, 1, 0))).toBe('Dec 30, 2026');
+  });
+
+  it('stampFull always has the year, and the minute', () => {
+    expect(stampFull(at(2026, 10, 26, 14, 3))).toBe('Nov 26, 2026, 14:03');
+  });
+});
+

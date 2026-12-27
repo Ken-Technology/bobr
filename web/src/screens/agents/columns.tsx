@@ -13,7 +13,7 @@ import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { statusOf, type StatusTone } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
-import { ROLES } from '../keys/NewKey';
+import { ROLES, roleLabel } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
 import { callsHref, formerByKey } from './agent';
@@ -113,8 +113,9 @@ export function ErrorCell({ rate }: { rate?: ErrorRate }): ReactElement {
   );
 }
 
-// RoleCell is a key's role as one chip, a link to Access. Its card says what the role may do and lists what else
-// binds the key, its tenant and its grants; the count after the chip says there is that much more to read.
+// RoleCell is a key's role as one chip that holds the role's word ("Change"), a link to Access. Its card says
+// what the role may do and lists what else binds the key, its tenant and its grants; the count after the chip
+// says there is that much more to read.
 export function RoleCell({ k }: { k: APIKey }): ReactElement {
   const grants = k.grants ?? [];
   const more = (k.tenant ? 1 : 0) + grants.length;
@@ -124,8 +125,8 @@ export function RoleCell({ k }: { k: APIKey }): ReactElement {
   const bound = [k.tenant && `Bound to tenant ${k.tenant}`, grants.length > 0 && `${count(grants.length)} ${grants.length === 1 ? 'grant' : 'grants'}`].filter(Boolean).join(', ');
   return (
     <span className="ky-role">
-      <HoverCard title={`Role ${k.role}`} icon="shield" note={ROLES.find((r) => r.role === k.role)?.text} rows={rows} links={[{ label: 'Open access', href: href('access') }]}>
-        <Chip outline size="sm" href={href('access')}>{k.role}</Chip>
+      <HoverCard title={`Role ${roleLabel(k.role)}`} icon="shield" note={ROLES.find((r) => r.role === k.role)?.text} rows={rows} links={[{ label: 'Open access', href: href('access') }]}>
+        <Chip outline size="sm" href={href('access')}>{roleLabel(k.role)}</Chip>
       </HoverCard>
       {more > 0 && <span className="ky-more" title={bound}>+{count(more)}</span>}
     </span>
@@ -169,7 +170,7 @@ export function AgentLink({ row, state, rate, now, former = [] }: { row: Spender
   const k = row.key;
   const rows: HoverCardRow[] = [];
   if (k?.client) rows.push(['Client', clientLabel(k.client)]);
-  if (row.role) rows.push(['Role', row.role]);
+  if (row.role) rows.push(['Role', roleLabel(row.role)]);
   return (
     <HoverCard title={row.name} icon="bot" note={state.label} rows={rows}
       chips={(
