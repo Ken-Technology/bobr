@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
@@ -18,7 +18,7 @@ const detailRoute = (detail: TraceDetail): FixtureRoute => ({
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 const table = () => screen.findByRole('table', { name: 'Traces' });
 const peek = () => screen.findByRole('complementary', { name: 'invoke_agent support-bot' });
-const steps = async () => within(await peek()).findByRole('list', { name: 'Spans' });
+const steps = async () => within(await peek()).findByRole('list', { name: 'Steps' });
 const stepRow = (list: HTMLElement, i: number) => within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!;
 // The ids of the rows in the list, read from the links of their names.
 const rowIds = (t: HTMLElement) => within(t).getAllByRole('row').filter((r) => r.classList.contains('dtbl-row'))
@@ -46,6 +46,28 @@ describe('trace peek', () => {
     expect(document.querySelector('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     // The toolbar is the layout's own, above the list, so it folds to the search while the trace is open.
     expect(screen.getByRole('toolbar', { name: 'Traces' }).closest('.peek-layout[data-peek] > .peek-side > .peek-tb')).not.toBeNull();
+  });
+
+  it("the header keeps the trace's context: its status, its id to copy, when it started, its user and session", async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await peek();
+    await steps();
+    const bar = p.querySelector<HTMLElement>('.ph')!;
+    const t = AGENT_DETAIL.trace;
+    // The list's own mark and word for the row.
+    const mark = bar.querySelector('.pk-st .si')!;
+    expect(mark.getAttribute('aria-label')).toBe('Error');
+    expect(mark.getAttribute('data-tone')).toBe('fail');
+    // The whole id is copied, however short the chip is drawn.
+    await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${AGENT_TRACE}` }));
+    expect(await navigator.clipboard.readText()).toBe(AGENT_TRACE);
+    const meta = bar.querySelector<HTMLElement>('.pk-meta')!;
+    expect(within(meta).getByTitle('Started, UTC').textContent).toMatch(/^(\d\d:\d\d:\d\d|[A-Z][a-z]{2} \d+, \d\d:\d\d)$/);
+    expect(within(meta).getByRole('link', { name: t.user_id! }).getAttribute('href')).toBe(`#/traces/users/${t.user_id}`);
+    expect(within(meta).getByRole('link', { name: t.session_id! }).getAttribute('href')).toBe(`#/traces/sessions/${t.session_id}`);
+    await user.click(within(bar).getByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe(location.href);
+    expect(await screen.findByText('Copied the link to this trace.')).toBeTruthy();
   });
 
   it('a press anywhere on the row opens it too', async () => {
@@ -108,24 +130,39 @@ describe('trace peek', () => {
   it('a step that called a model shows its messages, and picking it is in the address', async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const list = await steps();
+    const entries = history.length;
     await user.click(stepRow(list, 1));
     await waitFor(() => expect(location.hash).toBe(`#/traces?peek=${AGENT_TRACE}&span=${S2.span_id}`));
     const step = within(await peek()).getByRole('region', { name: 'Step' });
-    expect(await within(step).findByRole('heading', { name: 'chat', level: 2 })).toBeTruthy();
+    // The header says the step as its row does: the name with the model, the same time, the id to copy whole.
+    const head = await within(step).findByRole('heading', { name: 'chat small-1', level: 2 });
+    expect(head.textContent).toBe(stepRow(list, 1).querySelector('.tv-name')!.textContent);
+    expect(within(step.querySelector<HTMLElement>('.sd-meta')!).getByText('800 ms')).toBeTruthy();
+    expect(within(stepRow(list, 1)).getByText('800 ms')).toBeTruthy();
+    expect(within(step).getByRole('button', { name: `Copy the span id ${S2.span_id}` })).toBeTruthy();
+    // The operation is a tag beside the name's line, with the agent and the model; a call of bobr's opens from here.
+    const tags = step.querySelector<HTMLElement>('.sd-tags')!;
+    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1']);
+    expect(within(step).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
     const input = within(step).getByRole('region', { name: 'Input' });
     expect((await within(input).findByText('Where is order 1234?')).closest('article')!.getAttribute('aria-label')).toBe('User message');
     expect(within(step).getByRole('region', { name: 'Output' })).toBeTruthy();
     await user.click(within(within(input).getByRole('group', { name: 'Input format' })).getByRole('button', { name: 'JSON' }));
-    // The whole section, not its first code block: the system turn comes first.
-    await waitFor(() => expect(input.textContent).toContain('"content": "Where is order 1234?"'));
+    // The JSON side is the request as it was sent: its own keys, lowercase roles, nothing around it.
+    await waitFor(() => expect(input.textContent).toContain('"text": "Where is order 1234?"'));
+    expect(input.textContent).toContain('"role": "user"');
+    expect(input.textContent).toContain('"system": [');
     // Attributes and Feedback start folded beside the list; a tab opens one and is kept in the address.
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('false');
-    await user.click(within(step).getByRole('tab', { name: 'Attributes' }));
+    await user.click(within(step).getByRole('tab', { name: /^Attributes/ }));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('true');
     // Picking another step drops the tab.
     await user.click(stepRow(list, 2));
     await waitFor(() => expect(hashQuery().get('tab')).toBeNull());
+    expect(hashQuery().get('span')).toBe(S3.span_id);
+    // A step and a tab are places in the trace: none of these presses added a history entry.
+    expect(history.length).toBe(entries);
   });
 
   it('opens at the step and the tab its address names, and links to the full page at that step', async () => {
@@ -133,10 +170,17 @@ describe('trace peek', () => {
     const p = await peek();
     const step = await within(p).findByRole('region', { name: 'Step' });
     expect(await within(step).findByRole('heading', { name: S5.name, level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('tab', { name: 'Feedback' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(step).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
     expect(within(step).getByRole('button', { name: 'Feedback' }).getAttribute('aria-expanded')).toBe('true');
     expect(stepRow(await steps(), 4).getAttribute('aria-pressed')).toBe('true');
     expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}?span=${S5.span_id}`);
+  });
+
+  it('a step the trace does not have shows the first step, and the full page link does not carry it', async () => {
+    renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=ffffffffffffffff` });
+    const p = await peek();
+    expect(stepRow(await steps(), 0).getAttribute('aria-pressed')).toBe('true');
+    expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}`);
   });
 
   it('Back from a picked step is the first step again', async () => {
@@ -149,20 +193,49 @@ describe('trace peek', () => {
     expect(stepRow(list, 2).getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('on a phone, where the step is under the steps, a pressed row brings it into view', async () => {
+  it('a new step starts at its top: the box that scrolls it goes back up', async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const list = await steps();
+    const box = within(await peek()).getByRole('region', { name: 'Step' });
+    box.scrollTop = 320;
+    await user.click(stepRow(list, 3));
+    await waitFor(() => expect(stepRow(list, 3).getAttribute('aria-pressed')).toBe('true'));
+    expect(box.scrollTop).toBe(0);
+  });
+
+  it('the step picker names the step, says where it is, moves to the one before and after, and opens the steps', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=${S3.span_id}` });
+    const p = await peek();
+    const list = await steps();
     const body = list.closest<HTMLElement>('.trb')!;
-    // jsdom lays nothing out: the step is said to start 480px under the top of what scrolls.
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      return { top: this.classList.contains('trb-detail') ? 480 : 0 } as DOMRect;
-    });
-    try {
-      await user.click(stepRow(list, 3));
-      await waitFor(() => expect(body.scrollTop).toBe(480));
-    } finally {
-      rect.mockRestore();
-    }
+    const picker = body.querySelector<HTMLElement>('.trb-pick')!;
+    // The picker comes before the steps and the detail, so on a phone the picked step is first on the screen.
+    expect(picker.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const menu = within(picker).getByRole('button', { name: /Step 3 of 6/ });
+    expect(menu.textContent).toContain('execute_tool lookup_order');
+    expect(menu.querySelector('.si')!.getAttribute('aria-label')).toBe('Success');
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    expect(menu.getAttribute('aria-controls')).toBe(list.closest('.trb-steps')!.id);
+    await user.click(within(picker).getByRole('button', { name: 'Next step' }));
+    await waitFor(() => expect(hashQuery().get('span')).toBe(AGENT_SPANS[3].span_id));
+    expect(within(picker).getByRole('button', { name: /Step 4 of 6/ }).textContent).toContain('retrieval');
+    await user.click(within(picker).getByRole('button', { name: 'Previous step' }));
+    await user.click(within(picker).getByRole('button', { name: 'Previous step' }));
+    await waitFor(() => expect(hashQuery().get('span')).toBe(S2.span_id));
+    expect(within(picker).getByRole('button', { name: /Step 2 of 6/ }).textContent).toContain('chat small-1');
+    // The steps are the picker's menu: it opens them, and a pick closes them again.
+    await user.click(within(picker).getByRole('button', { name: /Step 2 of 6/ }));
+    expect(body.classList.contains('picking')).toBe(true);
+    expect(within(picker).getByRole('button', { name: /Step 2 of 6/ }).getAttribute('aria-expanded')).toBe('true');
+    await user.click(stepRow(list, 4));
+    await waitFor(() => expect(within(picker).getByRole('button', { name: /Step 5 of 6/ })).toBeTruthy());
+    expect(body.classList.contains('picking')).toBe(false);
+    // At the ends a move is off.
+    await user.click(within(picker).getByRole('button', { name: 'Next step' }));
+    await waitFor(() => expect(within(picker).getByRole('button', { name: /Step 6 of 6/ })).toBeTruthy());
+    expect((within(picker).getByRole('button', { name: 'Next step' }) as HTMLButtonElement).disabled).toBe(true);
+    // Why the trace failed is said over the steps, in a sentence.
+    expect(within(p).getAllByText('execute_tool refund failed: refund not allowed for order 1234.').length).toBeGreaterThan(0);
   });
 
   it('a step that went through bobr shows the call in the same place', async () => {
@@ -170,7 +243,26 @@ describe('trace peek', () => {
     await user.click(stepRow(await steps(), 5));
     await waitFor(() => expect(hashQuery().get('span')).toBe(AGENT_CALL.call_id));
     const step = within(await peek()).getByRole('region', { name: 'Step' });
-    expect(await within(step).findByRole('heading', { name: 'support.reply', level: 2 })).toBeTruthy();
+    // The step keeps its row's name; the operation is a tag beside it, with the agent, the model and the vendor.
+    expect(await within(step).findByRole('heading', { name: 'chat large-1', level: 2 })).toBeTruthy();
+    expect(within(step).queryByRole('heading', { name: 'support.reply', level: 2 })).toBeNull();
+    const tags = step.querySelector<HTMLElement>('.sd-tags')!;
+    expect(within(tags).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
+    expect(within(step).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${AGENT_CALL.call_id}`);
+    // Its time is the row's, not a second measure of the same step.
+    const row = stepRow(await steps(), 5);
+    expect(within(row).getByText('2.2 s')).toBeTruthy();
+    const meta = step.querySelector<HTMLElement>('.sd-meta')!;
+    expect(within(meta).getByText('2.2 s')).toBeTruthy();
+    expect(within(meta).queryByText('1.9 s')).toBeNull();
+    // The attempts left the tree for the step's detail.
+    expect(row.textContent).not.toContain('fake-a');
+    const ledger = within(step).getByRole('region', { name: 'Attempts' });
+    expect(within(ledger).getByText('2 attempts, 1.9 s in bobr')).toBeTruthy();
+    await user.click(within(ledger).getByRole('button', { name: 'Attempts' })); // folded while the call answered
+    expect(within(ledger).getByText('Attempt 1, tier 0')).toBeTruthy();
+    expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' })).toBeTruthy();
     expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();
   });
 
@@ -179,15 +271,19 @@ describe('trace peek', () => {
     const p = await peek();
     await steps();
     const view = within(p).getByRole('group', { name: 'View' });
-    expect(within(view).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tree', 'Timeline', 'Graph']);
+    expect(within(view).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Tree', 'Timeline', 'Graph']);
     await user.click(within(view).getByRole('button', { name: 'Timeline' }));
     const bars = await within(p).findByRole('list', { name: 'Timeline' });
-    expect(within(p).queryByRole('list', { name: 'Spans' })).toBeNull();
+    // Each bar's row starts with the step's status, the mark its tree row carries.
+    expect(within(bars).getAllByRole('listitem').map((li) => li.querySelector('.si')!.getAttribute('aria-label')).sort()).toEqual([
+      'Error', 'Recovered: 1 step under it failed', 'Success', 'Success', 'Success', 'Success',
+    ]);
+    expect(within(p).queryByRole('list', { name: 'Steps' })).toBeNull();
     // The bars are in the order the steps started, so the picked one is found by its mark, not its place.
     const on = within(bars).getAllByRole('button', { pressed: true });
     expect(on).toHaveLength(1);
     expect(on[0].textContent).toContain('chat');
-    expect(within(within(p).getByRole('region', { name: 'Step' })).getByRole('heading', { name: 'chat', level: 2 })).toBeTruthy();
+    expect(within(within(p).getByRole('region', { name: 'Step' })).getByRole('heading', { name: 'chat small-1', level: 2 })).toBeTruthy();
   });
 
   it('the graph takes the whole body, and a run of it opens the tree at that step', async () => {
@@ -209,10 +305,10 @@ describe('trace peek', () => {
   it('a trace of one step has no graph, and one with no step says so', async () => {
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [S1], calls: [] }), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     const view = within(await peek()).getByRole('group', { name: 'View' });
-    expect(within(view).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tree', 'Timeline']);
+    expect(within(view).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Tree', 'Timeline']);
     cleanup();
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [], calls: [] }), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
-    expect(await within(await peek()).findByText('This trace has no spans.')).toBeTruthy();
+    expect(await within(await peek()).findByText('This trace has no steps.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
   });
 

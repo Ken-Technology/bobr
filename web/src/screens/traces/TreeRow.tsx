@@ -1,102 +1,148 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One row of the step tree: a span, a gateway call node, a span merged with its one call node
-// ("through bobr"), or the "show N more" row of a folded node. The row's button picks it. A row is the
-// kind's icon in a tile, the name, and its measures as chips; a status icon shows only when the step did
-// not end ok.
-import type { CSSProperties } from 'react';
-import { count, duration, money } from '../../lib/format';
-import { href } from '../../shell/route';
+// One row of the step tree: a span, a gateway call node, a span merged with its one call node ("through
+// bobr"), or the "show N more" row of a folded node. The row's button picks it. A row reads, from the
+// left: the step's status mark (every step has one), its kind in a tile, its name with the model it
+// called, and under the name one line of small chips that never wraps: how long it took, why it failed
+// or that it was retried, its tokens and its cost. This file also says what a step is in words (rowOf,
+// TYPE_WORD, StepName, StepChips), so the step's detail and the phone's step picker read as its row does.
+import type { CSSProperties, ReactElement } from 'react';
+import { count } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
-import { Icon, Status } from '../../ui/kit';
-import { StatusIcon } from '../../ui/StatusIcon';
-import { type CallAttempt, type CallNode, splitPrompt, type TraceSpan, type TreeItem, TYPE_ICON } from './traces';
+import { Icon, type IconName } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
+import { errorWords } from '../calls/calls';
+import { type CallNode, type TraceSpan, type TreeItem, TYPE_ICON } from './traces';
 
-// A call's or an attempt's status: ok, error, or another word (refused) in amber.
-const callTone = (s: string) => (s === 'ok' ? 'ok' : s === 'error' ? 'fail' : 'warn');
+export type StepItem = Exclude<TreeItem, { kind: 'more' }>;
 
-const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
+// TYPE_WORD is a step's type as a person reads it; "call" is a gateway call that no span of the app wraps.
+export const TYPE_WORD: Record<TraceSpan['type'] | 'call', string> = {
+  agent: 'Agent', generation: 'Model call', embedding: 'Embedding', tool: 'Tool', retriever: 'Retrieval', chain: 'Chain',
+  evaluator: 'Evaluator', guardrail: 'Guardrail', event: 'Event', span: 'Step', call: 'Call',
+};
+
+// The tile's icon: the type's own, with the kit's model and tool icons where a step calls one.
+const KIND_ICON: Record<string, IconName> = { ...TYPE_ICON, generation: 'model', tool: 'tool', call: 'calls' };
+export const kindIcon = (type: string): IconName => KIND_ICON[type] ?? 'hist';
 
 // The tokens of a span's subtree or of a call, its five counts summed.
 const tokensOf = (m: TraceSpan | CallNode) =>
   (m.input_tokens ?? 0) + (m.cache_read_tokens ?? 0) + (m.cache_write_tokens ?? 0) + (m.reasoning_tokens ?? 0) + (m.output_tokens ?? 0);
 
-// CallChips is a call node's model and what bobr did on the way.
-function CallChips({ node }: { node: CallNode }) {
-  const budget = typeof node.budget_action === 'string' ? node.budget_action : '';
+// StepRow is one step as its row says it, read once from the span and the call node the row holds.
+export interface StepRow {
+  span?: TraceSpan;
+  node?: CallNode;
+  id: string; // what the address calls the step: a span's id, or the call's for a step through bobr
+  type: TraceSpan['type'] | 'call';
+  name: string;
+  model?: string; // the model the step called, when its name does not say it already
+  ms: number; // the step's own time: the app's span around a call, else the call's
+  tokens: number;
+  costUsd: number;
+  priced: boolean; // a call always shows its cost; a span only one above zero
+  status: string;
+  ended: boolean;
+  failed: boolean;
+  reason?: string; // why it failed, in a word or two
+  again?: string; // "fell back" or "retried": it ended well on a later attempt
+}
+
+// rowOf reads a row. A call's own numbers when the row has one, else the span's sums over its subtree; the
+// time is the step's, so the row, the timeline's bar and the detail's first chip are one measure.
+export function rowOf(item: StepItem): StepRow {
+  const span = item.kind === 'span' ? item.span : undefined;
+  const node = item.kind === 'call' ? item.node : item.call;
+  const m = node ?? span!;
+  const failed = span?.status === 'error' || node?.status === 'error';
+  const name = span ? span.name : node!.operation;
+  const model = node?.model || span?.model;
+  const lastKind = node?.attempts.filter((a) => a.error_kind).at(-1)?.error_kind;
+  // A call's error kind in the calls screen's words, lower case as a chip is; a span's error type as it is.
+  const reason = !failed ? undefined : node?.status === 'error' && lastKind ? errorWords(lastKind).replace(/^[A-Z]/, (c) => c.toLowerCase()) : span?.error_type || undefined;
+  return {
+    span, node, id: node ? node.call_id : span!.span_id, type: span ? span.type : 'call', name, model: model && !name.includes(model) ? model : undefined,
+    ms: span ? span.latency_ms : node!.latency_ms, tokens: tokensOf(m), costUsd: m.cost_usd, priced: !!node || m.cost_usd > 0,
+    status: failed ? 'error' : node ? node.status : span!.status, ended: node ? true : !!span!.ended_at, failed, reason,
+    again: failed || !node ? undefined : node.fell_back ? 'fell back' : node.attempts.length > 1 ? 'retried' : undefined,
+  };
+}
+
+// StepName is a step's name as every place writes it: the name, then the model it called in the code font.
+export function StepName({ row }: { row: StepRow }): ReactElement {
+  return <>{row.name}{row.model && <> <span className="mono">{row.model}</span></>}</>;
+}
+
+// stepStatus is what a step's StatusMark takes. A step that ended with no status of its own passed
+// (ui/status.ts). One that did not fail itself while below steps under it did went on after them: it
+// recovered, and its mark says how many failed.
+export function stepStatus(row: StepRow, below = 0): { value: string; ended: boolean; label?: string } {
+  if (row.failed || !below) return { value: row.status, ended: row.ended };
+  return { value: 'recovered', ended: row.ended, label: `Recovered: ${count(below)} ${below === 1 ? 'step' : 'steps'} under it failed` };
+}
+
+// StepChips is a step's measures, in the order a narrow row keeps them: the time (red on a failed step),
+// why it failed or that a later attempt answered, the tokens and the cost. With all, what bobr did on the
+// way follows: through bobr, the cache, the budget. size sm is the tree row's 20px chip.
+export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean }): ReactElement {
+  const node = row.node;
+  const budget = typeof node?.budget_action === 'string' ? node.budget_action : '';
+  const extra = all ? undefined : 'tv-x';
   return (
     <>
-      {node.model && <Chip mono>{node.model}</Chip>}
-      {node.fell_back && <Chip tone="warn">fell back</Chip>}
-      {node.cache_status && node.cache_status !== 'off' && <Chip>{`cache ${node.cache_status}`}</Chip>}
-      {budget && <Chip tone="warn" title={typeof node.budget_name === 'string' ? node.budget_name : undefined}>{`budget ${budget}`}</Chip>}
+      <DurationChip ms={row.ms} fail={row.failed} size={size} />
+      {row.reason && <Chip tone="fail" size={size} className="tv-why" title={row.reason}>{row.reason}</Chip>}
+      {row.again && <Chip tone="warn" size={size}>{row.again}</Chip>}
+      {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
+      {row.priced && <CostChip usd={row.costUsd} size={size} />}
+      {budget && <Chip tone="warn" size={size} className={extra} title={typeof node!.budget_name === 'string' ? node!.budget_name : undefined}>{`budget ${budget}`}</Chip>}
+      {row.span && node && <Chip size={size} className={extra}>through bobr</Chip>}
+      {node?.cache_status && node.cache_status !== 'off' && <Chip size={size} className={extra}>{`cache ${node.cache_status}`}</Chip>}
     </>
   );
 }
 
-// Attempt is one ledger row of the call; tiers count from 0, as the ledger and the calls screen count them.
-function Attempt({ a }: { a: CallAttempt }) {
-  return (
-    <div className="tv-at">
-      <span className="tv-tier">Tier {a.tier}</span>
-      <span>{a.vendor}</span>
-      <span className="mono muted">{a.vendor_model}</span>
-      <Status tone={callTone(a.status)}>{a.status}</Status>
-      {a.error_kind && <span className="mono">{a.error_kind}</span>}
-      <span className="tv-ms">{duration(a.latency_ms)}</span>
-      <span className="tv-cost">{money(a.cost_usd)}</span>
-    </div>
-  );
-}
+const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
 
-export function TreeRow({ item, selected, onSelect, onMore }: {
+// selected marks the picked row. below is how many steps under it failed; kids says the row has steps
+// under it and open that they show (Left and Right fold and unfold them, TraceBody); stop makes it the
+// tree's one tab stop. On a "more" row, folded says the person folded the steps away, so it offers all of
+// them back.
+export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, stop, folded }: {
   item: TreeItem;
   selected: boolean;
   onSelect(): void;
   onMore(parent: string): void;
+  below?: number;
+  kids?: boolean;
+  open?: boolean;
+  stop?: boolean;
+  folded?: boolean;
 }) {
   if (item.kind === 'more') {
     return (
       <li className="tv-row tv-more" style={depthOf(item.depth)}>
-        <button type="button" className="tv-main" onClick={() => onMore(item.parent)}>show {count(item.hidden)} more</button>
+        <button type="button" className="tv-main" tabIndex={stop ? 0 : -1} onClick={() => onMore(item.parent)}>
+          {folded ? `Show ${count(item.hidden)} ${item.hidden === 1 ? 'step' : 'steps'}` : `show ${count(item.hidden)} more`}
+        </button>
       </li>
     );
   }
-  const span = item.kind === 'span' ? item.span : undefined;
-  const node = item.kind === 'call' ? item.node : item.call;
-  // A call's own numbers when the row has one, else the span's sums over its subtree.
-  const m = node ?? span!;
-  const failed = span?.status === 'error' || node?.status === 'error';
-  const status = failed ? 'error' : node ? node.status : span!.status;
-  const used = tokensOf(m);
-  const type = span ? span.type : 'call';
-  const prompt = splitPrompt(node?.prompt);
+  const row = rowOf(item);
+  const word = TYPE_WORD[row.type] ?? row.type;
+  const kind = row.span && row.node ? `${word}, through bobr` : word;
   return (
-    <li className={`tv-row${failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}>
-      <button type="button" className="tv-main" aria-pressed={selected} onClick={onSelect}>
-        <span className="tv-kind" role="img" aria-label={type} title={type}><Icon name={span ? TYPE_ICON[span.type] ?? 'hist' : 'calls'} size={12} /></span>
+    <li className={`tv-row${row.failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}>
+      <button type="button" className="tv-main" aria-pressed={selected} aria-expanded={kids ? !!open : undefined} tabIndex={stop ? 0 : -1} onClick={onSelect}>
+        <StatusMark {...stepStatus(row, below)} className="tv-si" />
+        <span className="tv-kind" role="img" aria-label={kind} title={kind}><Icon name={kindIcon(row.type)} size={12} /></span>
         <span className="tv-t">
-          <b className="tv-name">{span ? span.name : node!.operation}</b>
-          <span className="tv-chips">
-            <DurationChip ms={m.latency_ms} />
-            {used > 0 && <TokensChip n={used} />}
-            {(node || m.cost_usd > 0) && <CostChip usd={m.cost_usd} />}
-            {span && node && <Chip>through bobr</Chip>}
-            {node ? <CallChips node={node} /> : span!.model && <Chip mono>{span!.model}</Chip>}
-          </span>
+          <b className="tv-name"><StepName row={row} /></b>
+          <span className="chips one tv-chips"><StepChips row={row} size="sm" /></span>
         </span>
-        {/* A span that set no status (unset) ended as far as anyone said; only an error or a refusal is marked. */}
-        {status !== 'ok' && status !== 'unset' && <span className="tv-end"><StatusIcon tone={failed ? 'fail' : 'warn'} label={status} /></span>}
       </button>
-      {node && (prompt || node.attempts.length > 0) && (
-        <div className="tv-sub">
-          {prompt && (
-            <a className="ent mono tv-prompt" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>
-          )}
-          {node.attempts.map((a) => <Attempt key={a.row_id || a.span_id} a={a} />)}
-        </div>
-      )}
     </li>
   );
 }

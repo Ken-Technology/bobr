@@ -9,7 +9,8 @@
 import { useEffect, useState } from 'react';
 import { count, duration, money, tokens } from '../../lib/format';
 import { href, navigate, useRoute } from '../../shell/route';
-import { EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { EmptyState, ErrorState, PageHeader, Pill, Tabs } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
 import { EvalActions } from './evalActions';
 import { traceTokens } from './list';
 import { TraceBody, type TraceLayout } from './TraceBody';
@@ -35,9 +36,9 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
   return (
     <>
       <div className="tv-meta">
-        <Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status>
+        <StatusMark value={t.status} ended word />
         <span>{duration(t.duration_ms)}</span>
-        <span>{count(t.spans)} {t.spans === 1 ? 'span' : 'spans'}</span>
+        <span>{count(t.spans)} {t.spans === 1 ? 'step' : 'steps'}</span>
         <span>{money(t.cost_usd)}</span>
         <span>{`${tokens(traceTokens(t))} tokens`}</span>
         {t.user_id && <span>User <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
@@ -47,7 +48,7 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
       {(t.stale || t.truncated) && (
         <p className="tv-notes">
           {t.stale && <span>Summary not built yet; numbers may still change</span>}
-          {t.truncated && <span>{`Only the first ${count(t.spans)} spans are kept`}</span>}
+          {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
         </p>
       )}
     </>
@@ -81,7 +82,7 @@ export function TraceView({ traceId }: { traceId: string }) {
   } else if (!current?.data) {
     body = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
   } else if (!current.data.spans.length && !current.data.calls.length) {
-    body = <EmptyState title="This trace has no spans." />;
+    body = <EmptyState title="This trace has no steps." />;
   } else {
     body = (
       <>
