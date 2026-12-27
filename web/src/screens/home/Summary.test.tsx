@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../../api/client';
 import type { APIKey, SpendReport } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -10,6 +10,7 @@ import { count, money, percent } from '../../lib/format';
 import { renderSettled } from '../../test/render';
 import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
+import { clientLabel } from '../agents/clients';
 import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
@@ -32,6 +33,17 @@ const whyOf = (r: HTMLElement) => within(r).getByRole('rowheader').querySelector
 const markOf = (r: HTMLElement) => r.querySelector('.dtbl-ic [role="img"]')!.getAttribute('aria-label');
 const toneOf = (r: HTMLElement) => r.querySelector('.dtbl-ic [role="img"]')!.getAttribute('data-tone');
 const valueOf = (r: HTMLElement, column: number) => (r.children[column].querySelector('.dtbl-v') ?? r.children[column]).textContent;
+
+// The stylesheet as written, without its comments: vitest hands a test no CSS, so it is read from the disk.
+let css = '';
+beforeAll(async () => {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  css = fs.readFileSync(`${dir}/home.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+});
+// rule is the declarations of one selector of Home's stylesheet, as written.
+const rule = (selector: string) => css.split('\n').find((line) => line.trim().startsWith(`${selector}{`))?.trim().slice(selector.length) ?? '';
 
 type Sent = { method: string; path: string; query: URLSearchParams; body?: string };
 const queries = (calls: Sent[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as QuerySpec);
@@ -75,10 +87,23 @@ describe("Home's summary on the demo", () => {
     expect(headers(name)).toEqual(['Status', 'Agent', 'Client', 'Calls', 'Spend']);
     expect(rowsOf(name).map((r) => [nameOf(r), whyOf(r), valueOf(r, 3), valueOf(r, 4)])).toEqual(
       rows.slice(0, 5).map((a) => [a.name, a.why?.text, count(a.calls), money(a.cost)]));
+    // The client reads as the Agents list reads it: its icon and its words, never the slug the key holds.
+    expect(rows.some((a) => a.client && clientLabel(a.client) !== a.client)).toBe(true);
+    expect(rowsOf(name).map((r) => [r.children[2].querySelector('.hm-client')?.textContent, r.children[2].querySelectorAll('.hm-client > svg').length])).toEqual(
+      rows.slice(0, 5).map((a) => (a.client ? [clientLabel(a.client), 1] : [undefined, 0])));
     for (const r of rowsOf(name)) expect(markOf(r)).toMatch(/^(Blocked|Not used yet|Active|Stale|Idle)/);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/agents/${rows[0].name}`);
     const block = screen.getByRole('region', { name: 'Agents' });
-    expect(within(block).getByRole('link', { name: `See all ${rows.length}` }).getAttribute('href')).toBe('#/agents');
+    expect(within(block).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/agents');
+  });
+
+  it('links every block to its whole list in the same words, none with a count', async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    const all = [...document.querySelectorAll<HTMLAnchorElement>('.hm-blk-h > a.qlink')].filter((a) => a.textContent !== 'Send another call');
+    expect(all.map((a) => [a.closest('section')!.querySelector('h2')!.textContent, a.textContent, a.getAttribute('href')])).toEqual([
+      ['Needs you', 'See all', '#/inbox'], ['Agents', 'See all', '#/agents'], ['Operations', 'See all', '#/operations'],
+      ['Recent traces', 'See all', '#/traces'], ['Budgets', 'See all', '#/budgets'],
+    ]);
   });
 
   it("lists the week's operations by spend as the query answers them", async () => {
@@ -125,7 +150,24 @@ describe("Home's summary on the demo", () => {
       }));
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);
-    expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: `See all ${list.budgets.length}` }).getAttribute('href')).toBe('#/budgets');
+    expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/budgets');
+    // A row is one line: the bar, the percent and the words side by side, the words cut where the cell ends and
+    // whole in their title.
+    for (const r of rowsOf(name)) {
+      const used = r.querySelector('.hm-used')!;
+      expect([...used.children].map((c) => c.tagName)).toEqual(['SPAN', 'B', 'SMALL']);
+      expect(used.querySelector('small')!.title).toBe(used.querySelector('small')!.textContent);
+    }
+    expect(rule('.hm-used small')).toContain('white-space:nowrap');
+    expect(rule('.hm-used small')).toContain('text-overflow:ellipsis');
+    expect(rule('.hm-used')).toContain('align-items:center');
+  });
+
+  it('never cuts the pill after a name: the name is cut in the room the pill leaves', () => {
+    expect(rule('.hm-why')).not.toMatch(/max-width|text-overflow|overflow:hidden/);
+    expect(rule('.hm-why')).toContain('white-space:nowrap');
+    // The table cuts the name (max-width:0 in a cell as wide as the table leaves) and never shrinks what follows it.
+    expect(rule('.hm-grid .dtbl .dtbl-row > .dtbl-title')).toContain('max-width:0');
   });
 
   it('opens a row from anywhere in it, and by Enter', async () => {
@@ -305,9 +347,9 @@ describe("Home's summary on a project with less", () => {
     });
     await renderSettled({ hash: '#/home', routes });
     expect(rowsOf(TABLES[0]).map((r) => [nameOf(r), toneOf(r), markOf(r), whyOf(r), within(r).getByRole('rowheader').querySelector('.chip')?.className, valueOf(r, 2)])).toEqual([
-      ['support-bot', 'ok', 'Active: used just now', undefined, undefined, 'claude-code'],
-      ['ci-deploy', 'fail', 'Blocked: its quota is used up', 'quota blocked', 'chip fail sm hm-why', 'codex'],
-      ['night-batch', 'warn', 'Stale: last used Mar 2', 'stale', 'chip warn sm hm-why', 'cursor'],
+      ['support-bot', 'ok', 'Active: used just now', undefined, undefined, 'Claude Code'],
+      ['ci-deploy', 'fail', 'Blocked: its quota is used up', 'quota blocked', 'chip fail sm hm-why', 'Codex'],
+      ['night-batch', 'warn', 'Stale: last used Mar 2', 'stale', 'chip warn sm hm-why', 'Cursor'],
     ]);
     expect(rowsOf(TABLES[1]).map((r) => [nameOf(r), toneOf(r), markOf(r), whyOf(r)])).toEqual([
       ['support.reply', 'fail', 'Failing: 6.2% of its calls failed this week', '6.2% errors'],

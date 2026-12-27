@@ -12,13 +12,14 @@ import { href, navigate } from '../../shell/route';
 import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { entityHref } from '../../ui/EntityLink';
-import { Button, Card, EmptyState, ErrorState, type IconName } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Icon, type IconName } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
+import { clientIcon, clientLabel } from '../agents/clients';
 import { type QueryResult, useQuery } from '../analytics/analytics';
 import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
 import { weekStart } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
-import { Block } from './Block';
+import { Block, SEE_ALL } from './Block';
 import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
 import { type AgentRow, agentRows, budgetRows, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
@@ -43,8 +44,9 @@ export function useSummaryReads(admin: boolean, now: Date): {
 // The status column is as narrow as its icon, so its header is for a screen reader.
 const status = <span className="sr">Status</span>;
 
-// pill is why a row is not green, after its name.
-const pill = (why: Why | undefined, title = why?.text): ReactNode => why && <Chip size="sm" tone={why.tone} className="hm-why" title={title}>{why.text}</Chip>;
+// pill is why a row is not green, after its name. It keeps its words: where the two do not fit, the name is the
+// one cut (it is whole on the page the row opens).
+const pill = (why: Why | undefined, title?: string): ReactNode => why && <Chip size="sm" tone={why.tone} className="hm-why" title={title}>{why.text}</Chip>;
 
 // failed is a trace's pill as the trace list draws it: the failed step, or the first one and how many more.
 function failed(steps: string[]): ReactNode {
@@ -57,7 +59,9 @@ function failed(steps: string[]): ReactNode {
 const AGENTS: Column<AgentRow>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (a) => <StatusMark value={a.status} label={a.label} /> },
   { key: 'name', header: 'Agent', cell: (a) => a.name, after: (a) => pill(a.why) },
-  { key: 'client', header: 'Client', phone: 'hide', cell: (a) => a.client },
+  // The client as the Agents list draws it: its icon and its words (agents/clients), never the slug a key holds.
+  { key: 'client', header: 'Client', phone: 'hide',
+    cell: (a) => a.client && <span className="hm-client"><Icon name={clientIcon(a.client)} size={14} />{clientLabel(a.client)}</span> },
   { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (a) => count(a.calls) },
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (a) => money(a.cost) },
 ];
@@ -86,17 +90,20 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget', cell: (b) => b.name },
-  { key: 'used', header: 'Used', phone: 'end', cell: (b) => (
-    <span className="hm-used">
-      <span className="hm-used-m">
+  // One line: the bar, the percent, then the amounts and the state, cut where the cell ends. The cut words are
+  // whole in their title, and on the budget's page.
+  { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
+    const words = stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`;
+    return (
+      <span className="hm-used">
         <span className={`hm-bar ${fillTone(b.used, ticks(b.spec), blocks(b.spec))}`.trim()} aria-hidden="true">
           <i style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
         </span>
         <b>{percent(b.used)}</b>
+        <small title={words}>{words}</small>
       </span>
-      <small>{stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`}</small>
-    </span>
-  ) },
+    );
+  } },
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dateShort(b.resets_at) },
 ];
 
@@ -127,7 +134,6 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
   const ops = operationRows(operations.data);
   const recent = (traces.data?.traces ?? []).slice(0, ROWS);
   const caps = budgetRows(budgets.data);
-  const total = budgets.data?.budgets.length ?? 0;
 
   if (!reads.some((r) => r.error !== undefined) && agents.length + ops.length + recent.length + caps.length === 0) {
     return (
@@ -147,26 +153,26 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
   return (
     <div className="hm-grid">
       {admin && (
-        <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ label: `See all ${count(agents.length)}`, href: href('agents') }}>
+        <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ label: SEE_ALL, href: href('agents') }}>
           {part([keys, callers], agents.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
             <DataTable brief label="Agents by spend this week" rows={agents.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
               rowHref={agentHref} onRowClick={(a) => navigate(agentHref(a))} />)}
         </Block>
       )}
-      <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ label: 'See all', href: href('operations') }}>
+      <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ label: SEE_ALL, href: href('operations') }}>
         {part([operations], ops.length,
           { icon: 'ops', title: 'No spend this week', text: 'An operation shows here once it is called.', action: 'Open Operations', to: href('operations') },
           <DataTable brief label="Operations by spend this week" rows={ops} columns={OPERATIONS} rowKey={(o) => o.name}
             rowHref={opHref} onRowClick={(o) => navigate(opHref(o))} />)}
       </Block>
-      <Block id="hm-traces" icon="trace" title="Recent traces" all={{ label: 'See all', href: href('traces') }}>
+      <Block id="hm-traces" icon="trace" title="Recent traces" all={{ label: SEE_ALL, href: href('traces') }}>
         {part([traces], recent.length,
           { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans. A call on its own shows under Calls.', action: 'Open Traces', to: href('traces') },
           <DataTable brief label="Recent traces" rows={recent} columns={TRACES} rowKey={(t) => t.trace_id}
             rowHref={traceHref} onRowClick={(t) => navigate(traceHref(t))} />)}
       </Block>
-      <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ label: `See all ${count(total)}`, href: href('budgets') }}>
+      <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ label: SEE_ALL, href: href('budgets') }}>
         {part([budgets], caps.length,
           { icon: 'budget', title: 'No budgets yet', text: 'A budget caps what an agent or an operation spends.', action: 'Set a budget', to: href('budgets') },
           <DataTable brief label="Budgets nearest their limit" rows={caps} columns={BUDGETS} rowKey={(b) => b.name}

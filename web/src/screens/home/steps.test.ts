@@ -3,8 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import type { APIKey, ApiObject } from '../../api/types';
+import { kindOf } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
 import { type StartReads, stepsOf } from './steps';
+import { agentKeys, agentRows } from './summary';
 
 const NOW = new Date('2026-03-10T12:00:00Z');
 const obj = (name: string, spec: unknown) => ({ kind: 'x', name, spec, version: 1 }) as unknown as ApiObject;
@@ -59,7 +61,7 @@ describe('the get-started steps', () => {
     expect([run.done, run.fact]).toEqual([true, 'Last run 2 h ago']);
   });
 
-  it('count an agent once a live key made for a client has called, and say how many such keys are live', () => {
+  it('count an agent once a live key made for a client has called, and say how many agents the Agents tab lists', () => {
     const quiet = [key('ci-deploy', { role: 'change', client: 'codex' }), key('checkout-web', { last_used_at: '2026-03-10T11:00:00Z' }),
       key('triage-agent', { client: 'cursor', last_used_at: '2026-03-01T00:00:00Z', revoked_at: '2026-03-02T00:00:00Z' })];
     expect(step(reads({ keys: quiet }), 'agent').done).toBe(false);
@@ -67,13 +69,27 @@ describe('the get-started steps', () => {
     expect([called.done, called.fact, called.href]).toEqual([true, '2 agents', '#/agents']);
   });
 
-  it("do not count the project's own admin key, which signing in to the app uses, as a connected agent", () => {
+  it("do not take the project's own admin key, which signing in to the app uses, for a connected agent", () => {
     const own = key('admin', { role: 'admin', last_used_at: '2026-03-10T11:59:00Z' });
     const signedIn = step(reads({ keys: [own] }), 'agent');
-    expect([signedIn.done, signedIn.fact, signedIn.href]).toEqual([false, '0 agents', '#/agents?connect=']);
+    expect([signedIn.done, signedIn.href]).toEqual([false, '#/agents?connect=']);
     // Nor any other key with a role and no client: a person's or a script's key is not an agent someone connected.
     const more = step(reads({ keys: [own, key('ops-script', { role: 'change', last_used_at: '2026-03-10T11:00:00Z' }), key('support-bot', { client: 'claude-code' })] }), 'agent');
-    expect([more.done, more.fact]).toEqual([false, '1 agent']);
+    expect(more.done).toBe(false);
+  });
+
+  it('say the number of agents the Agents tab counts, a key with a role and no client included', () => {
+    // The tab lists every live key made for a client or with a role above call (keys/spenders kindOf): the admin
+    // key and a script's key are rows of it. So the fact is 3 here, never "1 agent" over a tab that counts 3.
+    const keys = [key('admin', { role: 'admin' }), key('ops-script', { role: 'change' }), key('checkout-web'),
+      key('support-bot', { client: 'claude-code', last_used_at: '2026-03-10T11:00:00Z' }),
+      key('triage-agent', { client: 'cursor', revoked_at: '2026-03-02T00:00:00Z' })];
+    const tab = keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent');
+    expect(tab.map((k) => k.name)).toEqual(['admin', 'ops-script', 'support-bot']);
+    expect(agentKeys(keys)).toEqual(tab);
+    expect(agentRows(keys, undefined, undefined, NOW).map((a) => a.name).sort()).toEqual(tab.map((k) => k.name).sort());
+    const s = step(reads({ keys }), 'agent');
+    expect([s.done, s.fact]).toEqual([true, '3 agents']);
   });
 
   it("count any budget row, an agent's quota included", () => {

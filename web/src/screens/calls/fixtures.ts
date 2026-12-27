@@ -16,6 +16,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
+import { emptyDemo } from '../../fixtures/empty';
 import type { FixtureRoute } from '../../fixtures/transport';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
@@ -384,7 +385,8 @@ const invalid = (message: string) => ({ status: 400, body: { error: { code: 'inv
 // caller no row has makes a call by that caller arrive, as if the snippet had run: an ok agents.plan call, the
 // first chat operation of the demo's registry by name, which is the one the snippet names. The call stays in
 // the rows, so its page opens and the list shows it. A list a person filters by caller asks for more than one
-// row and counts for nothing.
+// row and counts for nothing. The emptied demo (?fixture=empty) has no operation, no model and no vendor, so the
+// call that arrives there names none: it says who sent it, that it went through and how long it took.
 const ARRIVES_ON = 3;
 const asked = new Map<string, number>();
 let arrived = 0;
@@ -400,10 +402,13 @@ function firstCallOf(q: URLSearchParams): void {
   const [vendor, vendorModel, tier] = o.route[0];
   const id = uuid(0xb000 + arrived++);
   const u: Usage = { ...NONE, input_tokens: 12, output_tokens: 9 };
-  const row: CallRow = {
-    id, call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3, variant: 'default',
-    vendor, vendor_model: vendorModel, tier, attempt: 1, started_at: iso(Date.now()), source: 'gateway', trusted: true, cache_status: 'off',
-    payer: 'operator', caller, sensitive: true, status: 'ok', finish_reason: 'stop', usage: u, ...priced(o.model, u), latency_ms: 812,
+  const sent: CallRow = {
+    id, call_id: id, project: 'demo', type: o.type, attempt: 1, started_at: iso(Date.now()), source: 'gateway', trusted: true, cache_status: 'off',
+    payer: 'operator', caller, status: 'ok', finish_reason: 'stop', usage: u, latency_ms: 812,
+  };
+  const row: CallRow = emptyDemo() ? sent : {
+    ...sent, operation: o.op, group: o.group, model: o.model, model_version: 3, variant: 'default',
+    vendor, vendor_model: vendorModel, tier, sensitive: true, ...priced(o.model, u),
   };
   ROWS.unshift(row);
   BY_ID.set(id, [row]);

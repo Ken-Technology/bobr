@@ -87,12 +87,18 @@ export function agentStatus(k: APIKey, blocked: boolean, now: Date, calls?: numb
   return { status: s.state, label: s.label, why: WHY[s.state] };
 }
 
-// agentRows is every live key of kind agent with its week and its status, highest spend first, then by name.
+// agentKeys is the keys the Agents tab lists: the live ones of kind agent (keys/spenders kindOf, the rule the tab's
+// own rows follow). Home's table, its count and the get-started fact all count these, so they agree with the tab.
+export function agentKeys(keys: APIKey[] | undefined): APIKey[] {
+  return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent');
+}
+
+// agentRows is every agent of the tab with its week and its status, highest spend first, then by name.
 export function agentRows(keys: APIKey[] | undefined, week: SpendReport | undefined, budgets: BudgetList | undefined, now: Date): AgentRow[] {
   const cost = byCaller(week, 'cost_usd');
   const calls = byCaller(week, 'calls');
   const blocked = new Set((budgets?.budgets ?? []).flatMap(blockedCallers));
-  return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent')
+  return agentKeys(keys)
     .map((k): AgentRow => ({ name: k.name, client: k.client, calls: calls.of(k.name) ?? 0, cost: cost.of(k.name) ?? 0, ...agentStatus(k, blocked.has(k.name), now, calls.of(k.name)) }))
     .sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1));
 }
