@@ -53,6 +53,25 @@ describe('the address of a dashboard', () => {
   });
 });
 
+describe('a sheet in the address', () => {
+  it('reads Add chart and Edit chart, and writes them back', () => {
+    expect(read('#/dashboards/support-costs?add')).toEqual({ name: 'support-costs', range: '7d', where: '', add: true });
+    expect(read('#/dashboards/support-costs?range=24h&edit=c2')).toEqual({ name: 'support-costs', range: '24h', where: '', edit: 'c2' });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '', add: true })).toBe('#/dashboards/support-costs?add');
+    expect(dashHref({ name: 'support-costs', range: '24h', where: 'vendor:fake-a', edit: 'c2' })).toBe('#/dashboards/support-costs?range=24h&where=vendor%3Afake-a&edit=c2');
+  });
+
+  it('opens one sheet: a new chart wins over a chart to change', () => {
+    expect(read('#/dashboards/support-costs?edit=c2&add')).toEqual({ name: 'support-costs', range: '7d', where: '', add: true });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '', add: true, edit: 'c2' })).toBe('#/dashboards/support-costs?add');
+  });
+
+  it('has no sheet without the keys, and none for an edit that names nothing', () => {
+    expect(read('#/dashboards/support-costs?edit=')).toEqual({ name: 'support-costs', range: '7d', where: '' });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '' })).toBe('#/dashboards/support-costs');
+  });
+});
+
 describe('the call list behind a number', () => {
   const window = { since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z' };
   const tail = 'since=2026-11-18T00%3A00%3A00Z&until=2026-11-25T00%3A00%3A00Z';

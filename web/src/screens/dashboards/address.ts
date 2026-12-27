@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The address of a dashboard: #/dashboards/<name>?range=&group=&where=&chart=&compare=&order=. #/dashboards is Overview. A
-// key at its default is left out, so a dashboard as it opens has the shortest address.
+// key at its default is left out, so a dashboard as it opens has the shortest address. On one of the project's
+// own, ?add is the Add chart sheet and ?edit=<key> the Edit chart sheet of that chart, so a reload keeps the sheet.
 import { href } from '../../shell/route';
 import { BYS } from '../analytics/analytics';
 
@@ -32,7 +33,8 @@ export function callsHref(o: { q: string; since: string; until: string }): strin
 
 // DashAddress is what the address holds. group is the Group by: a dimension, null for none, undefined for the
 // dashboard's own. since and until are a fixed window, which wins over range. chart is the chart open large;
-// compare and order are how it compares and ranks, written only with it.
+// compare and order are how it compares and ranks, written only with it. add and edit are the sheet that is
+// open: a new chart, or the chart of that key being changed. One sheet opens at a time, and add wins.
 export interface DashAddress {
   name: string;
   range: string;
@@ -43,6 +45,8 @@ export interface DashAddress {
   chart?: string;
   compare?: 'week'; // the open chart compares with the same window a week earlier, not the window before
   order?: 'change'; // the open chart ranks its keys by their change, not their value
+  add?: true; // the Add chart sheet is open
+  edit?: string; // the Edit chart sheet is open, on the chart of this key
 }
 
 // A range is a window as a saved view keeps one: a whole number of minutes, hours or days ("14d"). The bar
@@ -57,6 +61,7 @@ export function addressOf(rest: string[], query: URLSearchParams): DashAddress {
   const until = query.get('until') ?? '';
   const group = query.get('group') ?? '';
   const chart = query.get('chart') ?? '';
+  const edit = query.get('edit') ?? '';
   return {
     name: rest[0] || 'overview',
     range: WINDOW.test(range) ? range : DEFAULT_RANGE,
@@ -66,6 +71,7 @@ export function addressOf(rest: string[], query: URLSearchParams): DashAddress {
     ...(chart ? { chart } : {}),
     ...(query.get('compare') === 'week' ? { compare: 'week' as const } : {}),
     ...(query.get('order') === 'change' ? { order: 'change' as const } : {}),
+    ...(query.has('add') ? { add: true as const } : edit ? { edit } : {}),
   };
 }
 
@@ -83,6 +89,9 @@ export function dashHref(a: DashAddress): string {
   // How the open chart compares and ranks goes with it: closing the chart drops both.
   if (a.chart && a.compare) put('compare', a.compare);
   if (a.chart && a.order) put('order', a.order);
+  // A key with no value, as the alert list's ?new.
+  if (a.add) q.push('add');
+  else if (a.edit) put('edit', a.edit);
   const base = a.name === 'overview' ? href('dashboards') : href('dashboards', a.name);
   return q.length ? `${base}?${q.join('&')}` : base;
 }

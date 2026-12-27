@@ -323,6 +323,24 @@ describe('drift', () => {
     expect(within(screen.getByLabelText('Days')).getByRole('option', { name: '1 day' })).toBeTruthy();
   });
 
+  it('gives a phone the two-line row: five cells do not fit the short table\'s one line', async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      const { user } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
+      const card = await cardOf('lead.fit / b2b');
+      await user.click(within(card).getByRole('button', { name: 'Daily numbers' }));
+      const table = within(card).getByRole('table', { name: 'Daily numbers' });
+      expect(table.classList.contains('brief')).toBe(false);
+      // The day ends the vendor's line; the numbers and the flags go under it, each after its name.
+      const row = within(table).getAllByRole('row').find((r) => r.classList.contains('dtbl-row'))!;
+      expect(row.querySelector('.dtbl-aside')!.textContent).toContain('Nov 26');
+      expect([...row.querySelectorAll('.dtbl-named')].map((c) => c.textContent)).toEqual(['Value0.42', 'Baseline0.90', 'Flagsshift']);
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+
   it('draws what stands in for the cards in the middle of the room under the fields', async () => {
     renderWithApp({ routes: [registry(), drift([])], hash: '#/drift' });
     const quiet = (await screen.findByText('No verdicts in these days')).closest('.empty') as HTMLElement;

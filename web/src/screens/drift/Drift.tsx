@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
@@ -174,6 +175,9 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
   const rows = group.series
     .flatMap((s) => s.points.map((p) => ({ vendor: s.vendor, ...p })))
     .sort((a, b) => b.day.localeCompare(a.day) || a.vendor.localeCompare(b.vendor));
+  // The short table's phone row is one line, which five cells do not fit: a phone gets the kit's two-line row, the
+  // vendor and its day, then the numbers and the flags under their names.
+  const phone = usePhone();
   return (
     <ChartCard className="dr-card" title={`${group.operation} / ${group.question}`} actions={<Chip size="sm">{group.kind}</Chip>}>
       <div className="dr-body">
@@ -184,12 +188,12 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
       </div>
       {/* The vendor-days are many (28 for two vendors over 14 days), so the table starts closed under the chart. */}
       <Section fold defaultOpen={false} className="dr-daily" title="Daily numbers" foldNote={`${count(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`}>
-        <DataTable brief label="Daily numbers" rows={rows} rowKey={(p) => `${p.vendor} ${p.day}`} columns={[
+        <DataTable brief={!phone} label="Daily numbers" rows={rows} rowKey={(p) => `${p.vendor} ${p.day}`} columns={[
           { key: 'vendor', header: 'Vendor', mono: true, cell: (p) => p.vendor },
-          { key: 'day', header: 'Day', cell: (p) => <time dateTime={p.day}>{short(p.day)}</time> },
-          { key: 'value', header: 'Value', align: 'right', cell: (p) => num(p.value) },
-          { key: 'baseline', header: 'Baseline', align: 'right', cell: (p) => num(p.baseline) },
-          { key: 'flags', header: 'Flags', cell: (p) => flagText(p) },
+          { key: 'day', header: 'Day', phone: 'end', cell: (p) => <time dateTime={p.day}>{short(p.day)}</time> },
+          { key: 'value', header: 'Value', align: 'right', phone: 'line', cell: (p) => num(p.value) },
+          { key: 'baseline', header: 'Baseline', align: 'right', phone: 'line', cell: (p) => num(p.baseline) },
+          { key: 'flags', header: 'Flags', phone: 'line', cell: (p) => flagText(p) },
         ]} />
       </Section>
     </ChartCard>
