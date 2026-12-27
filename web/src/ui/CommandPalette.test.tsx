@@ -323,6 +323,81 @@ describe('CommandPalette', () => {
   });
 });
 
+describe('CommandPalette: the typed text in a row', () => {
+  const marks = () => rows().map((r) => [...r.querySelectorAll('mark')].map((m) => m.textContent));
+
+  it('marks each word typed where a row has it, whatever the case, and leaves the row its whole name', async () => {
+    const user = userEvent.setup();
+    render(<Harness start />);
+    expect(palette().querySelector('mark')).toBeNull();
+    await user.type(field(), 'SUPP');
+    expect(marks()).toEqual([['supp'], ['supp'], ['supp']]);
+    expect(rows().map((r) => r.querySelector('span')!.textContent)).toEqual(['support.reply', 'support.classify', 'support.draft']);
+    // The name keeps its font, and a screen reader hears the row as before.
+    expect(rows()[0].querySelector('span')!.className).toBe('mono');
+    expect(screen.getByRole('option', { name: 'support.reply Operation' })).toBe(rows()[0]);
+    await user.type(field(), ' cl');
+    expect(marks()).toEqual([['supp', 'cl']]);
+  });
+
+  it('marks nothing in a row found by its group, and two words that touch are one mark', async () => {
+    const user = userEvent.setup();
+    render(<Harness start />);
+    await user.type(field(), 'pages');
+    expect(rows()).toHaveLength(2);
+    expect(marks()).toEqual([[], []]);
+    await user.clear(field());
+    await user.type(field(), 'ort supp');
+    expect(marks()[0]).toEqual(['support']);
+  });
+});
+
+describe('CommandPalette on a phone', () => {
+  it("shows the short placeholder, since its caller's sentence is cut at a phone's width", () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+    try {
+      render(<Harness start />);
+      const input = within(palette()).getByRole('combobox', { name: 'Search' });
+      expect(input.getAttribute('placeholder')).toBe('Search');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows its caller's placeholder on a wider window", () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })));
+    try {
+      render(<Harness start />);
+      expect(within(palette()).getByRole('combobox', { name: 'Search' }).getAttribute('placeholder')).toBe('Search pages');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('CommandPalette: where the focus goes when it closes', () => {
+  it("goes to the caller's element when what opened it has left the page", async () => {
+    const user = userEvent.setup();
+    function Gone() {
+      const [open, setOpen] = useState(false);
+      const [opener, setOpener] = useState(true);
+      return (
+        <>
+          {opener && <button type="button" onClick={() => { setOpen(true); setOpener(false); }}>Open and leave</button>}
+          <button type="button" id="stays">Stays</button>
+          <CommandPalette open={open} onClose={() => setOpen(false)} groups={GROUPS} onPick={() => undefined} returnTo={() => document.getElementById('stays')} />
+        </>
+      );
+    }
+    render(<Gone />);
+    await user.click(screen.getByRole('button', { name: 'Open and leave' }));
+    expect(document.activeElement).toBe(within(palette()).getByRole('combobox'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stays' }));
+  });
+});
+
 describe('paletteMatches', () => {
   it('keeps every group for no text, and drops a group with no row left unless it is loading', () => {
     expect(paletteMatches(GROUPS, '  ')).toEqual(GROUPS);
