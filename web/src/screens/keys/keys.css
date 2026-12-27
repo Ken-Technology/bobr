@@ -1,9 +1,9 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Agents, API keys and People: one list under three tabs. Every rule sits under .ky, the screen's root, or
-   .nk-form, the New key sheet's form, so nothing reaches another screen. The toolbar, the list's box and the table
-   are the kit's (styles/toolbar.css, listbody.css, datatable.css). */
+/* Agents, API keys and People: one list under three tabs. Every rule sits under .ky, the screen's root, so
+   nothing reaches another screen. The toolbar, the list's box and the table are the kit's (styles/toolbar.css,
+   listbody.css, datatable.css), and the New key sheet is kit parts alone. */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
 /* the lines under the table, inside the list's scroll box, with the table's side padding */
 .ky .ky-notes{padding:4px 20px 16px}
@@ -35,14 +35,3 @@
   .ky .ky-notes{padding:4px 16px 16px}
   .ky .ky-quota{min-width:0}
 }
-
-/* the New key sheet: its sections space the fields; the roles are choices with their line, the chosen one outlined
-   in violet. The legend of the roles is for a screen reader only (the kit's sr): the section's title says it to the eye */
-.nk-form .nk-roles{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
-.nk-form .nk-role{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
-.nk-form .nk-role:has(input:checked){border-color:var(--violet)}
-.nk-form .nk-role input{margin:3px 0 0;flex:none;accent-color:var(--violet)}
-.nk-form .nk-role-b{display:flex;flex-direction:column;gap:2px;min-width:0}
-.nk-form .nk-role-t{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
-.nk-form .nk-role-d{font-size:12.5px;color:var(--muted)}
-.nk-form .nk-err{margin:0;font-size:12.5px;color:var(--red)}
