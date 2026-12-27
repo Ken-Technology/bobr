@@ -56,3 +56,5 @@
   .rv .rv-rules{grid-template-columns:1fr;gap:2px;padding:14px}
   .rv .rv-rules dd + dt{margin-top:8px}
 }
+/* a route written as names (RouteNames): the arrow and the name after it break as one piece */
+.rv-keep{white-space:nowrap}

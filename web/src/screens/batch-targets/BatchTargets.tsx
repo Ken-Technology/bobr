@@ -4,12 +4,13 @@
 // The Batch targets screen: what bobr has measured about each route entry a batch job can go to, or the priors it
 // plans with until it has 10 samples. It reads GET /admin/v1/batch/targets once, whole, and the browser filters
 // it: one toolbar (Jobs or Targets, the search, the filters, the columns and the row height) over ListBody and the
-// kit's table, as the Traces list is built.
+// kit's table, as the Traces list is built. A target opens beside the list (?peek=, its key), with every number
+// it has: a phone's row keeps two lines and leaves five columns to it.
 import { type ReactNode, useMemo } from 'react';
 import { ApiError } from '../../api/client';
 import { count, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
@@ -17,27 +18,32 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Term } from '../../ui/form';
 import { Button, EmptyState } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { useListTools } from '../../ui/listTools';
+import { PeekLayout } from '../../ui/Peek';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
-import { BatchScope } from '../batch-jobs/BatchJobs';
+import { BatchScope, Lane } from '../batch-jobs/BatchJobs';
+import { InFlight, PRIORS, TargetPeek } from './TargetPeek';
 import {
-  busyRate, cancelMs, failRate, inFlight, num, sortTargets, sourceOf, span, TARGET_FIELDS, type Target, type TargetList, TARGETS_PATH,
+  busyRate, cancelMs, failRate, inFlight, num, sortTargets, sourceOf, span, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
   targetName, targetText, times,
 } from './targets';
 
 const TURNAROUND = 'Batch: from submit to end. Sync and flex: call latency.';
-const FOOT = 'p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. '
-  + 'A target plans with its priors until it has 10 samples.';
+const FOOT = `p50 and p95 are the turnaround from submit to end on the batch lane and the call latency on sync and flex. ${PRIORS}`;
 const NOUN = ['target', 'targets'] as const;
+// The open target is no part of the filter: it stays in the address through a change of it.
+const PEEK = 'peek';
+const KEEP = [PEEK];
 
 const EMPTY: ListEmpty = {
   icon: 'gauge',
   title: 'No targets yet',
   body: 'Targets come from models whose route has flex or batch entries.',
-  action: <Button href={href('models')}>Open models</Button>,
+  action: <Button variant="primary" href={href('models')}>Open Models</Button>,
 };
 
 // notBuilt reports the answer of a server whose target stats are not built yet.
@@ -45,37 +51,26 @@ function notBuilt(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && e.message.endsWith('is not built yet');
 }
 
-const key = (t: Target) => `${t.model} ${t.target.vendor} ${t.target.lane} ${t.target.vendor_model} ${t.tier}`;
 // or is a number in words, or nothing, which the table draws as its dash.
 const or = (v: number | undefined, f: (n: number) => string): ReactNode => (v === undefined ? null : f(v));
-// tip is a header with its explanation as a tooltip.
-const tip = (head: string, title: string) => <span title={title}>{head}</span>;
-
-function InFlight({ t }: { t: Target }) {
-  const f = inFlight(t);
-  if (!f) return null;
-  return (
-    <span className="bt-fl">
-      {f.text}
-      <span className="bt-bar" aria-hidden="true"><i style={{ width: `${Math.round(f.fraction * 100)}%` }} /></span>
-    </span>
-  );
-}
+// tip is a header with its explanation, in the kit's Term: it shows under a pointer and on keyboard focus.
+const tip = (head: string, help: string) => <Term help={help}>{head}</Term>;
 
 // A column shows when some target in the answer carries its number (carries unset: always).
 type Col = Column<Target> & { carries?: (t: Target) => unknown };
 
 // A phone row is the name and the source, then Model, p50, p95 and Row failures. It holds six columns, counted
-// as the table lists them, so each of its columns says where it goes.
+// as the table lists them, so each of its columns says where it goes; what it leaves out is in the target's peek.
+// Beside an open peek the table keeps the name, the model, the two times and the source.
 const COLUMNS: Col[] = [
-  // "fake-a@batch" is the handle the CLI takes, so it is in the code font; it opens nothing.
-  { key: 'target', header: 'Target', mono: true, cell: (t) => targetName(t) },
-  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, cell: (t) => <EntityLink kind="model" name={t.model} variant="tag" /> },
+  // "fake-a@batch" is the handle the CLI takes, so it is in the code font; it opens the target beside the list.
+  { key: 'target', header: 'Target', mono: true, keep: true, cell: (t) => targetName(t) },
+  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, keep: true, cell: (t) => <EntityLink kind="model" name={t.model} variant="tag" /> },
   { key: 'vendor_model', header: 'Vendor model', mono: true, maxWidth: '180px', phone: 'hide', cell: (t) => t.target.vendor_model },
-  // The name holds the lane, so a phone leaves this out.
-  { key: 'lane', header: 'Lane', phone: 'hide', phoneLabel: false, cell: (t) => <Chip><i className={`bt-dot lane-${t.target.lane}`} aria-hidden="true" />{t.target.lane}</Chip> },
-  { key: 'p50', header: tip('p50', `Turnaround p50. ${TURNAROUND}`), label: 'p50', align: 'right', phone: 'line', carries: (t) => times(t).p50, cell: (t) => or(times(t).p50, span) },
-  { key: 'p95', header: tip('p95', `Turnaround p95. ${TURNAROUND}`), label: 'p95', align: 'right', phone: 'line', carries: (t) => times(t).p95, cell: (t) => or(times(t).p95, span) },
+  // The name holds the lane, so a phone leaves this out. A lane is its word in a neutral chip, as on the jobs.
+  { key: 'lane', header: 'Lane', phone: 'hide', phoneLabel: false, cell: (t) => <Lane lane={t.target.lane} /> },
+  { key: 'p50', header: tip('p50', `Turnaround p50. ${TURNAROUND}`), label: 'p50', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p50, cell: (t) => or(times(t).p50, span) },
+  { key: 'p95', header: tip('p95', `Turnaround p95. ${TURNAROUND}`), label: 'p95', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p95, cell: (t) => or(times(t).p95, span) },
   { key: 'cancel', header: tip('Cancel', 'How long a cancel takes. Batch only.'), label: 'Cancel', align: 'right', phone: 'hide', carries: (t) => t.stats.cancel_s, cell: (t) => or(cancelMs(t), span) },
   {
     key: 'fail',
@@ -102,35 +97,62 @@ const COLUMNS: Col[] = [
   },
   { key: 'samples', header: tip('Samples', 'Ended batches or calls the numbers come from.'), label: 'Samples', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
   // Where the numbers come from is a tag, not a status: a target has none.
-  { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, cell: (t) => <Chip outline>{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</Chip> },
+  { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Chip outline>{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</Chip> },
 ];
 
-// The address is read by useListTools, so the route's query is not used here.
-export function BatchTargets(_: { query: URLSearchParams }) {
+// The filter's address is read by useListTools; the route's query gives the open target.
+export function BatchTargets({ query }: { query: URLSearchParams }) {
   // The whole list, once: the browser filters it, so the route is asked with no parameter.
   const res = useApi<TargetList>(TARGETS_PATH);
   const all = useMemo(() => (res.data ? sortTargets(res.data.targets ?? []) : undefined), [res.data]);
-  const tools = useListTools({ path: 'batch-targets', rows: all, fields: TARGET_FIELDS, text: targetText, noun: NOUN });
+  const tools = useListTools({ path: 'batch-targets', rows: all, fields: TARGET_FIELDS, text: targetText, noun: NOUN, keep: KEEP });
   const [density, setDensity] = useDensity('batch-targets');
   const shown = useMemo(() => COLUMNS.filter((c) => !c.carries || (all ?? []).some((t) => num(c.carries!(t)) !== undefined)), [all]);
   const cols = useColumns('batch-targets', shown);
 
+  // The target open beside the list, by its key in the address. Opening one is a step of the history; Previous and
+  // Next replace the address, so one Back closes the peek. They walk the targets the filter shows; a target the
+  // filter hides stays open, with no place among them.
+  const open = query.get(PEEK) ?? '';
+  const to = (k?: string) => {
+    const q = new URLSearchParams(query);
+    if (k) q.set(PEEK, k);
+    else q.delete(PEEK);
+    const text = q.toString();
+    return text ? `${href('batch-targets')}?${text}` : href('batch-targets');
+  };
+  const at = open ? tools.rows.findIndex((t) => key(t) === open) : -1;
+  const step = (i: number) => (at >= 0 && tools.rows[i] ? () => replaceHash(to(key(tools.rows[i]))) : undefined);
+  const peek = open && all ? (
+    <TargetPeek target={all.find((t) => key(t) === open)} listHref={to()}
+      position={at >= 0 ? `${count(at + 1)} of ${count(tools.rows.length)}` : undefined}
+      onPrev={step(at - 1)} onNext={step(at + 1)} onClose={() => navigate(to())} />
+  ) : undefined;
+
+  const toolbar = (
+    <Toolbar label="Batch targets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <BatchScope on="targets" />
+      <SearchField {...tools.search} placeholder="Search targets" help />
+      <FilterBuilder {...tools.builder} />
+    </Toolbar>
+  );
+
   return (
     <div className="bt">
       <SectionHeader tab="batch" />
-      <Toolbar label="Batch targets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <BatchScope on="targets" />
-        <SearchField {...tools.search} placeholder="Search targets" help />
-        <FilterBuilder {...tools.builder} />
-      </Toolbar>
-      {notBuilt(res.error) ? (
-        <EmptyState icon="gauge" title="This server does not measure batch targets yet." />
-      ) : (
-        <ListBody label="Targets" density={density} loading={res.loading && !res.data} error={res.error} onRetry={res.reload}
-          {...tools.body} empty={EMPTY}>
-          <DataTable label="Targets" rows={tools.rows} columns={cols.columns} rowKey={key} stickyHeader density={density} footer={FOOT} />
-        </ListBody>
-      )}
+      <PeekLayout toolbar={toolbar} peek={peek}>
+        {notBuilt(res.error) ? (
+          <EmptyState icon="gauge" title="Batch targets are not on this server yet" action={<Button variant="primary" href={href('batch')}>Open Batch jobs</Button>}>
+            This server does not measure its batch targets yet. The page fills in once it does.
+          </EmptyState>
+        ) : (
+          <ListBody label="Targets" density={density} loading={res.loading && !res.data} error={res.error} onRetry={res.reload}
+            {...tools.body} empty={EMPTY}>
+            <DataTable label="Targets" rows={tools.rows} columns={cols.columns} rowKey={key} stickyHeader density={density} footer={FOOT}
+              onRowClick={(t) => navigate(to(key(t)))} rowHref={(t) => to(key(t))} activeKey={at >= 0 ? open : undefined} />
+          </ListBody>
+        )}
+      </PeekLayout>
     </div>
   );
 }

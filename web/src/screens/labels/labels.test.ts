@@ -20,8 +20,8 @@ describe('labels helpers', () => {
     expect(tally(NO_TALLY, { constructor: 'yes', toString: 'no' }, {})).toEqual(NO_TALLY);
   });
 
-  it('shows the agreement as a whole percent, and "-" before the first comparison', () => {
-    expect(agreement(NO_TALLY)).toEqual({ text: '-', title: 'No marks yet' });
+  it("shows the agreement as a whole percent, and the table's dash before the first comparison", () => {
+    expect(agreement(NO_TALLY)).toEqual({ text: '–', title: 'No marks yet' });
     expect(agreement({ agreed: 1, compared: 1 })).toEqual({ text: '100%', title: '1 of 1 marks so far' });
     expect(agreement({ agreed: 2, compared: 3 })).toEqual({ text: '67%', title: '2 of 3 marks so far' });
     expect(agreement({ agreed: 0, compared: 1 }).text).toBe('0%');

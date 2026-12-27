@@ -39,7 +39,6 @@ export const MONEY_ALLOWED: Record<string, string> = {
   '../ui/charts/axis.ts': "a chart's axis labels (axisText)",
   '../screens/spend/data.ts': "the chart's axis labels (axisFormat)",
   '../screens/experiments/units.ts': "an experiment's metric, in the server's report units",
-  '../screens/experiments/History.tsx': "an experiment's metric, in the server's report units",
   '../screens/experiments/ExperimentForm.tsx': "a guardrail's amount, in the experiment's units",
 };
 

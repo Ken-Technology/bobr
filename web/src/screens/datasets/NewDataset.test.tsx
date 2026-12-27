@@ -131,7 +131,7 @@ describe('new dataset', () => {
   it('creates the first dataset of the emptied demo from the empty state, and the list then holds it', async () => {
     const { calls, user } = renderWithApp({ routes, hash: '#/datasets', search: '?fixture=empty' });
     expect(await screen.findByText('No datasets yet')).toBeTruthy();
-    expect(screen.getByText('A dataset holds the cases a suite runs on: create one, then add cases from a file or from a call.')).toBeTruthy();
+    expect(screen.getByText('A dataset holds the cases a suite runs on: create one here or with bobr dataset create, then add cases from a file or from a call.')).toBeTruthy();
     // One filled button on the page: the empty state's. The header has none and there is no toolbar.
     expect(screen.getAllByRole('button', { name: 'New dataset' })).toHaveLength(1);
     expect(screen.queryByRole('toolbar', { name: 'Datasets' })).toBeNull();

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ApiRequest, setTransport } from '../api/client';
+import { ApiError, type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, Principal } from '../api/types';
 import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
@@ -18,7 +18,7 @@ import { ChangeLine } from './ChangeLine';
 import { MultiSelect } from './Combobox';
 import { KeyValueRows, NumberField, Section, Select } from './form';
 import { Field } from './kit';
-import { type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
+import { EditorPlace, type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
 import { ToastHost } from './Toast';
 
 interface Spec { limit: number | null; window?: 'day' | 'month'; note?: string; match?: { vendor: string[] }; hosts?: string[]; headers?: Record<string, string> }
@@ -761,6 +761,8 @@ describe('ObjectEditor', () => {
 
     await user.keyboard('{Escape}');
     const again = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    // Dropping edits nobody saved deletes nothing that is stored: the dialog's filled button, not a red one.
+    expect(within(again).getByRole('button', { name: 'Discard changes' }).className).toBe('btn pri');
     await user.click(within(again).getByRole('button', { name: 'Discard changes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -1210,6 +1212,8 @@ describe('ObjectEditor', () => {
     await waitFor(() => expect(location.hash).toBe('#/budgets?edit=support-cap'));
     expect(screen.queryByText('The list')).toBeNull();
     expect(limit().value).toBe('150');
+    // As Discard changes: nothing stored is lost, so the button is the dialog's filled one, not a red one.
+    expect(within(dialog).getByRole('button', { name: 'Leave the page' }).className).toBe('btn pri');
     await user.click(within(dialog).getByRole('button', { name: 'Leave the page' }));
     expect(await screen.findByText('The list')).toBeTruthy();
     expect(location.hash).toBe('#/spend');
@@ -1766,7 +1770,45 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
   });
 });
 
+describe('EditorPlace', () => {
+  it("holds a stored object's place while it is read: the editor's sheet and title, a line that says it loads, and Close", async () => {
+    const onClose = vi.fn();
+    render(<EditorPlace noun="budget" name="team-a.support-cap" onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'budget team-a.support-cap' });
+    const panel = dialog.closest('.panel')!;
+    expect(['sht', 'oe', 'oe-sheet'].every((c) => panel.classList.contains(c))).toBe(true);
+    // The title the editor gives the object once it is there, so nothing moves when it arrives.
+    expect(panel.querySelector('.oe-title')!.innerHTML).toBe('<span class="oe-kind">budget</span> <span class="mono">team-<wbr>a.<wbr>support-<wbr>cap</span>');
+    const wait = within(dialog).getByRole('status');
+    expect([wait.className, wait.textContent]).toEqual(['oe-wait', 'Loading the budget']);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what went wrong when the read failed, with Try again when the caller can read again', async () => {
+    const onRetry = vi.fn();
+    render(<EditorPlace noun="judge" name="tone" error={new ApiError(404, 'not_found', 'judge tone was not found')} onRetry={onRetry} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'judge tone' });
+    expect(within(dialog).getByText('judge tone was not found')).toBeTruthy();
+    expect(within(dialog).queryByRole('status')).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('object-editor.css', () => {
+  it("starts a stored object's title with a capital, the kind's first letter, on a wide screen and a phone", async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The title's text stays "operation support.reply" (the dialog's name, a link's words): the capital is drawn.
+    expect(css).toContain('.oe-kind::first-letter{text-transform:uppercase}');
+    // On a phone the title is inline text, where a first letter is styled only in a box of its own.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}');
+  });
+
   it('clips the drawer box and the editor\'s body, so only the form scrolls, whatever asks to scroll them', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's types
     // leave Node's out, hence the module name in a variable and the one function named.
