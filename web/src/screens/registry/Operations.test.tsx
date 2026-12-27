@@ -176,6 +176,12 @@ describe('the operations list', () => {
     await screen.findByRole('link', { name: 'support.reply' });
     // Thinking and Type start hidden: the columns menu shows them.
     expect(heads()).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    // A right-aligned header draws its sort arrow first (the kit reverses the button's pieces), so a header with its
+    // period is one piece: the name never lands after the period.
+    for (const name of ['Calls, 24 hours', 'Cost, 7 days']) {
+      const press = screen.getByRole('columnheader', { name }).querySelector('.dtbl-sort') as HTMLElement;
+      expect([...press.childNodes].filter((n) => n.nodeName !== 'svg').map((n) => n.textContent)).toEqual([name]);
+    }
     expect(bands()).toEqual(['search 1 operation', 'support 3 operations']);
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
     expect(footer()).toBe('4 operations');

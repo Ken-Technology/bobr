@@ -100,9 +100,10 @@ const noSort = () => 0;
 // A number of the last 24 hours that an operation with no call has not: the table's dash on a wide screen, and
 // nothing in a phone row, whose one line then ends at the calls.
 const noNumber = <span className="none hide-phone">{NONE}</span>;
-// period is a header's period, in words as every list writes it ("Calls, 24 hours"). A phone's sort line has no
-// room for it, and the footer says both periods.
-const period = (words: string) => <span className="hide-phone">, {words}</span>;
+// headed is a header with its period, in words as every list writes it ("Calls, 24 hours"). A phone's sort line has
+// no room for the period, and the footer says both. It is one piece: a right-aligned header's button draws its
+// pieces in reverse (the arrow first), which would put the period before the name.
+const headed = (name: string, words: string) => <span>{name}<span className="hide-phone">, {words}</span></span>;
 
 // The table's columns. The name is text alone: the table makes it the row's link (rowHref) and names a row's
 // checkbox after it ("Select support.reply"). phone says where a cell goes in a phone row and phoneLabel whether
@@ -181,7 +182,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     // on a number's header puts the highest first. A header names its period in words, as every list's does. A
     // phone row's one line has no room for a header, so the number is followed by its noun (operations.css).
     {
-      key: 'calls', header: <>Calls{period('24 hours')}</>, label: 'Calls, 24 hours', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
+      key: 'calls', header: headed('Calls', '24 hours'), label: 'Calls, 24 hours', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
       cell: (v) => {
         const n = use.of(v.name).calls;
         return n === undefined ? null : <span className="rg-n-calls" data-unit={n === 1 ? 'call' : 'calls'}>{count(n)}</span>;
@@ -204,7 +205,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
-      key: 'cost', header: <>Cost{period('7 days')}</>, label: 'Cost, 7 days', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'end', phoneLabel: false,
+      key: 'cost', header: headed('Cost', '7 days'), label: 'Cost, 7 days', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'end', phoneLabel: false,
       cell: (v) => {
         const usd = use.of(v.name).cost;
         return usd === undefined ? null : money(usd);
