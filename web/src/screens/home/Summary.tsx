@@ -4,7 +4,7 @@
 // Home's four summary tables: at most five rows each and a link to the whole list. Every table starts with the
 // row's status, and a row that is not green says why in a pill after its name. The keys and the budgets are the
 // get-started row's reads; the other reads are made here, after the row's.
-import type { ReactElement, ReactNode } from 'react';
+import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, percent, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -27,12 +27,17 @@ interface TraceList { traces: TraceSummary[] }
 
 // useSummaryReads makes Home's four later requests, in this order: the tiles' query, the callers' week, the
 // operations' query, the newest traces. Only an admin reads the callers: the Agents table needs the keys beside them.
-export function useSummaryReads(admin: boolean, now: Date): { tiles: Read<QueryResult>; callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList> } {
+// reload asks the four again; each keeps its answer until the new one comes.
+export function useSummaryReads(admin: boolean, now: Date): {
+  tiles: Read<QueryResult>; callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>; reload(): void;
+} {
   const tiles = useQuery(tileSpec(now));
   const callers = useApi<SpendReport>(admin ? '/admin/v1/spend' : null, { by: 'caller', since: weekStart(now), limit: 1000 });
   const operations = useQuery(opsSpec(now));
   const traces = useApi<TraceList>('/admin/v1/traces', { limit: ROWS });
-  return { tiles, callers, operations, traces };
+  const again = [tiles.reload, callers.reload, operations.reload, traces.reload];
+  const reload = useCallback(() => again.forEach((ask) => ask()), again);
+  return { tiles, callers, operations, traces, reload };
 }
 
 // The status column is as narrow as its icon, so its header is for a screen reader.
@@ -155,7 +160,7 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
       </Block>
       <Block id="hm-traces" icon="trace" title="Recent traces" all={{ label: 'See all', href: href('traces') }}>
         {part([traces], recent.length,
-          { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans.', action: 'Open Traces', to: href('traces') },
+          { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans. A call on its own shows under Calls.', action: 'Open Traces', to: href('traces') },
           <DataTable brief label="Recent traces" rows={recent} columns={TRACES} rowKey={(t) => t.trace_id}
             rowHref={traceHref} onRowClick={(t) => navigate(traceHref(t))} />)}
       </Block>

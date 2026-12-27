@@ -12,11 +12,20 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { Checklist } from '../../ui/Checklist';
 import { toast } from '../../ui/Toast';
 import { useInboxFirst } from '../inbox/count';
+import { QUICKSTART } from './links';
 import { NeedsYou } from './NeedsYou';
 import { useStartReads } from './Start';
 import { stepsOf } from './steps';
 import { Summary, useSummaryReads } from './Summary';
+import { callsOf } from './summary';
 import { Today } from './Today';
+
+// The server lists a trace once it has written its summary, which a job does every 5 seconds: a read made right
+// after the spans came in may not have the trace yet. So the traces are read once more this long after each read.
+export const SUMMARY_MS = 6000;
+// The least time between two reads of the page: coming back to a tab says so twice (the tab shows, the window
+// takes the focus).
+export const AGAIN_MS = 5000;
 
 export function Home(): ReactElement {
   const s = useSession();
@@ -28,6 +37,40 @@ export function Home(): ReactElement {
   const inbox = useInboxFirst();
   const sum = useSummaryReads(admin, now);
 
+  // Home reads again when the person comes back to it: the tab shows again, or the window takes the focus after
+  // a call sent from a terminal. Every read keeps what it shows until its new answer comes. The inbox has its own
+  // timer (inbox/count.ts).
+  const again = useRef<{ all(): void; traces(): void }>({ all: () => undefined, traces: () => undefined });
+  again.current = {
+    all: () => {
+      start.reload();
+      sum.reload();
+    },
+    traces: sum.traces.reload,
+  };
+  useEffect(() => {
+    let last = Date.now();
+    let late: number | undefined;
+    const later = () => {
+      window.clearTimeout(late);
+      late = window.setTimeout(() => again.current.traces(), SUMMARY_MS);
+    };
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < AGAIN_MS) return;
+      last = Date.now();
+      again.current.all();
+      later();
+    };
+    later();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      window.clearTimeout(late);
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, []);
+
   const steps = !hidden && start.settled ? stepsOf(start.reads, now) : [];
   const allDone = steps.length > 0 && !start.failed && steps.every((x) => x.done);
   useEffect(() => {
@@ -35,6 +78,14 @@ export function Home(): ReactElement {
   }, [allDone, setHidden]);
   // A project that has calls is past its first steps: the block folds to one row.
   const folded = steps.some((x) => x.key === 'call' && x.done);
+
+  // The card "Send your first call" opens the sheet until the first call; after it the card leads to the calls,
+  // and this link beside the day's numbers is Home's way to the sheet. It is also the way once the row is hidden.
+  // It waits for what tells it whether a call was sent (the row, or the tiles when the row is hidden), so it is
+  // drawn once, with its words.
+  const inRow = !hidden && (!start.settled || steps.some((x) => x.key === 'call' && !x.done));
+  const sent = folded || callsOf(sum.tiles.data) > 0;
+  const send = inRow || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
 
   const dismiss = () => {
     setHidden(true);
@@ -51,7 +102,7 @@ export function Home(): ReactElement {
             <NeedsYou items={items} open={inbox.data.counts.open} canChange={can(s, 'change')} reload={inbox.reload} />
           )}
           {steps.length > 0 && !allDone && <Checklist title="Get started" steps={steps} onDismiss={dismiss} folded={folded} />}
-          <Today q={sum.tiles} />
+          <Today q={sum.tiles} send={send} />
           <Summary admin={admin} now={now} keys={start.keys} budgets={start.budgets} callers={sum.callers} operations={sum.operations} traces={sum.traces}
             started={!hidden && !allDone} />
         </div>
