@@ -11,6 +11,7 @@ import { count, decimal, duration, money, percent } from '../../lib/format';
 import { parseTerm, splitTerms } from '../../ui/filter';
 import type { ListField } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
+import { traceMeasure } from '../traces/list';
 
 type S = components['schemas'];
 export type AlertSpec = S['AlertSpec'];
@@ -25,6 +26,7 @@ export type QueryResult = S['QueryResult'];
 export const MIN_CALLS = 20; // what an absent min_calls means
 export const MAX_ALERTS = 100; // the alerts of a project the evaluator checks, the first by name
 export const MAX_LINES = 8; // the chart's lines; the rest are left out
+export const MAX_SERIES = 50; // the series of an alert with by that the evaluator watches: the query's top keys
 export const EVENTS_PAGE = 20;
 export const MUTE_HOURS = [1, 4, 24]; // the app mutes for 1 hour up to 24 hours
 export const CONFLICT = 'This alert changed meanwhile. It has been reloaded; try again.';
@@ -315,14 +317,21 @@ export function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+// countOf is the measure that counts what a rule's minimum of calls reads: calls, or the traces or the spans of a
+// measure of theirs, as the server counts them (AlertGrain in internal/analytics).
+export const countOf = (measure: string): string => traceMeasure(measure)?.grain ?? 'calls';
+
 // chartQuery is the panel's one query: the alert's measure, filter and by, by hour, from the start of
 // the hour 24 hours ago until now. Starting on the hour keeps the first hour whole, so only the last,
-// the current one, is cut short.
+// the current one, is cut short. It asks as the server checks the rule (alertQuery in internal/alerts): the
+// count the rule's minimum reads beside the measure, and the top MAX_SERIES keys.
 export function chartQuery(spec: AlertSpec, now: Date): QuerySpec {
   const until = Math.floor(now.getTime() / 1000) * 1000;
   const since = Math.floor(until / HOUR) * HOUR - 24 * HOUR;
+  const rows = countOf(spec.measure);
   const q: QuerySpec = {
-    measures: [spec.measure], where: spec.where, by: spec.by ? [spec.by] : [], since: iso(since), until: iso(until), interval: 'hour',
+    measures: spec.measure === rows ? [rows] : [spec.measure, rows], where: spec.where, by: spec.by ? [spec.by] : [],
+    since: iso(since), until: iso(until), interval: 'hour', limit: MAX_SERIES,
   };
   if (CALLS_GRAIN.has(spec.measure)) q.grain = 'calls';
   return q;
@@ -330,8 +339,8 @@ export function chartQuery(spec: AlertSpec, now: Date): QuerySpec {
 
 // The chart's buckets and lines are read the way web/src/screens/analytics/analytics.ts reads
 // them (buckets and seriesFrom), copied so the two screens do not depend on each other. Here a
-// line keeps its first MAX_LINES keys and leaves the rest and _other out, and an hour without a
-// row is 0 only for a measure that adds up (calls, cost); a rate there has no value.
+// line keeps its first max keys (MAX_LINES, what the chart draws) and leaves the rest and _other out, and
+// an hour without a row is 0 only for a measure that adds up (calls, cost); a rate there has no value.
 
 // buckets lists every hour start from since's hour up to until, in RFC 3339 UTC.
 export function buckets(since: string, until: string): string[] {
@@ -348,32 +357,38 @@ export function lastHourOpen(hours: string[], until: string): boolean {
   return last !== undefined && Date.parse(last) + HOUR > Date.parse(until);
 }
 
-// Line is one series of the chart: its key ("" without by) and one value per bucket, null for none.
-export interface Line { key: string; values: (number | null)[] }
+// Line is one series of the chart: its key ("" without by) and one value per bucket, null for none. calls is what
+// the rule's minimum reads in each bucket, when the answer counts it: 0 for an hour without a row.
+export interface Line { key: string; values: (number | null)[]; calls?: number[] }
 
 // seriesFrom turns the answer's rows, [key, hour] or [hour], into one line per key, in the
-// order of the answer's rows.
-export function seriesFrom(res: QueryResult, hours: string[]): Line[] {
+// order of the answer's rows: the first max of them. The count of a line's hours is the answer's last measure
+// when it has two, as chartQuery asks, or its one measure when that is a count itself.
+export function seriesFrom(res: QueryResult, hours: string[], max: number = MAX_LINES): Line[] {
   const at = new Map(hours.map((b, i) => [Date.parse(b), i]));
   const keyCols = res.columns.filter((c) => c.kind !== 'measure');
   const time = keyCols.findIndex((c) => c.kind === 'time');
   const by = keyCols.findIndex((c) => c.kind === 'key');
-  const fill = res.columns.find((c) => c.kind === 'measure')?.additive ? 0 : null;
-  const lines = new Map<string, (number | null)[]>();
+  const measures = res.columns.filter((c) => c.kind === 'measure');
+  const fill = measures[0]?.additive ? 0 : null;
+  const countAt = measures.length > 1 ? measures.length - 1 : measures[0] && countOf(measures[0].name) === measures[0].name ? 0 : -1;
+  const lines = new Map<string, Line>();
   for (const row of res.rows) {
     const key = by < 0 ? '' : (row.keys[by] ?? '');
     if (key === '_other') continue;
     let line = lines.get(key);
     if (!line) {
-      if (lines.size >= MAX_LINES) continue;
-      line = new Array<number | null>(hours.length).fill(fill);
+      if (lines.size >= max) continue;
+      line = { key, values: new Array<number | null>(hours.length).fill(fill), ...(countAt < 0 ? {} : { calls: new Array<number>(hours.length).fill(0) }) };
       lines.set(key, line);
     }
     const i = at.get(Date.parse(row.keys[time < 0 ? keyCols.length - 1 : time] ?? ''));
+    if (i === undefined) continue;
     const v = row.values[0];
-    if (i !== undefined && v !== null && v !== undefined) line[i] = v;
+    if (v !== null && v !== undefined) line.values[i] = v;
+    if (line.calls) line.calls[i] = row.values[countAt] ?? 0;
   }
-  return [...lines].map(([key, values]) => ({ key, values }));
+  return [...lines.values()];
 }
 
 // HOLDS is each comparison a condition takes, as a test of one value.
@@ -388,9 +403,11 @@ export interface FiredRun { key: string; from: number; to: number; peak: number;
 // firedRuns reads the chart's lines against the condition: each unbroken run of hours a series' value holds it in
 // is one time the rule would have fired, in the order of the lines and then of the hours. An hour with no value
 // ends a run. last is how many of the hours count: one fewer while the last hour still runs and the measure adds
-// up, as that hour holds only part of its sum. It reads the hours the chart draws, so a rule that counts a
-// shorter window, holds for a time or asks for a minimum of calls may fire more or less often.
-export function firedRuns(lines: Line[], hours: string[], condition: { op: string; value: number }, last: number = hours.length): FiredRun[] {
+// up, as that hour holds only part of its sum. minCalls is the rule's minimum of calls: in an hour with fewer the
+// server decides nothing (Next in internal/alerts/state.go), so that hour starts no run and ends none. A line that
+// came with no calls is read by its values alone. It reads the hours the chart draws, so a rule that counts a
+// shorter window or holds for a time may fire more or less often.
+export function firedRuns(lines: Line[], hours: string[], condition: { op: string; value: number }, last: number = hours.length, minCalls = 0): FiredRun[] {
   const holds = Object.hasOwn(HOLDS, condition.op) ? HOLDS[condition.op] : undefined;
   if (!holds) return [];
   const under = condition.op.startsWith('<');
@@ -398,6 +415,7 @@ export function firedRuns(lines: Line[], hours: string[], condition: { op: strin
   for (const line of lines) {
     let run: FiredRun | undefined;
     for (let i = 0; i < Math.min(last, hours.length); i++) {
+      if (line.calls && (line.calls[i] ?? 0) < minCalls) continue;
       const v = line.values[i] ?? null;
       if (v === null || !holds(v, condition.value)) {
         run = undefined;

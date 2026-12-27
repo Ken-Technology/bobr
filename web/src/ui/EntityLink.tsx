@@ -62,7 +62,8 @@ const quoted = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace
 // A user and a session are the ones the traces carry. A suite has no page either: it opens its eval runs. A
 // catalog model's name is its identity, a path ("fake/large-1"), each part a part of the address.
 // A key's page is addressed by the key's name. A caller with no key has no page: it opens its calls, through
-// the Calls search, which filters on caller. A channel has none either: it opens its sheet over the channel
+// the Calls search, which filters on caller, over all time: the record that names it (a job of last week) may be
+// older than the list's own last 24 hours. A channel has none either: it opens its sheet over the channel
 // list (for a reader who may not edit, the list). The first dashboard, "overview", is the section's own address.
 export function entityHref(kind: EntityKind, name: string): string {
   switch (kind) {
@@ -88,7 +89,7 @@ export function entityHref(kind: EntityKind, name: string): string {
     case 'family': return href('families', name);
     case 'catalog': return href('catalog', ...name.split('/'));
     case 'key': return href('agents', name);
-    case 'caller': return `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(name)}` }).toString()}`;
+    case 'caller': return `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(name)}`, range: 'all' }).toString()}`;
     case 'channel': return `${href('channels')}?edit=${encodeURIComponent(name)}`;
     case 'dashboard': return name === 'overview' ? href('dashboards') : href('dashboards', name);
   }

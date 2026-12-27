@@ -519,8 +519,8 @@ describe('alert panel', () => {
     const queries = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query');
     expect(queries).toHaveLength(1);
     expect(JSON.parse(queries[0].body!)).toEqual({
-      measures: ['error_rate'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
-      interval: 'hour', grain: 'calls',
+      measures: ['error_rate', 'calls'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
+      interval: 'hour', grain: 'calls', limit: 50,
     });
     expect(screen.getByRole('complementary', { name: 'support-errors' }).querySelectorAll('path.ch-line')).toHaveLength(2);
     expect(p.getByRole('list', { name: 'Legend' }).textContent).toContain('fake-b');

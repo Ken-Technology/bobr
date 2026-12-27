@@ -6,7 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler, useState } from 'react';
 import { LayoutMenu } from './ColumnsMenu';
-import { type Column, DataTable } from './DataTable';
+import { type Column, DataTable, type Sort } from './DataTable';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
 import { Button, Segmented } from './kit';
 import { Popover } from './Popover';
@@ -347,6 +347,39 @@ describe('Toolbar', () => {
       expect(phone).toContain('.dtbl[data-sort-in] .dtbl-hd > .can-sort{display:none}');
       expect(phone).toContain('.dtbl.has-sort[data-sort-in] .dtbl-hd::before{content:none}');
       expect(phone).toContain('.dtbl[data-sort-in]:not(.can-sel) thead{display:none}');
+    });
+
+    it('sorts with what the page holds now: a scope switched in the sheet stays when Sort is pressed after it', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      const sorted = vi.fn();
+      // A page that keeps its scope and its sort in one place, as a list keeps them in its address: a sort is
+      // written beside the scope the page has when the table asks for it.
+      function Page() {
+        const [at, setAt] = useState<{ scope: string; sort?: Sort }>({ scope: 'all' });
+        return (
+          <div className="view">
+            <Toolbar label="Operations">
+              <Segmented label="Scope" value={at.scope} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={(scope) => setAt({ ...at, scope })} />
+              <SearchField value="" onChange={() => undefined} placeholder="Search operations" />
+            </Toolbar>
+            <DataTable label="Operations" rows={OPS} columns={COLUMNS} rowKey={(r) => r.name} sort={at.sort}
+              onSort={(sort) => {
+                sorted(at.scope);
+                setAt({ ...at, sort });
+              }} />
+          </div>
+        );
+      }
+      render(<Page />);
+      await user.click(screen.getByRole('button', { name: 'Filters' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Errors' }));
+      await user.click(within(within(sheet).getByRole('group', { name: 'Sort' })).getByRole('button', { name: 'Calls' }));
+      // The table's onSort of this draw ran, not the one of the draw before the scope changed.
+      expect(sorted).toHaveBeenLastCalledWith('failed');
+      expect(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Errors' }).getAttribute('aria-pressed')).toBe('true');
+      expect(names()).toEqual(['search.rerank', 'support.reply', 'docs.summarize']);
     });
 
     it('leaves a table that is not its list\'s alone: two tables beside it, neither with its label', () => {
