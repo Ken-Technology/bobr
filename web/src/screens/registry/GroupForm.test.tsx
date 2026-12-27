@@ -113,9 +113,9 @@ const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const deletes = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'DELETE');
 const bodyOf = (req: ApiRequest) => JSON.parse(req.body!) as { spec: unknown; expected_version: number };
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent ?? '');
-// openGroup shows one group from the toolbar's Group by menu and returns its line, where its tools are.
+// openGroup shows one group from the toolbar's Groups menu and returns its line, where its tools are.
 async function openGroup(user: UserEvent, group: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: 'Group by: Group' }));
+  await user.click(await screen.findByRole('button', { name: 'Groups' }));
   await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${group}, `) }));
   return screen.findByRole('group', { name: `Group ${group}` });
 }

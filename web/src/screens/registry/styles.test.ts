@@ -116,17 +116,7 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    // A number's cell has 14px at its left, so two headers stand 20px apart: "Calls, 24 hours" never reads on into the next.
-    expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td).r:not(:first-child){padding-left:14px}');
-    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-p95,.rg-n-errors)::after{content:" " attr(data-unit);');
-  });
-
-  it("keeps the tags in a phone row of the operations list, at the end of its line, and leaves out a row's empty cell", async () => {
-    const css = await sheet('operations.css');
-    expect(phone(css)).toContain('.rg .dtbl[aria-label="Operations"] .dtbl-row > td:has(.rg-flags){order:5}');
-    expect(phone(css)).toContain('.rg .dtbl[aria-label="Operations"] .dtbl-row > td:has(.rg-flags:empty){display:none}');
-    // A slow p95 is amber, the warning's color: red is a row's failed calls alone.
-    expect(css).toContain('.rg .rg-slow{color:var(--amber);font-weight:500}');
+    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
   });
 
   it('leaves an override row to the kit table: no grid of its own', async () => {

@@ -3,8 +3,6 @@
 
 /* The operation page (Operation.tsx). Every rule sits under .rg, the registry screens' root, and names an op- class,
    so nothing reaches another screen. The page's column is the kit's .content. */
-/* The last 24 hours, the Overview's first block: its heading and its link over the kit's row of stat tiles. */
-.rg .op-day{display:flex;flex-direction:column;gap:10px;min-width:0}
 /* A fact of the header's line: its label, quiet, then its value. A long one (former names) wraps inside its chip
    in place of pushing the line past a phone's edge. */
 .rg .op-fact{flex:0 1 auto;height:auto;min-height:22px;padding-block:3px;line-height:1.3;white-space:normal}
