@@ -157,7 +157,7 @@ function SheetDemo({ kind }: { kind: 'plain' | 'split' | 'full' }) {
             <>
               <h3>Preview</h3>
               <p>The last 6 hours against this rule.</p>
-              <Card style={{ height: 180 }} />
+              <Card style={{ padding: '14px 16px', fontSize: 13 }}>Cost is over $5.00 in the last 60 minutes. It would have fired once, at 21:48.</Card>
             </>
           ) : undefined}
         >
