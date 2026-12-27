@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The address of a dashboard: #/dashboards/<name>?range=&group=&where=&chart=. #/dashboards is Overview. A
+// The address of a dashboard: #/dashboards/<name>?range=&group=&where=&chart=&compare=&order=. #/dashboards is Overview. A
 // key at its default is left out, so a dashboard as it opens has the shortest address.
 import { href } from '../../shell/route';
 import { BYS } from '../analytics/analytics';
@@ -23,7 +23,8 @@ export const GROUP_OPTIONS = [
 ];
 
 // DashAddress is what the address holds. group is the Group by: a dimension, null for none, undefined for the
-// dashboard's own. since and until are a fixed window, which wins over range. chart is the chart open large.
+// dashboard's own. since and until are a fixed window, which wins over range. chart is the chart open large;
+// compare and order are how it compares and ranks, written only with it.
 export interface DashAddress {
   name: string;
   range: string;
@@ -32,6 +33,8 @@ export interface DashAddress {
   group?: string | null;
   where: string;
   chart?: string;
+  compare?: 'week'; // the open chart compares with the same window a week earlier, not the window before
+  order?: 'change'; // the open chart ranks its keys by their change, not their value
 }
 
 // A range is a window as a saved view keeps one: a whole number of minutes, hours or days ("14d"). The bar
@@ -53,6 +56,8 @@ export function addressOf(rest: string[], query: URLSearchParams): DashAddress {
     ...(group === 'none' ? { group: null } : BYS.some((b) => b.name === group) ? { group } : {}),
     where: query.get('where') ?? '',
     ...(chart ? { chart } : {}),
+    ...(query.get('compare') === 'week' ? { compare: 'week' as const } : {}),
+    ...(query.get('order') === 'change' ? { order: 'change' as const } : {}),
   };
 }
 
@@ -67,6 +72,9 @@ export function dashHref(a: DashAddress): string {
   if (a.group !== undefined) put('group', a.group ?? 'none');
   if (a.where.trim()) put('where', a.where.trim());
   if (a.chart) put('chart', a.chart);
+  // How the open chart compares and ranks goes with it: closing the chart drops both.
+  if (a.chart && a.compare) put('compare', a.compare);
+  if (a.chart && a.order) put('order', a.order);
   const base = a.name === 'overview' ? href('dashboards') : href('dashboards', a.name);
   return q.length ? `${base}?${q.join('&')}` : base;
 }
