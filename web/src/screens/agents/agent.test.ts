@@ -5,7 +5,12 @@ import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
 import type { Change } from '../../api/types';
-import { callerTerm, callsByOperation, callsHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { parseHash } from '../../shell/route';
+import { addressOf } from '../dashboards/address';
+import { namedOf } from '../dashboards/adhoc';
+import {
+  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, roleWord, tileSpec, tilesOf, twoWeeksStart,
+} from './agent';
 
 // The tests run on Node, which reads TZ again when it is set.
 declare const process: { env: Record<string, string | undefined> };
@@ -106,6 +111,46 @@ describe('callsHref', () => {
   it("opens the month's calls under every name a renamed key had, and the plain link of a key never renamed", () => {
     expect(callsHref('helper-bot', ['support-bot'], NOW)).toBe('#/calls?q=caller%3Ahelper-bot%2Csupport-bot&since=2026-12-01&until=2027-01-01');
     expect(callsHref('support-bot', [], NOW)).toBe('#/calls?q=caller%3Asupport-bot&since=2026-12-01&until=2027-01-01');
+  });
+
+  it("opens the week's calls for a number of the last 7 days: today and the six days before it", () => {
+    // The tiles' week starts at 00:00 UTC on Dec 21 (SINCE) and holds today, so the list ends before Dec 28.
+    expect(callsHref('support-bot', [], NOW, { week: true })).toBe('#/calls?q=caller%3Asupport-bot&since=2026-12-21&until=2026-12-28');
+    expect(callsHref('helper-bot', ['support-bot'], NOW, { week: true })).toBe('#/calls?q=caller%3Ahelper-bot%2Csupport-bot&since=2026-12-21&until=2026-12-28');
+    // A minute before midnight is still that day's week.
+    expect(callsHref('support-bot', [], new Date('2026-12-27T23:59:00Z'), { week: true })).toContain('since=2026-12-21&until=2026-12-28');
+  });
+
+  it('opens the failed attempts alone for a count of them, as the errors query filters', () => {
+    expect(callsHref('support-bot', [], NOW, { week: true, failed: true })).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-12-21&until=2026-12-28');
+    expect(callsHref('support-bot', [], NOW, { failed: true })).toBe('#/calls?q=caller%3Asupport-bot+-status%3Aok&since=2026-12-01&until=2027-01-01');
+  });
+});
+
+describe('chartHref', () => {
+  // The address a chart card's expand control opens, read back as the dashboards read it.
+  const read = (href: string) => {
+    const r = parseHash(href);
+    return { path: r.path, at: addressOf(r.rest, r.query), chart: namedOf(r.query) };
+  };
+
+  it("opens each chart large over the Overview dashboard, for this caller and the page's week", () => {
+    const spend = read(chartHref('support-bot', [], NOW, 'spend'));
+    expect(spend.path).toBe('dashboards');
+    expect(spend.at).toMatchObject({ name: 'overview', where: 'caller:support-bot', since: SINCE, until: '2026-12-27T13:00:00Z' });
+    expect(spend.chart).toEqual({ measure: 'cost_usd', by: 'caller' });
+    expect(read(chartHref('support-bot', [], NOW, 'calls')).chart).toEqual({ measure: 'calls', by: 'operation' });
+    expect(read(chartHref('support-bot', [], NOW, 'errors')).chart).toEqual({ measure: 'errors', by: 'vendor' });
+  });
+
+  it('keeps the names a renamed key had in the filter', () => {
+    expect(read(chartHref('helper-bot', ['support-bot'], NOW, 'calls')).at.where).toBe('caller:helper-bot,support-bot');
+  });
+});
+
+describe('roleWord', () => {
+  it("writes a role as one word, the role's own name", () => {
+    expect((['call', 'read', 'change', 'admin'] as const).map(roleWord)).toEqual(['Call', 'Read', 'Change', 'Admin']);
   });
 });
 
