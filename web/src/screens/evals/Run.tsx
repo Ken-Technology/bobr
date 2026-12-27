@@ -130,6 +130,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         icon="eval"
         crumbs={CRUMBS}
         title={<Title run={run} id={id} />}
+        label={id}
         actions={run && <><RunState run={run} progress={progress} /><RunActions run={run} onChanged={runAnswer.reload} /></>}
       />
       <div className="scroll">{body}</div>

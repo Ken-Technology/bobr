@@ -34,6 +34,88 @@ describe('kit.css on a phone', () => {
   });
 });
 
+// dark reads the dark theme's plain colors from tokens.css: the name of each token with a six-digit value.
+async function dark(): Promise<Record<string, string>> {
+  const css = await sheet('tokens.css');
+  const block = css.slice(css.indexOf('.dark{'));
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):(#[0-9a-f]{6})\b/g)].map((m) => [m[1], m[2]]));
+}
+
+// color resolves var(--token) and color-mix(in srgb,var(--a) N%,var(--b)) over the tokens, to red, green and blue.
+function color(value: string, tokens: Record<string, string>): number[] {
+  const mix = /^color-mix\(in srgb,(var\(--[a-z0-9-]+\)) (\d+)%,(var\(--[a-z0-9-]+\))\)$/.exec(value);
+  if (mix) {
+    const [a, b, share] = [color(mix[1], tokens), color(mix[3], tokens), Number(mix[2]) / 100];
+    return a.map((x, i) => x * share + b[i] * (1 - share));
+  }
+  const hex = tokens[/^var\((--[a-z0-9-]+)\)$/.exec(value)![1]];
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+// contrast is the WCAG contrast ratio of two colors.
+function contrast(a: number[], b: number[]): number {
+  const lum = (c: number[]) => c.map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe('the refreshed rows, by their stylesheets', () => {
+  it('cuts a long id in its chip with an ellipsis and never its copy icon', async () => {
+    const css = await sheet('kit.css');
+    // A 67-character id measured 491px in a 342px phone header, id and icon clipped.
+    const chip = /\.idchip\{([^}]*)\}/.exec(css)![1];
+    expect(chip).toContain('max-width:100%;min-width:0;');
+    // It gives no room to its neighbors, so the title is cut first and a short id never is.
+    expect(chip).toContain('flex:none;');
+    expect(css).toContain('.idchip-v{min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    // The icon is an svg.i, which tokens.css keeps from shrinking.
+    expect(await sheet('tokens.css')).toMatch(/svg\.i\{[^}]*flex:none/);
+  });
+
+  it("gives a header's tabs a row of their own on a phone, from the bar's left edge, as a section's tabs have", async () => {
+    const rules = await phoneRules();
+    // Plain tabs kept the wide screen's 14px left margin and shared a row with the actions.
+    expect(rules).toContain('.hdr .tabs{order:3;flex-basis:100%;align-self:stretch;height:36px;margin:0 0 -9px}');
+    // shell/sections.css sets the same row for section tabs, so those look as they did.
+    const sections = await sheet('../shell/sections.css');
+    expect(sections).toContain('.hdr .tabs.sec-tabs{order:3;flex-basis:100%;height:36px;margin:0 0 -9px;overflow-x:auto;scrollbar-width:none}');
+  });
+
+  it('keeps a few letters of the page name in a crumb line too long for its box, so no slash ends the line', async () => {
+    expect(await sheet('kit.css')).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
+  });
+
+  it('takes a tap on a crumb or a quiet link 7px above and below it on a phone, without moving the layout', async () => {
+    const rules = await phoneRules();
+    // A crumb cuts its text (overflow:hidden), which would cut a pseudo-element too: its own box grows instead.
+    expect(rules).toContain('.hdr-crumbs a{margin:-7px -4px;padding:7px 4px}');
+    expect(rules).toContain('.qlink{position:relative}');
+    expect(rules).toContain('.qlink::after{content:"";position:absolute;inset:-7px -4px}');
+  });
+
+  it('shows the box of a failing, a warning and a passing chip in dark, with text that reads on it', async () => {
+    const [css, tokens] = [await sheet('chip.css'), await dark()];
+    const surface = color('var(--surface)', tokens);
+    for (const [tone, text] of [['fail', '--red'], ['warn', '--amber'], ['ok', '--green']]) {
+      const own = new RegExp(`\\.dark \\.chip\\.${tone}\\{background:([^;}]*)\\}`).exec(css);
+      const box = color((own ?? new RegExp(`\\.chip\\.${tone}\\{background:([^;}]*);`).exec(css)!)[1], tokens);
+      // The neutral chip's box stands 1.16:1 off the surface; the failing one stood 1.03:1, bare red text.
+      expect(contrast(box, surface), tone).toBeGreaterThan(1.1);
+      expect(contrast(color(`var(${text})`, tokens), box), tone).toBeGreaterThan(4.5);
+    }
+    // Colors come from the tokens only.
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsl/i);
+  });
+
+  it('gives an empty table outside a card the compact padding of one in a card', async () => {
+    // datatable.css zeroes the cell's padding for an EmptyState, and kit.css made only one in a card or a panel compact:
+    // a table on the page drew a 135px empty row.
+    expect(await sheet('datatable.css')).toContain('.dtbl .dtbl-empty .empty{padding:28px 16px}');
+    expect(await sheet('kit.css')).toContain('.empty.sm,.card .empty,.pbody .empty{padding:28px 16px}');
+  });
+});
+
 describe('kit.css: one look on every screen', () => {
   it('draws a linked name plain, in the color of its text, with a thin underline on hover, on focus and while its preview is open', async () => {
     const css = await sheet('kit.css');
@@ -57,7 +139,7 @@ describe('kit.css: one look on every screen', () => {
     const css = await sheet('kit.css');
     expect(css).toContain('.crumb-here::after{content:attr(data-label)}');
     // The name is in the title below, so a line too long for its box cuts the name before it cuts a crumb.
-    expect(css).toContain('.crumb-here{flex-shrink:999;font-weight:500;color:var(--text-2)}');
+    expect(css).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
     expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
   });
 
