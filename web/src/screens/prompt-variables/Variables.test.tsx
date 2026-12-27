@@ -19,7 +19,7 @@ async function cssOf(file: string): Promise<string> {
 
 // A DataTable row's first cell is its title (a th); every other cell holds its phone label and then its value.
 const cellsOf = (name: string) => {
-  const row = screen.getByText(name, { selector: 'th' }).closest('tr') as HTMLElement;
+  const row = screen.getByText(name, { selector: 'th a' }).closest('tr') as HTMLElement;
   return [...row.children].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
 };
 const namesShown = () => [...document.querySelectorAll('tbody tr')].map((r) => r.children[0].textContent);
@@ -53,7 +53,7 @@ describe('Prompts > Variables', () => {
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
     expect(cellsOf('tone')).toEqual(['tone', 'optional', 'plain', 'billing/invoice-note v1', NONE]);
     expect(cellsOf('product')).toEqual(['product', NONE, NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
-    const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
+    const product = screen.getByText('product', { selector: 'th a' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
     expect(link.querySelector('.mono')).toBeNull();
@@ -108,13 +108,87 @@ describe('Prompts > Variables', () => {
       errors: [{ prompt: 'support/broken', version: 2, message: 'prompt support/none does not exist' }],
     });
     renderWithApp({ routes, hash: '#/prompt-variables' });
-    await screen.findByText('tone', { selector: 'th' });
+    await screen.findByText('tone', { selector: 'th a' });
     expect(cellsOf('tone').slice(1, 3)).toEqual(['optional in 2 of 3', 'Differs']);
-    expect(screen.getByText('Differs').getAttribute('title')).toBe('plain in billing/invoice-note v1; formal in billing/letter v2');
+    // Which default each prompt gives is in the variable's peek, not in a tooltip.
+    expect(screen.getByText('Differs').closest('td')!.querySelector('[title]')).toBeNull();
     expect(screen.getByText('bobr cannot read the variables of 1 prompt, so calls to it are refused:')).toBeTruthy();
     const broken = screen.getByRole('link', { name: 'support/broken v2' });
     expect(broken.getAttribute('href')).toBe('#/prompts/support%2Fbroken?version=2');
     expect(broken.closest('li')!.textContent).toBe('support/broken v2: prompt support/none does not exist');
+  });
+
+  describe('a row opens beside the list: a variable is read, not worked on', () => {
+    const differing = answering({
+      variables: [
+        { name: 'plan', prompts: [{ prompt: 'support/reply', version: 4, required: true, description: 'The plan the customer pays for' }] },
+        { name: 'tone', prompts: [
+          { prompt: 'billing/invoice-note', version: 1, required: false, default: 'plain' },
+          { prompt: 'billing/letter', version: 2, required: false, default: 'formal', description: 'How formal the letter reads' },
+          { prompt: 'support/reply', version: 4, required: true },
+        ] },
+      ],
+      errors: [],
+    });
+    const peek = () => document.querySelector('.panel.peek') as HTMLElement;
+    const uses = () => [...peek().querySelectorAll('.pv-uses > li')].map((li) => [
+      li.querySelector('a')!.textContent, ...[...li.querySelectorAll('dd')].map((d) => d.textContent),
+    ]);
+
+    it('opens the peek on a press, at its own address, and spells out what each prompt says of the variable', async () => {
+      const { user } = renderWithApp({ routes: differing, hash: '#/prompt-variables' });
+      const name = await screen.findByRole('link', { name: 'tone' });
+      expect(name.getAttribute('href')).toBe('#/prompt-variables/tone');
+      await user.click(name);
+      expect(window.location.hash).toBe('#/prompt-variables/tone');
+      await waitFor(() => expect(peek()).toBeTruthy());
+      expect(peek().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
+      expect(document.getElementById(peek().getAttribute('aria-labelledby')!)!.textContent).toBe('tone');
+      await waitFor(() => expect(peek().textContent).toContain('3 prompts, optional in 2 of 3'));
+      // The default that differs, prompt by prompt, each a link to the version read.
+      expect(uses()).toEqual([
+        ['billing/invoice-note v1', 'No, optional', 'plain', NONE],
+        ['billing/letter v2', 'No, optional', 'formal', 'How formal the letter reads'],
+        ['support/reply v4', 'Yes', NONE, NONE],
+      ]);
+      expect(within(peek()).getByRole('link', { name: 'billing/letter v2' }).getAttribute('href')).toBe('#/prompts/billing%2Fletter?version=2');
+      // The row shown is marked in the list.
+      expect(screen.getByText('tone', { selector: 'th a' }).closest('tr')!.getAttribute('aria-current')).toBe('true');
+    });
+
+    it('walks the rows with J and K, in the order the table draws them, and closes back to the list', async () => {
+      const { user } = renderWithApp({ routes: differing, hash: '#/prompt-variables/plan' });
+      await waitFor(() => expect(peek()).toBeTruthy());
+      await waitFor(() => expect(peek().textContent).toContain('1 of 2'));
+      expect(peek().textContent).toContain('1 prompt, required');
+      expect((within(peek()).getByRole('button', { name: /Previous/ }) as HTMLButtonElement).disabled).toBe(true);
+      await user.keyboard('j');
+      await waitFor(() => expect(window.location.hash).toBe('#/prompt-variables/tone'));
+      expect(peek().textContent).toContain('2 of 2');
+      await user.keyboard('k');
+      await waitFor(() => expect(window.location.hash).toBe('#/prompt-variables/plan'));
+      await user.click(within(peek()).getByRole('button', { name: 'Close' }));
+      expect(window.location.hash).toBe('#/prompt-variables');
+      expect(peek()).toBeNull();
+    });
+
+    it('keeps the filter beside the peek, and the peek through a change of the filter', async () => {
+      const { user, calls } = renderWithApp({ routes: differing, hash: '#/prompt-variables?label=production' });
+      await user.click(await screen.findByRole('link', { name: 'plan' }));
+      expect(window.location.hash).toBe('#/prompt-variables/plan?label=production');
+      await waitFor(() => expect(peek()).toBeTruthy());
+      expect(calls.filter((c) => c.path === '/admin/v1/prompt-variables').every((c) => c.query.get('label') === 'production')).toBe(true);
+      const search = screen.getByPlaceholderText('Search variables');
+      await user.type(search, 'pla{Enter}');
+      expect(window.location.hash).toBe('#/prompt-variables/plan?label=production&q=pla');
+      expect(peek()).toBeTruthy();
+    });
+
+    it('says so for a name the rows shown do not hold', async () => {
+      renderWithApp({ routes: differing, hash: '#/prompt-variables/nope' });
+      expect(await screen.findByText('No variable named nope here')).toBeTruthy();
+      expect(peek().querySelector('.pv-uses')).toBeNull();
+    });
   });
 
   it('lists the prompts it cannot read even when no variable is left, in the plural', async () => {
@@ -200,7 +274,7 @@ describe('Prompts > Variables', () => {
   it('downloads the rows shown as CSV', async () => {
     const { names, blobs } = stubDownload();
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?q=tone' });
-    await screen.findByText('tone', { selector: 'th' });
+    await screen.findByText('tone', { selector: 'th a' });
     await user.click(screen.getByRole('button', { name: 'Download CSV' }));
     await waitFor(() => expect(names).toEqual(['prompt-variables.csv']));
     expect(blobs[0].type).toBe('text/csv');
@@ -330,12 +404,12 @@ describe('Prompts > Variables', () => {
     const header = (name: RegExp) => screen.getByRole('columnheader', { name });
     expect(header(/Used by/).classList.contains('hide-phone')).toBe(false);
     expect(header(/Description/).classList.contains('hide-phone')).toBe(false);
-    const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
+    const product = screen.getByText('product', { selector: 'th a' }).closest('tr') as HTMLElement;
     expect(within(product).getByRole('link', { name: 'onboarding/welcome v3' }).closest('td')!.classList.contains('hide-phone')).toBe(false);
     // product is required by every prompt that uses it: a faint dash, left out of a phone card.
     expect(product.querySelector('.pv-req')!.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     expect(within(product).queryByText('required')).toBeNull();
-    const tone = screen.getByText('tone', { selector: 'th' }).closest('tr') as HTMLElement;
+    const tone = screen.getByText('tone', { selector: 'th a' }).closest('tr') as HTMLElement;
     const pill = within(tone).getByText('optional');
     expect(pill.className).toBe('pill nt');
     expect(pill.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
