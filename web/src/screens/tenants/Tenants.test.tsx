@@ -120,6 +120,10 @@ const keyRow = (vendor: string) => screen.getByText(vendor).closest('.tn-tr') as
 const pickRow = (text: string | RegExp) => screen.getByText(text).closest('.tn-tr') as HTMLElement;
 const cell = (row: HTMLElement, name: string) => row.querySelector(`.tn-${name}`)?.textContent;
 const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Spend' });
+// A count with what is wrong with some of it, as the Keys and Picks cells write it: the number, then its chip.
+const STALE = '2 1 stale';
+const FAILING = '1 1 failing';
+const search = () => screen.getByRole('textbox', { name: 'Search tenants' });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 
 describe('tenants', () => {
@@ -132,18 +136,26 @@ describe('tenants', () => {
   it('lists tenants with the payer split, quota, keys and picks', async () => {
     const { calls } = renderWithApp({ routes: routes(), hash: '#/tenants' });
     expect(await screen.findByRole('heading', { name: 'Spend' })).toBeTruthy();
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
 
     const headers = within(listTable()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.slice(1)).toEqual(['Tenant', 'Spend, 30 days', 'Operator', 'Tenant keys', 'Quota', 'Keys', 'Picks']);
+    expect(headers.slice(1)).toEqual(['Status', 'Tenant', 'Spend, 30 days', 'Operator', 'Tenant keys', 'Quota', 'Keys', 'Picks']);
+    // The numbers are right-aligned, the quota's bar is not.
+    const right = within(listTable()).getAllByRole('columnheader').filter((h) => h.classList.contains('r')).map((h) => h.textContent);
+    expect(right).toEqual(['Spend, 30 days', 'Operator', 'Tenant keys', 'Keys', 'Picks']);
     expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50');
     expect(listCell('acme', 'Operator')).toBe('$2.25');
     expect(listCell('acme', 'Tenant keys')).toBe('$1.25');
     expect(listCell('acme', 'Quota')).toBe('No quota');
     expect(listCell('acme', 'Keys')).toBe('1');
-    expect(within(listRow('acme')).getByRole('link', { name: 'acme' }).getAttribute('href')).toBe('#/tenants/acme');
+    // The name is plain text, and the row's link: no code font, no link of the screen's own.
+    const name = within(listRow('acme')).getByRole('link', { name: 'acme' });
+    expect(name.getAttribute('href')).toBe('#/tenants/acme');
+    expect(name.className).toBe('dtbl-link');
+    // The count under the list.
+    expect(within(screen.getByRole('table', { name: 'Tenants' }).closest('.lbody') as HTMLElement).getByRole('status').textContent).toBe('3 tenants');
 
-    expect(listCell('beta', 'Keys')).toBe('1 · 1 failing');
+    expect(listCell('beta', 'Keys')).toBe(FAILING);
     expect(within(listRow('beta')).getByText('privacy')).toBeTruthy();
     expect(within(listRow('acme')).queryByText('privacy')).toBeNull();
     // Costliest first; the no-tenant and others rows are not tenants.
@@ -163,16 +175,63 @@ describe('tenants', () => {
 
   it('filters the list by the tenant, in the address, with a way back', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
     const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
     expect(tenantsShown()).toContain('beta');
-    await user.type(screen.getByLabelText('Filter tenants'), 'ac{Enter}');
+    await user.type(search(), 'ac{Enter}');
     await waitFor(() => expect(tenantsShown()).toEqual(['acme']));
     expect(window.location.hash).toBe('#/tenants?q=ac');
-    await user.clear(screen.getByLabelText('Filter tenants'));
-    await user.type(screen.getByLabelText('Filter tenants'), 'nobody{Enter}');
-    expect(await screen.findByText('No tenants match.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/tenants');
+    expect(screen.getByText('1 of 3 tenants')).toBeTruthy();
+    await user.clear(search());
+    await user.type(search(), 'nobody{Enter}');
+    expect(await screen.findByText('No tenants match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(tenantsShown()).toEqual(['acme', 'beta', 't2']));
+    expect(window.location.hash).toBe('#/tenants');
+  });
+
+  it('is the kit\'s list: a toolbar with the search, its help, Add filter, the columns and the row height', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
+    const bar = screen.getByRole('toolbar', { name: 'Tenants' });
+    expect(within(bar).getByRole('textbox', { name: 'Search tenants' })).toBeTruthy();
+    expect(bar.querySelector('.srch button')).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /Columns/ })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /Add filter/ })).toBeTruthy();
+    // The table is the list's own scroll box's: its header stays in view, and no card is drawn around it.
+    expect(listTable().classList.contains('sticky')).toBe(true);
+    expect(listTable().closest('.card')).toBeNull();
+    // A column is hidden from the menu; the tenant and its status cannot be.
+    await user.click(within(bar).getByRole('button', { name: /Columns/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'Operator' }));
+    expect(within(listTable()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Operator');
+    expect((screen.getByRole('checkbox', { name: 'Tenant' }) as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('marks each tenant with its state, and filters by it in the address', async () => {
+    renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
+    const mark = (tenant: string) => listRow(tenant).querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
+    expect(mark('acme').getAttribute('aria-label')).toBe('Active: 60 calls in 30 days');
+    expect(mark('acme').dataset.tone).toBe('ok');
+    expect(mark('beta').getAttribute('aria-label')).toBe('1 key failing');
+    expect(mark('beta').dataset.tone).toBe('fail');
+    expect(mark('t2').getAttribute('aria-label')).toBe('1 stale pick');
+    expect(mark('t2').dataset.tone).toBe('warn');
+    // The chips say the same in the cells: red for what fails, amber for what is stale.
+    expect(within(listRow('beta')).getByText('1 failing').classList.contains('fail')).toBe(true);
+    expect(within(listRow('t2')).getByText('1 stale').classList.contains('warn')).toBe(true);
+  });
+
+  it('opens the list filtered by a state, a quota and a number, from a link', async () => {
+    const shown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    renderWithApp({ routes: routes(), hash: '#/tenants?status=failing' });
+    await waitFor(() => expect(shown()).toEqual(['beta']));
+    expect(screen.getByText('1 of 3 tenants')).toBeTruthy();
+    window.location.hash = '#/tenants?q=' + encodeURIComponent('picks:>=1');
+    await waitFor(() => expect(shown()).toEqual(['t2']));
+    window.location.hash = '#/tenants?quota=none&privacy=required';
+    await waitFor(() => expect(shown()).toEqual(['beta']));
   });
 
   it('finds a tenant whose name holds a colon, as text and with no error', async () => {
@@ -185,48 +244,51 @@ describe('tenants', () => {
     };
     const { user } = renderWithApp({ routes: [colon, ...routes()], hash: '#/tenants' });
     await waitFor(() => expect(listCell('eu:north', 'Picks')).toBe('0'));
-    await user.type(screen.getByLabelText('Filter tenants'), 'eu:north{Enter}');
+    await user.type(search(), 'eu:north{Enter}');
     const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
     await waitFor(() => expect(tenantsShown()).toEqual(['eu:north']));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(window.location.hash).toBe('#/tenants?q=eu%3Anorth');
   });
 
-  it('marks privacy in grey beside the name, and names each problem once', async () => {
+  it('marks privacy in grey after the name, and names each problem once', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants' });
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
-    const pill = within(listRow('beta')).getByText('privacy');
-    // In the name cell, so a phone card keeps it in its title; grey, since violet marks a ticked row.
-    expect(pill.closest('th')).toBeTruthy();
-    expect(pill.classList.contains('nt')).toBe(true);
-    expect(pill.getAttribute('title')).toBe('An override for this tenant sets a privacy requirement');
-    // A phone card shows the Keys and Picks lines, so nothing is drawn twice.
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
+    const chip = within(listRow('beta')).getByText('privacy');
+    // In the name cell, after the link and outside it, so a phone row keeps it in its first line and the tick box
+    // is named by the tenant alone; grey, since violet marks a ticked row.
+    expect(chip.closest('th')).toBeTruthy();
+    expect(chip.closest('.dtbl-after')).toBeTruthy();
+    expect(chip.closest('a')).toBeNull();
+    expect(chip.className).toBe('chip sm');
+    expect(chip.getAttribute('title')).toBe('An override for this tenant sets a privacy requirement');
+    expect(within(listRow('beta')).getByRole('checkbox', { name: 'Select beta' })).toBeTruthy();
+    // A phone row shows the Keys and Picks lines, so nothing is drawn twice.
     expect(listTable().querySelectorAll('.only-phone')).toHaveLength(0);
     expect(within(listRow('beta')).getAllByText(/failing/)).toHaveLength(1);
   });
 
-  it('keeps a long tenant name to its column, and puts the privacy pill under a name it would cut', async () => {
-    // jsdom draws no layout, so this reads the stylesheet: the name cell has a width it stops at (a long name
-    // ends in an ellipsis rather than pushing Quota, Keys and Picks out of the card), and it wraps, so on a
-    // phone card's title line the pill drops under the name instead of cutting it to "tena…".
-    const fsName: string = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-    const css = fs.readFileSync(`${dir}/tenants.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const tname = [...css.matchAll(/\.tn \.tn-tname\{([^}]*)\}/g)].map((m) => m[1]).join(';');
-    expect(tname).toMatch(/max-width:\d+px/);
-    expect(tname).toMatch(/flex-wrap:wrap/);
-    const name = [...css.matchAll(/\.tn \.tn-name\{([^}]*)\}/g)].map((m) => m[1]).join(';');
-    expect(name).toMatch(/text-overflow:ellipsis/);
-
+  it('draws a phone row in two lines: the tenant and its spend, then the quota, the keys and the picks', async () => {
+    // jsdom draws no layout, so this reads where the table puts each cell on a phone: the title, the one end cell,
+    // the second line, and the two columns a phone leaves off. The table cuts a long name itself (its title
+    // cell), keeping the privacy chip whole, so the screen's sheet has no rule for it.
     renderWithApp({ routes: routes(), hash: '#/tenants' });
-    await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
-    expect(within(listRow('beta')).getByRole('link', { name: 'beta' }).parentElement!.classList.contains('tn-tname')).toBe(true);
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe(FAILING));
+    const headers = within(listTable()).getAllByRole('columnheader').map((h) => h.textContent);
+    const at = (header: string) => listRow('beta').children[headers.indexOf(header)] as HTMLElement;
+    expect(at('Tenant').classList.contains('dtbl-title')).toBe(true);
+    expect(at('Spend, 30 days').classList.contains('dtbl-aside')).toBe(true);
+    for (const h of ['Operator', 'Tenant keys']) expect(at(h).classList.contains('hide-phone')).toBe(true);
+    for (const h of ['Quota', 'Keys', 'Picks']) expect(at(h).className).not.toMatch(/hide-phone|dtbl-aside/);
+    // Keys and Picks say what they count; the quota's bar and words need no label.
+    expect(at('Keys').classList.contains('dtbl-named')).toBe(true);
+    expect(at('Picks').classList.contains('dtbl-named')).toBe(true);
+    expect(at('Quota').classList.contains('dtbl-named')).toBe(false);
   });
 
   it('opens a tenant from anywhere on its row', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
-    await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe(FAILING));
     // The first right-aligned cell is Spend, 30 days: a click there is the row's.
     await user.click(listRow('beta').querySelector('td.r')!);
     expect(location.hash).toBe('#/tenants/beta');
@@ -234,11 +296,14 @@ describe('tenants', () => {
 
   it('sets a quota on the tenants an admin ticks', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
     await user.click(within(listRow('acme')).getByRole('checkbox'));
     await user.click(within(listRow('beta')).getByRole('checkbox'));
     expect(location.hash).toBe('#/tenants');
     const bar = screen.getByRole('group', { name: 'Selected tenants' });
+    // The bar is docked under the list, after its count.
+    expect(bar.classList.contains('foot')).toBe(true);
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
     expect(bar.textContent).toContain('2 selected');
     expect([...bar.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota', 'Clear']);
     expect((within(bar).getByRole('button', { name: 'Remove quota' }) as HTMLButtonElement).disabled).toBe(true);
@@ -259,7 +324,8 @@ describe('tenants', () => {
     }
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $100.00 a month on 2 tenants. One entry in history.');
+    // The toast: a sentence, verb first, with the article and a period.
+    expect((await screen.findByText(/^Set a quota of/)).closest('[role="status"]')!.textContent).toContain('Set a quota of $100.00 a month on 2 tenants. One entry in history.');
     await waitFor(() => expect(listCell('acme', 'Quota')).toBe('$0.00 of $100.00 a month'));
     expect(listCell('beta', 'Quota')).toBe('$0.00 of $100.00 a month');
     expect(listCell('t2', 'Quota')).toBe('No quota');
@@ -305,7 +371,7 @@ describe('tenants', () => {
 
   it('undoes the set from the banner, and the tenants show no quota again', async () => {
     const { user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants' });
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
     await user.click(within(listRow('acme')).getByRole('checkbox'));
     await user.click(within(listRow('beta')).getByRole('checkbox'));
     await user.click(within(screen.getByRole('group', { name: 'Selected tenants' })).getByRole('button', { name: 'Set quota' }));
@@ -474,7 +540,7 @@ describe('tenants', () => {
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
 
     await user.click(document.querySelector<HTMLAnchorElement>('.hdr .crumb')!);
-    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
     expect(within(listTable()).queryAllByRole('checkbox')).toHaveLength(0);
     expect(screen.queryByRole('group', { name: 'Selected tenants' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
@@ -579,8 +645,26 @@ describe('tenants', () => {
       { method: 'GET', path: '/admin/v1/objects/override', reply: () => ({ body: [] }) },
     ];
     renderWithApp({ routes: empty, hash: '#/tenants' });
-    expect(await screen.findByText('No tenants in the last 30 days.')).toBeTruthy();
-    expect(screen.getByText('A call names its tenant in the X-Bobr-Tenant header.')).toBeTruthy();
+    // An icon, a sentence and one action; with no tenant there is nothing to search, so no toolbar.
+    const title = await screen.findByText('No tenants in the last 30 days');
+    const box = title.closest('.empty') as HTMLElement;
+    expect(box.querySelector('svg')).toBeTruthy();
+    expect(within(box).getByText(/^A call names its tenant in the X-Bobr-Tenant header\./)).toBeTruthy();
+    expect(within(box).getAllByRole('link').map((l) => l.textContent)).toEqual(['Send a call']);
+    expect(screen.queryByRole('toolbar', { name: 'Tenants' })).toBeNull();
+  });
+
+  it('says what failed in place of the list, with a way to try again', async () => {
+    let fail = true;
+    const broken: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/override',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the overrides cannot be read' } } } : { body: OVERRIDES }),
+    };
+    const { user } = renderWithApp({ routes: [broken, ...routes()], hash: '#/tenants' });
+    expect((await screen.findByRole('alert')).textContent).toContain('the overrides cannot be read');
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe(FAILING));
   });
 
   it('says a tenant quota that blocks is Blocked with no budget link: only Keys and agents names the budget', async () => {
