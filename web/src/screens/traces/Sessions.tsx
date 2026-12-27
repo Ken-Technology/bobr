@@ -3,7 +3,7 @@
 
 // The sessions page, #/traces/sessions: the sessions of a time range, a table row each (two lines on a
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
-// Toolbar (the saved views, range, scope, search, Add filter, then columns and row height) sits above the
+// Toolbar (the scope, saved views, range, search, Add filter, then columns and row height) sits above the
 // ListBody, which holds the DataTable. The range or the dates and the filter text, q, live in the address.
 // The header and the toolbar are the trace list's: the header's "Send a call", and the saved views as the
 // toolbar's first control (TraceViews). A saved view is a view of the trace list, so picking one opens that
@@ -109,6 +109,16 @@ export function emptyOf(kind: Kind, range: string, place?: ScopePlace): ListEmpt
   };
 }
 
+// refusedEmpty is a list whose range the server refused: its sentence, and the way back to a range it takes,
+// worded as the trace list words it. filter is what the server was asked beside the dates: with one, the
+// refusal may be of either. reset is the address with the filter kept, which lists the last 24 hours.
+function refusedEmpty(filter: string, sentence: string, reset: string): ListEmpty {
+  return {
+    icon: 'warn', title: filter ? 'This list was refused' : 'This range was refused', body: sentence,
+    action: <Button href={reset}>Reset the range</Button>,
+  };
+}
+
 // A typed word that names one of the list's keys is a filter being typed: it waits for the commit.
 const keyed = (word: string, fields: FilterField[]) => fields.some((f) => word.replace(/^-/, '').startsWith(`${f.key}:`));
 
@@ -136,6 +146,11 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
   // A filter the server refuses (400) is said in the list's place, with the chips still in the toolbar: the
   // rows on screen answered another filter, so they go.
   const refused = list.error instanceof ApiError && list.error.status === 400;
+  // A refusal that may be of the dates (since=2026-11-20, which Date.parse reads and the server does not), or
+  // that had no filter to refuse, is a state of its own, as the trace list's is: the server's sentence in the
+  // list's place and the way back to a range it takes. A refused filter with no dates beside it stays the
+  // filter's refusal, with "Try again".
+  const refusedRange = refused && (range.dated || !sent);
   const inBrowser = here.length > 0 || read.words.length > 0;
   const rows = refused ? [] : filterRows(list.rows, { terms: here, words: read.words }, o.local, o.text);
   // The browser filters the rows that are loaded: with pages left, it loads them, so no row is passed over.
@@ -215,11 +230,12 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
     body: {
       // While the pages that are left load for a filter that matched none so far, the list waits.
       loading: (list.loading && !list.rows.length) || (rest && !rows.length),
-      error: list.error, onRetry: list.retry, errorTitle: refused ? 'This filter was refused' : undefined,
+      error: refusedRange ? undefined : list.error, onRetry: list.retry, errorTitle: refused ? 'This filter was refused' : undefined,
       count: rows.length, total: inBrowser && !next ? list.rows.length : undefined, noun: counted(one, many, range.tail),
       // "Clear filters" takes the search and the filters away, and leaves the range.
-      filtered: !!place.q, onClear: () => go({ q: undefined }),
-      empty: emptyOf(kind, place.range ?? '24h', place),
+      filtered: !!place.q && !refusedRange, onClear: () => go({ q: undefined }),
+      empty: refusedRange ? refusedEmpty(sent, (list.error as ApiError).message, hrefOf({ range: undefined, since: undefined, until: undefined }))
+        : emptyOf(kind, place.range ?? '24h', place),
       // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
       footer: next ? `of the ${many} ${range.tail}`.trim() : undefined, moreLabel: `Load ${count(PAGE)} more`,
       onMore: next ? list.more : undefined, busy: list.loading,
@@ -274,7 +290,7 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
   return (
     <div className="tl">
       <SectionHeader tab="traces" actions={<SendCall header />} />
-      <Toolbar label="Sessions" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Sessions" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
         <ScopeSwitch value="sessions" />

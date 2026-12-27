@@ -216,6 +216,23 @@ describe('budgets screen', () => {
     expect(caller.getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Aana%40example\.com&since=\d{4}-\d{2}-01&until=\d{4}-\d{2}-01$/);
   });
 
+  it('on a phone the Filters button counts the state switch off All, and Clear filters puts it back', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ hash: '#/budgets?state=ok', routes: budgetFixtures() });
+      await screen.findByRole('table', { name: 'Budgets' });
+      // No chip is set: the one thing that narrows the list is the switch.
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(sheet).getByRole('group', { name: 'Filter by state' })).toBeTruthy();
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(location.hash).toBe('#/budgets'));
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('on a phone leaves the row to the table: the sheet moves no cell, and no row holds a button', async () => {
     const css = await cssOf('budgets.css');
     expect(css).not.toContain('Select all');

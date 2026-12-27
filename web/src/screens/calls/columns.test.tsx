@@ -1,12 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import type { CallRow } from '../../api/types';
 import { DataTable } from '../../ui/DataTable';
 import { groupCalls } from './calls';
-import { cacheOf, callColumns, callDay, callId, callTokens, tierOf, triesOf, ttftOf, whyOf } from './columns';
+import { cacheOf, CallAttempts, callColumns, callDay, callId, callTokens, tierOf, triesOf, ttftOf, whyOf } from './columns';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
 
@@ -111,14 +111,65 @@ describe('the call columns, for any page that lists calls', () => {
   });
 });
 
+// jsdom lays nothing out: the kit's cells are said to stand where a list on the page puts them.
+describe("a call's attempts, in the row under it", () => {
+  const A1 = row({ id: 'a1', status: 'error', error_kind: 'rate_limit', latency_ms: 180, cost_usd: 0 });
+  const A2 = row({ id: 'a2', attempt: 2 });
+  const lefts = (at: { table: number; icon: number; name: number }) => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function left(this: Element) {
+    const x = this.matches('.calls-atts') ? at.table : this.matches('.dtbl-ic > *') ? at.icon : this.matches('.dtbl-title > *') ? at.name : 0;
+    return { left: x } as DOMRect;
+  });
+  const draw = () => {
+    const groups = groupCalls([A2, A1]);
+    return render(<DataTable label="Calls" rows={groups} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId}
+      subRows={(g) => <CallAttempts g={g} href="#/calls/a" />} />);
+  };
+
+  it("starts each line where the call's row starts: its mark under the row's icon, its words under the row's name", () => {
+    // A list on the page: the table 228px in, the icon 44px from its edge and the name 76px.
+    const rect = lefts({ table: 228, icon: 272, name: 304 });
+    try {
+      draw();
+      const list = screen.getByRole('list', { name: 'Attempts' });
+      expect([list.style.getPropertyValue('--row-icon'), list.style.getPropertyValue('--row-name')]).toEqual(['44px', '76px']);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('follows the row where the kit puts it elsewhere: beside an open call, on a phone', () => {
+    const rect = lefts({ table: 228, icon: 248, name: 274 });
+    try {
+      draw();
+      const list = screen.getByRole('list', { name: 'Attempts' });
+      expect([list.style.getPropertyValue('--row-icon'), list.style.getPropertyValue('--row-name')]).toEqual(['20px', '46px']);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('takes both places from the row, and writes no offset of its own', async () => {
+    const css = await sheet();
+    expect(css).toContain('.dtbl .calls-atts{margin:0;padding:6px 20px 8px var(--row-name,0px);list-style:none;background:var(--well)}');
+    // The mark stands under the row's icon, 1px in as it is 2px narrower, and takes the room up to the name.
+    expect(css).toContain('.dtbl .calls-att > :first-child{flex:none;margin-left:calc(var(--row-icon,0px) - var(--row-name,0px) + 1px);margin-right:max(0px,calc(var(--row-name,0px) - var(--row-icon,0px) - 25px))}');
+    // A phone changes the right side alone.
+    expect(css).toContain('  .dtbl .calls-atts{padding-right:16px}');
+    expect(css).not.toContain('52px');
+  });
+});
+
 // jsdom lays nothing out, so this reads the stylesheet.
 describe("calls.css: a step's header", () => {
-  it('gives the kind chips the room the tags leave, and no line of their own', async () => {
+  it('keeps the kind chips on the line of the tags, which wraps: no box of their own', async () => {
     const css = await sheet();
-    // One chip high, and what wraps is under that: a chip is whole or not shown. The box takes back the line's
-    // gap, so it never starts a line just to be empty, and each chip brings the gap with it.
-    expect(css).toContain('.sd-tags > .sd-kinds{display:flex;flex:1 1 0;flex-wrap:wrap;align-content:flex-start;height:22px;margin-left:-6px}');
-    expect(css).toContain('.sd-kinds > *{margin-left:6px}');
-    expect(css).toContain('.sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}');   // which also clips the box
+    expect(css).toContain('.sd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:2px 0 6px}');
+    expect(css).toContain('.sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}');
+    expect(css).not.toContain('sd-kinds');
+  });
+
+  it('holds no rule for a class no element has any more', async () => {
+    const css = await sheet();
+    for (const gone of ['sd-kinds', 'sd-sub']) expect(css, gone).not.toContain(gone);
   });
 });

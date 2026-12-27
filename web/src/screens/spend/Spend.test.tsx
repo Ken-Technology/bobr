@@ -653,7 +653,8 @@ describe('spend', () => {
     const chips = await screen.findByRole('group', { name: 'Filters' });
     expect(within(chips).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
       .toEqual(['Remove filter: Group is my team', 'Remove filter: Operation is support.reply']);
-    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('group') === 'my team' && c.query.get('operation') === 'support.reply')).toBe(true);
+    // The chips are drawn from the address, before the page's first request leaves: the test waits for it.
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('group') === 'my team' && c.query.get('operation') === 'support.reply')).toBe(true));
     await user.click(within(chips).getByRole('button', { name: 'Remove filter: Group is my team' }));
     expect(window.location.hash).toBe('#/spend?by=operation&month=2026-11&operation=support.reply');
   });

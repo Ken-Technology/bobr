@@ -17,6 +17,7 @@ import { itemStatus } from './ItemDetails';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { inboxHref, openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
+import { sentenceText } from './Sentence';
 import { byTitle, findTitle, queryTitle } from './testTitle';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -121,12 +122,17 @@ describe('inbox', () => {
   });
 
   it('lists what needs a decision, newest first, with the counts on the tabs', async () => {
-    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    // The demo dates the budget's item by its alert, which fires minutes ago in a month's first hour: which item is
+    // newest depends on the day, so the order is read from the items' own times.
+    const seed = inboxItems(new Date());
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes(seed) });
     expect(await screen.findByText('13 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
     expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you 13', 'Applied automatically 2', 'Dismissed 2']);
     const titles = within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('.ib-title')?.textContent);
-    expect(titles[0]).toBe('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
+    const open = seed.filter((i) => i.state === 'open').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    expect(titles).toEqual(open.map((i) => sentenceText(i.title)));
+    expect(titles).toContain('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(titles).toHaveLength(13);
   });
 

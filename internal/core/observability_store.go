@@ -23,6 +23,9 @@ type ObservabilityStore interface {
 	// PutViewIfAbsent is PutView for a writer that makes a new view: it only creates. A view of v's project, owner
 	// and name that is stored is ErrConflict, and stays as it is.
 	PutViewIfAbsent(ctx context.Context, v View) error
+	// DeleteView deletes one view; owner "" is the shared one. No such view is ErrNotFound. An owner who has no
+	// view of the name while the project has a shared one gets ErrConflict: GET at the owner's address answers that
+	// shared view, so the error says it is the project's and needs shared=true, and nothing is deleted.
 	DeleteView(ctx context.Context, project, owner, name string) error
 	// TakeView is DeleteView that answers the view as it was stored. With readAt it deletes only while the stored
 	// view's UpdatedAt is readAt: a view written since is ErrConflict. No such view is ErrNotFound.

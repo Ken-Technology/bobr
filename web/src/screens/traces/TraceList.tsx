@@ -8,7 +8,8 @@
 // It is built the way a list page is built, from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar, the list and the open trace. The toolbar goes in its toolbar slot, so
 //                  beside an open trace it folds to the search and one line (Toolbar summary).
-//   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
+//   Toolbar        the scope (a switch between the traces, sessions and users pages), the saved view, the
+//                  range, the search, Add filter, then columns and row height.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, in a column of its own, the name, then chips for one
 //                  trace's measures and plain numbers for its counts. Nine named columns show from the start;
@@ -63,8 +64,10 @@ const TABS = [
   { value: 'users', label: 'Users', href: '#/traces/users' },
 ];
 
-// ScopeSwitch is the toolbar's scope: every trace, or the traces grouped by session or by user. Beside an open
-// trace it is hidden, as the toolbar's other pickers are.
+// ScopeSwitch is the toolbar's scope: every trace, or the traces grouped by session or by user. Each is a page
+// of its own, so the three toolbars say so (Toolbar pageSwitch): on a phone the switch stays on the page, over
+// the search, and is not in the Filters sheet. Beside an open trace it is hidden, as the toolbar's other
+// pickers are.
 export function ScopeSwitch({ value }: { value: 'traces' | 'sessions' | 'users' }): ReactElement {
   return (
     <Segmented<string> className="pk-hide" label="Scope" value={value} options={TABS}
@@ -320,9 +323,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // step; its place among the loaded rows gives the peek its position and its neighbours. Opening adds a
   // step to the history; previous, next, a step pick and a tab replace the address, so Back leaves the peek
   // and replays neither the rows nor the steps.
-  // How the open trace draws its steps (layout) stays through the rows, as a person set it, and leaves the
-  // address with the trace.
-  const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined, tab: undefined });
+  // How the open trace draws its steps (layout) and the tab its step shows stay through the rows, as a person
+  // set them, and leave the address with the trace.
+  const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined });
   const layoutOf = (v: TraceLayout) => (v === 'tree' ? undefined : v);
   const place = p.peek ? rows.findIndex((t) => t.trace_id === p.peek) : -1;
   const peek = p.peek && (
@@ -398,7 +401,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
 
   const viewName = view === undefined ? ALL : viewWords(view);
   const toolbar = (
-    <Toolbar label="Traces"
+    <Toolbar label="Traces" pageSwitch
       end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${range.label}`} onSummary={() => navigate(listHref(own))}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}

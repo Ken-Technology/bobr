@@ -153,7 +153,8 @@ func TestViewsSharedNeedsChange(t *testing.T) {
 	resp, body = viewsAs(t, srv, reader, "DELETE", "/admin/v1/views/team?shared=true", "")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "a shared view needs the change role; the caller has read")
 	resp, body = viewsAs(t, srv, reader, "DELETE", "/admin/v1/views/team", "")
-	wantError(t, resp, body, http.StatusNotFound, "not_found", "view team not found") // not the reader's own
+	// Not the reader's own: the answer says whose it is, and nothing is deleted.
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view team is the project's shared view, not your own: send the delete with shared=true")
 	resp, body = viewsAs(t, srv, changer, "DELETE", "/admin/v1/views/team?shared=true", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("DELETE team?shared=true as changer: %d %s", resp.StatusCode, body)
@@ -903,6 +904,76 @@ func TestViewsDeleteExpectedUpdatedAt(t *testing.T) {
 	srv.MustCLI(t, "view", "save", "cli-view", "--measure", "calls")
 	if out := srv.MustCLI(t, "view", "delete", "cli-view"); out != "deleted view cli-view\n" {
 		t.Fatalf("view delete printed %q", out)
+	}
+}
+
+// A DELETE at the address without shared, for a name the caller has no view of while the project has a shared one,
+// answers 409 and says the view is the project's and needs shared=true: GET there answers that view, so 404 "not
+// found" was untrue. It is the same with expected_updated_at. bobr view delete and the MCP tool view_delete print
+// the sentence, nothing is deleted, and the delete with shared=true goes through.
+func TestViewsSharedViewDeletedAtThePersonalAddress(t *testing.T) {
+	srv := servertest.Start(t)
+	const isShared = "view team-board is the project's shared view, not your own: send the delete with shared=true"
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board?shared=true", `{"page":"analytics","query":{"measures":["calls"]}}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("save the shared view: %d %s", resp.StatusCode, body)
+	}
+	var read core.View
+	resp, body := srv.Do(t, "GET", "/admin/v1/views/team-board", "")
+	if err := json.Unmarshal(body, &read); err != nil || resp.StatusCode != http.StatusOK || read.Owner != "" {
+		t.Fatalf("GET at the personal address: %d %s, want the shared view", resp.StatusCode, body)
+	}
+	unchanged := func(after string) {
+		t.Helper()
+		stored, err := srv.Store.ListViews(context.Background(), "demo", "admin")
+		if err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], read) {
+			t.Fatalf("after %s: %+v %v, want only the shared view as read", after, stored, err)
+		}
+	}
+
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/views/team-board", "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", isShared)
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/views/team-board?shared=false", "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", isShared)
+	// With the updated_at that GET answered, too: the view it read is the project's.
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/views/team-board?expected_updated_at="+url.QueryEscape(read.UpdatedAt.Format(time.RFC3339Nano)), "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", isShared)
+	// A key with the read role gets the sentence as well, and nothing of its own to delete.
+	reader := viewsKey(t, srv, "reader", core.RoleRead)
+	resp, body = viewsAs(t, srv, reader, "DELETE", "/admin/v1/views/team-board", "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", isShared)
+	unchanged("the refused deletes")
+
+	// A name nobody has is still 404.
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/views/no-such-view", "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view no-such-view not found")
+
+	// The CLI and the MCP tool print the server's sentence.
+	out, errOut, code := srv.CLI(t, "view", "delete", "team-board")
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, isShared) {
+		t.Fatalf("view delete at the personal address: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	res := mcpTool(t, srv, "view_delete", map[string]any{"name": "team-board"})
+	if res["isError"] != true || !strings.Contains(mcpText(res), isShared) {
+		t.Fatalf("the MCP tool view_delete at the personal address answered %v", res)
+	}
+	unchanged("the refused CLI and MCP deletes")
+
+	// A caller's own view of the name is the one a plain delete takes; the shared one stays.
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board", `{"page":"analytics","query":{"measures":["errors"]}}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("save the admin's own view: %d %s", resp.StatusCode, body)
+	}
+	if out := srv.MustCLI(t, "view", "delete", "team-board"); out != "deleted view team-board\n" {
+		t.Fatalf("view delete of the caller's own printed %q", out)
+	}
+	unchanged("the delete of the caller's own view")
+
+	// With shared, as the sentence says, the delete is made.
+	res = mcpTool(t, srv, "view_delete", map[string]any{"name": "team-board", "shared": true})
+	if res["isError"] == true {
+		t.Fatalf("the MCP tool view_delete with shared answered %v", res)
+	}
+	if stored, err := srv.Store.ListViews(context.Background(), "demo", "admin"); err != nil || len(stored) != 0 {
+		t.Fatalf("after the shared delete: %+v %v, want no stored view", stored, err)
 	}
 }
 

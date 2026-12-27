@@ -58,7 +58,7 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
   const [density, setDensity] = useDensity('kit-toolbar');
   return (
     <div className="kit-frame" data-peek={beside ? '' : undefined} style={{ overflow: 'visible', width: peek ? 304 : undefined, maxWidth: '100%' }}>
-      <Toolbar label="Traces" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+      <Toolbar label="Traces" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
         summary={`${current ? viewWords(current) : 'All traces'} · ${RANGES.find((r) => r.value === range)?.label}`}
         onSummary={() => setBeside(false)}>
         <ViewPicker views={VIEWS} me="ana" canChange current={current} dirty={dirty} defaultLabel="All traces" onDefault={() => setCurrent(undefined)}
@@ -176,7 +176,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <div className="kit-it grow">
             <Bar filters="status:error cost:>0.01" />
-            <small>One order on every list, whatever order the page wrote: scope, saved view, time range, search, Add filter, then columns and row height at the right; the chips take the next line. On a phone: the search and Filters, which opens the rest in a sheet</small>
+            <small>One order on every list, whatever order the page wrote: scope, saved view, time range, search, Add filter, then columns and row height at the right; the chips take the next line. On a phone: the search and Filters, which opens the rest in a sheet; a switch between pages, as this one is (pageSwitch), stays on the page, in a row over the search</small>
           </div>
         </div>
         <div className="kit-row">

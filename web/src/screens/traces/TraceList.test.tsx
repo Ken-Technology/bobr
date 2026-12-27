@@ -1031,6 +1031,27 @@ describe('trace list', () => {
     expect(names()).toEqual(['invoke_agent shop-search', 'invoke_agent support-bot']); // as answered
   });
 
+  it('on a phone the switch to sessions and users stays on the page, over the search, and is not in the Filters sheet', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
+      await screen.findByText('invoke_agent support-bot');
+      // The switch is navigation: the toolbar's first part, then the search and Filters.
+      await waitFor(() => expect([...bar().children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
+      const scope = within(bar()).getByRole('group', { name: 'Scope' });
+      // Which page is open is not a filter: the count is the one chip's.
+      await user.click(within(bar()).getByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Filters']);
+      expect(within(sheet).queryByRole('group', { name: 'Scope' })).toBeNull();
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      await user.click(within(scope).getByRole('button', { name: 'Sessions' }));
+      expect(location.hash).toBe('#/traces/sessions');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('the scope switch goes to sessions and users', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
     await screen.findByText('invoke_agent support-bot');

@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
@@ -128,6 +128,22 @@ describe('models list', () => {
     expect(document.querySelector('.fchip')).toBeNull();
     await user.click(within(chips).getByRole('button', { name: 'Chat 2' }));
     await waitFor(() => expect(location.hash).toBe('#/models?type=chat'));
+  });
+
+  it('on a phone the Filters button counts the type the switch holds, which has no chip, and Clear filters takes it away', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=embedding' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(within(sheet).getByRole('group', { name: 'Types' })).getByRole('button', { name: 'Embedding 1' }).getAttribute('aria-pressed')).toBe('true');
+      expect(sheet.querySelectorAll('.fchip')).toHaveLength(0);
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(location.hash).toBe('#/models'));
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says under each price how it is kept', async () => {
