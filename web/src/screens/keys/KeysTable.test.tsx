@@ -292,6 +292,26 @@ describe('agents, API keys and people', () => {
     expect(headers()).toEqual(['Name', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
   });
 
+  it('takes every status term out of the filter when Revoked is picked: two states, a negated one, and the one in the address', async () => {
+    // Two states are one term of q. Revoked has no Status field, so a term left there would be a word no row holds.
+    const two = await renderSettled({ routes: routes(), hash: '#/agents?q=status:active,unused' });
+    await scope(two.user, 'Revoked');
+    expect(window.location.hash).toBe('#/agents?show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+    cleanup();
+    // The other terms of q stay as typed, the negated state goes.
+    const not = await renderSettled({ routes: routes(), hash: `#/agents?q=${encodeURIComponent('-status:blocked triage -role:admin,read')}` });
+    await scope(not.user, 'Revoked');
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('q')).toBe('triage -role:admin,read');
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('show')).toBe('revoked');
+    expect(names()).toEqual(['triage-agent']);
+    cleanup();
+    const one = await renderSettled({ routes: routes(), hash: '#/agents?status=active' });
+    await scope(one.user, 'Revoked');
+    expect(window.location.hash).toBe('#/agents?show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+  });
+
   it('lists one kind a tab, and the revoked keys under Revoked, in the address', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     const show = screen.getByRole('group', { name: 'Show' });

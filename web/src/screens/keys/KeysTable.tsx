@@ -22,6 +22,7 @@ import { useColumns, useDensity } from '../../ui/columns';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
+import { parseTerm, splitTerms } from '../../ui/filter';
 import { Icon } from '../../ui/Icon';
 import { Button, Pill, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
@@ -350,6 +351,11 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
     next.delete('show');
     if (v === 'revoked') {
       next.delete('status');
+      // A state filtered by more than one value, or negated, is a term of q: left there, Revoked, which has
+      // no Status field, would read it as a word no row holds.
+      const rest = splitTerms(next.get('q') ?? '').filter((t) => parseTerm(t)?.key !== 'status').join(' ');
+      if (rest) next.set('q', rest);
+      else next.delete('q');
       next.set('show', 'revoked');
     }
     const s = next.toString();
