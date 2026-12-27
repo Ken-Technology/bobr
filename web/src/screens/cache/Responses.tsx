@@ -1,12 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The response cache list: for the last 24 hours, 7 days or 30 days, what the cache saved over the whole
-// project and by operation, from GET /admin/v1/cache/stats. It is built like the Traces list: the toolbar,
-// ListBody, DataTable, and the operation open beside the list in a peek. Every operation is loaded at once, so
-// the browser filters them (useListTools) and the filter lives in the address.
+// The response cache list: for a range of time (the last hour to all time, or a custom one), what the cache
+// saved over the whole project and by operation, from GET /admin/v1/cache/stats. It is built like the Traces
+// list: the toolbar, ListBody, DataTable, and the operation open beside the list in a peek. Every operation is
+// loaded at once, so the browser filters them (useListTools). The address is the state: the filter, the range
+// (?range=, or ?since= and ?until= for a custom one; the ?window= of an older link still opens its range) and
+// the sort (?sort=calls, ?sort=-calls for the highest first).
 // It shows operations, counts, reasons and money, never a request's or an answer's text.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { count, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -15,8 +17,8 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { EmptyState, Segmented } from '../../ui/kit';
-import { ListBody } from '../../ui/ListBody';
+import { Button, EmptyState, Segmented } from '../../ui/kit';
+import { type ListEmpty, ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { PeekLayout } from '../../ui/Peek';
 import { RangeChip } from '../../ui/RangeChip';
@@ -24,7 +26,8 @@ import { SearchField } from '../../ui/SearchField';
 import { StatTile } from '../../ui/StatTile';
 import { Toolbar } from '../../ui/Toolbar';
 import {
-  type CrRow, type CrTotals, type CrWindowName, crBytes, crHours, crRow, crRows, crTotals, crWindow, notBuilt, REASON_WORDS, reasonWords, windowOf,
+  CR_RANGES, type CrRange, type CrRangeName, type CrRow, type CrTotals, crBytes, crHours, crHref, crRange, crRow, crRows, crTotals, notBuilt,
+  rangeLabel, rangeOf, rangeWords, REASON_WORDS, sortOf, widerOf,
 } from './data';
 import { OperationPeek } from './OperationPeek';
 import type { CacheStats } from './types';
@@ -45,20 +48,6 @@ export function CacheScope({ value }: { value: 'responses' | 'prompt' }) {
   );
 }
 
-const RANGES: { value: CrWindowName; label: string }[] = [
-  { value: '24h', label: 'Last 24 hours' },
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-];
-
-// link is the list's address in range win, with operation open beside it. It keeps what else the address
-// holds, which is the filter; with none it is the address the page has always had.
-function link(query: URLSearchParams, win: CrWindowName, operation?: string): string {
-  const q = new URLSearchParams(query);
-  q.set('window', win);
-  return `${operation ? href('cache', operation) : '#/cache'}?${q}`;
-}
-
 // rate is a hit rate as a cell: nothing when no call could hit, which the table draws as a dash.
 const rate = (r: number | null) => (r === null ? '' : percent(r));
 // partShare is the row's partial calls as a part of its calls, "6.0%", or nothing when it has none.
@@ -73,11 +62,8 @@ const COLUMNS: Column<CrRow>[] = [
   { key: 'calls', header: 'Calls', align: 'right', cell: (r) => count(r.calls), sort: by('calls'), sortFirst: 'desc' },
   { key: 'hits', header: 'Hits', align: 'right', cell: (r) => count(r.hits), sort: by('hits'), sortFirst: 'desc' },
   { key: 'misses', header: 'Misses', align: 'right', cell: (r) => count(r.misses), sort: by('misses'), sortFirst: 'desc' },
-  {
-    key: 'bypasses', header: 'Bypasses', align: 'right', width: '168px', phone: 'hide', sort: by('bypasses'), sortFirst: 'desc',
-    // The top reason is a line under the count, wrapping in its column: its words run longer than the column.
-    cell: (r) => <>{count(r.bypasses)}{r.topReason && <small className="cr-note cr-why" title={r.topReason}>{reasonWords(r.topReason)}</small>}</>,
-  },
+  // The count alone, so every row is one line: the reasons, each with its count, are in the operation's peek.
+  { key: 'bypasses', header: 'Bypasses', align: 'right', phone: 'hide', cell: (r) => count(r.bypasses), sort: by('bypasses'), sortFirst: 'desc' },
   { key: 'refreshes', header: 'Refreshes', align: 'right', phone: 'hide', cell: (r) => count(r.refreshes), sort: by('refreshes'), sortFirst: 'desc' },
   {
     key: 'partials', header: 'Partial', align: 'right', phone: 'hide', sort: by('partials'), sortFirst: 'desc',
@@ -88,8 +74,8 @@ const COLUMNS: Column<CrRow>[] = [
   { key: 'saved', header: 'Saved', align: 'right', keep: true, phone: 'end', cell: (r) => money(r.savedUSD), sort: by('savedUSD'), sortFirst: 'desc' },
 ];
 
-// What a person can filter by. A key is the parameter in the address, so none is "q" or "window". The rates
-// are in percent points, as a person types them: rate:>=50.
+// What a person can filter by. A key is the parameter in the address, so none is "q" or a name in KEEP. The
+// rates are in percent points, as a person types them: rate:>=50.
 const whole = (v: string) => count(Number(v));
 const FIELDS: ListField<CrRow>[] = [
   {
@@ -105,9 +91,11 @@ const FIELDS: ListField<CrRow>[] = [
 ];
 const TEXT = (r: CrRow) => r.operation;
 const NOUN = ['operation', 'operations'] as const;
-const KEEP = ['window'];
-
-const BY_SAVED: Sort = { key: 'saved', dir: 'desc' };
+// The range and the sort are no part of the filter: they stay through a change of it.
+const KEEP = ['range', 'window', 'since', 'until', 'sort'];
+const SORT_KEYS = COLUMNS.filter((c) => c.sort).map((c) => c.key);
+const STATS = '/admin/v1/cache/stats';
+const ALL_TIME: CrRange = { value: 'all' };
 const keyOf = (r: CrRow) => r.operation;
 
 // ordered is rows in the table's sort. crRows gives them by saved USD and then by name, and the sort keeps
@@ -127,29 +115,66 @@ const FIGURES: { label: string; of(t: CrTotals): string }[] = [
   { label: 'Size', of: (t) => crBytes(t.bytes) },
 ];
 
+// emptyOf is what the list says with no operation in its range. ever says the cache was used at some time:
+// the range is then what hides it, and the one way on is a wider range. Never used, or with no wider range to
+// look in, the page says how to turn the cache on.
+function emptyOf(range: CrRange, ever: boolean, wider: (to: CrRangeName) => string): ListEmpty {
+  const to = widerOf(range);
+  if (!ever || !to) {
+    return {
+      icon: 'stack', title: 'No cached calls yet',
+      body: 'Open an operation, press Edit on its Settings card, and turn on Response cache under Cache.',
+      action: <Button variant="primary" href={href('operations')}>Open Operations</Button>,
+    };
+  }
+  return {
+    icon: 'stack', title: 'No cached calls in this range',
+    body: `No call used the response cache in ${rangeWords(range)}.`,
+    action: <Button variant="primary" href={wider(to)}>{to === 'all' ? 'Show all time' : 'Show the last 30 days'}</Button>,
+  };
+}
+
 export function Responses({ open, query }: { open?: string; query: URLSearchParams }) {
-  const win = windowOf(query.get('window'));
-  // The range ends when it was chosen, so the request stays the same until another is chosen.
-  const range = useMemo(() => crWindow(win, new Date()), [win]);
-  const stats = useApi<CacheStats>('/admin/v1/cache/stats', range);
+  const picked = rangeOf(query);
+  const { value, since, until } = picked;
+  // A range that ends now ends when it was chosen, so the request stays the same until another is chosen.
+  const range = useMemo(() => crRange({ value, since, until }, new Date()), [value, since, until]);
+  const stats = useApi<CacheStats>(STATS, range);
   const missing = notBuilt(stats.error);
   const all = useMemo(() => (stats.data ? crRows(stats.data) : undefined), [stats.data]);
   // The filter's own address holds the open operation, so a filter changed beside a peek keeps the peek.
   const tools = useListTools({ path: open ? href('cache', open).slice(2) : 'cache', rows: all, fields: FIELDS, text: TEXT, noun: NOUN, keep: KEEP });
-  const [sort, setSort] = useState<Sort>(BY_SAVED);
+  const sortText = query.get('sort');
+  const sort = useMemo(() => sortOf(sortText, SORT_KEYS), [sortText]);
   const rows = useMemo(() => ordered(tools.rows, sort), [tools.rows, sort]);
   const cols = useColumns('cache', COLUMNS);
   const [density, setDensity] = useDensity('cache');
-  const to = (operation?: string) => link(query, win, operation);
+  // to is the list's address with its range, its sort and its filter, operation open beside it; a patch changes
+  // the range or the sort.
+  const to = (operation?: string, patch?: { range?: CrRange; sort?: Sort }) => crHref(query, { range: picked, sort, operation, ...patch });
   // Previous and Next walk the rows as the table draws them, in place of the address; an operation the table
   // does not list has neither.
   const at = open ? rows.findIndex((r) => r.operation === open) : -1;
   const step = (i: number) => (at >= 0 && rows[i] ? () => replaceHash(to(rows[i].operation)) : undefined);
 
-  const rangeChip = <RangeChip value={win} options={RANGES} onChange={(w) => navigate(link(query, windowOf(w), open))} />;
+  // No operation used the cache in the range. Before the page says "yet" it looks over all time: a cache used
+  // before the range is a narrowed list, not a project's first run. All time itself has nowhere wider to look.
+  const none = all !== undefined && all.length === 0;
+  const allTime = useMemo(() => crRange(ALL_TIME, new Date()), [range]);
+  const ever = useApi<CacheStats>(none && value !== 'all' ? STATS : null, allTime);
+  // A look that failed says nothing of the past: the range is offered wider, which asks again.
+  const used = value !== 'all' && (ever.error !== undefined || (ever.data !== undefined && crRows(ever.data).length > 0));
+
+  // The custom range is one more row of the chip, with its dates.
+  const options = value === 'dates' ? [...CR_RANGES, { value: 'dates', label: rangeLabel(picked), since, until }] : CR_RANGES;
+  const rangeChip = (
+    <RangeChip value={value} options={options}
+      onCustom={(from, till) => navigate(to(open, { range: { value: 'dates', since: from, until: till } }))}
+      onChange={(v) => v !== 'dates' && navigate(to(open, { range: { value: CR_RANGES.find((r) => r.value === v)?.value ?? '7d' } }))} />
+  );
   const toolbar = (
     <Toolbar label="Response cache" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-      summary={`Response cache · ${RANGES.find((r) => r.value === win)!.label}`} onSummary={() => navigate(to())}>
+      summary={`Response cache · ${rangeLabel(picked)}`} onSummary={() => navigate(to())}>
       {rangeChip}
       <CacheScope value="responses" />
       <SearchField {...tools.search} placeholder="Search operations" help />
@@ -158,11 +183,11 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
   );
 
   // The figures are the whole range's, whatever the filter. ListBody draws its children only when it has rows
-  // to show: then the tiles go in it, above the table, and scroll away with the rows; in every other state
-  // (loading, empty, nothing matches) they stand above it. A failed request has none. Beside an open peek they
-  // are hidden.
+  // to show: then the tiles go in it, above the table, and scroll away with the rows; while the list loads or
+  // when nothing matches the filter they stand above it. A range with no operation has none, as five tiles of
+  // nothing say nothing, and neither has a failed request. Beside an open peek they are hidden.
   const totals = stats.data && crTotals(stats.data);
-  const tiles = !stats.error && (
+  const tiles = !stats.error && !none && (
     <div className="cr-tiles pk-hide">
       {FIGURES.map((f) => <StatTile key={f.label} label={f.label} loading={!totals} value={totals ? f.of(totals) : NONE} />)}
     </div>
@@ -178,22 +203,18 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
           onClose={() => navigate(to())} onPurged={stats.reload} actions={rangeChip} />
       ) : undefined}>
         {missing ? (
-          <EmptyState className="cr-state" icon="info" title="The response cache's stats are not on this server yet.">
-            This bobr does not report what the response cache saved. The numbers show here once it does.
+          <EmptyState className="cr-state" icon="info" title="Response cache stats are not on this server yet"
+            action={<Button variant="primary" href={href('calls')}>Back to Calls</Button>}>
+            This server does not report what the response cache saved yet.
           </EmptyState>
         ) : (
           <>
             {!listed && tiles}
-            <ListBody label="Operations" density={density} loading={!stats.data && !stats.error} error={stats.error} onRetry={stats.reload}
-              {...tools.body}
-              empty={{
-                icon: 'stack', title: 'No cached calls in this range',
-                body: 'Open an operation, press Edit on its Settings card, and turn on Response cache under Cache.',
-                action: <a className="btn out" href={href('operations')}>Open Operations</a>,
-              }}>
+            <ListBody label="Operations" density={density} loading={(!stats.data && !stats.error) || (none && ever.loading)} error={stats.error} onRetry={stats.reload}
+              {...tools.body} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
               {tiles}
               <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
-                sort={sort} onSort={setSort} serverSort
+                sort={sort} onSort={(next) => navigate(to(open, { sort: next }))} serverSort
                 onRowClick={(r) => navigate(to(r.operation))} rowHref={(r) => to(r.operation)} activeKey={open} />
             </ListBody>
           </>

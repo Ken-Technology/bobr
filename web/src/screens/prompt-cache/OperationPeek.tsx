@@ -12,14 +12,16 @@ import { href } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
 import { LineChart } from '../../ui/charts/LineChart';
 import { Chip } from '../../ui/Chip';
-import { EntityLink } from '../../ui/EntityLink';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
 import { ErrorState } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { copyLink } from '../cache/OperationPeek';
-import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcLever, pcMisses, pcNotBuilt, pcPts } from './data';
-import type { CacheCalibrationList, CacheExplanation, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
+import { type PcFit, type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcLever, pcMisses, pcNotBuilt, pcPts } from './data';
+import type { CacheCalibrationList, CacheExplanation, CacheLeverResult, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
 
 interface Read<T> { data?: T; error?: unknown; reload(): void }
 interface Ask { path: string; query?: Query }
@@ -69,8 +71,7 @@ export interface OperationPeekProps {
   onNext?(): void;
   onClose(): void;
   // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
-  // the range. In the peek's bar it would push the link to the operation's page out of a 452px bar, and cut the
-  // name on a phone.
+  // the range. In the peek's bar it would push the position out of a 452px bar, and cut the name on a phone.
   actions?: ReactNode;
 }
 
@@ -85,8 +86,10 @@ export function OperationPeek({ operation, rows, since, until, plans, position, 
   const variants = new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.variant));
 
   return (
+    // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
+    // button with words there would take the room of the position ("2 of 8") in a 452px bar.
     <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
-      meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
+      expandHref={entityHref('operation', operation)}>
       {pcNotBuilt(daily.error) ? (
         <Section title="Daily read share" aside={actions}>{failure(daily.error, daily.reload)}</Section>
       ) : (
@@ -127,37 +130,29 @@ function Daily({ days }: { days: { day: string; rows: CacheReportRow[] }[] }) {
   );
 }
 
-// Levers is the levers table of each variant's active plan, sorted as stored.
+// LeverRow is one lever a plan tried, with the variant whose plan it is.
+interface LeverRow extends CacheLeverResult { variant: string; at: string }
+
+const LEVER_COLUMNS: Column<LeverRow>[] = [
+  { key: 'lever', header: 'Lever', cell: (l) => pcLever(l.lever, l.value).name },
+  { key: 'value', header: 'Value', cell: (l) => pcLever(l.lever, l.value).value },
+  { key: 'share', header: 'Read share', align: 'right', cell: (l) => percent(l.read_share) },
+  { key: 'usd', header: 'USD a day', align: 'right', cell: (l) => money(l.usd_day) },
+];
+
+// Levers is the levers of each variant's active plan, as stored, in the kit's short table: a band names the
+// variant when the operation has more than one plan in force or runs more than one variant.
 function Levers({ operation, plans, many }: { operation: string; plans: Read<CachePlanList>; many: boolean }) {
   const fail = failure(plans.error, plans.reload);
   if (fail) return fail;
   if (!plans.data) return null;
   const active = plans.data.plans.filter((p) => p.active && p.operation === operation);
   if (!active.length) return <p className="pc-none">No plan yet</p>;
+  const named = many || active.length > 1;
+  const rows = active.flatMap((p) => p.levers.map((l, i): LeverRow => ({ ...l, variant: p.variant, at: `${p.id}:${i}` })));
   return (
-    <>
-      {active.map((p) => (
-        <table key={p.id} className="pc-table">
-          {(many || active.length > 1) && <caption>Variant <span className="mono">{p.variant}</span></caption>}
-          <thead>
-            <tr><th>Lever</th><th>Value</th><th>Read share</th><th>USD a day</th></tr>
-          </thead>
-          <tbody>
-            {p.levers.map((l, i) => {
-              const w = pcLever(l.lever, l.value);
-              return (
-                <tr key={i}>
-                  <td>{w.name}</td>
-                  <td>{w.value}</td>
-                  <td>{percent(l.read_share)}</td>
-                  <td>{money(l.usd_day)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      ))}
-    </>
+    <DataTable brief label="Levers" rows={rows} columns={LEVER_COLUMNS} rowKey={(l) => l.at}
+      groupBy={named ? (l) => `Variant ${l.variant}` : undefined} empty={<p className="pc-none">No lever tried yet</p>} />
   );
 }
 
@@ -183,13 +178,13 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
         <span title={p.created_at}>{dateShort(p.created_at)}</span>
         {many && <Chip size="sm" mono>{p.variant}</Chip>}
         <span className="pc-sp" />
-        {/* One status mark. statusOf has no word for a plan in force, so the mark is the passing one with its own
-            label; an ended plan is the off one with how it ended. */}
+        {/* One status mark, its word from ui/status.ts, as every status in the app: a plan in force is Active, the
+            passing mark; one that ended is the off mark with how it ended (Replaced, Reverted, Off, No model). */}
         {p.active ? (
-          <StatusMark value="ok" label="Active" word />
+          <StatusMark value="active" word />
         ) : (
           <span className="pc-ended">
-            <StatusMark value="off" label={p.end_reason ?? 'ended'} word />
+            <StatusMark tone="off" word={statusOf(p.end_reason ?? 'ended').word} />
             {p.ended_at && <span title={p.ended_at}>{dateShort(p.ended_at)}</span>}
           </span>
         )}
@@ -206,7 +201,22 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
 
 const NO_FIT = 'No fit yet: replicas count as 1';
 
-// Fit is the newest fit of each vendor and vendor model the operation runs on; one with none says so.
+// A fit's numbers; a pair with no fit has none, and says so in a line under its row.
+const fitCell = (of: (c: NonNullable<PcFit['fit']>) => ReactNode) => (f: PcFit) => (f.fit ? of(f.fit) : '');
+const FIT_COLUMNS: Column<PcFit>[] = [
+  {
+    key: 'vendor', header: 'Vendor',
+    cell: (f) => <><EntityLink kind="vendor" name={f.vendor} variant="tag" preview={false} /><span className="pc-sub mono">{f.vendor_model}</span></>,
+  },
+  { key: 'replicas', header: 'Replicas', align: 'right', cell: fitCell((c) => <span className="pc-replicas">{count(c.replicas)}</span>) },
+  { key: 'stickiness', header: 'Stickiness', align: 'right', cell: fitCell((c) => percent(c.stickiness)) },
+  { key: 'error', header: 'Error', align: 'right', cell: fitCell((c) => pcPts(c.error)) },
+  { key: 'calls', header: 'Calls', align: 'right', cell: fitCell((c) => count(c.calls)) },
+  { key: 'computed', header: 'Computed', align: 'right', cell: fitCell((c) => <span title={c.computed_at}>{ago(c.computed_at)}</span>) },
+];
+
+// Fit is the newest fit of each vendor and vendor model the operation runs on, in the kit's short table; one
+// with none says so.
 function Fit({ rows }: { rows?: CacheReportRow[] }) {
   const cal = useApi<CacheCalibrationList>('/admin/v1/cache/calibrations');
   const fail = failure(cal.error, cal.reload);
@@ -215,29 +225,8 @@ function Fit({ rows }: { rows?: CacheReportRow[] }) {
   const fits = pcFits(cal.data.calibrations, rows);
   if (!fits.some((f) => f.fit)) return <p className="pc-none">{NO_FIT}</p>;
   return (
-    <table className="pc-table">
-      <thead>
-        <tr><th>Vendor</th><th>Replicas</th><th>Stickiness</th><th>Error</th><th>Calls</th><th>Computed</th></tr>
-      </thead>
-      <tbody>
-        {fits.map(({ vendor, vendor_model, fit: c }) => (
-          <tr key={JSON.stringify([vendor, vendor_model])}>
-            <td><EntityLink kind="vendor" name={vendor} variant="tag" preview={false} /><span className="pc-sub mono">{vendor_model}</span></td>
-            {c ? (
-              <>
-                <td className="pc-replicas">{count(c.replicas)}</td>
-                <td>{percent(c.stickiness)}</td>
-                <td>{pcPts(c.error)}</td>
-                <td>{count(c.calls)}</td>
-                <td title={c.computed_at}>{ago(c.computed_at)}</td>
-              </>
-            ) : (
-              <td colSpan={5} className="muted">{NO_FIT}</td>
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable brief label="Vendor fit" rows={fits} columns={FIT_COLUMNS} rowKey={(f) => JSON.stringify([f.vendor, f.vendor_model])}
+      subRows={(f) => (f.fit ? undefined : <span className="muted">{NO_FIT}</span>)} />
   );
 }
 
