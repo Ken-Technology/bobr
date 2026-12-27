@@ -9,9 +9,13 @@ import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { statusOf } from '../../ui/status';
+import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import {
-  byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
+  byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, familyState, objectPath,
 } from './families';
 import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
 import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
@@ -86,17 +90,20 @@ function Message({ n }: { n: Notice }) {
   );
 }
 
-// MoveEntry is one move; current marks the move the family runs now.
+// MoveEntry is one move, its status mark first; current marks the move the family runs now. The words of a
+// move's status are the kit's. A reverted move is amber here, as this page has always drawn it: it is what a
+// person looks at in the timeline, not something switched off.
 function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices: Notice[] }) {
   const evals = m.evals ?? [];
+  const read = statusOf(m.status);
   return (
     <div className="fm-move">
-      <span className={current ? 'fm-dot on' : 'fm-dot'} aria-hidden="true" />
+      <StatusMark className="fm-mark" size={14} tone={m.status === 'reverted' ? 'warn' : read.tone} label={read.word} />
       <div className="fm-move-b">
         <div className="fm-move-h">
           <span className="mono fm-move-t">{`${m.from_model} -> ${m.to_model}`}</span>
           <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
-          <Pill tone={m.status === 'moved' ? 'green' : 'amber'}>{m.status}</Pill>
+          {current && <Chip size="sm">Current</Chip>}
         </div>
         <div className="fm-meta">
           <span>{m.trigger === 'catalog' ? 'Moved by the catalog' : 'Moved by a person'}</span>
@@ -143,13 +150,22 @@ export function FamilyPage({ name }: { name: string }) {
   };
   const failed = object.error ?? status.error;
 
+  // The family's state, as the list's mark and its words. The mark carries the name, so a screen reader says the
+  // state once, and a phone keeps the mark and leaves the words out.
+  const state = spec && status.data ? familyState(spec, status.data) : undefined;
   // While the page shows an error it draws no panel, so it offers no button that opens one.
   const header = (
     <PageHeader
       icon="book"
       className="fm-page-hdr"
       crumbs={[{ label: 'Families', href: href('families') }]}
-      title={<span className="mono">{name}</span>}
+      title={name}
+      status={state && (
+        <span className="fm-state">
+          <StatusIcon tone={state.tone} label={state.label} />
+          <span className="fm-state-w" aria-hidden="true">{state.label}</span>
+        </span>
+      )}
       actions={!failed && editor && (
         <>
           <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>
@@ -159,8 +175,14 @@ export function FamilyPage({ name }: { name: string }) {
     />
   );
   if (failed instanceof ApiError && failed.status === 404) {
-    const all = <a className="link" href={href('families')}>All families</a>;
-    return <>{header}<EmptyState title={`No family named ${name}`} action={all} /></>;
+    return (
+      <>
+        {header}
+        <EmptyState icon="layers" title={`No family named ${name}`} action={<Button href={href('families')}>All families</Button>}>
+          No family of this project has this name.
+        </EmptyState>
+      </>
+    );
   }
   if (failed) return <>{header}<ErrorState error={failed} onRetry={reloadAll} /></>;
   const s = status.data;
@@ -171,7 +193,14 @@ export function FamilyPage({ name }: { name: string }) {
   let timeline;
   if (moves.error) timeline = <p className="fm-note fm-bad">{messageOf(moves.error)}</p>;
   else if (!moves.data) timeline = null;
-  else if (!list.length) timeline = <p className="fm-note">No moves yet.</p>;
+  else if (!list.length) {
+    timeline = (
+      <EmptyState className="sm" icon="hist" title="No moves yet"
+        action={editor && <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>}>
+        A move shows here when the family follows a new release or someone moves it.
+      </EmptyState>
+    );
+  }
   else timeline = list.map((m, i) => <MoveEntry key={m.id} m={m} current={i === 0 && m.status === 'moved'} notices={grouped.of.get(m.id) ?? []} />);
 
   return (
@@ -182,7 +211,7 @@ export function FamilyPage({ name }: { name: string }) {
           <Card>
             <CardHeader title="Now" />
             <dl className="fm-kv">
-              <div><dt>Current model</dt><dd><a className="ent mono" href={href('models', spec.current)}>{spec.current}</a></dd></div>
+              <div><dt>Current model</dt><dd><EntityLink kind="model" name={spec.current} variant="tag" /></dd></div>
               <div><dt>Catalog family</dt><dd><a className="ent" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
               <div>
                 <dt>Follow</dt>
@@ -200,7 +229,10 @@ export function FamilyPage({ name }: { name: string }) {
                 <dd>
                   {s.waiting ? (
                     <>
-                      <Status tone="warn"><a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
+                      <span className="fm-wait">
+                        <StatusMark value="waiting" size={14} />
+                        <a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a>
+                      </span>
                       <p className="fm-sub">{s.waiting.reason}</p>
                     </>
                   ) : <span className="muted">Nothing waits</span>}

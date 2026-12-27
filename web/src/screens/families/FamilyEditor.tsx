@@ -32,6 +32,7 @@ function familyProblems(d: FamilySpec): Problem[] | undefined {
 export function FamilyEditor({ onClose, onSaved }: { onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
   return (
     <ObjectEditor<FamilySpec> kind="family" noun="family" nameHint={NAME_HINT} initial={INITIAL} problem={familyProblems}
+      ready={(d) => d.catalog_family !== '' && d.current !== ''}
       onClose={onClose}
       onSaved={(saved) => {
         onSaved(saved);
