@@ -865,6 +865,21 @@ describe('alert panel', () => {
     expect(window.location.hash).toBe('#/alerts/support-errors');
   });
 
+  // Edit is a step of the history, so Back closes the sheet. Leaving it is none, saved or not: the alert's address
+  // takes the sheet's entry, so Back never opens the sheet again.
+  it.each(['Cancel', 'Close', 'Escape'])('closes the alert form in place of its entry of the history on %s', async (leave) => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    expect(window.location.hash).toBe('#/alerts/support-errors?edit');
+    const steps = history.length;
+    if (leave === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(drawer).getByRole('button', { name: leave }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect([window.location.hash, history.length - steps]).toEqual(['#/alerts/support-errors', 0]);
+  });
+
   it('Escape closes the alert form and leaves the panel open', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();

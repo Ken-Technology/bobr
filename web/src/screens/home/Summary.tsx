@@ -94,13 +94,14 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget', cell: (b) => b.name },
-  // One line: the bar (the kit's meter, in the color the Budgets page gives the row), the percent, then the
-  // amounts and the state, cut where the cell ends. The cut words are whole in their title, and on the budget's page.
+  // One line: the bar (the kit's meter, in the color the Budgets page gives the row: its state's, the one the mark
+  // beside it shows), the percent, then the amounts and the state, cut where the cell ends. The cut words are whole
+  // in their title, and on the budget's page.
   { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
     const words = stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`;
     return (
       <span className="hm-used">
-        <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec)) || undefined} />
+        <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
         <b>{percent(b.used)}</b>
         <small title={words}>{words}</small>
       </span>

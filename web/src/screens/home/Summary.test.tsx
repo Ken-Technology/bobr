@@ -333,6 +333,18 @@ describe("Home's summary on a project with less", () => {
     expect(valueOf(row, 3)).toBe('Jan 1');
   });
 
+  it("draws a budget's bar in the color of the state the server gave it: a budget exactly at its alert mark is amber, as its mark is", async () => {
+    // 2.4 of 3 is a hair under 0.8 in floating point: the share alone reads it as under the mark.
+    const used = 2.4 / 3;
+    expect(used).toBeLessThan(0.8);
+    const marked = { name: 'fake-a-monthly', spec: { limit: 3, window: 'month', alert_at: [0.8], match: { vendor: ['fake-a'] } }, state: 'alert',
+      spent: 2.4, limit: 3, used, bucket_counts: {}, resets_at: '2027-01-01T12:00:00Z' };
+    await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets: [marked] }) });
+    const row = rowsOf(TABLES[3])[0];
+    const bar = within(row).getByRole('meter', { name: 'fake-a-monthly used' });
+    expect([toneOf(row), bar.querySelector('i')!.className]).toEqual(['warn', 'mtr-fill warn']);
+  });
+
   it('gives a trace the status the trace list gives it: recovered in amber when a step under it failed, an error when it failed itself', async () => {
     const recovered = { ...TRACE, trace_id: 't2', name: 'invoke_agent support-bot', status: 'error', failed_steps: ['execute_tool refund'] };
     const own = { ...TRACE, trace_id: 't3', name: 'invoke_agent billing-bot', status: 'error', failed_steps: ['execute_tool charge', 'invoke_agent billing-bot'] };

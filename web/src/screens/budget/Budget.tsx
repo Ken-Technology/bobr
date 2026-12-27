@@ -11,7 +11,7 @@ import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } fr
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href, navigate, parseHash } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { can, useSession } from '../../session/session';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
@@ -99,7 +99,8 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   // With ?bucket= the status holds that bucket only; the bucket table reads the whole budget.
   const whole = useApi<BudgetStatus>(asked && split ? path : null);
   const preview = usePreview(st?.spec);
-  // The editor is the address's, ?edit, for an admin: a reload keeps it and Back closes it.
+  // The editor is the address's, ?edit, for an admin: a reload keeps it and Back closes it. Edit is a step of the
+  // history; closing the editor is none (see its onClose).
   const editing = admin && query.has('edit');
   const now = useMemo(() => Date.now(), [st, preview.data]);
 
@@ -185,17 +186,19 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       {editing && (
         <BudgetEditor
           name={name}
-          // Cancel, Close and Escape leave ?edit. After a delete the address is the list's already (the editor
-          // calls onDeleted first), so there is nothing left to leave.
+          // Cancel, Close, Escape and a save leave ?edit, in place: the page's address takes the editor's entry of the
+          // history, so Back never opens the editor again. After a delete the address is the list's already (the
+          // editor calls onDeleted first), so there is nothing left to leave.
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('edit')) navigate(pageHref(name, asked));
+            if (parseHash(window.location.hash).query.has('edit')) replaceHash(pageHref(name, asked));
           }}
           onSaved={() => {
             status.reload();
             explain.reload();
             if (asked) whole.reload();
           }}
-          onDeleted={() => navigate('#/budgets')}
+          // The list takes the editor's entry too: Back does not open an editor on a budget that is gone.
+          onDeleted={() => replaceHash('#/budgets')}
         />
       )}
     </div>
