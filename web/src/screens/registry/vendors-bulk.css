@@ -17,15 +17,22 @@
 .rg .vb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rg .vb-dock{flex:none}
 .rg .vb-dock > .bulk-bar{border-bottom:0;border-top:1px solid var(--line)}
+/* A phone row is two lines: the host and where the adapter runs are on the vendor's page, and "Needs you" follows the change it is about. */
+@media (max-width:767px){
+  .rg .vb-list .vb-sub{display:inline;margin-left:6px}
+  .rg .vb-list .vb-host,.rg .vb-list .vf-sub{display:none}
+}
 
 /* The New vendor sheet (VendorPreset.tsx): a sentence over the cards, then the picked preset's fields in the width of a form. */
 .rg .vb-presets{display:flex;flex-direction:column;gap:16px;padding-top:20px}
 .rg .vb-pform{max-width:560px;padding-top:20px}
 
-/* A vendor's page (VendorPage.tsx) sits in the wide column of a detail page; a phone keeps the kit's padding. */
+/* A vendor's page (VendorPage.tsx) sits in the wide column of a detail page; a phone keeps the kit's padding. Its
+   More menu is wrapped, so it opens from the button's right edge on a phone too, where Edit vendor sits beside it. */
 @media (min-width:768px){
   .rg .vb-col{max-width:1064px;padding:24px 20px 56px}
 }
+.rg .vb-more{display:inline-flex}
 
 /* A link in a sentence of the vendor pages reads as its sentence, underlined: violet is for selection and focus. */
 .rg a.vb-inl{color:inherit;font-weight:inherit;font-size:inherit;text-decoration:underline;text-underline-offset:3px}

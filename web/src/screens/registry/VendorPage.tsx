@@ -288,12 +288,14 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   // with its reason, for a vendor with no key secret), and the page's one filled button, Edit vendor, last.
   const actions = o && can(session, editRole('vendor')) ? (
     <>
-      <MoreMenu label={`More for vendor ${name}`} items={[
-        { key: 'privacy', label: 'Privacy', run: () => setEdit({ object: o, focus: 'privacy' }) },
-        ...(v.adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
-        { key: 'rotate', label: 'Rotate key', icon: 'key', disabled: noKeyWhy(o) !== undefined, reason: noKeyWhy(o), run: () => start(() => setRotating(true)) },
-        { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
-      ]} />
+      <span className="vb-more">
+        <MoreMenu label={`More for vendor ${name}`} items={[
+          { key: 'privacy', label: 'Privacy', run: () => setEdit({ object: o, focus: 'privacy' }) },
+          ...(v.adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
+          { key: 'rotate', label: 'Rotate key', disabled: noKeyWhy(o) !== undefined, reason: noKeyWhy(o), run: () => start(() => setRotating(true)) },
+          { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
+        ]} />
+      </span>
       <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit vendor</Button>
     </>
   ) : undefined;
