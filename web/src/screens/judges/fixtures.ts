@@ -54,3 +54,7 @@ export const fixtures: FixtureRoute[] = [
     reply: (_req, m) => ({ body: rubricObjects.find((r) => r.name === nameOf(m)) }),
   },
 ];
+
+// The demo's routes of this screen. The evals fixture owns every eval run there, the calibration run this
+// screen starts too (fixtures.calibrate.ts puts it in the evals fixture's runs).
+export const demo: FixtureRoute[] = fixtures.filter((r) => r.path !== '/admin/v1/eval/runs/run-cal-t5');

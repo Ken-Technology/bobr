@@ -178,3 +178,7 @@ export function labelRoutes(): FixtureRoute[] {
 }
 
 export const fixtures: FixtureRoute[] = labelRoutes();
+
+// The demo's routes of this screen. The judges fixture owns a rubric there: it answers one from the rubrics its
+// writes keep, which this file's rubrics follow.
+export const demo: FixtureRoute[] = fixtures.filter((r) => typeof r.path === 'string' || !r.path.test('/admin/v1/objects/rubric/helpful'));

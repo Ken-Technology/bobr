@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The demo's quotas: GET and PUT /admin/v1/quotas as the server answers them. A quota is a budget limited to
-// one caller or one tenant, kept here by budget name; what each has spent comes from the demo's spend. The
+// one caller or one tenant, kept here by budget name; what each has spent comes from the demo's spend in the
+// demo (ledger), and in a test of a screen from a pace invented here, so a test can set a quota its caller is
+// already past. The
 // keys fixture shares its store, so a key rename moves the key's quota. A change set of quotas is undone
 // through the store too, as the server reverts budgets. The Budgets screen keeps its own store and lists these
 // beside its own (quotaBudgets). Only fixtures mode and tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Quota, QuotaRequest } from '../../api/types';
+import { callerNow } from '../../fixtures/callers';
 import { registerSetKind, type SetKindStore, sets } from '../../fixtures/changeSets';
+import { QUOTAS } from '../../fixtures/demo';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BudgetSpec } from '../budgets/budgets';
 import { operatorSpend } from '../spend/fixtures';
@@ -51,12 +55,25 @@ function specOf(field: Field, value: string, r: QuotaRequest): BudgetSpec {
   } as BudgetSpec;
 }
 
-// quotaOf reads a stored budget as a quota, with what its caller or tenant has spent in its window so far.
+// PACE is the dollars a day each caller or tenant spends in a test of a screen that shows quotas: invented, steady
+// through the window, and enough that a new quota of a few hundred dollars a month is one its caller is already
+// past. A renamed key keeps its pace. The demo counts its ledger instead (quotaRoutes with ledger).
+const PACE: [field: Field, name: string, usd: number][] = [
+  ['caller', 'checkout-web', 90], ['caller', 'support-bot', 120], ['caller', 'ana@example.com', 60], ['tenant', 'tenant-7', 30],
+];
+function paced(field: Field, value: string, since: Date): number {
+  const pace = PACE.find(([f, name]) => f === field && (f === 'caller' ? callerNow(name) : name) === value)?.[2] ?? 0;
+  return Math.round(((pace * (Date.now() - since.getTime())) / 86_400_000) * 100) / 100;
+}
+
+// quotaOf reads a stored budget as a quota, with what its caller or tenant has spent in its window so far: on the
+// calls the operator paid in the demo's ledger, or at its invented pace.
 function quotaOf(budget: string, spec: BudgetSpec): Quota {
   const field: Field = spec.match?.caller?.length ? 'caller' : 'tenant';
   const value = spec.match?.[field]?.[0] ?? '';
   const span = spec.window === 'day' ? 'day' : 'month';
-  const spent = operatorSpend(field, value, windowStart(span, new Date()));
+  const since = windowStart(span, new Date());
+  const spent = liveLedger ? operatorSpend(field, value, since) : paced(field, value, since);
   return {
     budget, [field]: value, limit_usd: spec.limit, window: span, alert_at: spec.alert_at?.[0] ?? 0.8,
     at_limit: spec.mode === 'observe' ? 'alert' : spec.hard ? 'block' : 'switch', ...(spec.switch_to ? { switch_to: spec.switch_to } : {}),
@@ -64,16 +81,9 @@ function quotaOf(budget: string, spec: BudgetSpec): Quota {
   } as Quota;
 }
 
-// SEEDS are the demo's quotas: two keys the demo spend names, a person past a small quota, bobr's own eval
-// caller and a tenant with no calls yet, and a tenant.
-const SEEDS: [Field, string, QuotaRequest][] = [
-  ['caller', 'checkout-web', { limit_usd: 8000, window: 'month', at_limit: 'block' }],
-  ['caller', 'support-bot', { limit_usd: 3000, window: 'month', at_limit: 'switch', switch_to: 'small-1' }],
-  ['caller', 'ana@example.com', { limit_usd: 5, window: 'month', at_limit: 'block' }],
-  ['caller', 'evals', { limit_usd: 50, window: 'day', at_limit: 'alert' }],
-  ['tenant', 'tenant-7', { limit_usd: 2000, window: 'month', at_limit: 'alert' }],
-  ['tenant', 'tenant-9', { limit_usd: 500, window: 'month', at_limit: 'block' }],
-];
+// SEEDS are the demo's quotas (src/fixtures/demo.ts): two keys the demo spend names, a person past a small quota,
+// bobr's own eval caller and a tenant with no calls yet, and a tenant.
+const SEEDS: [Field, string, QuotaRequest][] = QUOTAS;
 
 // newQuotaStore is a store of quotas, the seeds in it unless seed is false.
 export function newQuotaStore(seed = true): QuotaStore {
@@ -127,6 +137,8 @@ let nextChange = 9500;
 
 // live is the store the latest quota routes answer from: the demo builds one, a test one per keyFixtures.
 let live: QuotaStore = new Map();
+// liveLedger is whether those routes count what a quota has spent from the demo's ledger.
+let liveLedger = false;
 // budgets is the store the budget kind had before the quotas took it: the Budgets screen's.
 let budgets: SetKindStore | undefined;
 
@@ -187,8 +199,9 @@ export function quotaBudgets(): { name: string; version: number; spec: BudgetSpe
 // quotaRoutes answers the quota routes from store. A write puts one budget per caller and tenant named, a
 // set for two or more changed, and leaves a quota already as asked; a dry run answers the same and keeps
 // nothing.
-export function quotaRoutes(store: QuotaStore): FixtureRoute[] {
+export function quotaRoutes(store: QuotaStore, ledger = false): FixtureRoute[] {
   live = store;
+  liveLedger = ledger;
   const was = registerSetKind('budget', QUOTA_SETS);
   if (was && was !== QUOTA_SETS) budgets = was;
   const put = (req: ApiRequest) => {
@@ -237,6 +250,6 @@ export function quotaRoutes(store: QuotaStore): FixtureRoute[] {
 }
 
 // quotaFixtures is the quota routes on a store of their own, for tests without the keys fixture.
-export function quotaFixtures(seed = true): FixtureRoute[] {
-  return quotaRoutes(newQuotaStore(seed));
+export function quotaFixtures(seed = true, ledger = false): FixtureRoute[] {
+  return quotaRoutes(newQuotaStore(seed), ledger);
 }

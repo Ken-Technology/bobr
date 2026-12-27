@@ -4,10 +4,16 @@
 // Invented answers for one budget's detail, for `pnpm demo` and the tests: the status with its pages
 // of buckets, the explain, the alerts, and the preview's daily burn. They build on the budgets the
 // list's fixtures define (src/screens/budgets/fixtures.ts), with the same names and numbers; times
-// are relative to now. Only fixtures mode and the tests import this file.
+// are relative to now. In the demo (ledger) a budget's page reads the list's row as it is now and the demo's
+// ledger: its buckets are the split's own sums, and its alerts fired when the ledger's calls crossed each line.
+// Only fixtures mode and the tests import this file.
+import { PERSON } from '../../fixtures/demo';
+import { BORN, lastCallOf } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { type BudgetLevel, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, scopeWords, ticks } from '../budgets/budgets';
-import { budgetFixtures, budgetList, fixtures as listFixtures, windowOf, withDefaults } from '../budgets/fixtures';
+import {
+  bucketLimit, budgetFixtures, budgetList, counted, fixtures as listFixtures, levelOf, replayed, spentOf, windowOf, withDefaults,
+} from '../budgets/fixtures';
 import { type BudgetAlert, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, DAY, dayEnd } from './budget';
 
 // PAGE is the fixtures' page of buckets: the server's default is 100, three shows the paging.
@@ -205,27 +211,85 @@ function previewBucket(b: BudgetBucket, spec: BudgetSpec, start: number, now: nu
   };
 }
 
+// ownDetail is the page of a row of the demo's own list: a split budget's buckets are what the ledger's calls
+// spent in each, the fullest first, a quota's or any other budget's one bucket is its row, and the row says what
+// the calls ingest took in would have added.
+function ownDetail(row: BudgetStatus, now: number): Detail {
+  const status = clone(row);
+  let buckets = [bucketRow('', status.spent, status.limit, status.state)];
+  if (!status.name.startsWith('quota.')) {
+    const c = counted(status.spec, Date.parse(status.window_start), now, now);
+    status.untrusted_spent = Math.round(c.untrusted * 1e9) / 1e9;
+    if (status.spec.split_by?.length) {
+      buckets = [...c.buckets].map(([bucket, rows]) => {
+        const limit = bucketLimit(status.spec, bucket);
+        return bucketRow(bucket, spentOf(rows), limit, levelOf(status.spec, spentOf(rows) / limit));
+      }).sort((a, b) => b.used - a.used);
+    }
+  }
+  return { status, buckets, explain: explainOf(status, status.spent, status.spent) };
+}
+
+// ownAlerts are the alerts of the demo's own budgets, newest first: one for each alert line and each limit a
+// bucket crossed in its window, at the call that crossed it, the forecast of the budget that has one, and for the
+// person a quota blocks the call that used it up and a call refused since.
+function ownAlerts(rows: BudgetStatus[], now: number): BudgetAlert[] {
+  const list: Omit<BudgetAlert, 'id' | 'project'>[] = [];
+  for (const row of rows) {
+    const { spec } = row;
+    const base = { budget: row.name, def_hash: row.def_hash, window_start: row.window_start, metric: spec.metric, mode: spec.mode };
+    const sent = (at: string) => (spec.notify?.length ? { delivered_at: iso(Date.parse(at) + 3000) } : {});
+    if (row.name.startsWith('quota.')) {
+      const used = spec.hard && row.spent >= row.limit ? lastCallOf(spec.match?.caller?.[0] ?? '', now) : undefined;
+      if (!used || spec.match?.caller?.[0] !== PERSON) continue;
+      const refused = iso((Date.parse(used) + now) / 2);
+      list.push({ ...base, bucket: '', kind: 'exhausted', fraction: 0, spent: row.spent, limit: row.limit, fired_at: used });
+      list.push({ ...base, bucket: '', kind: 'blocked', fraction: 0, spent: row.spent, limit: row.limit, fired_at: refused });
+      continue;
+    }
+    if (row.state === 'counting') continue;
+    for (const [bucket, counts] of counted(spec, Date.parse(row.window_start), now, now).buckets) {
+      const b = replayed(bucket, counts, spec);
+      for (const c of b.crossed) {
+        list.push({ ...base, bucket, kind: 'threshold', fraction: c.fraction, spent: Math.round(c.fraction * b.limit * 1e6) / 1e6, limit: b.limit, fired_at: c.at, ...sent(c.at) });
+      }
+      if (b.exhausted_at) list.push({ ...base, bucket, kind: 'exhausted', fraction: 0, spent: b.limit, limit: b.limit, fired_at: b.exhausted_at, ...sent(b.exhausted_at) });
+    }
+    if (row.forecast) {
+      list.push({
+        ...base, bucket: '', kind: 'forecast', fraction: 0, spent: row.spent, limit: row.limit, runs_out_at: row.forecast.runs_out_at,
+        fired_at: iso(Math.max(Date.parse(row.window_start), now - 3 * 3_600_000)),
+      });
+    }
+  }
+  return list.sort((a, b) => Date.parse(a.fired_at) - Date.parse(b.fired_at)).map((a, i) => ({ id: 101 + i, project: 'demo', ...a })).reverse();
+}
+
 // budgetDetailFixtures answers one budget, its explain, the alerts and the preview. list holds the
 // list's fixtures: the preview starts from their answer and fills in the current window's burn,
-// and a budget made in the demo after start-up gets a plain detail from their list.
-export function budgetDetailFixtures(now = new Date(), list: FixtureRoute[] = budgetFixtures(now)): FixtureRoute[] {
+// and a budget made in the demo after start-up gets a plain detail from their list. With ledger the budgets are
+// the demo's own: each page is the list's row as it is now over the demo's ledger (ownDetail), the alerts are
+// the ledger's (ownAlerts), and the preview is the list's alone, which replays the ledger.
+export function budgetDetailFixtures(now = new Date(), list: FixtureRoute[] = budgetFixtures(now), ledger = false): FixtureRoute[] {
   const t = now.getTime();
-  const details = budgetDetails(now);
-  const alerts = budgetAlerts(now, details);
+  const details = ledger ? new Map<string, Detail>() : budgetDetails(now);
   const nameOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
   const listRoute = list.find((r) => r.method === 'GET' && r.path === '/admin/v1/budgets');
   const previewRoute = list.find((r) => r.method === 'POST' && r.path === '/admin/v1/budget-preview');
+  const listed = async (req: Parameters<FixtureRoute['reply']>[0]) =>
+    ((await listRoute?.reply(req, null))?.body as { budgets?: BudgetStatus[] } | undefined)?.budgets ?? [];
+  let alerts = ledger ? undefined : budgetAlerts(now, details);
 
   // detail finds a budget: one of ours, else a row the list answers now.
   const detail = async (name: string, req: Parameters<FixtureRoute['reply']>[0]): Promise<Detail | undefined> => {
     const d = details.get(name);
     if (d || !listRoute) return d;
-    const rows = ((await listRoute.reply(req, null)).body as { budgets?: BudgetStatus[] } | undefined)?.budgets ?? [];
-    const row = rows.find((b) => b.name === name);
+    const row = (await listed(req)).find((b) => b.name === name);
+    if (row && ledger) return ownDetail(row, t);
     return row && { status: row, buckets: [bucketRow('', row.spent, row.limit, row.state)], explain: explainOf(row, row.spent, row.spent) };
   };
 
-  return [
+  const routes: FixtureRoute[] = [
     {
       method: 'GET',
       path: /^\/admin\/v1\/budgets\/([^/]+)$/,
@@ -262,9 +326,10 @@ export function budgetDetailFixtures(now = new Date(), list: FixtureRoute[] = bu
     {
       method: 'GET',
       path: '/admin/v1/budget-alerts',
-      reply: (req) => {
+      reply: async (req) => {
         const budget = req.query.get('budget');
         const kind = req.query.get('kind');
+        alerts ??= ownAlerts(await listed(req), t);
         const shown = alerts.filter((a) => (budget === null || a.budget === budget) && (kind === null || a.kind === kind));
         return { body: { alerts: clone(shown), next_before: 0 } satisfies BudgetAlertList };
       },
@@ -288,6 +353,9 @@ export function budgetDetailFixtures(now = new Date(), list: FixtureRoute[] = bu
       },
     },
   ];
+  // The demo's preview has one owner, the list's fixtures.
+  return ledger ? routes.filter((r) => r.path !== '/admin/v1/budget-preview') : routes;
 }
 
-export const fixtures: FixtureRoute[] = budgetDetailFixtures(new Date(), listFixtures);
+// The demo's budget pages, over the list's own store, at the time its ledger starts from.
+export const fixtures: FixtureRoute[] = budgetDetailFixtures(new Date(BORN), listFixtures, true);
