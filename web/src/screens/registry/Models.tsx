@@ -91,11 +91,23 @@ const OUT = (p: Price) => [p.output];
 // rated are the prices the list shows that bill a rate (listPrices), the included ones left out.
 const rated = (m: ModelSpec) => listPrices(m).prices.filter((p) => !included(p));
 
+// phoneRates is a phone row's one price sentence: priceText without "per 1M tokens", its input and output rounded
+// to the cent as the wide list's In and Out columns round them ("$0.11 to $0.20 in, $0.45 to $0.80 out"), so a
+// model reads the same price at both widths. A price that bills neither stays as priceText words it.
+function phoneRates(prices: Price[]): string {
+  const billed = prices.filter((p) => !included(p));
+  const both = (one: typeof span) => [[one(billed, IN), 'in'], [one(billed, OUT), 'out']].filter(([v]) => v).map((p) => p.join(' ')).join(', ');
+  const exact = both(span);
+  const text = priceText(prices, false);
+  return exact ? text.replace(exact, both(rateSpan)) : text;
+}
+
 // PriceCell is the In column: the input price per 1M tokens rounded to the cent, or the price in words when it bills
 // neither input nor output tokens ("Included", "$0.006 per second", "No price"), then how it is kept on a small line.
 // Its title has the exact prices when the cents hide digits or the columns leave a unit price out, and the note when
 // the prices are not the model's own. A phone has no Out column: there the cell is both prices in one sentence
-// ("$3.00 in, $15.00 out"), and of how the price is kept only the warning, so a row stays two lines.
+// ("$3.00 in, $15.00 out"), rounded as the columns are (phoneRates), and of how the price is kept only the warning,
+// so a row stays two lines.
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
@@ -113,7 +125,7 @@ function PriceCell({ m }: { m: ModelSpec }) {
         {unconfirmed || (keep !== 'none' && keep !== 'unconfirmed' && <small>{KEEPING_WORDS[keep]}</small>)}
       </span>
       <span className="mb-phone only-phone">
-        <span>{priceText(prices, false)}</span>
+        <span>{phoneRates(prices)}</span>
         {unconfirmed}
       </span>
     </>
