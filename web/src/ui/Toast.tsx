@@ -3,7 +3,7 @@
 
 // Toast is the confirmation after a create, a save or a delete: a dark line at the bottom right that says what
 // happened, with Undo where bobr has one. toast() shows one from anywhere, in or out of a component; ToastHost,
-// mounted once in app.tsx, draws them. A plain toast leaves after 4 seconds. One with an action, one that
+// mounted once in app.tsx, draws them. A plain toast leaves after 4 seconds. One with an action or a link, one that
 // says something failed, or one its caller marks wait (a line the person must read, such as a new name)
 // waits for the person: it stays until it is dismissed or the person leaves the screen. None outlives the
 // session it was shown in: when the person signs out or the session ends, the toasts go.
@@ -27,8 +27,11 @@ type Tone = 'done' | 'fail';
 // host draws it, so it opens in place whether the component that showed the toast is still there or not,
 // until it calls close or the person leaves the screen.
 interface Action { label: string; run(): void; opens?(close: () => void): ReactNode }
-export type ToastInput = string | { message: ReactNode; action?: Action; tone?: Tone; ms?: number; wait?: boolean; leaves?(to: Route): boolean };
-interface Item { id: string; message: ReactNode; action?: Action; tone: Tone; ms?: number; wait?: boolean; leaves?(to: Route): boolean; page: string }
+// The link of a toast: where its sentence leads on ("Review switch"), drawn after the sentence and before the
+// button, so a screen writes no link of its own into the message.
+interface Link { label: string; href: string }
+export type ToastInput = string | { message: ReactNode; action?: Action; link?: Link; tone?: Tone; ms?: number; wait?: boolean; leaves?(to: Route): boolean };
+interface Item { id: string; message: ReactNode; action?: Action; link?: Link; tone: Tone; ms?: number; wait?: boolean; leaves?(to: Route): boolean; page: string }
 
 // How long a plain toast shows, how many plain ones show at once, and how many toasts in all.
 const MS = 4000;
@@ -60,9 +63,9 @@ function subscribe(fn: () => void): () => void {
 // the screen (#/alerts/old-check from #/alerts) are the same screen, so Undo is still there when the row
 // closes; another screen is not.
 const pageOf = (r: Route) => r.path;
-// waits says a toast waits for the person: it has an action, says something failed or was marked wait, and
-// has no time of its own. It goes with the screen it was shown on.
-const waits = (t: Item) => t.ms === undefined && (t.action !== undefined || t.tone === 'fail' || t.wait === true);
+// waits says a toast waits for the person: it has an action or a link, says something failed or was marked
+// wait, and has no time of its own. It goes with the screen it was shown on.
+const waits = (t: Item) => t.ms === undefined && (t.action !== undefined || t.link !== undefined || t.tone === 'fail' || t.wait === true);
 // stays says a toast has no clock: it waits for the person, or its caller gave it Infinity and takes it away.
 const stays = (t: Item) => t.ms === Infinity || waits(t);
 
@@ -93,7 +96,7 @@ function room(list: Item[]): Item[] {
 export function toast(t: ToastInput): string {
   const o: Exclude<ToastInput, string> = typeof t === 'string' ? { message: t } : t;
   const ms = o.ms !== undefined && o.ms > 0 ? o.ms : undefined;
-  const item: Item = { id: `toast-${++ids}`, message: o.message, action: o.action, tone: o.tone ?? 'done', ms, wait: o.wait, leaves: o.leaves, page: pageOf(parseHash(location.hash)) };
+  const item: Item = { id: `toast-${++ids}`, message: o.message, action: o.action, link: o.link, tone: o.tone ?? 'done', ms, wait: o.wait, leaves: o.leaves, page: pageOf(parseHash(location.hash)) };
   set(room([...items, item]));
   return item.id;
 }
@@ -117,9 +120,10 @@ export function useToast(): typeof toast {
 // Dismiss. The action runs, then the toast goes. Escape with the focus in it dismisses it, and the key
 // stops there, so a panel beside it stays open. A letter typed with the focus in it stops there too: it is
 // not a shortcut of the page under it (J on Undo moves no peek). A key with Ctrl, Cmd or Alt goes on.
-export function Toast({ message, action, tone = 'done', onDismiss, className, onKeyDown, ...rest }: {
+export function Toast({ message, action, link, tone = 'done', onDismiss, className, onKeyDown, ...rest }: {
   message: ReactNode;
   action?: Action;
+  link?: Link;
   tone?: Tone;
   onDismiss(): void;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'role'>): ReactElement {
@@ -136,6 +140,7 @@ export function Toast({ message, action, tone = 'done', onDismiss, className, on
       }}>
       <Icon name={fail ? WARN : 'check'} />
       <span className="toast-m">{message}</span>
+      {link && <a className="toast-l" href={link.href}>{link.label}</a>}
       {action && (
         <Button size="sm" onClick={() => {
           action.run();
@@ -167,7 +172,7 @@ function Timed({ t, onLeave, onOpen }: { t: Item; onLeave(): void; onOpen(): voi
     },
   };
   return (
-    <Toast message={t.message} action={action} tone={t.tone} onDismiss={onLeave}
+    <Toast message={t.message} action={action} link={t.link} tone={t.tone} onDismiss={onLeave}
       onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onFocus={() => setWithin(true)} onBlur={() => setWithin(false)} />
   );
 }
