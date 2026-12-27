@@ -22,7 +22,7 @@ You need Node 24 (`.node-version`) and pnpm; `packageManager` in `package.json` 
 | `src/session/` | Signing in, by single sign-on or by API key. |
 | `src/shell/` | The frame: the sidebar and its sections (`sections.ts`), Search, routing, old addresses that moved (`redirects.ts`), themes, the phone's bar. |
 | `src/ui/` | The shared parts every screen is built from: `PageHeader`, `Toolbar`, `ListBody`, `DataTable`, `Peek`, `Sheet`, `ObjectEditor`, `StatusMark`, `EntityLink` and the rest. `<group>.kit.tsx` shows a group's parts on the kit page. |
-| `src/styles/` | The tokens (`tokens.css`, the only place a color comes from) and the shared parts' styles. A class is one name for the whole app: `classClash.test.ts` fails when a kit sheet and another sheet take the same one. |
+| `src/styles/` | The tokens (`tokens.css`, the colors of both themes) and the shared parts' styles. A class is one name for the whole app: `classClash.test.ts` fails when a kit sheet and another sheet take the same one. |
 | `src/kit/` | The kit page, `#/kit`, which only the demo has. |
 | `src/lib/` | `useApi` and `format.ts`, the only place screens format numbers and times. |
 | `src/screens/<name>/` | One folder per screen: `index.tsx` exports `screens`, the routes it draws; `fixtures.ts` may export `fixtures`. The shell finds them; a screen becomes a tab with one line in `src/shell/sections.ts` (see `docs/web.md`). |

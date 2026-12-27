@@ -120,14 +120,14 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | Calls | Traces | All at `#/traces`, one trace beside the list at `#/traces?peek=<id>` and on its page at `#/traces/t/<id>`, Sessions at `#/traces/sessions...`, Users at `#/traces/users...` |
 | Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |
 | Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
-| Monitoring | Dashboards | Overview at `#/dashboards`, any other at `#/dashboards/<name>`; a chart opened large with `?chart=<key>` |
+| Monitoring | Dashboards | Overview at `#/dashboards`, any other at `#/dashboards/<name>`; one of its charts opened large with `?chart=<key>`, and a chart the address describes itself with `?measure=<measure>&by=<dimension>` |
 | Monitoring | Alerts | `#/alerts`, one alert beside the list at `#/alerts/<name>`; the templates at `#/alerts?new`, a new alert's sheet at `#/alerts?new=<template>` |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
 | Evals | Suites | `#/suites`, filtered `#/suites?operation=<op>&dataset=<d>&q=<text>`; a suite's name opens its runs at `#/evals?suite=<name>` |
 | Evals | Judges | `#/judges...`, filtered `#/judges?kind=<k>&status=<st>&rubric=<r>&q=<text>` |
 | Evals | Labels | `#/labels...` |
 | Evals | Datasets | `#/datasets...`, filtered `#/datasets?kind=<k>&operation=<op>&q=<text>` |
-| Spend | Overview | `#/spend` |
+| Spend | Overview | `#/spend`; `?month=<YYYY-MM>`, `?by=<dimension>`, `?key=<name>` for the row on the chart, and the filter as `?group=<group>&operation=<op>` |
 | Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
 | Spend | Tenants | `#/tenants`, `#/tenants/<name>` |
 | Settings | General | `#/settings` |
@@ -138,7 +138,7 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | Settings | Channels | `#/channels` |
 | Settings | Observability | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 
-Three addresses moved and redirect: `#/keys/connect` opens `#/agents?connect=`, `#/observability/channels` opens `#/channels`, and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
+Four addresses moved and redirect: `#/keys/connect` opens `#/agents?connect=`, `#/observability/channels` opens `#/channels`, `#/analytics` opens `#/dashboards` (with a query, the chart it described, open large over Overview), and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
 
 Every section's icon is in `web/src/ui/icons.ts` already. A task that needs another icon names it in its report instead of editing that file.
 
@@ -169,7 +169,7 @@ const tools = useListTools({ path: 'alerts', rows: alerts, fields: FIELDS, text:
 - **`SearchField`** holds the plain words. `help` adds the button that explains the typed forms: `key:value`, `-key:value` to leave rows out, `key:val*` for a prefix. A list whose server takes fewer forms passes the ones it takes.
 - **`FilterBuilder`** is Add filter: it picks a field, an operator and a value, and draws each term as a chip with "Clear all" after them. The filter is one text in the grammar of `web/src/ui/filter.ts`, the one the server reads.
 - **`useListTools`** (`web/src/ui/listTools.tsx`) is for a list the browser filters itself, where every row is loaded: it filters the rows, keeps the filter in the address (`#/operations?group=support&q=reply`) and gives back the props of the three parts above. A list the server pages (Traces, Calls, the catalog, eval runs) sends its filter to the server instead, and keeps it in the address with `web/src/ui/listFilter.ts`.
-- **`ViewPicker`** is the saved views, on the lists that have them: Calls, Traces and the dashboards. It shows "changed" when the page differs from the open view, and offers Save changes and Save as new.
+- **`ViewPicker`** is the saved views, on the pages that have them: Calls, Traces and a chart open large over a dashboard. It shows "changed" when the page differs from the open view, and offers Save changes and Save as new.
 - **`ColumnsMenu`** and **`LayoutMenu`** show and hide columns and switch the row height between Comfortable and Compact. `useColumns` and `useDensity` (`web/src/ui/columns.ts`) keep both in the browser under the list's id.
 - **`ListBody`** is the box the list scrolls in: its skeleton while it loads, its error with a retry, its empty state, "Clear filters" when the filter hides every row, and a footer with the count ("12 of 40 operations") and "Load more".
 - **`DataTable`** draws the rows: the status mark first, then the name, then the rest. A column says whether it stays beside an open panel (`keep`), where its cell goes in a phone row (`phone`: the title, the end of the first line, the second line, or hidden) and whether it starts hidden. On a phone a row is two lines and the sort is a row of chips above the list.
@@ -256,7 +256,7 @@ A new thing with more than one common shape starts on a choice of templates. `Te
 
 ### Empty states and hints name the button
 
-An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). Where the app has the button, the empty list offers it: Calls and Traces with nothing in them yet offer "Send a call", which opens the quickstart at `#/quickstart`, with "Read the quickstart" beside it. It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
+An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). Where the app has the button, the empty list offers it: Calls and Traces with nothing in them yet offer "Send a call", which opens the quickstart at `#/quickstart`, with "Read the quickstart" beside it, and a Spend page with no spend yet offers "Send your first call". It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
 
 ## The fixtures demo
 
