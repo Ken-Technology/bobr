@@ -438,8 +438,9 @@ describe('evals list', () => {
     await screen.findByRole('link', { name: 'run-q2' });
     expect(screen.queryByText('Suites', { selector: '.card-h h2' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
-    // The suites are read once, for the values the Suite and Operation filters offer, and none of their runs.
-    expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1);
+    // The suites are read once, for the count on their tab and the values the Suite and Operation filters offer,
+    // and none of their runs.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1));
     expect(listCalls(calls).every((c) => c.query.get('suite') === null)).toBe(true);
   });
 
