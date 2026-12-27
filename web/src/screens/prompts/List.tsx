@@ -156,7 +156,7 @@ export function List() {
   // The filter is the selection's scope: a new filter starts from nothing.
   const sel = useSelection(tools.scope, names);
   const picked = rows.filter((p) => sel.selected.has(p.name));
-  const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload });
+  const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload, dock: 'foot' });
   const [density, setDensity] = useDensity('prompts');
   // The project has no prompt at all: the filled "New prompt" is the empty state's, and the header draws none.
   const none = all !== undefined && all.length === 0;
@@ -210,8 +210,8 @@ export function List() {
             {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         </ListBody>
       </div>
-      {/* The bulk bar closes the page, under the list's count, as on the mock. */}
-      {may && picked.length > 0 && <div className="pr-sel">{bulk.bar}</div>}
+      {/* The bulk bar closes the page, docked under the list's count, as on the mock. */}
+      {may && bulk.bar}
       {/* Always mounted: it says the toast of a bulk change and holds its undo, also after the change emptied the list. */}
       {may && bulk.banner}
       {bulk.drawer}

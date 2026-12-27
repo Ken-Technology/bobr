@@ -19,7 +19,6 @@
    label rows use .pr-tr */
 .pr .pr-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
 .pr .pr-box{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
-.pr .pr-sel{flex:none;border-top:1px solid var(--line)}
 /* a prompt's name: one line, cut with an ellipsis (its tooltip holds all of it) */
 .pr .pr-cell-name{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 /* what binds a prompt: two tags and a count */

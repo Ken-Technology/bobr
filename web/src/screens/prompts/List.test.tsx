@@ -311,6 +311,19 @@ describe('prompts list', () => {
     expect(rowOf('reply-system').querySelector('td.r')!.classList.contains('dtbl-aside')).toBe(true);
   });
 
+  it('docks the bulk bar under the list, as the last thing of the page', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select tone' }));
+    const bar = screen.getByRole('group', { name: 'Selected prompts' });
+    expect(bar.classList.contains('foot')).toBe(true);
+    // It follows the box the list scrolls in, and nothing of the page follows it.
+    expect(bar.previousElementSibling!.querySelector('.lbody')).toBeTruthy();
+    expect(bar.nextElementSibling).toBeNull();
+    // A new filter starts the ticks over.
+    await user.type(screen.getByLabelText('Search prompts'), 'to');
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected prompts' })).toBeNull());
+  });
+
   it('says so, with a way to try again, when the prompts did not load', async () => {
     const down: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }) };
     renderWithApp({ routes: [down], hash: '#/prompts' });
