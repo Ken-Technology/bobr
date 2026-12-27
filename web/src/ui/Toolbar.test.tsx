@@ -37,6 +37,24 @@ describe('Toolbar', () => {
     expect(tb.lastElementChild).toBe(end);
   });
 
+  it('gives every control of the row one height: a small button, a field and a picker are as high as the buttons', async () => {
+    const css = await look();
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // A button is 30px, the search 30px, the switch 26px in its 2px rim. A field is 32px in a form and a small
+    // button 28px: beside the others in a toolbar each is 30px. The element name outweighs kit.css's .btn.sm and
+    // a form's field, whichever sheet loads last.
+    const ONE = 'div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-wrap,.fbld-wrap) > .btn';
+    expect(wide).toContain(`${ONE}{height:30px}`);
+    expect(wide).toMatch(/\.srch\{[^}]*height:30px/);
+    expect(wide).toContain('.tb .seg button{height:26px}');
+    // On a phone each is 36px, as the search is there: the wide rule would hold a button at 30px under a thumb.
+    expect(phone).toContain(`${ONE}{height:36px}`);
+    expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
+    // Not the chips' line (Clear all is small on purpose) and nothing inside a panel the row opens.
+    expect(ONE).not.toMatch(/tb-chips|\.pop |\.tb \.input/);
+  });
+
   it('on a phone puts the search on the first line, alone, and folds the controls after it, each 36px high', async () => {
     const css = await look();
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));

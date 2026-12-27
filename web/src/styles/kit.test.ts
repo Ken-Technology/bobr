@@ -196,7 +196,12 @@ describe('kit.css: one look on every screen', () => {
     // A sheet's title line also holds the muted line beside the title: only the title's own text is marked.
     const sht = await sheet('sheet.css');
     expect(sht).toContain('.sht .ph-t:focus-visible{text-decoration:none}');
-    expect(sht).toContain('.sht .ph-t:focus-visible .sht-t{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+    // The line is the title box's, not a text underline: an underline is drawn per run of text, so it sat at one
+    // height under the kind ("operation", the text font) and at another under the name (the code font). The box
+    // is as wide as its text while it is marked, and never wider than its place, so what Sheet measures holds.
+    expect(sht).toContain('.sht .ph-t:focus-visible .sht-t{width:fit-content;max-width:100%;box-shadow:0 2px 0 var(--focus)}');
+    expect(sht).not.toMatch(/\.sht-t\{[^}]*text-decoration:underline/);
+    expect(sht).not.toMatch(/\.sht[^{]*:focus-visible[^{]*\{[^}]*text-decoration:underline/);
   });
 
   it('keeps the header bar on a phone as it wrapped before, under a crumb line that stays', async () => {
