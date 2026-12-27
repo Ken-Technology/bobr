@@ -30,6 +30,7 @@ const cellOrNone = (v: ReactNode): ReactNode => (v === null || v === undefined |
 export interface Column<R> {
   key: string; header: ReactNode; cell(row: R): ReactNode;
   sort?(a: R, b: R): number;     // with it the header is a button that sorts
+  sortFirst?: 'desc';            // the first press on its header sorts highest first: a number, a cost, a time
   align?: 'left' | 'right'; width?: string; mono?: boolean;
   hidePhone?: boolean;           // left off a phone: the older way to say phone: 'hide'
   phoneAside?: boolean;          // at the right of a phone row's first line: the older way to say phone: 'end'
@@ -53,7 +54,18 @@ export interface Column<R> {
   keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
   hideable?: boolean;            // false: a columns menu cannot hide it (it never hides the title)
   icon?: boolean;                // a narrow column of one icon (the row's status), before the title; one per table
+  // The title column's: what follows the name on its line, outside the row's link (a pill, a chip, a small
+  // button). The name is cut with an ellipsis to make room; this part never is. Nothing for a row draws nothing.
+  after?(row: R): ReactNode;
+  // Off until a person turns it on in the list's columns menu: read by ui/columns.ts's useColumns, which leaves
+  // the column out. A DataTable given the column draws it.
+  hidden?: boolean;
 }
+
+// RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
+// the label) and what sits at its right end (a small action, a menu). Rows with the same key share one group row;
+// a key of '' draws none.
+export interface RowGroup { key: string; label: ReactNode; count?: number; end?: ReactNode }
 
 export interface Sort { key: string; dir: 'asc' | 'desc' }
 
@@ -154,7 +166,11 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth.
 //
 // density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
-// each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. When activeKey changes, its
+// each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. It may answer a RowGroup
+// in place of the text: the row then shows the label, a count and something at its right end. rowClass adds a
+// class to a row: dtbl-dim is the kit's, for a row that is off (a paused alert, a revoked key). brief is a short
+// table in a card (Home's summaries): on a phone it has no header and each row is one line (the icon, the name,
+// the other cells without their labels, the end cell), and it never has a sticky header or a footer. When activeKey changes, its
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
@@ -181,7 +197,8 @@ export function DataTable<R>(p: {
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
   serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
-  density?: 'comfortable' | 'compact'; groupBy?(row: R): string;
+  density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
+  rowClass?(row: R): string | undefined; brief?: boolean;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
@@ -239,7 +256,7 @@ export function DataTable<R>(p: {
   const hrefOf = (row: R) => rowHref?.(row) || undefined;
 
   function sortBy(c: Column<R>) {
-    const next: Sort = sort?.key === c.key ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'asc' };
+    const next: Sort = sort?.key === c.key ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: c.sortFirst ?? 'asc' };
     if (!(p.sort && p.onSort)) setOwnSort(next);
     p.onSort?.(next);
   }
@@ -324,10 +341,12 @@ export function DataTable<R>(p: {
     if (row) reveal(row, table.current);
   }, [activeKey, activeShown]);
   let band: string | undefined;
+  // A brief table is short and sits in a card: nothing scrolls under a header there.
+  const sticky = p.stickyHeader && !p.brief;
 
   return (
-    <div className={cx('dtbl-wrap', !p.stickyHeader && 'x')}>
-      <table ref={table} className={cx('dtbl', p.stickyHeader && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
+    <div className={cx('dtbl-wrap', !sticky && 'x')}>
+      <table ref={table} className={cx('dtbl', p.brief && 'brief', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
         {selectable && (
           <colgroup>
             <col className="dtbl-ckcol" data-keep={whole} />
@@ -398,17 +417,26 @@ export function DataTable<R>(p: {
             const sub = p.subRows?.(row);
             const to = hrefOf(row);
             const group = p.groupBy?.(row);
-            const banded = group !== band && !!group;
-            band = group;
+            const groupKey = typeof group === 'string' ? group : group?.key;
+            const banded = groupKey !== band && !!groupKey;
+            band = groupKey;
             return (
               <Fragment key={key}>
                 {banded && (
                   <tr className="dtbl-band">
-                    <td colSpan={span} data-keep={whole}>{group}</td>
+                    <td colSpan={span} data-keep={whole}>
+                      {typeof group === 'object' ? (
+                        <div className="dtbl-band-in">
+                          <span className="dtbl-band-l">{group.label}</span>
+                          {group.count !== undefined && <span className="dtbl-band-n">{count(group.count)}</span>}
+                          {!nothing(group.end) && <span className="dtbl-band-end">{group.end}</span>}
+                        </div>
+                      ) : group}
+                    </td>
                   </tr>
                 )}
                 <tr
-                  className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on')}
+                  className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on', p.rowClass?.(row))}
                   aria-current={key === activeKey ? 'true' : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
@@ -435,6 +463,21 @@ export function DataTable<R>(p: {
                     const cut = isCut && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
                     if (j === titleAt) {
                       const name = shownCell;
+                      const after = c.after?.(row);
+                      if (!nothing(after)) {
+                        // The name and what follows it share a line: the name is the box that is cut, and the
+                        // row's link, and the checkbox is named by it alone.
+                        return (
+                          <th key={c.key} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, 'dtbl-has-after')} style={cut}>
+                            <div className="dtbl-name">
+                              {to === undefined ? <span id={titleId} className="dtbl-n" title={text}>{name}</span> : (
+                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                              )}
+                              <span className="dtbl-after">{after}</span>
+                            </div>
+                          </th>
+                        );
+                      }
                       return (
                         <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut')} style={cut} title={text}>
                           {to === undefined ? name : (
@@ -481,7 +524,7 @@ export function DataTable<R>(p: {
             </tr>
           )}
         </tbody>
-        {p.footer !== undefined && (
+        {p.footer !== undefined && !p.brief && (
           <tfoot>
             <tr>
               <td colSpan={span} data-keep={whole}>{p.footer}</td>

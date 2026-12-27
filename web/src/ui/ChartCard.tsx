@@ -21,6 +21,11 @@ function cx(...names: (string | false | undefined)[]): string {
 // draws nothing ('', 0, false, null) is no empty state. The total shows only with the children. span 2 takes
 // both columns of a .cgrid.
 //
+// While loading, a card that has drawn a plot keeps it, dimmed, with its total, until the next one arrives: a
+// change of range does not jump to the skeleton and back. The skeleton is for a card with no plot to keep: the
+// first load, the load after a failed request or an empty range, and a card now drawn for another chart (its
+// title changed).
+//
 // legend is deprecated: LineChart and BarChart draw their own legend, with swatches, in the card's body, and
 // a card draws one legend only. With such a chart in it the card draws nothing from this slot; it is still
 // drawn under a plot that has no legend of its own (a bar list, a chart with legend={false}).
@@ -52,7 +57,16 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
     const has = Boolean(body.current?.querySelector('.ch-legend'));
     if (has !== own) setOwn(has);
   });
-  const shown = plot && total !== undefined && total !== null && total !== false && total !== '';
+  // The plot drawn last, with its total, for the load that follows it.
+  const last = useRef<{ title: string; children: ReactNode; total: ReactNode; totalHref?: string } | null>(null);
+  useLayoutEffect(() => {
+    if (plot) last.current = { title, children, total, totalHref };
+    else if (!loading) last.current = null;
+  });
+  const kept = loading && last.current?.title === title ? last.current : null;
+  const sum = kept ? kept.total : total;
+  const sumHref = kept ? kept.totalHref : totalHref;
+  const shown = (plot || kept) && sum !== undefined && sum !== null && sum !== false && sum !== '';
   return (
     <section {...rest} className={cx('cc', span === 2 && 'span2', className)} aria-labelledby={id}>
       <div className="cc-h">
@@ -61,7 +75,7 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
           {subtitle && <p>{subtitle}</p>}
         </div>
         <span className="cc-sp" />
-        {shown && (totalHref ? <a className="cc-v" href={totalHref}>{total}</a> : <span className="cc-v">{total}</span>)}
+        {shown && (sumHref ? <a className={cx('cc-v', kept !== null && 'cc-stale')} href={sumHref}>{sum}</a> : <span className={cx('cc-v', kept !== null && 'cc-stale')}>{sum}</span>)}
         {actions ? <span className="cc-a">{actions}</span> : null}
         {expandHref ? (
           <a className="ibtn" href={expandHref} aria-label={`Expand ${title}`} title={`Expand ${title}`}>
@@ -69,13 +83,18 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
           </a>
         ) : onExpand && <IconButton icon="expand" label={`Expand ${title}`} onClick={() => onExpand()} />}
       </div>
-      <div className="cc-b" ref={body}>
-        {loading ? <div className="cc-load" role="status" aria-label={`Loading ${title}`} />
+      <div className={cx('cc-b', kept !== null && 'cc-stale')} ref={body} aria-busy={kept ? true : undefined}>
+        {kept ? (
+          <>
+            <ChartFrame.Provider value>{kept.children}</ChartFrame.Provider>
+            <span className="sr" role="status" aria-label={`Loading ${title}`} />
+          </>
+        ) : loading ? <div className="cc-load" role="status" aria-label={`Loading ${title}`} />
           : failed ? <ErrorState className="cc-state sm" error={error} onRetry={onRetry} />
             : blank ? <div className="cc-state">{empty}</div>
               : <ChartFrame.Provider value>{children}</ChartFrame.Provider>}
       </div>
-      {plot && legend && !own && <div className="cc-legend">{legend}</div>}
+      {(plot || kept) && legend && !own && <div className={cx('cc-legend', kept !== null && 'cc-stale')}>{legend}</div>}
     </section>
   );
 }

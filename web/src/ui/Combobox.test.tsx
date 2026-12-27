@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Field, Panel } from './kit';
 import { Combobox, MultiSelect, type Option } from './Combobox';
@@ -196,7 +196,7 @@ describe('Combobox', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
   });
 
-  it('draws at most 50 of 2,000 options and says how many more', async () => {
+  it('draws 50 of 2,000 options at first and says how many more', async () => {
     const user = userEvent.setup();
     render(<One options={MANY} />);
     const input = screen.getByRole('combobox', { name: 'Model' });
@@ -210,6 +210,72 @@ describe('Combobox', () => {
     await user.type(input, '99');
     expect(names()).toEqual(['opt-1999']);
     expect(screen.queryByText(/more/)).toBeNull();
+  });
+
+  it('reaches every option by scrolling: the next 50 are drawn when the list is at its end', async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    render(<One seen={seen} options={MANY.slice(0, 120)} />);
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    const list = screen.getByRole('listbox');
+    expect(names()).toHaveLength(50);
+    expect(screen.getByText('70 more. Type to narrow the list.')).toBeTruthy();
+    // jsdom lays nothing out: the list is told its sizes. Scrolled half way, nothing is added.
+    const sizes = (top: number, height: number) => {
+      Object.defineProperty(list, 'clientHeight', { value: 280, configurable: true });
+      Object.defineProperty(list, 'scrollHeight', { value: height, configurable: true });
+      list.scrollTop = top;
+      fireEvent.scroll(list);
+    };
+    sizes(600, 1750);
+    expect(names()).toHaveLength(50);
+    sizes(1440, 1750);
+    expect(names()).toHaveLength(100);
+    expect(screen.getByText('20 more. Type to narrow the list.')).toBeTruthy();
+    sizes(3200, 3500);
+    expect(names()).toHaveLength(120);
+    expect(screen.queryByText(/more\./)).toBeNull();
+    // the last option of all can be picked
+    await user.click(screen.getByRole('option', { name: 'opt-119' }));
+    expect(seen).toEqual(['opt-119']);
+    // opened again, the list starts over at its first 50, with the picked option before them
+    await user.click(screen.getByRole('combobox', { name: 'Model' }));
+    expect(names()).toHaveLength(51);
+    expect(names()[0]).toBe('opt-119');
+  });
+
+  it('reaches every option by the arrow keys: a row past the last one drawn is drawn', async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    render(<One seen={seen} options={MANY.slice(0, 120)} />);
+    const input = screen.getByRole('combobox', { name: 'Model' });
+    input.focus();
+    // the first press opens the list on its first row; 50 more reach the 51st, one past what was drawn
+    await user.keyboard('{ArrowDown}'.repeat(51));
+    expect(names().length).toBeGreaterThan(50);
+    expect(document.getElementById(input.getAttribute('aria-activedescendant')!)!.getAttribute('data-value')).toBe('opt-50');
+    await user.keyboard('{Enter}');
+    expect(seen).toEqual(['opt-50']);
+    // Up from no row (a list a click opened) starts at the bottom of the whole list
+    cleanup();
+    render(<One options={MANY.slice(0, 120)} />);
+    const again = screen.getByRole('combobox', { name: 'Model' });
+    await user.click(again);
+    await user.keyboard('{ArrowUp}');
+    expect(document.getElementById(again.getAttribute('aria-activedescendant')!)!.getAttribute('data-value')).toBe('opt-119');
+    expect(names()).toHaveLength(120);
+  });
+
+  it('lets the multi-select reach every option too', async () => {
+    const user = userEvent.setup();
+    const seen: string[][] = [];
+    render(<Many seen={seen} options={MANY.slice(0, 80)} />);
+    await user.click(screen.getByRole('combobox', { name: 'Models' }));
+    expect(names()).toHaveLength(50);
+    fireEvent.scroll(screen.getByRole('listbox'));
+    expect(names()).toHaveLength(80);
+    await user.click(screen.getByRole('option', { name: 'opt-79' }));
+    expect(seen).toEqual([['opt-79']]);
   });
 
   it('takes typed text only with allowCustom', async () => {

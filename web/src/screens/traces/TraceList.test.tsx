@@ -713,7 +713,8 @@ describe('trace list', () => {
     const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
     expect(said()).toBe('2 loaded');
     await user.click(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(said()).toBe('3 loaded'));
+    // that was the last page: the rows are all of them, and are said with their word
+    await waitFor(() => expect(said()).toBe('3 traces'));
   });
 
   it('after the last page, loaded by keyboard, the focus is on the first new row and not lost', async () => {
