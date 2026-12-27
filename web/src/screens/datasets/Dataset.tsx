@@ -21,10 +21,11 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
 import { Icon } from '../../ui/Icon';
-import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { NoteField } from '../../ui/NoteField';
 import { Sheet } from '../../ui/Sheet';
+import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ValueRows } from '../../ui/ValueRows';
@@ -376,7 +377,7 @@ export function DatasetPage({ name }: { name: string }) {
 
 function ScoreRow({ s }: { s: Score }) {
   let shown;
-  if (s.state === 'grader_error') shown = <Status tone="warn">grader error</Status>;
+  if (s.state === 'grader_error') shown = <StatusMark value={s.state} word />;
   else if (s.state === 'unscored') shown = <span className="muted">unscored</span>;
   else shown = <span className="ds-sv">{s.choice ?? (s.value != null ? s.value.toFixed(2) : '-')}</span>;
   const source = s.source === 'judge'
@@ -390,15 +391,22 @@ function ScoreRow({ s }: { s: Score }) {
           {s.criterion && <span className="muted"> {s.criterion}</span>}
         </span>
         {shown}
-        <Pill tone={s.source === 'judge' ? 'violet' : 'outline'}>{source}</Pill>
+        {/* Where the score came from, a judge's too, is an outlined pill: violet is for what is selected. */}
+        <Pill>{source}</Pill>
       </div>
       {s.comment && <div className="ds-sc-c muted">{s.comment}</div>}
     </div>
   );
 }
 
-function Scores({ callId }: { callId: string }) {
+// onCount hears how many scores the call has: 0 when the route has none for it, and nothing (undefined) while they
+// load and when they cannot be read, which the line below then says itself.
+function Scores({ callId, onCount }: { callId: string; onCount?(n: number | undefined): void }) {
   const { data, error, reload } = useApi<CallScores>(`/admin/v1/calls/${encodeURIComponent(callId)}/scores`);
+  const n = data ? (data.scores?.length ?? 0) : error && is404(error) ? 0 : undefined;
+  useEffect(() => {
+    onCount?.(n);
+  }, [n, onCount]);
   if (error && !is404(error)) {
     return (
       <p className="ds-none muted">
@@ -544,8 +552,9 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
 
 // CallEval is the call viewer's evals part: the call's scores, and "Add to dataset" when the call
 // can become a case and the session may change datasets. id is the panel's id, which may be an
-// attempt's; the call id is the first attempt's.
-export function CallEval({ id, attempts }: { id: string; attempts: CallRow[] }) {
+// attempt's; the call id is the first attempt's. onCount hears how many scores the call has, as the list here
+// reads them: a holder that shows the count (the call's Feedback tab) needs no second read of the same route.
+export function CallEval({ id, attempts, onCount }: { id: string; attempts: CallRow[]; onCount?(n: number | undefined): void }) {
   const session = useSession();
   const [open, setOpen] = useState(false);
   const callId = attempts[0]?.call_id || id;
@@ -553,7 +562,7 @@ export function CallEval({ id, attempts }: { id: string; attempts: CallRow[] }) 
   return (
     <div className="ds-ev">
       <h3 className="ps-h">Scores</h3>
-      <Scores callId={callId} />
+      <Scores callId={callId} onCount={onCount} />
       {offer && (open
         ? <AddCall id={id} callId={callId} attempts={attempts} />
         : <Button size="sm" className="ds-ev-btn" onClick={() => setOpen(true)}>Add to dataset</Button>)}

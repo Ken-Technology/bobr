@@ -816,6 +816,57 @@ describe('inbox', () => {
     expect(screen.queryByText(/a decision, newest first/)).toBeNull();
   });
 
+  it('keeps Load more in reach when no loaded item is of the group picked, though the tab holds more', async () => {
+    const alerts = Array.from({ length: 2 }, (_, i) => one({ id: `alert:a:${i}`, kind: 'alert', group: 'quality', title: `Alert ${i} is firing.` }));
+    const budget = one({ id: 'budget:b', kind: 'budget', group: 'spend', title: 'The budget fake-a-monthly is at 90%.' });
+    const counts = { open: 3, auto_applied: 0, dismissed: 0, by_kind: { alert: 2, budget: 1 }, by_group: { quality: 2, spend: 1 } };
+    // The second page waits for release, so the test sees the button held while it is read.
+    let release = () => {};
+    const reply = (r: ApiRequest) => (r.query.get('cursor')
+      ? new Promise<{ body: unknown }>((ok) => { release = () => ok({ body: { items: [budget], counts, next_cursor: '', unavailable: [] } }); })
+      : { body: { items: alerts, counts, next_cursor: '2', unavailable: [] } });
+    const { user, calls } = renderWithApp({ hash: '#/inbox?group=spend', routes: [{ method: 'GET', path: '/admin/v1/inbox', reply }] });
+    // The switch counts one spend item, the two loaded are alerts: the list says so and offers the next page.
+    const none = (await screen.findByText('No Spend items loaded yet')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-b')?.textContent).toBe('None of the 2 items loaded so far is in this group, and the tab holds more.');
+    expect(screen.queryByText('Nothing matches these filters.')).toBeNull();
+    expect(within(none).getByRole('link', { name: 'Clear filters' }).getAttribute('href')).toBe('#/inbox');
+    const more = within(none).getByRole('button', { name: 'Load more' });
+    await user.click(more);
+    await waitFor(() => expect(more.getAttribute('aria-disabled')).toBe('true'));
+    await user.click(more);
+    release();
+    expect(await findTitle('The budget fake-a-monthly is at 90%.')).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('cursor') === '2')).toHaveLength(1);
+    expect(within(table()).getAllByRole('row')).toHaveLength(2);
+    // The button went with the empty state: the focus is in the row it brought, not on the page's body.
+    expect(rowOf('The budget fake-a-monthly is at 90%.').contains(document.activeElement)).toBe(true);
+  });
+
+  it('holds Load more and the row boxes while the list of another kind is read', async () => {
+    const alerts = Array.from({ length: 2 }, (_, i) => one({ id: `alert:a:${i}`, kind: 'alert', group: 'quality', title: `Alert ${i} is firing.` }));
+    const counts = { open: 5, auto_applied: 0, dismissed: 0, by_kind: { alert: 4, budget: 1 }, by_group: { quality: 4, spend: 1 } };
+    let release = () => {};
+    const reply = (r: ApiRequest) => (r.query.get('kind')
+      ? new Promise<{ body: unknown }>((ok) => { release = () => ok({ body: { items: [], counts, next_cursor: '', unavailable: [] } }); })
+      : { body: { items: alerts, counts, next_cursor: '2', unavailable: [] } });
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [signedInAs('change'), { method: 'GET', path: '/admin/v1/inbox', reply }] });
+    const box = () => within(rowOf('Alert 0 is firing.')).getByRole('checkbox') as HTMLInputElement;
+    await screen.findByRole('table', { name: 'Inbox' });
+    expect(box().disabled).toBe(false);
+    await addKind(user, 'budget');
+    await waitFor(() => expect(location.hash).toBe('#/inbox?kind=budget'));
+    // The alerts stay in view under the new chip, but they are the last list's: no box ticks, and Load more,
+    // whose cursor is that list's, waits.
+    expect(box().disabled).toBe(true);
+    const more = screen.getByRole('button', { name: 'Loading' });
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    await user.click(more);
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('cursor'))).toHaveLength(0);
+    release();
+    expect(await screen.findByText('No items match')).toBeTruthy();
+  });
+
   it('counts the listed rows on the chips off Needs you, and says when a group there holds nothing', async () => {
     const { user } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
     expect(await findTitle('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();

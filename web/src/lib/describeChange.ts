@@ -6,7 +6,7 @@
 // draws in mono. A value it cannot say in a few words is never written as JSON: its line says only what changed
 // ("Changed the mapping for `chat` calls."). Tiers count from 0 everywhere in bobr, so a sentence names a tier by
 // its place instead of its number: tier 0 is "the first tier".
-import { type AlertSpec, valueText, windowWords } from '../screens/alerts/alerts';
+import { type AlertSpec, OVER, valueText, windowWords } from '../screens/alerts/alerts';
 import { RULE_KINDS, RULE_WORDS } from '../screens/upstream/rules';
 import { count, dateShort, duration, money, percent, timeOfDay } from './format';
 import { priceUsd, specKey } from './objects';
@@ -380,11 +380,11 @@ const BUDGET: Table = [
   ['note', { label: 'the note', say: text }],
 ];
 
-const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+// An alert's comparison reads as its form and its list write it (OVER): over and under.
 const ALERT: Table = [
   ['measure', { label: 'the measure' }], ['where', { label: 'the filter' }], ['by', { label: 'what it splits by' }],
   ['window', { label: 'the window', say: alertTime }],
-  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OPS[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
+  ['condition', { label: 'the condition', whole: true, say: (v, s) => (isObj(v) ? `${OVER[String(v.op)] ?? plain(v.op, {})} ${threshold(v.value, s)}` : undefined) }],
   ['compare', { label: 'what it compares with', say: words({ previous: 'the window before', week: 'the same window a week earlier' }) }],
   ['min_calls', { label: 'the fewest calls it decides on' }],
   ['for', { label: 'how long the condition must hold', say: alertTime }], ['repeat', { label: 'how often it notifies again', say: alertTime }],
