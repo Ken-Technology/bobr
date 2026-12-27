@@ -43,7 +43,8 @@ function fixedTo(x: number, d: number): string {
 const BIG: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
 
 // onOneAxis words v as one gridline among ticks. The axis has one unit, the one its longest reach is written in:
-// seconds from one second up, thousands from a thousand up. It has one precision: the decimals that reach has in
+// seconds from one second up, and for a count or an amount thousands, millions or billions when every gridline
+// over zero is a thousand or more. It has one precision: the decimals that reach has in
 // the app's own short form (lib/format.ts: one under 10 s and under 10%, cents for an amount that is not whole
 // dollars), or as many as its finest gridline needs. Zero is a bare 0 in the unit: "0 s", "0%", "$0", and "0" under "1.5k".
 function onOneAxis(v: number, unit: string, ticks: readonly number[]): string {
@@ -55,7 +56,9 @@ function onOneAxis(v: number, unit: string, ticks: readonly number[]): string {
     else [scale, after, least] = [1000, ' s', reach / 1000 < 9.95 ? 1 : 0];
   } else {
     if (unit === 'usd') before = '$';
-    const big = BIG.find(([size]) => reach >= size);
+    // An axis with a gridline under a thousand is short enough whole: "500", "1,000", "1,500", not "0.5k".
+    const lowest = Math.min(...ticks.map((t) => Math.abs(t)).filter((t) => t > 0 && Number.isFinite(t)), reach);
+    const big = lowest >= 1000 ? BIG.find(([size]) => reach >= size) : undefined;
     if (big) [scale, after] = big;
   }
   const to = (t: number) => Number((unit === 'ratio' ? t * 100 : t / scale).toPrecision(12));

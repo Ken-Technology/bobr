@@ -49,6 +49,9 @@ const NOUN: Record<EntityKind, string> = {
   key: 'API key', caller: 'Caller', channel: 'Channel', dashboard: 'Dashboard',
 };
 
+// ENTITY_KINDS is every kind, in the order above: for what draws them all (the kit page's row of tags).
+export const ENTITY_KINDS = Object.keys(NOUN) as EntityKind[];
+
 // quoted writes a value as one term of the Calls search: in double quotes when it holds what the grammar
 // reads (a space, a comma, a quote, a star, a comparison, a backslash), as the Calls page quotes one.
 const quoted = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v);
@@ -358,7 +361,10 @@ const versionWords = (v: number) => (v > 0 ? `v${count(v)}` : 'draft');
 // mono sets the name in the code font; by default only an id is (a run, a trace, a batch, a catalog identity),
 // and the name of anything else is in the text face, a model's too.
 // variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
-// step: one outlined chip, the kind's icon and the name, the whole chip the link.
+// step: one outlined chip, the kind's icon and the name, the whole chip the link. It is the one chip for a
+// linked record: a screen draws no chip of its own for one, and a Chip with an address (for what has no kind
+// here) is drawn outlined too (ui/Chip.tsx), so a chip that leads somewhere has one look. The kit page shows
+// every kind as a tag.
 // version is a prompt's version, written after the name in the code font and grey: "support/reply-system v3",
 // one link, to that version of the prompt; version 0 is "draft", and opens the prompt.
 // href replaces the address the name opens, for a list whose rows open beside it: Home's trace name opens the

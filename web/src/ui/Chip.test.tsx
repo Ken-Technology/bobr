@@ -61,6 +61,20 @@ describe('Chip, small, outlined and linked', () => {
     expect(tag.querySelector('svg')).not.toBeNull();
   });
 
+  it('draws a chip that is a link as the tag of a record is, outlined, whether or not it was asked to: one look for a chip that leads somewhere', () => {
+    render(<><Chip href="#/channels" icon="send">ops-hook</Chip><Chip href="#/channels" size="sm">+1</Chip><Chip>6 steps</Chip></>);
+    expect(screen.getByRole('link', { name: 'ops-hook' }).className).toBe('chip ol');
+    expect(screen.getByRole('link', { name: '+1' }).className).toBe('chip sm ol');
+    // A chip that leads nowhere keeps its fill: a fact of the row, not a way on.
+    expect(screen.getByText('6 steps').className).toBe('chip');
+  });
+
+  it('keeps the fill of a link that says a status: its color is the news, and a ring would take it away', () => {
+    render(<><Chip href="#/calls?status=error" tone="fail">3 failed</Chip><Chip href="#/calls" tone="ok">passing</Chip></>);
+    expect(screen.getByRole('link', { name: '3 failed' }).className).toBe('chip fail');
+    expect(screen.getByRole('link', { name: 'passing' }).className).toBe('chip ok');
+  });
+
   it('draws the small and the outlined chip as the mock does', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };

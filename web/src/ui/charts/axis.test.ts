@@ -42,14 +42,18 @@ describe('axisText', () => {
     expect(axis([0, 0.025, 0.05, 0.075], 'ratio')).toEqual(['0%', '2.5%', '5.0%', '7.5%']);
     expect(axis([0, 0.0004, 0.0008, 0.0012], 'ratio')).toEqual(['0%', '0.04%', '0.08%', '0.12%']);
     // A count and money: thousands down to zero, and cents on every line or on none.
-    expect(axis([0, 500, 1000, 1500], 'count')).toEqual(['0', '0.5k', '1.0k', '1.5k']);
+    // A gridline under a thousand keeps the axis whole: "1,000" over "500", not "1k" over "500" or "0.5k".
+    expect(axis([0, 500, 1000, 1500], 'count')).toEqual(['0', '500', '1,000', '1,500']);
+    expect(axis([0, 2500, 5000, 7500], 'count')).toEqual(['0', '2.5k', '5.0k', '7.5k']);
+    expect(axis([0, 500_000, 1_000_000, 1_500_000], 'tokens')).toEqual(['0', '0.5M', '1.0M', '1.5M']);
     expect(axis([0, 1000, 2000, 3000], 'count')).toEqual(['0', '1k', '2k', '3k']);
     expect(axis([0, 5e6, 10e6, 15e6], 'tokens')).toEqual(['0', '5M', '10M', '15M']);
     expect(axis([0, 2.5, 5, 7.5], 'count')).toEqual(['0', '2.5', '5.0', '7.5']);
     expect(axis([0, 50, 100, 150], 'usd')).toEqual(['$0', '$50', '$100', '$150']);
     expect(axis([0, 0.2, 0.4, 0.6], 'usd')).toEqual(['$0', '$0.20', '$0.40', '$0.60']);
     expect(axis([0, 0.025, 0.05, 0.075], 'usd')).toEqual(['$0', '$0.025', '$0.050', '$0.075']);
-    expect(axis([0, 400, 800, 1200], 'usd')).toEqual(['$0', '$0.4k', '$0.8k', '$1.2k']);
+    expect(axis([0, 400, 800, 1200], 'usd')).toEqual(['$0', '$400', '$800', '$1,200']);
+    expect(axis([0, 2000, 4000, 6000], 'usd')).toEqual(['$0', '$2k', '$4k', '$6k']);
     // An axis that goes under zero keeps the unit and the precision of its longest reach.
     expect(axis([-2000, 0, 2000, 4000], 'ms')).toEqual(['-2.0 s', '0 s', '2.0 s', '4.0 s']);
   });

@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { ChangeLine } from './ChangeLine';
-import { EntityLink } from './EntityLink';
+import { ENTITY_KINDS, type EntityKind, EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
 import { RouteTags } from './RouteView';
@@ -88,6 +88,16 @@ const tabs = (
 );
 
 // Each header stands under its own HeaderRoot, so the shell's root and its list of viewed pages stay out of the demo.
+// TAG_NAME is the name each kind's tag shows in the row of every kind: the fixtures' invented names. A kind
+// with none here shows its own word.
+const TAG_NAME: Partial<Record<EntityKind, string>> = {
+  operation: 'support.reply', group: 'support', model: 'large-1', vendor: 'fake-a', tenant: 'tenant-a', prompt: 'support/reply-system',
+  budget: 'monthly-cap', experiment: 'reply-model', dataset: 'support-cases', run: 'run_8f3a61c2', judge: 'tone-judge', label: 'helpfulness',
+  trace: 'tr_41c09d77', batch: 'job_20c4', alert: 'support-errors', agent: 'key_4c1e9a02', user: 'u-17', session: 's-9',
+  suite: 'support-quality', family: 'large', catalog: 'fake/large-1', key: 'support-bot', caller: 'ana@example.com', channel: 'ops-hook',
+  dashboard: 'cost-by-operation',
+};
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'PageHeader',
@@ -448,6 +458,20 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="dashboard" name="cost-by-operation" />
             </span>
           </It>
+        </div>
+        <div className="kit-row">
+          <It grow note={'every kind as a tag, in EntityLink\'s own order: the one chip for a linked record. Each is the same outlined chip, told by its icon. The last is a Chip with an address, for what has no kind: it is drawn the same'}>
+            <span className="chips" data-kit="every-tag" style={{ gap: 6 }}>
+              {ENTITY_KINDS.map((kind) => (
+                <span key={kind} data-kind={kind} style={{ display: 'contents' }}>
+                  <EntityLink kind={kind} name={TAG_NAME[kind] ?? kind} variant="tag" preview={false} />
+                </span>
+              ))}
+              <span data-kit="chip-link" style={{ display: 'contents' }}><Chip href="#/kit/rows" title="Also pager. Open Notifications">+1</Chip></span>
+            </span>
+          </It>
+        </div>
+        <div className="kit-row">
           <It note="a name or a tag with a card of the screen's own: rest on it, or reach it with Tab">
             <span className="chips" style={{ gap: 14 }}>
               <EntityLink kind="trace" name="tr_8f3a61c2" card={TRACE_CARD} />

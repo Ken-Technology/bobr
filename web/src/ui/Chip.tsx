@@ -18,10 +18,14 @@ const PLAIN: ReadonlySet<Tone> = new Set<Tone>(['neutral', 'none', 'off']);
 // and so is its reason ("timeout"); a reason that only warns ("retried") is amber. mono sets an id or a model id
 // in the code font. size sm is the 20px chip of a tree row, where a line of chips must not wrap. outline draws a
 // tag (a label, an environment) as a hairline box with no fill. With href the whole chip is a link, as a record's
-// tag is (EntityLink's variant "tag" draws those; an href here is for a record EntityLink has no kind for).
+// tag is (EntityLink's variant "tag" draws those; an href here is for what EntityLink has no kind for, or a count
+// of the tags that did not fit, "+1"). A chip that is a link is drawn as that tag is, outlined, asked or not: a
+// filled chip is a fact of its row and an outlined one leads somewhere, on every screen. One that says a status
+// by its tone keeps its fill: the color is its news.
 export function Chip({ icon, tone = 'neutral', mono, size = 'md', outline, href, className, children, ...rest }:
   { icon?: IconName; tone?: Tone; mono?: boolean; size?: Size; outline?: boolean; href?: string } & HTMLAttributes<HTMLSpanElement>) {
-  const cls = ['chip', !PLAIN.has(tone) && tone, size === 'sm' && 'sm', outline && 'ol', mono && 'mono', className].filter(Boolean).join(' ');
+  const ringed = outline || (href !== undefined && PLAIN.has(tone));
+  const cls = ['chip', !PLAIN.has(tone) && tone, size === 'sm' && 'sm', ringed && 'ol', mono && 'mono', className].filter(Boolean).join(' ');
   const inside = (
     <>
       {icon && <Icon name={icon} size={12} />}
