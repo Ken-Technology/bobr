@@ -92,6 +92,10 @@ export interface ObjectEditorProps<S> {
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void; // when set, a stored object shows Delete in the More menu
+  // reload reads the stored object again, for a Delete the server refused because the object was changed since
+  // the editor read it: it answers the object as it is now, or nothing when it only renews what the page shows,
+  // and then the editor reads the object itself, as it does with no reload.
+  reload?(): Promise<ApiObject | undefined | void> | void;
 }
 
 // A change key must say on whose behalf on every write, a dry run too, though a dry run stores nothing:
@@ -104,6 +108,10 @@ export const BEHALF_HINT = 'The person or issue you make this change for, such a
 const BEHALF_HEADER = 'X-Bobr-On-Behalf-Of';
 // revertHelp explains "reverted" in the Delete confirm. A deleted object has no page, so no Changes tab:
 // the CLI brings it back.
+// changedText is what the Delete confirm says of an object that was changed since the editor read it, and is at
+// version now: what the next press of its button does. The words of the Delete on an object's own page.
+const changedText = (noun: string, version: number) =>
+  `This ${noun} changed since the page read it, and is at version ${version} now. Delete ${noun} deletes that version.`;
 const revertHelp = (kind: string, name: string) =>
   `A revert undoes an object's newest change from the change history. After a delete, bobr revert ${kind} ${name} on the CLI brings it back.`;
 
@@ -334,6 +342,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   const [confirm, setConfirm] = useState<'close' | 'delete' | 'leave' | null>(null);
   const [away, setAway] = useState<string>();
   const [deleting, setDeleting] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  // changedTo is the version the object was at when a refused Delete read it again. The draft stays on the
+  // version it was written on, so the form's own save still says the object changed; only Delete names this one.
+  const [changedTo, setChangedTo] = useState(0);
   // focusNext is the footer button that takes the focus once the next render draws it, after an answer
   // that removed or turned off the one that had it. When that button is off itself (Review changes with
   // nothing left to review) or not drawn, the sheet's title takes it: the focus never falls to the page
@@ -701,11 +712,25 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     }
     setDeleting({ busy: true });
     writing.current = true;
+    const version = Math.max(base.version, changedTo);
     try {
-      await deleteObject(kind, base.name, { expectedVersion: base.version, reason: note.trim() || undefined, onBehalfOf: behalf.trim() || undefined });
+      await deleteObject(kind, base.name, { expectedVersion: version, reason: note.trim() || undefined, onBehalfOf: behalf.trim() || undefined });
     } catch (err) {
-      writing.current = false;
       if (err instanceof ApiError && err.message.includes(BEHALF_HEADER)) setServerAsked(true);
+      // The server answers a change made meanwhile as it answers an object something still uses, a 409 conflict,
+      // so the object is read again to tell them apart. Versions only go up: a newer one is a change, and the
+      // next press deletes it; the same one is a refusal. A read that fails leaves the server's own answer.
+      if (err instanceof ApiError && err.status === 409 && err.code === 'conflict') {
+        const name = base.name;
+        const now = await Promise.resolve(p.reload?.()).then((o) => o ?? getObject(kind, name)).catch(() => undefined);
+        if (now && now.version > version) {
+          writing.current = false;
+          setChangedTo(now.version);
+          setDeleting({ busy: false, error: changedText(noun, now.version) });
+          return;
+        }
+      }
+      writing.current = false;
       // A refusal (the object is still used) names the users: shown as the server says it.
       setDeleting({ busy: false, error: messageOf(err) });
       return;
