@@ -20,7 +20,10 @@ import { type FixtureRoute, fixtureTransport } from './transport';
 const modules = import.meta.glob<{ fixtures?: FixtureRoute[] }>('../screens/*/fixtures.ts', { eager: true });
 const screenFixtures = Object.values(modules).flatMap((m) => m.fixtures ?? []);
 
-setTransport(fixtureTransport([...changeSetFixtures, ...renameFixtures, ...screenFixtures, ...thinkingFixtures(), ...secretFixtures(), ...baseFixtures()]));
+// demoRoutes is every route the demo answers. A route has one owner (demoStory.test.ts), so their order decides nothing.
+export const demoRoutes: FixtureRoute[] = [...changeSetFixtures, ...renameFixtures, ...screenFixtures, ...thinkingFixtures(), ...secretFixtures(), ...baseFixtures()];
+
+setTransport(fixtureTransport(demoRoutes));
 
 // The kit page exists only here: #/kit shows every group of primitives, #/kit/<slug> one.
 addScreens([{ path: 'kit', render: (rest) => createElement(KitPage, { slug: rest[0] }) }]);
