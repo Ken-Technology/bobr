@@ -56,6 +56,55 @@ describe('BulkBar', () => {
   });
 });
 
+// sheetOf reads a stylesheet without its comments: jsdom applies none, so a test of the look reads the rules.
+async function sheetOf(name: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+describe('BulkBar, docked at the foot of its list', () => {
+  it('sticks to the bottom with its border on top, on one line, only when asked', async () => {
+    const { rerender } = render(<BulkBar count={2} noun="operations" actions={[]} onClear={() => undefined} dock="foot" />);
+    expect(screen.getByRole('group', { name: 'Selected operations' }).className).toBe('bulk-bar foot');
+    rerender(<BulkBar count={2} noun="operations" actions={[]} onClear={() => undefined} />);
+    expect(screen.getByRole('group', { name: 'Selected operations' }).className).toBe('bulk-bar');
+    const css = await sheetOf('bulk.css');
+    // today's bar is as it was: above the table, its border under it
+    expect(css).toMatch(/\.bulk-bar\{[^}]*border-bottom:1px solid var\(--line\)\}/);
+    const foot = /\.bulk-bar\.foot\{([^}]*)\}/.exec(css)![1];
+    expect(foot).toContain('position:sticky;bottom:0;z-index:3');
+    expect(foot).toContain('border-top:1px solid var(--line);border-bottom:0');
+    // one line, 48px high whatever it holds, so the toast's lift is right: more actions than fit scroll sideways
+    expect(foot).toContain('flex-wrap:nowrap;height:48px;overflow-x:auto');
+    // rows scroll under it: the tint is drawn over the surface, as the tint alone is see-through in the dark theme
+    expect(foot).toContain('background:linear-gradient(var(--violet-tint),var(--violet-tint)),var(--surface)');
+  });
+
+  it('lifts a toast over the docked bar, on a wide screen and over the bottom bar of a phone', async () => {
+    const css = await sheetOf('toast.css');
+    // the page's card ends 8px over the window's foot and the bar is 48px: 72px leaves 16px between them
+    expect(css).toContain('body:has(.bulk-bar.foot) .toasts:not(.static){bottom:72px}');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // the bottom bar's 60px, the bar's 48px and 12px between
+    expect(phone).toContain('body:has(.bulk-bar.foot) .toasts:not(.static){bottom:calc(120px + env(safe-area-inset-bottom))}');
+    // a bar that is not docked moves no toast
+    expect(css).not.toMatch(/has\(\.bulk-bar[^.]/);
+  });
+
+  it('is docked by useBulk when the list asks', () => {
+    function List({ dock }: { dock?: 'foot' }) {
+      const bulk = useBulk({ noun: 'operations', actions: [], picked: ['support.reply'], onClear: () => undefined, dock });
+      return <>{bulk.bar}</>;
+    }
+    const { rerender } = render(<List dock="foot" />);
+    expect(screen.getByRole('group', { name: 'Selected operations' }).className).toBe('bulk-bar foot');
+    rerender(<List />);
+    expect(screen.getByRole('group', { name: 'Selected operations' }).className).toBe('bulk-bar');
+  });
+});
+
 const APPLIED: BulkResult = { change_set: { id: 12, project: 'demo', title: 'Edit 2 operations', note: '', actor: 'ana@example.com', actor_kind: 'user', size: 2, created_at: '2026-12-15T10:00:00Z' }, changes: [] };
 
 // FakeDrawer has its own state, to prove the list re-rendering does not remount it.
