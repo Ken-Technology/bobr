@@ -163,12 +163,17 @@ describe('the demo is one project on every page', () => {
     const { budgets } = await api.get<{ budgets: BudgetStatus[] }>('/admin/v1/budgets');
     const agents = keys.filter((k) => kindOf(k) === 'agent').map((k) => k.name);
     const theirs = quotas.filter((q) => agents.includes(q.caller ?? ''));
-    // Over a quota that only tells: nothing stopped the agent. Near one that would block: past its alert line.
-    expect(theirs.filter((q) => q.share > 1).map((q) => [q.caller, q.at_limit])).toEqual([['ide-assist', 'alert']]);
-    expect(theirs.filter((q) => q.share > q.alert_at && q.share <= 1).map((q) => [q.caller, q.at_limit])).toEqual([['pr-reviewer', 'block']]);
-    expect(theirs.filter((q) => q.share <= q.alert_at).map((q) => q.caller)).toEqual(['support-bot']);
-    const state = (caller: string) => budgets.find((b) => b.name === quotas.find((q) => q.caller === caller)!.budget)!.state;
-    expect([state('pr-reviewer'), state('ide-assist'), state('support-bot')]).toEqual(['alert', 'over', 'ok']);
+    // The two coding agents' limits follow what each spent this month (keys/quotaFixtures.ts), so they are near
+    // and over their quotas once each has a call in the month: minutes into one. Until then nobody has spent.
+    const spentBy = (caller: string) => theirs.find((q) => q.caller === caller)?.spent_usd ?? 0;
+    if (spentBy('ide-assist') > 0 && spentBy('pr-reviewer') > 0) {
+      // Over a quota that only tells: nothing stopped the agent. Near one that would block: past its alert line.
+      expect(theirs.filter((q) => q.share > 1).map((q) => [q.caller, q.at_limit])).toEqual([['ide-assist', 'alert']]);
+      expect(theirs.filter((q) => q.share > q.alert_at && q.share <= 1).map((q) => [q.caller, q.at_limit])).toEqual([['pr-reviewer', 'block']]);
+      expect(theirs.filter((q) => q.share <= q.alert_at).map((q) => q.caller)).toEqual(['support-bot']);
+      const state = (caller: string) => budgets.find((b) => b.name === quotas.find((q) => q.caller === caller)!.budget)!.state;
+      expect([state('pr-reviewer'), state('ide-assist'), state('support-bot')]).toEqual(['alert', 'over', 'ok']);
+    }
     for (const q of quotas) {
       const row = budgets.find((b) => b.name === q.budget)!;
       expect(row.spent, q.budget).toBe(q.spent_usd);
@@ -189,8 +194,14 @@ describe('the demo is one project on every page', () => {
     // Under, at its alert mark, over a soft limit, and blocked by a hard one.
     const inState = (s: string, hard: boolean) => budgets.filter((b) => b.state === s && Boolean(b.spec.hard) === hard).map((b) => b.name);
     expect(own.filter((b) => b.state === 'ok').map((b) => b.name)).toContain('fc');
-    expect(inState('alert', false)).toContain('fake-a-monthly');
-    expect(inState('over', false)).toEqual(expect.arrayContaining(['metered-op', 'quota.caller.ide-assist']));
+    // The demo sets a budget's limit from what its scope has spent in the window so far (budgets/fixtures.ts,
+    // ownLimits), so a monthly budget has its state once the month has spend to set it from. That is minutes
+    // into a month for dollars. metered-op counts whole calls, and a limit of whole calls is 130% used from the
+    // month's third call on, an hour or two in: before that it has used its limit exactly.
+    const spentIn = (name: string) => budgets.find((b) => b.name === name)!.spent;
+    if (spentIn('fake-a-monthly') > 0) expect(inState('alert', false)).toContain('fake-a-monthly');
+    if (spentIn('quota.caller.ide-assist') > 0) expect(inState('over', false)).toContain('quota.caller.ide-assist');
+    if (spentIn('metered-op') >= 3) expect(inState('over', false)).toContain('metered-op');
     // The one blocked budget is the person's hard quota, once she has spent it: from a month's third day on at the
     // latest (ledger.test.ts).
     const hers = (await spend({ by: 'caller', since: monthStart(now) })).rows.find((r) => r.key === PERSON)?.cost_usd ?? 0;

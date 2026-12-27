@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALL_TIME, byFor, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, orderOf, PAGE, RANGE_OPTIONS, rangeSince, rangeView, sortOf, summaryStatus,
   timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams, viewPath, viewQuery } from './list';
 
@@ -169,6 +169,15 @@ describe('the trace list address', () => {
 });
 
 describe('the range of a list', () => {
+  // Short dates leave the year out only in the clock's own year (ui/RangeChip.tsx, shortRange), so these tests
+  // pin the clock to NOW: they read the same in any year.
+  beforeEach(() => {
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('is the last hour, 24 hours, 7 days, 30 days or all time, the last 24 hours by default', () => {
     expect(RANGE_OPTIONS.map((r) => r.label)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days', 'All time']);
     expect(rangeView({}).value).toBe('24h');
@@ -197,6 +206,14 @@ describe('the range of a list', () => {
     expect(rangeView({ since: '2026-11-26T00:00:00Z', until: '2026-11-27T00:00:00Z' }).tail).toBe('on Nov 26');
     expect(rangeView({ since: '2026-11-21T00:00:00Z' }).tail).toBe('since Nov 21');
     expect(rangeView({ until: '2026-11-21T00:00:00Z' }).tail).toBe('until Nov 21');
+  });
+
+  it('dates of another year than the clock\'s say their year', () => {
+    vi.setSystemTime(new Date('2027-01-01T00:30:00Z'));
+    expect(rangeView({ since: '2026-11-21T00:00:00Z', until: '2026-11-28T00:00:00Z' })).toMatchObject({ label: 'Nov 21 to 27, 2026', tail: 'from Nov 21 to 27, 2026' });
+    expect(rangeView({ since: '2026-11-21T00:00:00Z' }).tail).toBe('since Nov 21, 2026');
+    // A range over the turn of the year says both.
+    expect(rangeView({ since: '2026-12-29T00:00:00Z', until: '2027-01-02T00:00:00Z' }).label).toBe('Dec 29, 2026 to Jan 1, 2027');
   });
 });
 
