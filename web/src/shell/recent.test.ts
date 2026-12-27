@@ -163,6 +163,25 @@ describe('recently viewed', () => {
     expect(localStorage.getItem('bobr-theme')).toBe('dark');
   });
 
+  it("forgets one person's list in one project and no other: another person's, the person's own elsewhere, a list with no name", () => {
+    const { result } = renderHook(() => useRecent('p-own', 'ana@example.com'));
+    act(() => remember('p-own', { href: '#/budget/support', label: 'support' }, T + 5, 'ana@example.com'));
+    const page = [{ href: '#/models/large-1', label: 'large-1', at: T + 1 }];
+    // Lists this page never read: another person's in the project, Ana's in another project, and the list kept
+    // with no name, in a project whose name is the person's.
+    const others = ['bobr-recent:p-own:bo%40example.com', 'bobr-recent:p-else:ana%40example.com', 'bobr-recent:ana%40example.com'];
+    for (const key of others) localStorage.setItem(key, JSON.stringify(page));
+    remember('p-own', { href: '#/models/large-2', label: 'large-2' }, T + 2);
+    expect(result.current).toHaveLength(1);
+    act(() => forgetRecent('p-own', 'ana@example.com'));
+    expect(result.current).toEqual([]);
+    expect(recent('p-own', 'ana@example.com', T + 6)).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:')).sort()).toEqual([...others, 'bobr-recent:p-own'].sort());
+    for (const key of others) expect(JSON.parse(localStorage.getItem(key)!)).toEqual(page);
+    expect(recent('p-own', 'bo@example.com', T + 6)).toEqual(page);
+    expect(recent('p-own', undefined, T + 6).map((r) => r.href)).toEqual(['#/models/large-2']);
+  });
+
   it('moves every page of a renamed object to its new name, where it stood, and renames the ones named after it', () => {
     remember('p-moved', { href: '#/operations/support.reply/route', label: 'Route of support.reply' }, T + 1);
     remember('p-moved', { href: '#/models/large-1', label: 'large-1' }, T + 2);

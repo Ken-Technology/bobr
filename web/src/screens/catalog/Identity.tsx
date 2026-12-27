@@ -211,7 +211,7 @@ export function IdentityPage({ id }: { id: string }) {
     } else if (r.error instanceof ApiError && r.error.status === 404 && !notBuilt(r.error)) {
       // As every page says an object that is not there: a title with no period, one sentence, and the way back.
       body = (
-        <EmptyState icon="book" title={`No catalog model named ${id}`} action={back}>
+        <EmptyState gone icon="book" title={`No catalog model named ${id}`} action={back}>
           The catalog does not list it, or the address is mistyped.
         </EmptyState>
       );

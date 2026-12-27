@@ -149,15 +149,15 @@ export function SessionProvider(props: { children: ReactNode }) {
     const mode = s.mode;
     // In either mode: a key kept from key mode must not outlive signing out.
     forgetKey();
-    // Nor the pages viewed on this browser, every person's and project's: signing out is how a person clears
-    // them, and an ended session (a 401) is not.
-    forgetRecent();
+    // Nor the pages this person viewed in this project on this browser: signing out is how a person clears their
+    // own, and an ended session (a 401) is not. The lists of other people on the browser stay theirs.
+    if (s.principal) forgetRecent(s.principal.project, s.principal.name);
     if (mode === 'oidc') {
       // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);
     }
     setS({ status: 'signed-out', mode });
-  }, [s.mode]);
+  }, [s.mode, s.principal]);
 
   const value = useMemo(() => ({ ...s, signInWithKey, signOut }), [s, signInWithKey, signOut]);
   return createElement(Context.Provider, { value }, props.children);

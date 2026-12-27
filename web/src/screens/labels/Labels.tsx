@@ -330,6 +330,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
   if (missing) {
     body = (
       <EmptyState
+        gone
         icon="label"
         title={`No rubric named ${rubric}`}
         action={<Button href={href('labels')}>All label queues</Button>}

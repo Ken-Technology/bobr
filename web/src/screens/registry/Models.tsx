@@ -431,7 +431,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     return (
       <>
         {header}
-        <EmptyState icon="model" title={`No model named ${name}`} action={<Button href={href('models')}>All models</Button>}>
+        <EmptyState gone icon="model" title={`No model named ${name}`} action={<Button href={href('models')}>All models</Button>}>
           It may have been renamed or deleted, or the address is mistyped.
         </EmptyState>
       </>

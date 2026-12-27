@@ -3,7 +3,7 @@
 
 // What the person viewed last, for the palette: localStorage['bobr-recent:<project>:<who>'], eight pages
 // { href, label, at, kind? }, newest first, each page once. who is the signed-in principal's name, so two
-// people on one browser never read each other's list, and forgetRecent empties every list when a person
+// people on one browser never read each other's list, and forgetRecent empties the signer's own when a person
 // signs out. A session that ends by itself leaves them: who signs back in finds their own. The list outlives a
 // closed tab, so a page stays in it for 30 days after it was viewed and no longer: a read leaves the older ones
 // out, and takes them out of the browser. A page follows its object: moved gives it the object's new address
@@ -33,9 +33,8 @@ function storeAt(key: string): Stored<Recent[]> {
 }
 
 // The key with no who is the one a caller outside a sign-in reads; the shell always names the person.
-function store(project: string, who?: string): Stored<Recent[]> {
-  return storeAt(PREFIX + project + (who === undefined ? '' : `:${encodeURIComponent(who)}`));
-}
+const keyOf = (project: string, who?: string): string => PREFIX + project + (who === undefined ? '' : `:${encodeURIComponent(who)}`);
+const store = (project: string, who?: string): Stored<Recent[]> => storeAt(keyOf(project, who));
 
 // pageOf is the address a page is kept under. An object's page (#/operations/support.reply?tab=route) is
 // that object whatever its query says, so the query goes. An address with no object in its path
@@ -123,9 +122,19 @@ export function forget(project: string, href: string, who?: string): void {
   if (list.some((r) => r.href === page)) store(project, who).set(list.filter((r) => r.href !== page));
 }
 
-// forgetRecent empties every list on this browser, the ones of other people and projects too: the next
-// person to sign in here starts with none.
-export function forgetRecent(): void {
+// forgetRecent empties the list of one person in one project and takes it out of the browser: signing out is how
+// a person clears their own, and the lists other people keep on the browser, or the same person in another
+// project, stay as they are. With no project it empties every list on the browser.
+export function forgetRecent(project?: string, who?: string): void {
+  if (project !== undefined) {
+    store(project, who).set(NONE);
+    try {
+      localStorage.removeItem(keyOf(project, who));
+    } catch {
+      // A browser that blocks storage kept the list for the page only, and it is empty now.
+    }
+    return;
+  }
   for (const st of stores.values()) st.set(NONE);
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {

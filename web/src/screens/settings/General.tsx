@@ -5,8 +5,8 @@
 // settings form (registry/ProjectForm.tsx) is a row, its title and hint at the left and its fields, with their
 // values, at the right. The header's Save changes is the page's one filled button: off until something changed,
 // it checks the change with the server's dry run, says it as sentences in a small dialog that takes a note, and
-// saves. The members and what only admins may change are on Members and roles, whose Edit opens those two
-// sections in a sheet.
+// saves. Discard stands beside it while something is unsaved, and puts back what is stored. The members and what
+// only admins may change are on Members and roles, whose Edit opens those two sections in a sheet.
 //
 // The form keeps a draft. A problem of the form's own names its field and puts the focus there; a change someone
 // else saved meanwhile is read again and the person's edits are kept on top of it; leaving with unsaved changes
@@ -24,7 +24,7 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { ConfirmDialog, Section } from '../../ui/form';
 import { Holds, type Problem } from '../../ui/formContext';
-import { Button, ErrorState } from '../../ui/kit';
+import { Button, ErrorState, landing } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { useBehalf } from '../../ui/ObjectEditor';
 import { toast } from '../../ui/Toast';
@@ -32,9 +32,10 @@ import { PROJECT_SECTIONS, type ProjectContext, type ProjectSection } from '../r
 import type { Registry } from '../registry/registry';
 import './settings.css';
 
-// GENERAL_SECTIONS are the sections the page draws, in the order of the full form. They are written out, not
-// read from the form's own order: this file and the form's load each other, so the form's lists are read only
-// while a page draws.
+// GENERAL_SECTIONS are the sections the page draws, in the order it draws them: every section of the project
+// settings but the two the sheet of Members and roles holds (SHEET_SECTIONS in registry/ProjectForm.tsx). They are
+// written out, not read from the form's lists: this file and the form's load each other, so the form's lists are
+// read only while a page draws.
 export const GENERAL_SECTIONS: ProjectSection[] = ['defaults', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache'];
 
 const READ_ONLY = 'You can read these settings. Changing them needs the admin role.';
@@ -124,6 +125,8 @@ function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin:
   const [away, setAway] = useState<string>();
   const [holding, setHolding] = useState(0);
   const [typed, setTyped] = useState(false);
+  // drawn counts the times the fields were drawn anew: Discard draws them again, from what is stored.
+  const [drawn, setDrawn] = useState(0);
   const behalf = useBehalf();
 
   // The stored settings moved on under the form (someone else saved them): the person's edits stay, on top of the
@@ -209,6 +212,18 @@ function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin:
     setDraft(next);
     setNote(null);
     setFieldErrors([]);
+  };
+
+  // discard puts back what is stored: the draft, and the fields themselves, so text typed in one and not added
+  // goes too, with any problem said about it. It asks nothing: the press is the answer. The button leaves with the
+  // changes, so the focus goes to where a lost focus lands, the page's heading.
+  const discard = () => {
+    if (busy !== null) return;
+    landing()?.focus();
+    setDraft(start);
+    setNote(null);
+    setFieldErrors([]);
+    setDrawn((n) => n + 1);
   };
 
   // showProblem shows the form's problems: the first in the line over the form with how many more, the ones with
@@ -334,6 +349,7 @@ function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin:
         actions={admin && (
           <>
             {more.length > 0 && <MoreMenu items={more} />}
+            {unsaved && <Button aria-disabled={busy !== null || undefined} onClick={discard}>Discard</Button>}
             <Button variant="primary" disabled={!canSave} title={waits} aria-disabled={busy !== null || undefined} onClick={() => void check()}>
               {busy === 'check' ? 'Checking' : 'Save changes'}
             </Button>
@@ -351,7 +367,7 @@ function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin:
           <fieldset ref={fields} className="stg-form pf" aria-label="Project settings" disabled={!admin || busy !== null}>
             <Holds.Provider value={hold}>
               {GENERAL_SECTIONS.map((s) => (
-                <Section key={s} title={PROJECT_SECTIONS[s].title} hint={PROJECT_SECTIONS[s].hint}>
+                <Section key={`${s}-${drawn}`} title={PROJECT_SECTIONS[s].title} hint={PROJECT_SECTIONS[s].hint}>
                   <Guard reset={key}>
                     <Draw form={() => PROJECT_SECTIONS[s].draw(draft, set, ctx)} />
                   </Guard>

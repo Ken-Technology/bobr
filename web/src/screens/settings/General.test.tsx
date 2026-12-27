@@ -7,7 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
-import { PROJECT_ORDER, PROJECT_SECTIONS } from '../registry/ProjectForm';
+import { PROJECT_SECTIONS, SHEET_SECTIONS } from '../registry/ProjectForm';
 import { GENERAL_SECTIONS } from './General';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -84,8 +84,10 @@ describe('Settings > General', () => {
     renderWithApp({ routes, hash: '#/settings' });
     const f = await form();
     expectFormFirst(f);
-    // Every section of the project settings but the two Members and roles opens, in the form's order.
-    expect(GENERAL_SECTIONS).toEqual(PROJECT_ORDER.filter((s) => s !== 'members' && s !== 'access'));
+    // Every section of the project settings is on this page or in the sheet Members and roles opens, and none on
+    // both: the page draws all but the sheet's two.
+    expect(SHEET_SECTIONS).toEqual(['members', 'access']);
+    expect([...GENERAL_SECTIONS, ...SHEET_SECTIONS].sort()).toEqual(Object.keys(PROJECT_SECTIONS).sort());
     expect([...f.querySelectorAll(':scope > .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual([
       'Defaults for every operation', 'Capture and retention', 'Config change webhook', 'A/B experiments', 'Tests and evals', 'Batch jobs',
       'Model catalog', 'Prompt rules', 'Cache limits',
@@ -247,6 +249,48 @@ describe('Settings > General', () => {
     await waitFor(() => expect(location.hash).toBe('#/history'));
   });
 
+  it('offers Discard beside Save changes while something is unsaved, and puts back what is stored without a request', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const f = await form();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const discard = () => within(header).queryByRole('button', { name: 'Discard' }) as HTMLButtonElement | null;
+    expect(discard()).toBeNull();
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '14');
+    await user.type(num(f, 'Keep verdicts for'), '4000');
+    // Beside Save changes, before it, and not filled: the page keeps its one filled button.
+    expect(within(header).getAllByRole('button').map((b) => b.textContent).slice(-2)).toEqual(['Discard', 'Save changes']);
+    expect(discard()!.classList.contains('pri')).toBe(false);
+    expect([...document.querySelectorAll('.view .btn.pri')].map((b) => b.textContent)).toEqual(['Save changes']);
+    // A problem said over the form goes with the changes it was about.
+    await user.click(saveChanges());
+    expect(screen.getByRole('alert').textContent).toBe('Keep verdicts for 0 to 3,650 days.');
+    await user.click(discard()!);
+    expect(num(f, 'Keep captured text for').value).toBe('7');
+    expect(num(f, 'Keep verdicts for').value).toBe('');
+    expect(num(f, 'Keep verdicts for').getAttribute('aria-invalid')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(discard()).toBeNull();
+    expect([saveChanges().disabled, saveChanges().title]).toEqual([true, 'Nothing changed yet.']);
+    expect(writes).toHaveLength(0);
+    // The button left with the changes: the focus is on the page's heading, not lost.
+    expect(document.activeElement).toBe(header.querySelector('.title'));
+
+    // Text typed in a field and not added counts as unsaved, and goes too.
+    const labels = within(f).getByRole('combobox', { name: 'Protected labels' }) as HTMLInputElement;
+    await user.type(labels, 'stag');
+    await waitFor(() => expect(discard()).not.toBeNull());
+    await user.click(discard()!);
+    await waitFor(() => expect(discard()).toBeNull());
+    expect((within(f).getByRole('combobox', { name: 'Protected labels' }) as HTMLInputElement).value).toBe('');
+    // Nothing is unsaved any more: leaving the page asks nothing.
+    await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'History' }));
+    await waitFor(() => expect(location.hash).toBe('#/history'));
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
+  });
+
   it('reads to someone below admin: the same rows with every field off, a line that says why, and no Save changes', async () => {
     const { routes } = serve({ role: 'change' });
     renderWithApp({ routes, hash: '#/settings' });
@@ -255,6 +299,7 @@ describe('Settings > General', () => {
     expect(num(f, 'Keep captured text for').value).toBe('7');
     expect(screen.getByText('You can read these settings. Changing them needs the admin role.').className).toBe('stg-note');
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     expect(document.querySelectorAll('.view .btn.pri')).toHaveLength(0);
   });

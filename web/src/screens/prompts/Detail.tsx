@@ -275,7 +275,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
     return (
       <>
         <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={name} />
-        <EmptyState icon="prompt" title={`No prompt named ${name}`} action={<Button href={href('prompts')}>All prompts</Button>}
+        <EmptyState gone icon="prompt" title={`No prompt named ${name}`} action={<Button href={href('prompts')}>All prompts</Button>}
           link={canChange && findScreen('prompt-edit') ? { label: 'Start it as a new prompt', href: href('prompt-edit', name) } : undefined}>
           It may have been renamed or deleted.
         </EmptyState>

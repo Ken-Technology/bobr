@@ -13,10 +13,11 @@ import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, use
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
-import { ago, count, dateTime, money, percent } from '../../lib/format';
+import { ago, count, dateTime, money, percent, stampFull } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
+import { BlockHead } from '../../ui/BlockHead';
 import type { ListAction } from '../../ui/BulkBar';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { ChartCard } from '../../ui/ChartCard';
@@ -26,7 +27,7 @@ import { LineChart } from '../../ui/charts/LineChart';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
-import { Icon, type IconName } from '../../ui/Icon';
+import type { IconName } from '../../ui/Icon';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { Meter } from '../../ui/Meter';
@@ -40,7 +41,7 @@ import { KeyValues } from '../../ui/ValueRows';
 import { type QueryResult, useQuery } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
 import { keyActions } from '../keys/KeysBulk';
-import { authors, stampFull } from '../keys/KeysTable';
+import { authors } from '../keys/KeysTable';
 import { roleLabel, ROLES } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota, useQuotas } from '../keys/quota';
 import { kindOf, type Spender, weekStart } from '../keys/spenders';
@@ -176,11 +177,8 @@ function RecentTraces({ name, former, now, calls, kind, unused }: { name: string
   const { noun } = KINDS[kind];
   return (
     <section className="agp-block" aria-labelledby="agp-traces">
-      <div className="agp-h">
-        <Icon name={asTraces ? 'trace' : 'calls'} size={16} />
-        <h2 id="agp-traces">{title}</h2>
-        <a className="qlink" href={all}>See its calls<Icon name="chevr" size={14} /></a>
-      </div>
+      {/* The link opens the caller's calls whatever the block lists, so it says so in place of "See all". */}
+      <BlockHead id="agp-traces" icon={asTraces ? 'trace' : 'calls'} title={title} all={{ href: all, label: 'See its calls' }} />
       <Card>
         {!listed ? <ListBody label={title} loading={loading} rows={5} error={error} onRetry={again} />
           : rows.length > 0 ? <DataTable label="Recent traces" rows={rows} columns={columns} rowKey={(t) => t.trace_id} rowHref={traceHref} />
@@ -392,7 +390,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   const waiting = !list && keys.error === undefined;
   const kind = key && kindOf(key) === 'key' ? 'key' : 'agent';
   const header = (
-    // agp-hd keeps the More button on the title's line on a phone (agent.css).
+    // agp-hd keeps the More button on the title's line on a phone, and the id and the state under it (agent.css).
     <PageHeader className={key ? 'agp-hd' : undefined} icon={KINDS[kind].icon} title={name} crumbs={KINDS[kind].crumbs} idChip={key?.id}
       // The mark's words are on the page, so its icon is decoration and a screen reader hears the state once.
       status={state && <StatusMark tone={state.tone} word={state.label} />}
@@ -405,7 +403,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   else if (waiting || byId || movedTo !== undefined || (!key && changes.loading)) body = <ListBody label="The agent" loading rows={4} />;
   else if (!key) {
     body = (
-      <EmptyState icon="bot" title={`No agent or API key named ${name}`} action={<Button size="sm" href={href('agents')}>Open Agents</Button>}>
+      <EmptyState gone icon="bot" title={`No agent or API key named ${name}`} action={<Button size="sm" href={href('agents')}>Open Agents</Button>}>
         It may have been renamed. A revoked key stays listed under Revoked.
       </EmptyState>
     );

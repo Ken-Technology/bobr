@@ -1,15 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
-import { PROJECT_SHEET } from '../../test/projectSheet';
 import { renderWithApp } from '../../test/render';
-import { PROJECT_ORDER, PROJECT_SECTIONS } from './ProjectForm';
+import { backToForm, formAlert, GENERAL, openForm, reviewForm, saveChanges, saveForm } from '../../test/settingsForm';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -89,9 +88,9 @@ const expectWords = (lines: string[]) => {
   expect(lines.join(' ')).not.toMatch(/[{}[\]"]/);
 };
 
-// open presses the page header's Edit and returns the drawer. The sheet with every section opens on the tests'
-// own screen (test/projectSheet.tsx); Settings > General draws the same sections as a form on the page
-// (../settings/General.test.tsx), and Members and roles opens two of them.
+// open presses the page header's Edit and returns the drawer: the sheet Members and roles opens, with the members
+// and what only admins may change. The other sections are a form on the page, Settings > General, which the second
+// group of tests opens (../../test/settingsForm.ts).
 async function open(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
   return screen.findByRole('dialog', { name: 'Project settings' });
@@ -112,52 +111,9 @@ async function save(user: UserEvent, drawer: HTMLElement, note?: string, verb = 
 }
 
 describe('project settings form', () => {
-  it('opens every section, in order, says every problem at once, and saves with no note', async () => {
-    const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
-    const drawer = await open(user);
-    expectFormFirst(drawer);
-    expect(within(drawer).queryByLabelText('Name')).toBeNull();
-    expect(within(drawer).queryByLabelText('Spec')).toBeNull();
-    expect(PROJECT_ORDER).toEqual(['defaults', 'members', 'access', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache']);
-    expect(headings(drawer)).toEqual([
-      'Defaults for every operation', 'Members', 'Only admins may change', 'Capture and retention', 'Config change webhook',
-      'A/B experiments', 'Tests and evals', 'Batch jobs', 'Model catalog', 'Prompt rules', 'Cache limits',
-    ]);
-    expect(headings(drawer)).toEqual(PROJECT_ORDER.map((s) => PROJECT_SECTIONS[s].title));
-
-    // Every section's problems at once: the footer shows the first, and each field is marked.
-    const verdicts = within(drawer).getByRole('spinbutton', { name: 'Keep verdicts for' });
-    await user.type(verdicts, '4000');
-    const url = within(drawer).getByRole('textbox', { name: 'URL' });
-    await user.type(url, 'ftp://hooks.example.com');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(footerAlert(drawer)).toBe('Keep verdicts for 0 to 3,650 days. 1 more problem to fix.');
-    expect(url.getAttribute('aria-invalid')).toBe('true');
-    expect(puts(writes)).toHaveLength(0);
-
-    await user.clear(verdicts);
-    await user.clear(url);
-    const capture = within(drawer).getByRole('spinbutton', { name: 'Keep captured text for' });
-    await user.clear(capture);
-    await user.type(capture, '14');
-    const lines = await review(user, drawer);
-    expectWords(lines);
-    expect(lines.join(' ')).toContain('14');
-    expect(bodyOf(puts(writes)[0])).toEqual({ spec: { ...STORED, capture_days: 14 }, expected_version: 3 });
-    await save(user, drawer);
-    const real = puts(writes).at(-1)!;
-    expect(real.query.has('dry_run')).toBe(false);
-    expect(real.headers['X-Bobr-Reason']).toBeUndefined();
-    expect(bodyOf(real)).toEqual({ spec: { ...STORED, capture_days: 14 }, expected_version: 3 });
-    // The next open starts from what was saved.
-    const again = await open(user);
-    expect((within(again).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement).value).toBe('14');
-  });
-
   it('offers Copy as JSON in the More menu, and no Delete: the settings are never deleted', async () => {
     const { routes } = serve();
-    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
+    const { user } = renderWithApp({ routes, hash: '#/access' });
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const drawer = await open(user);
@@ -311,69 +267,6 @@ describe('project settings form', () => {
     expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: { ...STORED, admin_only: ['support.reply', 'refunds.issue'] }, expected_version: 3 });
   });
 
-  it('keeps captured text for the days typed, empty goes back to the default, and verdicts stop at 3,650 days', async () => {
-    const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
-    const drawer = await open(user);
-    const capture = within(section(drawer, 'Capture and retention')).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
-    expect(capture.value).toBe('7');
-    await user.clear(capture);
-    await user.type(capture, '14');
-    expectWords(await review(user, drawer));
-    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({ ...STORED, capture_days: 14 });
-
-    await user.click(button(drawer, 'Back'));
-    const retention = section(drawer, 'Capture and retention');
-    await user.clear(within(retention).getByRole('spinbutton', { name: 'Keep captured text for' }));
-    const verdicts = within(retention).getByRole('spinbutton', { name: 'Keep verdicts for' });
-    await user.type(verdicts, '4000');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(footerAlert(drawer)).toBe('Keep verdicts for 0 to 3,650 days.');
-    expect(document.activeElement).toBe(verdicts);
-    await user.clear(verdicts);
-    await user.type(verdicts, '90');
-    expectWords(await review(user, drawer));
-    const { capture_days: _gone, ...rest } = STORED;
-    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({ ...rest, verdict_days: 90 });
-    await save(user, drawer);
-    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: { ...rest, verdict_days: 90 }, expected_version: 3 });
-  });
-
-  it('sets the change webhook with a new signing secret, stored through the secret field', async () => {
-    const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
-    const drawer = await open(user);
-    const webhook = section(drawer, 'Config change webhook');
-    const url = within(webhook).getByRole('textbox', { name: 'URL' });
-    await user.type(url, 'ftp://hooks.example.com/bobr');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(footerAlert(drawer)).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
-    // A browser reads http:host as http://host, the server finds no host in it.
-    await user.clear(url);
-    await user.type(url, 'http:hooks.example.com');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(footerAlert(drawer)).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
-    await user.clear(url);
-    await user.type(url, 'https://hooks.example.com/bobr');
-
-    await user.click(button(webhook, 'Store a new one'));
-    const dialog = await screen.findByRole('dialog', { name: 'Store a new secret' });
-    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe('change-webhook');
-    await user.type(within(dialog).getByLabelText('Value'), 'whsec-demo-123');
-    await user.click(button(dialog, 'Store secret'));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Store a new secret' })).toBeNull());
-    const stored = writes.find((w) => w.path === '/admin/v1/secrets/change-webhook')!;
-    expect(JSON.parse(stored.body!)).toEqual({ value: 'whsec-demo-123' });
-    expect((within(webhook).getByRole('combobox', { name: 'Signing secret' }) as HTMLInputElement).value).toBe('change-webhook');
-
-    expectWords(await review(user, drawer));
-    const spec = { ...STORED, change_webhook_url: 'https://hooks.example.com/bobr', webhook_secret_ref: 'change-webhook' };
-    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual(spec);
-    expect(document.body.textContent).not.toContain('whsec-demo-123');
-    await save(user, drawer);
-    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec, expected_version: 3 });
-  });
-
   it('shows no Save changes and no Edit to a read or a change user, on Settings > General or Members and roles', async () => {
     for (const role of ['read', 'change'] as const) {
       renderWithApp({ routes: serve({ role }).routes, hash: '#/settings' });
@@ -391,5 +284,121 @@ describe('project settings form', () => {
     expect(await screen.findByText('No one can sign in to this project yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
+  });
+});
+
+// The sections with a form on a page: Settings > General draws them, and its header's Save changes reviews and
+// saves them.
+describe('project settings form on Settings > General', () => {
+  beforeAll(() => {
+    // jsdom scrolls nothing: the form asks for the field with a problem to be put in view.
+    Element.prototype.scrollIntoView ??= () => undefined;
+  });
+
+  it('draws its sections in order, asks no name and no spec, says every problem at once, and saves with no note', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: GENERAL });
+    const form = await openForm();
+    expectFormFirst(form);
+    expect(within(form).queryByLabelText('Name')).toBeNull();
+    expect(within(form).queryByLabelText('Spec')).toBeNull();
+    // Every section but the two the sheet of Members and roles holds, in the order they had in one sheet.
+    expect([...form.querySelectorAll(':scope > .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual([
+      'Defaults for every operation', 'Capture and retention', 'Config change webhook',
+      'A/B experiments', 'Tests and evals', 'Batch jobs', 'Model catalog', 'Prompt rules', 'Cache limits',
+    ]);
+
+    // Every section's problems at once: the line over the form shows the first, and each field is marked.
+    const verdicts = within(form).getByRole('spinbutton', { name: 'Keep verdicts for' });
+    await user.type(verdicts, '4000');
+    const url = within(form).getByRole('textbox', { name: 'URL' });
+    await user.type(url, 'ftp://hooks.example.com');
+    await user.click(saveChanges());
+    expect(formAlert()).toBe('Keep verdicts for 0 to 3,650 days. 1 more problem to fix.');
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    expect(puts(writes)).toHaveLength(0);
+
+    await user.clear(verdicts);
+    await user.clear(url);
+    const capture = within(form).getByRole('spinbutton', { name: 'Keep captured text for' });
+    await user.clear(capture);
+    await user.type(capture, '14');
+    const lines = await reviewForm(user);
+    expectWords(lines);
+    expect(lines.join(' ')).toContain('14');
+    expect(bodyOf(puts(writes)[0])).toEqual({ spec: { ...STORED, capture_days: 14 }, expected_version: 3 });
+    await saveForm(user);
+    const real = puts(writes).at(-1)!;
+    expect(real.query.has('dry_run')).toBe(false);
+    expect(real.headers['X-Bobr-Reason']).toBeUndefined();
+    expect(bodyOf(real)).toEqual({ spec: { ...STORED, capture_days: 14 }, expected_version: 3 });
+    // The form stands on what was saved, and so does the page when it is opened again.
+    expect((within(form).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement).value).toBe('14');
+    cleanup();
+    renderWithApp({ routes, hash: GENERAL });
+    expect((within(await openForm()).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement).value).toBe('14');
+  });
+
+  it('keeps captured text for the days typed, empty goes back to the default, and verdicts stop at 3,650 days', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: GENERAL });
+    const form = await openForm();
+    const capture = within(section(form, 'Capture and retention')).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
+    expect(capture.value).toBe('7');
+    await user.clear(capture);
+    await user.type(capture, '14');
+    expectWords(await reviewForm(user));
+    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({ ...STORED, capture_days: 14 });
+
+    await backToForm(user);
+    const retention = section(form, 'Capture and retention');
+    await user.clear(within(retention).getByRole('spinbutton', { name: 'Keep captured text for' }));
+    const verdicts = within(retention).getByRole('spinbutton', { name: 'Keep verdicts for' });
+    await user.type(verdicts, '4000');
+    await user.click(saveChanges());
+    expect(formAlert()).toBe('Keep verdicts for 0 to 3,650 days.');
+    expect(document.activeElement).toBe(verdicts);
+    await user.clear(verdicts);
+    await user.type(verdicts, '90');
+    expectWords(await reviewForm(user));
+    const { capture_days: _gone, ...rest } = STORED;
+    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({ ...rest, verdict_days: 90 });
+    await saveForm(user);
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: { ...rest, verdict_days: 90 }, expected_version: 3 });
+  });
+
+  it('sets the change webhook with a new signing secret, stored through the secret field', async () => {
+    const { routes, writes } = serve();
+    const { user } = renderWithApp({ routes, hash: GENERAL });
+    const form = await openForm();
+    const webhook = section(form, 'Config change webhook');
+    const url = within(webhook).getByRole('textbox', { name: 'URL' });
+    await user.type(url, 'ftp://hooks.example.com/bobr');
+    await user.click(saveChanges());
+    expect(formAlert()).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
+    // A browser reads http:host as http://host, the server finds no host in it.
+    await user.clear(url);
+    await user.type(url, 'http:hooks.example.com');
+    await user.click(saveChanges());
+    expect(formAlert()).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
+    await user.clear(url);
+    await user.type(url, 'https://hooks.example.com/bobr');
+
+    await user.click(button(webhook, 'Store a new one'));
+    const dialog = await screen.findByRole('dialog', { name: 'Store a new secret' });
+    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe('change-webhook');
+    await user.type(within(dialog).getByLabelText('Value'), 'whsec-demo-123');
+    await user.click(button(dialog, 'Store secret'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Store a new secret' })).toBeNull());
+    const stored = writes.find((w) => w.path === '/admin/v1/secrets/change-webhook')!;
+    expect(JSON.parse(stored.body!)).toEqual({ value: 'whsec-demo-123' });
+    expect((within(webhook).getByRole('combobox', { name: 'Signing secret' }) as HTMLInputElement).value).toBe('change-webhook');
+
+    expectWords(await reviewForm(user));
+    const spec = { ...STORED, change_webhook_url: 'https://hooks.example.com/bobr', webhook_secret_ref: 'change-webhook' };
+    expect(bodyOf(puts(writes).at(-1)!).spec).toEqual(spec);
+    expect(document.body.textContent).not.toContain('whsec-demo-123');
+    await saveForm(user);
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec, expected_version: 3 });
   });
 });
