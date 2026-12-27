@@ -23,6 +23,7 @@ import {
   useState,
 } from 'react';
 import { count, NONE } from '../lib/format';
+import { useOptionalSession } from '../session/session';
 import { navigate } from '../shell/route';
 import { allColumns, useFolds } from './columns';
 import { Button, EmptyState, Icon } from './kit';
@@ -320,7 +321,9 @@ export function DataTable<R>(p: {
   const paging = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
   // A folded group's rows are not drawn: shown are the rows that are.
   const { groupBy } = p;
-  const [folded, setFold] = useFolds(p.groupFold);
+  // The folds are the signed-in person's own (ui/columns.ts): a table drawn with nobody signed in keeps none.
+  const me = useOptionalSession()?.principal;
+  const [folded, setFold] = useFolds(p.groupFold, me && { project: me.project, who: me.name });
   const folds = p.groupFold !== undefined && groupBy !== undefined;
   const hides = folds && folded.size > 0;
   // With nothing folded the rows are the same list, whatever groupBy is this time.
@@ -599,7 +602,7 @@ export function DataTable<R>(p: {
           {g || folds ? (
             <div className="dtbl-band-in">
               {folds && (has ? (
-                <button type="button" className="dtbl-fold" aria-expanded={!shut} aria-labelledby={labelId} onClick={() => setFold(keyOf(group), !shut)}>
+                <button type="button" className="dtbl-fold" aria-expanded={!shut} aria-labelledby={labelId} onClick={() => setFold(keyOf(group), !shut, wholeList())}>
                   <Icon name={shut ? 'chevr' : 'chev'} size={14} />
                 </button>
               ) : <span className="dtbl-fold" aria-hidden="true" />)}
@@ -619,6 +622,9 @@ export function DataTable<R>(p: {
   const body: ReactNode[] = [];
   const order = p.groups?.map((g) => g.key) ?? [];
   const filled = new Set(p.groups && groupBy ? sorted.map((r) => keyOf(groupBy(r))) : []);
+  // wholeList is every group the list has, when it names them (groups): a fold then drops the stored groups
+  // that are gone. Rows alone may be a part of the list, a filtered one, so they say nothing of what is gone.
+  const wholeList = (): string[] | undefined => (p.groups ? [...order, ...filled] : undefined);
   const bare = (p.groups ?? []).map((g, at) => ({ g, at })).filter(({ g }) => g.key && !filled.has(g.key));
   let band: string | undefined;
   let bands = 0;
