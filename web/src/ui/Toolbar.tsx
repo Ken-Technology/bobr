@@ -43,9 +43,16 @@ import '../styles/toolbar.css';
 // Beside an open peek, which is under any ancestor marked data-peek, only the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
 // help, Add filter and its chips mark themselves; a screen marks its scope switch), and summary, a muted line
-// under the search, says what the list holds: "All traces · Last 24 hours". With onSummary the line is a
-// button that closes the peek, which brings the whole toolbar back. Without a peek the line is not drawn. The
-// fold is for the list side: a toolbar, a range chip or a filter inside the peek's own panel stays whole.
+// under the search, says what the hidden parts are set to: "All traces · Last 24 hours". With onSummary the
+// line is a button that closes the peek, which brings the whole toolbar back. Without a peek the line is not
+// drawn, and is not in the page at all. The fold is for the list side: a toolbar, a range chip or a filter inside
+// the peek's own panel stays whole. The line never says how many rows the list holds: the list's footer says
+// that, once.
+//
+// A toolbar with a search folds there as it does on a phone: the search and the Filters button, which opens the
+// same sheet with every other part, so a filter can be added, changed or cleared without closing the peek. On a
+// wide screen the sheet has no Sort (the table's heads sort) and no end (the columns and the row height are
+// the full list's). The toolbar reads the mark after each draw, as it reads its parts.
 //
 // The line hides itself as the peek closes, and would take the focus with it to the page's body. So a press on
 // it gives the focus to the row that was open, the one the list marks with aria-current or data-active (its
@@ -136,11 +143,14 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   const [chips, setChips] = useState(0);
   const [open, setOpen] = useState(false);
   const [sorted, setSorted] = useState<HTMLTableElement>();
+  // beside: the toolbar is on the list side of an open peek, under the mark and in no panel.
+  const [beside, setBeside] = useState(false);
   const sorts = useListSorts(phone);
+  const narrow = phone || beside;
 
   const written = partsOf(children);
   const parts = placed(written, slots);
-  const folded = phone && parts.some((p) => p.slot === 'search');
+  const folded = narrow && parts.some((p) => p.slot === 'search');
   const shown = folded && open;
 
   // After each draw: which part each box holds, and on a phone how many chips the filter has and which table the
@@ -151,12 +161,17 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
       next[key] = slotOf(box, pageSwitch);
       box.setAttribute('data-slot', next[key]);
     }
-    if (drawn(written, slots, phone) !== drawn(written, next, phone)) setSlots(next);
-    const found = !phone ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
+    const el = bar.current;
+    const marked = !!el && el.closest('[data-peek]') !== null && el.closest('.panel') === null;
+    if (marked !== beside) setBeside(marked);
+    const folds = phone || marked;
+    if (drawn(written, slots, folds) !== drawn(written, next, folds)) setSlots(next);
+    const found = !folds ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
     if (found !== chips) setChips(found);
+    // A row that no longer folds has no sheet: one left open would open again with the next peek.
+    if (open && !(folds && Object.values(next).includes('search'))) setOpen(false);
     // The list's table is the one with the toolbar's label, else the only one beside the toolbar: in its page,
     // and in the same panel or in none.
-    const el = bar.current;
     const near = !el || !folded ? [] : sorts.filter((s) => s.columns.length > 0 && s.table.isConnected
       && (el.closest('.view') ?? document).contains(s.table) && s.table.closest('.panel') === el.closest('.panel'));
     const table = (near.find((s) => s.label === label) ?? (near.length === 1 ? near[0] : undefined))?.table;
@@ -208,7 +223,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
           </button>
         )))}
         {!folded && (groups.length > 0 || !blank(end)) && <div className="tb-r pk-hide">{groups.map(box)}{end}</div>}
-        {!blank(summary) && (onSummary
+        {beside && !blank(summary) && (onSummary
           ? (
             <button type="button" className="tb-sum" title="Close the peek and show the full toolbar" onClick={(e) => {
               const to = afterClose(e.currentTarget);
@@ -243,7 +258,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
                   </div>
                 </div>
               )}
-              {!blank(end) && <div className="tbs-row tbs-end">{end}</div>}
+              {phone && !blank(end) && <div className="tbs-row tbs-end">{end}</div>}
             </div>
           </InFilters.Provider>
         </Sheet>

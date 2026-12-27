@@ -225,11 +225,12 @@ describe('Toolbar', () => {
       const button = within(tb).getByRole('button', { name: 'Filters, 2 set' });
       expect(button.textContent).toBe('Filters2');
       expect([button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded')]).toEqual(['dialog', 'false']);
-      const phone = (await look()).split('@media (max-width:767px)')[1];
-      expect(phone).toContain('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
-      expect(phone).toContain('.tb.fold > .tb-f{display:inline-flex;flex:none}');
-      // On a wide screen the button is never drawn.
-      expect((await look()).split('@media (max-width:767px)')[0]).toContain('.tb-f,.tb-fn{display:none}');
+      // The rules of the fold: every part but the search is drawn by nothing, and the button is drawn. They hold
+      // wherever the row folds, a phone or beside an open peek; a row that does not fold has no button.
+      const wide = (await look()).split('@media (max-width:767px)')[0];
+      expect(wide).toContain('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
+      expect(wide).toContain('.tb.fold > .tb-f{display:inline-flex;flex:none}');
+      expect(wide).toContain('.tb-f{display:none}');
     });
 
     it('counts what a page says it counts itself, and nothing when nothing is set', () => {
@@ -252,7 +253,7 @@ describe('Toolbar', () => {
       expect(within(tb).getByRole('group', { name: 'Scope' })).not.toBeNull();
       // It is drawn, the whole width of the toolbar, so the search starts the next line. The rule stands after
       // the one that hides every part but the search, and weighs the same.
-      const phone = (await look()).split('@media (max-width:767px)')[1];
+      const phone = await look();
       const hide = phone.indexOf('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
       const show = phone.indexOf('.tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}');
       expect(hide).toBeGreaterThan(-1);
@@ -373,6 +374,48 @@ describe('Toolbar', () => {
       expect(within(tb).getByRole('button', { name: 'Export' }).parentElement!.className).toBe('tb-r pk-hide');
     });
 
+    it('beside an open peek on a wide screen folds as a phone does: the search and Filters, so a filter can still be added', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<div data-peek=""><List start="status:failed" /></div>);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.className).toBe('tb fold');
+      expect([...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f', 'scope', 'range', 'filter']);
+      await user.click(within(tb).getByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      // Every other part under its name. A wide screen sorts by the table's own heads, and the columns and the
+      // row height are the full list's: neither is in the sheet.
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Show', 'Time range', 'Filters']);
+      expect(within(sheet).queryByRole('group', { name: 'Row height' })).toBeNull();
+      // Add filter is there, and what it adds is applied at once and counted on the button.
+      await user.click(within(sheet).getByRole('button', { name: 'Add filter' }));
+      expect(within(sheet).getByRole('button', { name: 'Remove filter: Status is failed' })).not.toBeNull();
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(screen.getByRole('button', { name: 'Filters' }).textContent).toBe('Filters');
+      // The peek closes: the whole toolbar is back, with no Filters button.
+      rerender(<div><List start="status:failed" /></div>);
+      expect(screen.getByRole('toolbar', { name: 'Operations' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+      // The fold's rules are no phone's alone: the button is drawn wherever the row folds, and nowhere else.
+      const wide = (await look()).split('@media (max-width:767px)')[0];
+      expect(wide).toContain('.tb-f{display:none}');
+      expect(wide).toContain('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
+      expect(wide).toContain('.tb.fold > .tb-f{display:inline-flex;flex:none}');
+      expect(wide.indexOf('.tb.fold > .tb-f{')).toBeGreaterThan(wide.indexOf('.tb-f{display:none}'));
+      // Its sheet is a narrow one on a wide screen: a few controls, not a form.
+      expect(wide).toContain('.panel.sht.tbs{width:min(440px,calc(100vw - 96px))}');
+    });
+
+    it('does not fold inside the peek\'s own panel, nor without a search to fold around', () => {
+      const { unmount } = render(<div data-peek=""><aside className="panel peek"><List /></aside></div>);
+      expect(screen.getByRole('toolbar', { name: 'Operations' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+      unmount();
+      render(<div data-peek=""><Toolbar label="Calls" summary="All calls · Last hour"><Segmented label="Scope" value="all" options={[{ value: 'all', label: 'All' }]} onChange={() => undefined} /></Toolbar></div>);
+      expect(screen.getByRole('toolbar', { name: 'Calls' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    });
+
     it('is a wide toolbar on a wide screen: no Filters button, every part in the row', () => {
       render(<List start="status:failed" />);
       const tb = screen.getByRole('toolbar', { name: 'Operations' });
@@ -408,11 +451,16 @@ describe('Toolbar', () => {
   it('folds into one line beside an open peek: what the list holds, as a button that brings the toolbar back', async () => {
     const user = userEvent.setup();
     const onSummary = vi.fn();
-    render(
+    const bar = (
       <Toolbar label="Traces" summary="All traces · Last 24 hours" onSummary={onSummary} end={<button type="button">Columns</button>}>
         <button type="button">Scope</button>
-      </Toolbar>,
+      </Toolbar>
     );
+    // With no peek open the line is not in the page: it would be a second button for a reader to pass.
+    const { unmount } = render(bar);
+    expect(screen.getByRole('toolbar', { name: 'Traces' }).querySelector('.tb-sum')).toBeNull();
+    unmount();
+    render(<div data-peek="">{bar}</div>);
     const tb = screen.getByRole('toolbar', { name: 'Traces' });
     const line = within(tb).getByRole('button', { name: 'All traces · Last 24 hours' });
     expect([line.className, line.title]).toEqual(['tb-sum', 'Close the peek and show the full toolbar']);
@@ -423,11 +471,11 @@ describe('Toolbar', () => {
   });
 
   it('draws the summary as plain text without a way back, and none for a summary that is nothing', () => {
-    const { rerender } = render(<Toolbar label="Calls" summary="All calls · Last hour"><span>x</span></Toolbar>);
+    const { rerender } = render(<div data-peek=""><Toolbar label="Calls" summary="All calls · Last hour"><span>x</span></Toolbar></div>);
     const line = screen.getByText('All calls · Last hour');
     expect([line.tagName, line.className]).toEqual(['DIV', 'tb-sum']);
     for (const summary of ['', false, null, undefined]) {
-      rerender(<Toolbar label="Calls" summary={summary} onSummary={() => undefined}><span>x</span></Toolbar>);
+      rerender(<div data-peek=""><Toolbar label="Calls" summary={summary} onSummary={() => undefined}><span>x</span></Toolbar></div>);
       expect(screen.getByRole('toolbar', { name: 'Calls' }).querySelector('.tb-sum'), JSON.stringify(summary)).toBeNull();
     }
   });

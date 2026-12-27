@@ -1058,15 +1058,22 @@ describe('alert panel', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=muted'));
   });
 
-  it('a new filter keeps the alert open, and the folded toolbar counts the rows and closes the peek', async () => {
+  it('a new filter keeps the alert open: beside it the toolbar keeps Filters, and the footer alone counts the rows', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
     await panel('cost-spike');
     const bar = within(screen.getByRole('toolbar', { name: 'Alerts' }));
     await user.type(bar.getByRole('textbox', { name: 'Search alerts' }), 'cost{Enter}');
     await waitFor(() => expect(window.location.hash).toBe('#/alerts/cost-spike?q=cost'));
     expect((await panel('cost-spike')).getByText('1 of 1')).toBeTruthy();
-    await user.click(bar.getByRole('button', { name: '1 of 7 alerts' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/alerts?q=cost'));
+    // The count is said once, in the footer: the toolbar has no line of its own for it.
+    expect(screen.getByRole('toolbar', { name: 'Alerts' }).querySelector('.tb-sum')).toBeNull();
+    expect(foot()).toEqual(['1 of 7 alerts']);
+    // A filter can still be added without closing the alert: Filters opens the list's own filter.
+    await user.click(bar.getByRole('button', { name: 'Filters' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    expect(sheet.getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    expect(window.location.hash).toBe('#/alerts/cost-spike?q=cost');
   });
 
   it('an alert the filter leaves out still opens, with no position', async () => {
