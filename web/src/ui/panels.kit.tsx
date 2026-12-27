@@ -3,17 +3,21 @@
 
 // The kit page's group "panels": Peek and PeekLayout, Sheet, the folding Section, MessageCard and the value rows a
 // message draws, each state once. A sheet covers the page, so it opens from a button, or by itself when the address
-// ends in ?open=sheet, ?open=split or ?open=sheet-full.
-import { type ReactNode, useState } from 'react';
+// ends in ?open=sheet, ?open=split, ?open=sheet-full, ?open=sheet-steps or ?open=split-layer.
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { duration } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
-import { NumberField, Section, Select } from './form';
+import { FIELDS } from './filter.kit';
+import { FilterBuilder } from './FilterBuilder';
+import { NumberField, Section, Select, TextArea } from './form';
 import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
 import { MoreMenu } from './MoreMenu';
 import { Peek, PeekLayout } from './Peek';
+import { RadioCards } from './RadioCards';
 import { SearchField } from './SearchField';
 import { Sheet } from './Sheet';
+import { Snippet } from './Snippet';
 import { StatusMark } from './StatusIcon';
 import { Toolbar } from './Toolbar';
 import { KeyValues, ValueRows } from './ValueRows';
@@ -184,31 +188,97 @@ function Fields({ edges }: { edges?: boolean }) {
           <Section fold title="Advanced options with a long folding title" defaultOpen={false} hint="Most alerts leave these alone.">
             <Field label="For at least"><input className="input" defaultValue="5 minutes" /></Field>
           </Section>
+          <Section fold title="Storage" defaultOpen={false} foldNote="2 set" hint="What is kept of each call.">
+            <Field label="Keep for"><NumberField value={30} unit="days" min={1} integer onChange={() => undefined} /></Field>
+          </Section>
+          <Section fold title="Batch" defaultOpen={false}>
+            <Field label="Window"><input className="input" defaultValue="24 hours" /></Field>
+          </Section>
         </>
       )}
     </>
   );
 }
 
-// kind picks the sheet: plain is 880px, one column of sections; split is the 1040px one with a preview; full is
-// the plain one with everything its bar and its foot can hold: a line beside the title, a more menu, and a
-// footer for a line that must stay in view.
-function SheetDemo({ kind }: { kind: 'plain' | 'split' | 'full' }) {
-  const key = { plain: 'sheet', split: 'split', full: 'sheet-full' }[kind];
-  const [open, setOpen] = useState(opened(key));
-  const close = () => setOpen(false);
+// Steps is a last step's form: numbered sections, a row of radio cards, a field that only shows a value, and
+// a snippet whose key is shown once.
+type How = 'curl' | 'sdk' | 'agent';
+const CURL = ['curl {{base_url}}/v1/chat/completions \\', '  -H "Authorization: Bearer {{key}}" \\', '  -d \'{"model":"{{model}}"}\''].join('\n');
+function Steps() {
+  const [how, setHow] = useState<How>('curl');
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{{ plain: 'Open the sheet', split: 'Open the sheet with a preview', full: 'Open the sheet with a full bar' }[kind]}</Button>
+      <Section number title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
+        <RadioCards<How> label="How do you call?" layout="row" value={how} onChange={setHow} options={[
+          { value: 'curl', title: 'curl', hint: 'From a terminal.', icon: 'terminal' },
+          { value: 'sdk', title: 'An SDK', hint: 'Python or TypeScript.' },
+          { value: 'agent', title: 'An agent', hint: 'Over MCP.', icon: 'bot' },
+        ]} />
+      </Section>
+      <Section number title="Key" hint="Made here, for this snippet, and filled in below.">
+        <Field label="Key name"><input className="input" readOnly defaultValue="quickstart" /></Field>
+      </Section>
+      <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
+        <Snippet label="Send your first call" once="key" tabs={[{ value: 'curl', label: 'curl', code: CURL }]}
+          values={{ base_url: 'http://127.0.0.1:8080', key: 'bobr_sk_example_key', model: 'large-1' }} />
+      </Section>
+      <Section fold defaultOpen={false} title="More ways to call" foldNote="3 more"><p className="muted">Closed at first.</p></Section>
+    </>
+  );
+}
+
+// Layer is the split sheet's form with a filter builder in it, whose panel is wider than the form's column: it
+// draws over the preview. With ?open=split-layer the builder opens by itself.
+function Layer({ auto }: { auto: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState('');
+  // The demo runs in StrictMode, which runs an effect twice on mount: a second click would close it again. The
+  // press waits until the sheet has slid in, as a person's does: the panel places itself by where its button is.
+  const done = useRef(false);
+  useEffect(() => {
+    if (!auto || done.current) return;
+    done.current = true;
+    window.setTimeout(() => box.current?.querySelector<HTMLElement>('[aria-haspopup]')?.click(), 450);
+  }, [auto]);
+  return (
+    <>
+      <Section title="Rule" hint="The alert fires when this sentence is true.">
+        <Field label="Is over" hint="In the 60 minutes before."><NumberField value={5} prefix="$" unit="an hour" min={0} onChange={() => undefined} /></Field>
+      </Section>
+      <Section title="Only for" hint="The calls the rule counts.">
+        <div ref={box}><FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} /></div>
+      </Section>
+    </>
+  );
+}
+
+// kind picks the sheet: plain is 880px, one column of sections; split is the 1040px one with a preview; full is
+// the plain one with everything its bar and its foot can hold: a line beside the title, a more menu, and a
+// footer for a line that must stay in view; steps is a last step, with numbered sections and one filled Done;
+// layer is the split one with a filter's panel open over the preview.
+type SheetKind = 'plain' | 'split' | 'full' | 'steps' | 'layer';
+const SHEET_KEYS: Record<SheetKind, string> = { plain: 'sheet', split: 'split', full: 'sheet-full', steps: 'sheet-steps', layer: 'split-layer' };
+const SHEET_BUTTONS: Record<SheetKind, string> = {
+  plain: 'Open the sheet', split: 'Open the sheet with a preview', full: 'Open the sheet with a full bar',
+  steps: 'Open the sheet of a last step', layer: 'Open the sheet with a filter over its preview',
+};
+function SheetDemo({ kind }: { kind: SheetKind }) {
+  const [open, setOpen] = useState(opened(SHEET_KEYS[kind]));
+  const close = () => setOpen(false);
+  const split = kind === 'split' || kind === 'layer';
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{SHEET_BUTTONS[kind]}</Button>
       {open && (
         <Sheet
-          title={kind === 'full' ? 'Alert cost-over-5' : 'New alert'}
+          title={kind === 'full' ? 'Alert cost-over-5' : kind === 'steps' ? 'Send your first call' : 'New alert'}
           sub={kind === 'full' ? 'Version 3, changed Nov 20 by ana@example.com' : undefined}
           more={kind === 'full' ? <MoreMenu items={[{ key: 'copy', label: 'Copy as JSON', icon: 'copy', run: () => undefined }]} /> : undefined}
           onClose={close}
+          done={kind === 'steps' ? 'Done' : undefined}
           primary={<Button variant="primary" onClick={close}>{kind === 'full' ? 'Review changes' : 'Create alert'}</Button>}
           footer={kind === 'full' ? <span className="muted">Someone changed this alert since you opened it.</span> : undefined}
-          preview={kind === 'split' ? (
+          preview={split ? (
             <>
               <h3>Preview</h3>
               <p>The last 6 hours against this rule.</p>
@@ -216,10 +286,49 @@ function SheetDemo({ kind }: { kind: 'plain' | 'split' | 'full' }) {
             </>
           ) : undefined}
         >
-          <Fields edges={kind !== 'split'} />
+          {kind === 'steps' ? <Steps /> : kind === 'layer' ? <Layer auto={opened(SHEET_KEYS.layer)} /> : <Fields edges={kind !== 'split'} />}
         </Sheet>
       )}
     </>
+  );
+}
+
+// FormParts is what a form is made of beyond a plain field: steps the stylesheet numbers, a title that is more
+// than text, a closed fold that says what it holds, a fold inside a form its reader may not change, a number
+// with a prefix, and fields that only show a value.
+function FormParts() {
+  return (
+    <div className="kit-row">
+      <div className="kit-it grow">
+        <div className="kit-frame pad fsec-steps" style={{ paddingTop: 4, paddingBottom: 4 }}>
+          <Section number title="Name and role" hint="The name shows in every list."><p className="muted">Step one.</p></Section>
+          <Section number title={<>Key <span className="mono">key_91b7d3e4</span></>} hint="A title that is more than text."><p className="muted">Step two.</p></Section>
+          <Section fold defaultOpen={false} title="Cache" foldNote="2 set"><p className="muted">Closed at first.</p></Section>
+          <Section fold defaultOpen={false} title="Privacy" foldNote="Not set" aside={<Button size="xs" variant="ghost">Reset</Button>}><p className="muted">Closed at first.</p></Section>
+        </div>
+        <small>Section: number, a node as title, foldNote (with and without something at the right)</small>
+      </div>
+      <div className="kit-it grow">
+        <div className="kit-frame pad" style={{ paddingTop: 4, paddingBottom: 4 }}>
+          <fieldset disabled style={{ margin: 0, padding: 0, border: 0, minWidth: 0 }}>
+            <Section fold defaultOpen={false} title="Limits" foldNote="1 set" hint="A reader may open this, and change nothing in it.">
+              <Field label="Limit"><NumberField value={100} prefix="$" unit="a month" onChange={() => undefined} /></Field>
+            </Section>
+          </fieldset>
+        </div>
+        <small>A fold in a read-only form (a disabled fieldset) still opens</small>
+      </div>
+      <div className="kit-it" style={{ width: 240 }}>
+        <Field label="Monthly quota"><NumberField value={5000} prefix="$" unit="a month" min={0} onChange={() => undefined} /></Field>
+        <small>NumberField with a prefix</small>
+      </div>
+      <div className="kit-it" style={{ width: 240 }}>
+        <Field label="Key name"><input className="input" readOnly defaultValue="quickstart" /></Field>
+        <Field label="Spent"><NumberField value={412.5} prefix="$" unit="this month" readOnly onChange={() => undefined} /></Field>
+        <Field label="Note"><TextArea value="Set by the template." rows={2} readOnly onChange={() => undefined} /></Field>
+        <small>Read-only: an input, a NumberField, a TextArea</small>
+      </div>
+    </div>
   );
 }
 
@@ -329,4 +438,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Sheet: 880px, a collapse chevron, an outline Cancel and one filled button', render: () => <SheetDemo kind="plain" /> },
   { title: 'Sheet with a preview: 1040px, split', render: () => <SheetDemo kind="split" /> },
   { title: 'Sheet with a line beside its title, a more menu and a footer', render: () => <SheetDemo kind="full" /> },
+  { title: 'Sheet of a last step: numbered sections, radio cards in a row, a snippet shown once, and one filled Done', render: () => <SheetDemo kind="steps" /> },
+  { title: 'Sheet with a preview and a filter in its form: the open panel draws over the preview, not cut at the form\'s edge', render: () => <SheetDemo kind="layer" /> },
+  { title: 'Form parts: numbered sections, a fold that says what it holds, a fold in a read-only form, a prefix, read-only fields', render: () => <FormParts /> },
 ];

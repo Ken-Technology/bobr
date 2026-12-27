@@ -146,6 +146,7 @@ Every bobr object is created and edited in a form, never by typing its JSON, and
 - **Review, then save.** Review changes runs the form's own checks, then a dry run of the write, and lists what changes in sentences, in the same words as the history (`describeChange` in `web/src/lib/describeChange.ts`). It saves only if the object is still at the version it opened, and otherwise offers to load the latest version.
 - **The note is optional.** The review asks for "Note (optional)" (`NoteField`). Save never waits on it; with no note, the history shows what changed. A dry run sends no note.
 - **More.** The footer's More menu holds "Copy as JSON", a read-only copy for people who script against the API, and "Delete {noun}" when the screen passes `onDeleted`. Delete asks first, with the same optional note.
+- **A line beside the title.** `sub` is drawn beside a new object's title ("From the template Support reply"), after the version line of a stored one. The toast after a write names the object with the article: "Saved the operation support.reply."
 - **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field.
 - **A stored spec the form cannot draw** does not take the page down: that part of the form says so, and Review changes lets the server say what is wrong.
 
@@ -166,6 +167,7 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 ### The parts
 
 - `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
+  `Section` takes `number` (a step, numbered by the stylesheet) and `foldNote` (what a closed fold holds, as a chip after its title), and a fold opens in a read-only form too. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
 - `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
 - `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
 - `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
