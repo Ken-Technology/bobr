@@ -69,9 +69,9 @@ const filtered = (rows: DriftAnswerRow[]): FixtureRoute => ({
 const labels = (card: HTMLElement) => [...card.querySelectorAll('svg text')].map((t) => t.textContent ?? '');
 const xTicks = (card: HTMLElement) => labels(card).filter((t) => /^[A-Z][a-z]{2} \d+$/.test(t));
 const yTicks = (card: HTMLElement) => labels(card).filter((t) => /^\d/.test(t));
-// colorOf is the color class of a vendor's line group in a card's chart.
-const colorOf = (card: HTMLElement, vendor: string) =>
-  [...card.querySelectorAll('.dr-legend span')].find((s) => s.textContent === vendor)?.className;
+// The chart's legend, a line each, and the color class of a vendor's swatch in it: the kit's series colors.
+const legend = (card: HTMLElement) => [...within(card).getByRole('list', { name: 'Legend' }).querySelectorAll('li')];
+const colorOf = (card: HTMLElement, vendor: string) => legend(card).find((li) => li.textContent === vendor)?.querySelector('i')?.className;
 
 describe('drift', () => {
   it('shows lead.fit / b2b with fake-w1 flagged shift', async () => {
@@ -80,7 +80,17 @@ describe('drift', () => {
     expect(asked(calls)[0].query.get('operation')).toBe('lead.fit'); // the first evaluation operation
 
     expect(within(card).getByRole('img', { name: 'Daily value of b2b for 2 vendors' })).toBeTruthy();
-    expect(card.querySelectorAll('.dr-shift').length).toBe(1);
+    // The chart is the kit's line chart: the screen draws no SVG and no legend of its own.
+    const plot = within(card).getByRole('img', { name: 'Daily value of b2b for 2 vendors' });
+    expect(plot.closest('.ch')).not.toBeNull();
+    expect(card.querySelector('.dr-legend, .dr-line, .dr-band, .dr-shift')).toBeNull();
+    // The day flagged shift has the kit's ring, on fake-w1's point.
+    const rings = [...card.querySelectorAll('.ch-flag')];
+    expect(rings.map((r) => [r.getAttribute('data-flag'), r.getAttribute('aria-label')])).toEqual([['2026-11-26', 'Shift: fake-w1']]);
+    // The card says what a ring is, as the old legend's last key did.
+    expect(card.querySelector('.cc-t p')!.textContent).toBe('A ring marks a day flagged shift.');
+    // The daily numbers are the screen's own table, so the chart writes no hidden one.
+    expect(card.querySelector('.ch table')).toBeNull();
 
     const flags = within(card).getByRole('list', { name: 'Flags of b2b' });
     const w1 = within(flags).getByText('fake-w1').closest('li') as HTMLElement;
@@ -95,8 +105,11 @@ describe('drift', () => {
     expect(within(w2).queryByText('shift')).toBeNull();
     expect(w2.textContent).toContain('No flags');
 
-    // The legend's band key holds each vendor's tint, as the bands in the chart do.
-    expect([...card.querySelectorAll('.dr-key-band b')].map((b) => b.className)).toEqual(['dr-c0', 'dr-c1']);
+    // The legend names the vendors, then says what the bands are; each vendor's band has its line's color.
+    expect(legend(card).map((li) => li.textContent)).toEqual(['fake-w1', 'fake-w2', 'Baseline \u00b1 0.15']);
+    expect([...card.querySelectorAll('.ch-rib')].map((b) => [b.getAttribute('data-band'), b.getAttribute('class')])).toEqual([
+      ['fake-w1', 'ch-rib ch-s1'], ['fake-w2', 'ch-rib ch-s2'],
+    ]);
 
     // The 28 vendor-days sit in a closed fold under the chart: the kit's Section, not the browser's own triangle.
     expect(card.querySelector('details')).toBeNull();
@@ -197,7 +210,7 @@ describe('drift', () => {
     const flags = within(b2b).getByRole('list', { name: 'Flags of b2b' });
     expect(within(within(flags).getByText('fake-a').closest('li') as HTMLElement).getByText('shift')).toBeTruthy();
     expect(within(within(flags).getByText('fake-b').closest('li') as HTMLElement).queryByText('shift')).toBeNull();
-    expect(b2b.querySelectorAll('.dr-shift').length).toBe(3);
+    expect(b2b.querySelectorAll('.ch-flag').length).toBe(3);
   });
 
   it('offers one way on from no verdicts: every question, else 90 days, else the operation', async () => {
@@ -241,11 +254,12 @@ describe('drift', () => {
       expect(xTicks(b2b)[0]).toBe('Oct 28');
       expect(xTicks(b2b).at(-1)).toBe('Nov 26');
       expect(xTicks(sized)).toEqual(xTicks(b2b));
-      // fake-w2 is the second vendor of the answer: it is dr-c1 on both cards, though it is alone on size.
-      expect(colorOf(b2b, 'fake-w1')).toBe('dr-c0');
-      expect(colorOf(b2b, 'fake-w2')).toBe('dr-c1');
-      expect(colorOf(sized, 'fake-w2')).toBe('dr-c1');
-      expect(sized.querySelector('svg g.dr-c1 .dr-line')).toBeTruthy();
+      // fake-w2 is the second vendor of the answer: it has the second series color on both cards, though it is
+      // alone on size.
+      expect(colorOf(b2b, 'fake-w1')).toBe('ch-s1');
+      expect(colorOf(b2b, 'fake-w2')).toBe('ch-s2');
+      expect(colorOf(sized, 'fake-w2')).toBe('ch-s2 ch-ln');
+      expect(sized.querySelector('svg path.ch-line.ch-s2[data-series="fake-w2"]')).toBeTruthy();
     });
 
     it('breaks the line and the band on a day with no answers, and the line on a day with no value', async () => {
@@ -253,22 +267,37 @@ describe('drift', () => {
       const rows = days.map((day) => any({ day, value: day === '2026-11-24' ? null : 0.9 })); // every answer abstained on Nov 24
       renderWithApp({ routes: [registry(), drift(rows)], hash: '#/drift' });
       const card = await cardOf('lead.fit / b2b');
-      // The line: Nov 20 to 21, Nov 23 alone, Nov 25 to 26.
-      expect(card.querySelector('.dr-line')!.getAttribute('d')!.match(/M/g)).toHaveLength(3);
+      // The line: Nov 20 to 21, Nov 23 alone (a dot), Nov 25 to 26.
+      expect(card.querySelector('.ch-line')!.getAttribute('d')!.match(/M/g)).toHaveLength(3);
+      expect(card.querySelectorAll('.ch-dot')).toHaveLength(1);
       // The band (each day has a baseline): Nov 20 to 21, Nov 23 to 26.
-      expect(card.querySelectorAll('.dr-band')).toHaveLength(2);
+      expect(card.querySelector('.ch-rib')!.getAttribute('d')!.match(/M/g)).toHaveLength(2);
     });
 
-    it('gives a score, and a kind it does not know, an axis to the largest value, whole', async () => {
+    it('gives a rate the kit\'s round steps, and a score, and a kind it does not know, an axis to the largest value, whole', async () => {
       const rows = [
         row('fake-w1', '2026-11-26', 0.9),
         any({ question: 'seniority', kind: 'score', value: 2.1, baseline: 2 }),
         any({ question: 'rank', kind: 'rank', value: 2.4, baseline: 2.4 }),
       ];
       renderWithApp({ routes: [registry(), drift(rows)], hash: '#/drift' });
-      expect(yTicks(await cardOf('lead.fit / b2b'))).toEqual(['0', '0.5', '1']);
+      expect(yTicks(await cardOf('lead.fit / b2b'))).toEqual(['0', '0.4', '0.8', '1.2']);
       expect(yTicks(await cardOf('lead.fit / seniority'))).toEqual(['0', '1', '2', '3']);
       expect(yTicks(await cardOf('lead.fit / rank'))).toEqual(['0', '1', '2', '3']);
+    });
+
+    it('reads a day by keyboard: each vendor\'s value with two decimals, and what is flagged there', async () => {
+      // The chart ends today (UTC): the last day of the answer.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-26T12:00:00Z'));
+      const { user } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
+      const card = await cardOf('lead.fit / b2b');
+      const plot = within(card).getByRole('img', { name: 'Daily value of b2b for 2 vendors' });
+      plot.focus();
+      await user.keyboard('{End}');
+      expect(card.querySelector('.ch [aria-live]')!.textContent).toBe('Nov 26: fake-w2 0.88, fake-w1 0.42. Shift: fake-w1');
+      await user.keyboard('{ArrowLeft}');
+      expect(card.querySelector('.ch [aria-live]')!.textContent).toBe('Nov 25: fake-w1 0.90, fake-w2 0.88');
     });
 
     it('shows a flag it does not know as a chip', async () => {

@@ -48,6 +48,18 @@ describe('BarList', () => {
     expect(screen.getByRole('list', { name: 'Errors by model' }).className).toBe('hbars tall');
   });
 
+  it('draws a row with no value as the dash, with no bar, and reads it as no value', () => {
+    render(<BarList label="Latency by model" format={money} rows={[
+      { key: 'large-1', label: 'large-1', value: 4, href: '#/calls?q=model:large-1' }, { key: 'embed-1', label: 'embed-1', value: null, href: '#/calls?q=model:embed-1' },
+      { key: 'small-1', label: 'small-1', value: null },
+    ]} />);
+    const items = within(screen.getByRole('list', { name: 'Latency by model' })).getAllByRole('listitem');
+    // None is not $0.00: the faint dash every empty cell shows, and format is never asked for it.
+    expect(items.map((li) => [li.querySelector('.hb-v')!.textContent, li.querySelector('.hb-v')!.className])).toEqual([['$4.00', 'hb-v'], ['–', 'hb-v hb-none'], ['–', 'hb-v hb-none']]);
+    expect(items.map((li) => li.querySelector('.hb-t') !== null)).toEqual([true, false, false]);
+    expect(screen.getByRole('link', { name: 'embed-1, no value' }).getAttribute('href')).toBe('#/calls?q=model:embed-1');
+  });
+
   it('draws an empty list for no rows', () => {
     render(<BarList label="Spend by vendor" rows={[]} format={money} />);
     expect(screen.getByRole('list', { name: 'Spend by vendor' }).childElementCount).toBe(0);

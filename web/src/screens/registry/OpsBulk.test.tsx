@@ -22,7 +22,7 @@ const lineOf = (g: string) => screen.getByRole('group', { name: `Group ${g}` });
 const bandOf = (name: string) => {
   let tr = screen.getByRole('link', { name }).closest('tr')?.previousElementSibling;
   while (tr && !tr.classList.contains('dtbl-band')) tr = tr.previousElementSibling;
-  return tr?.querySelector('.dtbl-band-l')?.textContent ?? '';
+  return tr?.querySelector('.rg-band-n')?.textContent ?? '';
 };
 // box is a row's checkbox, which the table names after the row's name.
 const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
@@ -69,7 +69,7 @@ describe('operations: selecting rows', () => {
     await screen.findByRole('link', { name: 'support.reply' });
     // The checkbox column's header is the hidden word Select; the flags column has none. Thinking and Type start hidden.
     expect(within(screen.getByRole('table', { name: 'Operations' })).getAllByRole('columnheader').filter((h) => !h.classList.contains('dtbl-ck')).map((h) => h.textContent).filter(Boolean))
-      .toEqual(['Status', 'Name', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+      .toEqual(['Status', 'Name', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
     expect(await vendors('support.reply')).toBe('fake-a, fake-b → fake-c');
     expect(await vendors('agents.plan')).toBe('fake-c → fake-a'); // its own vendor order
     expect(await vendors('lead.fit')).toBe('fake-b'); // its own order, within small-1's route

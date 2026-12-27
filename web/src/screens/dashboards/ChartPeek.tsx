@@ -18,9 +18,8 @@ import { toast } from '../../ui/Toast';
 import { formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
-import { traceMeasure } from '../traces/list';
 import { DashChart } from './DashChart';
-import { byWord, subtitleOf } from './DashGrid';
+import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
 import type { ChartDef, Dashboard } from './presets';
@@ -73,7 +72,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   const list = shape && !none && row ? behind(c, shape, scope, { key: row.key, value: row.value }) : whole;
   const calls = useApi<CallList>(list?.query ? '/admin/v1/calls' : null, list?.query && { ...list.query, limit: LISTED });
   const found = groupCalls(calls.data?.calls ?? []);
-  const format = (v: number) => (shape ? formatValue(v, shape.unit) : '');
+  const format = (v: number | null) => (shape ? formatValue(v, shape.unit) : '');
   // A split chart, and a chart of several measures, is named by the table under it: each line beside its swatch.
   const split = shape !== undefined && (shape.by !== undefined || (c.query.measures?.length ?? 0) > 1);
   // swatch is the color class of a line of the table: its series' in the plot, by its place there.
@@ -97,8 +96,10 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
           </span>
         );
       } },
-    // A period total: a plain number at the right, and at the end of the name's line on a phone.
-    { key: 'value', header: 'Total', align: 'right', phone: 'end', cell: (r) => (r.all ? <b className="dash-pk-all">{format(r.value)}</b> : format(r.value)) },
+    // A period total: a plain number at the right, and at the end of the name's line on a phone. A line with no
+    // value has an empty cell, which the table draws as its dash.
+    { key: 'value', header: 'Total', align: 'right', phone: 'end',
+      cell: (r) => (r.value === null ? null : r.all ? <b className="dash-pk-all">{format(r.value)}</b> : format(r.value)) },
     { key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: true, cell: (r) => (r.share === null ? null : percent(r.share)) },
     { key: 'previous', header: 'Before', align: 'right', phone: 'hide', cell: (r) => (r.previous === undefined ? null : format(r.previous)) },
     { key: 'change', header: against(scope, open), align: 'right', phone: 'line', phoneLabel: true, cell: (r) => r.change || null },
@@ -111,8 +112,8 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
       <div className="dash-pk-body">
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
-          empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
-          total={shape && c.type !== 'number' ? headTotal(shape.total, shape.unit) : undefined} totalHref={whole?.href}>
+          empty={none ? emptyOf(c, scope) : undefined}
+          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined} totalHref={whole?.href}>
           {shape && (
             <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}
               words={open.compare === 'week' ? [words?.[0] ?? 'This window', 'A week earlier'] : words}

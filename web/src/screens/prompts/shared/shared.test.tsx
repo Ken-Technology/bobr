@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { type ApiRequest, setTransport } from '../../../api/client';
@@ -250,12 +250,35 @@ describe('SaveVersion', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it('turns Save off for a key below change, and on for a change key', async () => {
+  it('holds Save for a key below change, and says why in words on the dialog', async () => {
     const { calls } = renderSave([signedInAs('read')]);
     const save = await screen.findByRole('button', { name: 'Save' });
     await signedIn(calls);
     expect((save as HTMLButtonElement).disabled).toBe(true);
-    expect(save.getAttribute('title')).toBe('Saving needs a key with role change or admin');
+    // The reason is text a person reads, not a tooltip.
+    expect(save.getAttribute('title')).toBeNull();
+    expect(within(screen.getByRole('dialog')).getByText('Saving needs a key with role change or admin.')).toBeTruthy();
+  });
+
+  it("is the kit's confirm dialog: named by its question, Cancel then the one filled Save in its foot", async () => {
+    const { calls } = renderSave([signedInAs('change')]);
+    const dialog = await screen.findByRole('dialog', { name: 'Save support/reply-system as v4?' });
+    await signedIn(calls);
+    expect(dialog.classList.contains('dlg')).toBe(true);
+    const foot = [...dialog.querySelectorAll('.dlg-f button')].map((b) => b.textContent);
+    expect(foot).toEqual(['Cancel', 'Save']);
+    expect(dialog.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(within(dialog).queryByText(/Saving needs a key/)).toBeNull();
+  });
+
+  it('says what is wrong with a note it cannot send, and sends nothing', async () => {
+    const { calls, user } = renderSave([]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x'.repeat(1001) } });
+    await user.click(save);
+    expect((await screen.findByRole('alert')).textContent).toBe('Keep the note under 1000 bytes, on one line.');
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
   it('lets a change key save', async () => {

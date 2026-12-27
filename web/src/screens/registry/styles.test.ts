@@ -109,10 +109,19 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
   });
 
-  it("shows an override's settings on a phone, on a line under its tenant", async () => {
-    const p = phone(await sheet('registry.css'));
-    expect(p).not.toContain('.rg .rg-ov > :nth-child(2){display:none}');
-    expect(p).toContain('.rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}');
+  it('fits the operations table with every column ticked in a 1280px window, and says a phone row\'s numbers with their nouns', async () => {
+    const css = await sheet('operations.css');
+    // 6px at each side of a cell from 768px up, as the trace list's sheet does for its own table: with the kit's
+    // 10px the eleven columns are 8px wider than the list.
+    const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+    expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
+    expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
+    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
+  });
+
+  it('leaves an override row to the kit table: no grid of its own', async () => {
+    // What an override sets still shows on a phone: OperationOverview.test.tsx reads it off the table's cells.
+    expect(await sheet('registry.css')).not.toContain('.rg-ov');
   });
 
   it('lets a route bar wrap rather than cut a vendor name', async () => {

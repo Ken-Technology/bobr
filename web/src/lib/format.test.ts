@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  ago, compact, compactMoney, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
   utcWhen,
 } from './format';
 
@@ -36,8 +36,8 @@ describe('format', () => {
     expect(money(-3.5)).toBe('-$3.50');
   });
 
-  it('has one helper for amounts', async () => {
-    expect(Object.keys(await import('./format')).filter((k) => /money/i.test(k))).toEqual(['money']);
+  it('has one helper for amounts, and one for where a whole amount has no room', async () => {
+    expect(Object.keys(await import('./format')).filter((k) => /money/i.test(k))).toEqual(['money', 'compactMoney']);
   });
 
   it('writes 4 significant digits, with the sign of a change when asked', () => {
@@ -80,6 +80,23 @@ describe('format', () => {
     expect(compact(2_500_000_000_000)).toBe('2,500.0B');
     expect(compact(-724_912_345)).toBe('-724.9M');
     expect(compact(-1204)).toBe('-1,204');
+  });
+
+  it('writes an amount as money under a million and compact from there: a dollar sign, one decimal and M, then B', () => {
+    expect(compactMoney(0)).toBe('$0.00');
+    expect(compactMoney(0.0042)).toBe('$0.0042');
+    expect(compactMoney(18426.4)).toBe('$18,426.40');
+    expect(compactMoney(999_999.99)).toBe('$999,999.99');
+    // An amount whose cents round to a million is one.
+    expect(compactMoney(999_999.996)).toBe('$1.0M');
+    expect(compactMoney(1_000_000)).toBe('$1.0M');
+    expect(compactMoney(1_234_567.5)).toBe('$1.2M');
+    expect(compactMoney(724_912_345.67)).toBe('$724.9M');
+    // What one decimal rounds to a thousand millions is a billion, never "$1000.0M".
+    expect(compactMoney(999_960_000)).toBe('$1.0B');
+    expect(compactMoney(1_340_000_000)).toBe('$1.3B');
+    expect(compactMoney(-1_234_567.5)).toBe('-$1.2M');
+    expect(compactMoney(-18426.4)).toBe('-$18,426.40');
   });
 
   it('writes a score with two decimals, as toFixed(2) did, and no sign on what rounds to nothing', () => {

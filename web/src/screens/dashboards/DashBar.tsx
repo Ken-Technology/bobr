@@ -6,8 +6,7 @@ import type { ReactElement } from 'react';
 import { count, duration, money, utcStamp } from '../../lib/format';
 import { type Filter, isFilterNumber } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Icon } from '../../ui/kit';
-import { Popover } from '../../ui/Popover';
+import { MenuChip } from '../../ui/MenuChip';
 import { RangeChip } from '../../ui/RangeChip';
 import { statusOf } from '../../ui/status';
 import { Toolbar } from '../../ui/Toolbar';
@@ -37,34 +36,12 @@ export const DASH_FIELDS: FilterField[] = [
 
 export interface GroupOption { value: string; label: string }
 
-// GroupBy is the bar's Group by: a button that names the grouping (text and a chevron, no icon, as the mock's)
-// and a menu of the others under one line that says what it does.
+// GroupBy is the bar's Group by: the kit's menu chip, which names the grouping (text and a chevron, no icon, as
+// the mock's) over a menu of the others under one line that says what it does. A grouping the bar has no row
+// for (an address may name any dimension) is one more row, in words, the chosen one.
 function GroupBy({ value, options, onChange }: { value: string; options: GroupOption[]; onChange(v: string): void }): ReactElement {
-  const now = options.find((o) => o.value === value)?.label ?? value.replace(/_/g, ' ');
-  return (
-    <Popover label="Group every chart by" button={(b) => (
-      <button type="button" className="btn out pick" {...b} aria-label={`Group by: ${now}`}>
-        <span className="pick-v">Group by: {now}</span>
-        <Icon name="chev" size={14} className="pick-chev" />
-      </button>
-    )}>
-      {(close) => (
-        <>
-          <div className="pop-lbl">Group every chart by</div>
-          {options.map((o) => {
-            const on = o.value === value;
-            return (
-              <button key={o.value} type="button" className={on ? 'menu-row on' : 'menu-row'} data-autofocus={on ? '' : undefined}
-                role="menuitemradio" aria-checked={on} onClick={() => { close(); onChange(o.value); }}>
-                <span className="pop-t">{o.label}</span>
-                {on && <Icon name="check" size={14} className="tick" />}
-              </button>
-            );
-          })}
-        </>
-      )}
-    </Popover>
-  );
+  const rows = options.some((o) => o.value === value) ? options : [...options, { value, label: value.replace(/_/g, ' ') }];
+  return <MenuChip label="Group by" heading="Group every chart by" value={value} options={rows} onChange={onChange} />;
 }
 
 // DashRange is the dashboard's range chip: the bar's, and the open chart's own, which covers the bar on a phone.

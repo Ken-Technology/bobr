@@ -78,13 +78,18 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   const waiting = narrow && keys.loading;
   const { answerOf, reload } = useDashboard(waiting ? [] : plan.requests);
   const answers = plan.requests.map((r) => answerOf(r.id));
-  // A filter the server refuses fails every request the same way: it is said once.
-  const refused = answers.map((x) => x.error).find((e): e is ApiError => e instanceof ApiError && e.status === 400);
-  const blank = !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
+  // A filter of the address that the server refuses fails every request the same way: it is said once, for the
+  // page, with the way to clear it. A request refused with no filter in the address, or beside one that was
+  // answered, is its chart's own (a key or a filter of its own that its grain does not have): its card says so.
+  const refusal = answers.map((x) => x.error).find((e): e is ApiError => e instanceof ApiError && e.status === 400);
+  const refused = a.where.trim() && !answers.some((x) => x.data !== undefined) ? refusal : undefined;
+  // A preset with no row in any answer is one empty page. A stored dashboard draws its cards whatever they
+  // hold: each says its own empty state, and keeps the menu that changes or removes its chart.
+  const blank = d.preset && !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
   // A preset with nothing to draw and no filter may be a project that has not sent a call yet: one call of any
   // time is asked for, to know. Then the way on is the first call, not asking the range again. A project's own
-  // dashboard keeps its header's one filled button, Add chart, so it is not asked.
-  const unfiltered = blank && d.preset && !a.where.trim();
+  // dashboard is never one empty page, and keeps its header's one filled button, Add chart: it is not asked.
+  const unfiltered = blank && !a.where.trim();
   const ledger = useApi<CallList>(unfiltered ? '/admin/v1/calls' : null, { limit: 1 });
   const asking = unfiltered && ledger.loading;
   const first = unfiltered && ledger.data !== undefined && ledger.data.calls.length === 0;
@@ -139,7 +144,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                     const t = res?.data && totalOf(res.data, m);
                     // The change against the window before, when that window had a value to compare with. Without
                     // one (a request that failed, a window before with nothing in it) the tile says no "vs".
-                    const change = t && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
+                    const change = t && t.value !== null && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
                     return (
                       <StatTile key={m} label={c?.title ?? m} loading={!res || res.loading}
                         value={t && res?.data ? formatValue(t.value, columnOf(res.data, m).unit) : NONE}

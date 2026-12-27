@@ -98,9 +98,10 @@ describe('familyState', () => {
     expect(familyState(spec)).toEqual({ tone: 'ok', label: 'Following the latest release' });
     expect(familyState({ ...spec, follow: 'off' })).toEqual({ tone: 'off', label: 'Not following' });
     expect(familyState({ ...spec, follow: '' } as FamilySpec)).toEqual({ tone: 'off', label: 'Not following' });
-    // A member that waits wins: it is what a person must look at.
+    // A member that waits wins while the family follows: it is what a person must look at.
     const waiting = { waiting: { model: 'acme/swift-4', reason: 'lacks tools' } } as FamilyStatus;
     expect(familyState(spec, waiting)).toEqual({ tone: 'warn', label: 'Waiting for acme/swift-4' });
-    expect(familyState({ ...spec, follow: 'off' }, waiting).tone).toBe('warn');
+    // With following off the family waits for nothing, though the server still names the member its checks hold.
+    expect(familyState({ ...spec, follow: 'off' }, waiting)).toEqual({ tone: 'off', label: 'Not following' });
   });
 });

@@ -128,6 +128,9 @@ describe('formatting', () => {
     expect(fmtKappa(0.4213)).toBe('0.42');
     expect(fmtKappa(1)).toBe('1.00');
     expect(fmtKappa(null)).toBe('-');
+    // lib/format.ts writes it: a difference that rounds to nothing has no sign.
+    expect(fmtKappa(-0.004)).toBe('0.00');
+    expect(fmtKappa(-0.25)).toBe('-0.25');
     expect(statusTone('gate')).toBe('green');
     expect(statusTone('advisory')).toBe('amber');
     expect(statusTone('uncalibrated')).toBe('neutral');

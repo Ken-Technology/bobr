@@ -69,7 +69,7 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   legend?: boolean; // false leaves the plot's legend out, where a table under the plot names the series
   links?: boolean; // false draws no link and opens nothing on a press: a preview inside a form
 }): ReactElement {
-  const format = (v: number) => formatValue(v, shape.unit);
+  const format = (v: number | null) => formatValue(v, shape.unit);
   if (c.type === 'line') {
     const measures = c.query.measures ?? [];
     // The measures of one chart that add up are the parts of its total: stacked bars, each part with its sum.
@@ -100,8 +100,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
         onPoint={links ? (key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket })) : undefined} />
     );
   }
-  // A number, and a bar list or a table with nothing to split by, is the one value of the range.
-  if (c.type === 'number' || !shape.by) return <p className="dash-num">{format(shape.total)}</p>;
+  // A number, and a bar list or a table with nothing to split by, is the one value of the range; the faint dash
+  // when the range has none.
+  if (c.type === 'number' || !shape.by) return <p className={shape.total === null ? 'dash-num dash-none' : 'dash-num'}>{format(shape.total)}</p>;
   const by = shape.by;
   const rows = shape.rows.map((r) => ({ ...r, href: links ? drillFor(c, shape, scope, { key: r.key }) : undefined }));
   // A model's id is set in the code face, as the lists set it; "Others" is a word.
@@ -109,8 +110,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   return (
     <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
       { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href}>{r.label}</a> : r.label) },
-      // A period total: a plain number at the right, and at the end of the name's line on a phone.
-      { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => format(r.value) },
+      // A period total: a plain number at the right, and at the end of the name's line on a phone. A key with no
+      // value has an empty cell, which the table draws as its dash.
+      { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => (r.value === null ? null : format(r.value)) },
     ]} />
   );
 }

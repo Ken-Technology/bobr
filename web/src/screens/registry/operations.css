@@ -1,0 +1,30 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The operations list (Operations.tsx). Every rule sits under .rg, the registry screens' root, and names a class
+   the list draws itself, so nothing reaches another screen; one rule tightens this table's cells, as the trace
+   list's does. The group's line over the list and the model cell are in registry.css. */
+
+/* A group's row: its name as the mock draws it (bold, in the text's color), how many operations it holds, then
+   what the group sets, quiet and on the same line. A long line is cut: the group's own line, one press on the
+   name away, says it whole. */
+.rg .rg-band{display:flex;align-items:baseline;gap:8px;min-width:0}
+.rg .rg-band-n{flex:none;font-size:13px;font-weight:600;color:var(--text)}
+.rg .rg-band-c{flex:none;font-size:12.5px;font-weight:400;color:var(--muted)}
+.rg .rg-band-set{min-width:0;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--faint)}
+
+/* The table has eleven columns with Thinking and Type ticked: 6px at each side of a cell, not the table's 10px,
+   so they fit a 1280px window with no sideways scroll, as the trace list's and the call list's do in their own
+   sheets. The kit's table has no tighter cell to ask for, so the rule names this one table. */
+@media (min-width:768px){
+  .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
+  .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
+}
+/* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
+.rg .rg-vendors a{white-space:nowrap}
+
+/* A phone row is two lines: the name and the cost, then the model, the calls, the p95 and the error rate. The
+   headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is followed by its noun. */
+@media (max-width:767px){
+  .rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
+}

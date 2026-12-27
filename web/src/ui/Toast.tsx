@@ -19,7 +19,7 @@ import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactN
 import { useOptionalSession } from '../session/session';
 import { parseHash, type Route, useRoute } from '../shell/route';
 import { ICONS } from './icons';
-import { Button, Icon, IconButton, type IconName } from './kit';
+import { Button, Icon, IconButton, type IconName, landing } from './kit';
 import '../styles/toast.css';
 
 type Tone = 'done' | 'fail';
@@ -183,22 +183,14 @@ function Opened({ draw, close }: { draw(close: () => void): ReactNode; close(): 
   return draw(close);
 }
 
-// landFocus puts a focus that fell to the body back where a person can go on from. With a sheet or a drawer
-// open (a modal panel: the page behind it is inert and takes no focus) that is the title of the one on top.
-// Else it is the first row of the page's table that takes the focus, else the page's main heading. It moves
-// nothing when something has the focus. The toasts call it, and BulkDrawer after it closes: what a person
-// pressed is often gone by then (a toast, a bulk bar's button).
+// landFocus puts a focus that fell to the body back where a person can go on from: the kit's landing, the one
+// place a closing panel puts it too. With a sheet or a drawer open that is the title of the one on top, else the
+// first row of the page's list, else the page's main heading. It moves nothing when something has the focus.
+// The toasts call it, and BulkDrawer after it closes: what a person pressed is often gone by then (a toast, a
+// bulk bar's button).
 export function landFocus(): void {
   if (document.activeElement && document.activeElement !== document.body) return;
-  const live = (el: Element) => !el.closest('[inert], [hidden]');
-  const panels = [...document.querySelectorAll<HTMLElement>('.panel.modal[role="dialog"]')].filter(live);
-  const page: ParentNode = document.querySelector('main') ?? document;
-  const to = panels.length
-    ? panels[panels.length - 1].querySelector<HTMLElement>('.ph-t')
-    : [...page.querySelectorAll<HTMLElement>('tbody tr[tabindex="0"]')].find(live) ?? page.querySelector<HTMLElement>('h1');
-  if (!to) return;
-  if (!to.hasAttribute('tabindex')) to.tabIndex = -1;
-  to.focus({ preventScroll: true });
+  landing()?.focus({ preventScroll: true });
 }
 
 // giveBack returns the focus to what had it before it came into a toast. When that is gone, takes no focus

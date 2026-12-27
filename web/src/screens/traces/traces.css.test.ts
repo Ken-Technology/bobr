@@ -4,11 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 // jsdom lays nothing out, so these read the stylesheet, without its comments.
-async function sheet(): Promise<string> {
+async function sheet(name = 'traces.css'): Promise<string> {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-  return fs.readFileSync(`${dir}/traces.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  return fs.readFileSync(`${dir}/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 // block is the rules of the first media query that starts with head.
 const block = (css: string, head: string) => {
@@ -17,18 +17,18 @@ const block = (css: string, head: string) => {
 };
 
 describe('traces.css: a trace beside its list', () => {
-  it("the bar's facts give way one at a time, the last first: each is a part of the bar's line, which is cut after one line", async () => {
+  it("the bar's facts give way one at a time, the last first, by the kit's rules: this sheet has none for them", async () => {
     const css = await sheet();
-    // The kit draws the facts in one box that is whole or gone (styles/peek.css). Here the box is not a box, so
-    // each fact is laid out by the line itself, which wraps what does not fit onto a line that is not shown.
-    expect(css).toContain('.trp :has(> .trp-fact){display:contents}');
-    expect(css).toContain('.trp .trp-fact{flex:none;margin-left:8px}');
-    // No rule hides a fact by the window's width: what fits is shown.
-    expect(css).not.toMatch(/\.trp-fact[^{}]*\{[^}]*display:none/);
-    // On a phone the line of facts is as tall as they need, and a long fact is cut inside it.
-    const phone = block(css, '@media (max-width:767px)');
-    expect(phone).toContain('.trp :has(> * > .trp-fact){height:auto}');
-    expect(phone).toContain('.trp .trp-fact{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}');
+    // The kit's peek lays each fact out as a part of the bar's own line, which wraps what does not fit onto a line
+    // that is not shown, and gives the facts lines of their own on a phone (styles/peek.css). The trace's peek had
+    // the same rules from before the kit did: a second copy would be left behind by the next change to the kit's.
+    const kit = await sheet('../../styles/peek.css');
+    expect(kit).toContain('.pk-meta > span{display:contents;');
+    expect(kit).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
+    const phone = block(kit, '@media (max-width:767px)');
+    expect(phone).toMatch(/\.pk-meta\{[^}]*height:auto/);
+    expect(phone).toContain('.pk-meta > span > *{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}');
+    expect(css).not.toContain('.trp-fact');
     // The kit's own names for the box and the line are the kit's: this sheet does not take them.
     expect(css).not.toContain('.pk-meta');
   });
