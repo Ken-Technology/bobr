@@ -4,8 +4,8 @@
 // Everything that can spend in a project: its live API keys, the people the ledger names as callers,
 // bobr's own callers and every caller with a quota, with what each spent this month and its calls in the
 // last 7 days, from spend by caller (GET /admin/v1/spend?by=caller). A call's caller is the name of the
-// key or person that made it. The API has no kind of key: a call key is an app's API key, any other key
-// an agent's.
+// key or person that made it. The API has no kind of key: a key made for a client, and any key whose role
+// is not call, is an agent's; any other call key is an app's API key.
 import type { APIKey, Role4Key, SpendReport } from '../../api/types';
 
 export type SpenderKind = 'key' | 'agent' | 'person' | 'bobr';
@@ -27,9 +27,10 @@ export interface Spender {
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
 
-// kindOf is a key's kind: an API key for role call, an agent for any other role.
+// kindOf is a key's kind: an agent when the key was made for a client or its role is not call, else an
+// API key. So an agent that only calls, on a call key, still lists as an agent.
 export function kindOf(k: APIKey): SpenderKind {
-  return k.role === 'call' ? 'key' : 'agent';
+  return k.client || k.role !== 'call' ? 'agent' : 'key';
 }
 
 // monthStart is the first of now's month, 00:00 UTC.

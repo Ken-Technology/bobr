@@ -48,19 +48,20 @@ interface Seed {
   revoked?: { days: number; by: string };
   tenant?: string;
   grants?: string[];
+  client?: string; // the client the key was made for
 }
 
 // SEEDS are oldest first, as the server lists keys. Their names stay clear of the ones the Agents tests create.
 // The first two were made over a year ago, so the list shows dates with their year. Most live keys were
-// used lately, ci-deploy never.
+// used lately, ci-deploy never. Three agents were made for a client.
 const SEEDS: Seed[] = [
   { name: 'admin', role: 'admin', prefix: 'bobr_4hT9wQe', made: 420, by: 'bootstrap', used: 0.05 },
   { name: 'old-ingest', role: 'call', prefix: 'bobr_q2Lx7Vb', made: 400, by: 'admin', revoked: { days: 9, by: 'ana@example.com' } },
-  { name: 'ci-deploy', role: 'change', prefix: 'bobr_Zp81mKr', made: 41, by: 'ana@example.com' },
+  { name: 'ci-deploy', role: 'change', prefix: 'bobr_Zp81mKr', made: 41, by: 'ana@example.com', client: 'codex' },
   { name: 'dashboard-reader', role: 'read', prefix: 'bobr_Rk3sYeu', made: 30, by: 'ana@example.com', used: 24 * 12 },
   { name: 'checkout-web', role: 'call', prefix: 'bobr_8bVn0cH', made: 22, by: 'ana@example.com', tenant: 'tenant-a', used: 5 },
-  { name: 'triage-agent', role: 'change', prefix: 'bobr_mW5uJdN', made: 17, by: 'ana@example.com', revoked: { days: 3, by: 'bo@example.com' }, used: 24 * 3 + 2 },
-  { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 6, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1 },
+  { name: 'triage-agent', role: 'change', prefix: 'bobr_mW5uJdN', made: 17, by: 'ana@example.com', revoked: { days: 3, by: 'bo@example.com' }, used: 24 * 3 + 2, client: 'cursor' },
+  { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 6, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1, client: 'claude-code' },
 ];
 
 // The observability fixture's change list: it answers settings and passes the rest to the registry's.
@@ -72,8 +73,13 @@ const ACTOR = 'ana@example.com';
 // fieldsOf is a key's fields as its change rows hold them. The generated type reads the free-form before
 // and after as empty objects.
 const fieldsOf = (k: APIKey) => ({
-  name: k.name, role: k.role, ...(k.tenant ? { tenant: k.tenant } : {}), ...(k.grants ? { grants: k.grants } : {}),
+  name: k.name, role: k.role, ...(k.client ? { client: k.client } : {}), ...(k.tenant ? { tenant: k.tenant } : {}),
+  ...(k.grants ? { grants: k.grants } : {}),
 }) as unknown as Change['after'];
+
+// KEY_CLIENT is the server's rule for a key's client (core.KeyClientPattern), and KEY_CLIENT_RULE its refusal.
+const KEY_CLIENT = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const KEY_CLIENT_RULE = "a key client is 1-64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit";
 
 // KEY_NAME_RULE is the server's refusal of a key name its create would refuse too (core.KeyNameRule).
 const KEY_NAME_RULE = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit";
@@ -145,7 +151,7 @@ export function keyFixtures(): FixtureRoute[] {
     const key: APIKey = {
       id: `key-${nextId++}`, project: 'demo', name: s.name, role: s.role, prefix: s.prefix, created_at: daysAgo(s.made),
       ...(s.used !== undefined ? { last_used_at: new Date(Date.now() - s.used * HOUR).toISOString() } : {}),
-      ...(s.tenant ? { tenant: s.tenant } : {}), ...(s.grants ? { grants: s.grants } : {}),
+      ...(s.client ? { client: s.client } : {}), ...(s.tenant ? { tenant: s.tenant } : {}), ...(s.grants ? { grants: s.grants } : {}),
     };
     keys.push(key);
     log(key, true, s.by, 'demo', key.created_at);
@@ -164,7 +170,7 @@ export function keyFixtures(): FixtureRoute[] {
       method: 'POST',
       path: '/admin/v1/keys',
       reply: (req) => {
-        const body = JSON.parse(req.body ?? '{}') as { name?: string; role?: Role4Key; tenant?: string };
+        const body = JSON.parse(req.body ?? '{}') as { name?: string; role?: Role4Key; tenant?: string; client?: string };
         const name = body.name ?? '';
         // The note is optional, as on the server.
         const reason = req.headers['X-Bobr-Reason'] ?? '';
@@ -172,10 +178,11 @@ export function keyFixtures(): FixtureRoute[] {
         if (OWN_CALLERS.includes(name)) return error(400, 'invalid', ownCallerRule(name));
         if (former.has(name)) return error(409, 'conflict', `key ${name} is a former name of key ${former.get(name)}, and its calls count there; pick another name`);
         if (!body.role || !ROLES.includes(body.role)) return error(400, 'invalid', 'role must be call, read, change or admin');
+        if (body.client && !KEY_CLIENT.test(body.client)) return error(400, 'invalid', KEY_CLIENT_RULE);
         if (keys.some((k) => k.name === name)) return error(409, 'conflict', `key "${name}" already exists`);
         const key: APIKey = {
           id: `key-${nextId++}`, project: 'demo', name, role: body.role, prefix: DEMO_KEY.slice(0, 12), created_at: new Date().toISOString(),
-          ...(body.tenant ? { tenant: body.tenant } : {}),
+          ...(body.client ? { client: body.client } : {}), ...(body.tenant ? { tenant: body.tenant } : {}),
         };
         keys.push(key);
         log(key, true, ACTOR, reason, key.created_at);

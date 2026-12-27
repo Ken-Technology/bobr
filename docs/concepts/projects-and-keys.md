@@ -69,6 +69,8 @@ agent-1 (key) in project demo, role change
 
 `bobr key list` shows every key of the project, revoked ones included, with its prefix: the first 12 characters, enough to tell keys apart and never enough to use one.
 
+A key can hold the client it was made for, such as `claude-code`: send `client` with `POST /admin/v1/keys`, 1 to 64 characters of a-z, 0-9, `.`, `_` and `-`, starting with a letter or digit. bobr keeps it on the key and in the key's change rows, never changes it, and checks nothing against it. The app lists a key with a client as an agent whatever its role, so an agent that only makes calls can run on a `call` key and still show under agents.
+
 LAST USED is the last request the key authenticated, to about a minute: each bobr process writes the keys it saw once a minute, so a restart can lose the last minute. A key not used since the server started recording this shows `-`. People signed in to the app are not keys and have no last use. `GET /admin/v1/keys` answers the same time as `last_used_at`, absent when there is none.
 
 ```sh test

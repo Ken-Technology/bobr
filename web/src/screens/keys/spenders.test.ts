@@ -18,8 +18,17 @@ describe('spenders', () => {
   const month = report([['checkout-web', 12.5, 400], ['ana@example.com', 3, 20], ['old-ingest', 1, 5]]);
   const week = report([['checkout-web', 2, 90], ['ana@example.com', 0.5, 4]]);
 
-  it('makes a call key an API key and any other key an agent', () => {
+  it('makes a key an agent when it has a client or any role but call, and an API key otherwise', () => {
     expect([kindOf(key('a', 'call')), kindOf(key('b', 'read')), kindOf(key('c', 'change')), kindOf(key('d', 'admin'))]).toEqual(['key', 'agent', 'agent', 'agent']);
+    expect(kindOf({ ...key('sdk-agent', 'call'), client: 'openai-sdk' })).toBe('agent');
+    expect(kindOf({ ...key('e', 'change'), client: 'claude-code' })).toBe('agent');
+    expect(kindOf({ ...key('f', 'call'), client: '' })).toBe('key');
+  });
+
+  it('lists a call key with a client as an agent, live or revoked', () => {
+    const withClient = [{ ...key('sdk-agent', 'call'), client: 'openai-sdk' }, { ...key('old-agent', 'call', true), client: 'codex' }];
+    expect(spendersOf(withClient, undefined, undefined).map((r) => [r.name, r.kind])).toEqual([['sdk-agent', 'agent']]);
+    expect(revokedOf(withClient).map((r) => [r.name, r.kind])).toEqual([['old-agent', 'agent']]);
   });
 
   it('lists live keys and people, with spend and calls, revoked keys apart', () => {
