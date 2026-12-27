@@ -14,7 +14,7 @@ import { statusOf, type StatusTone } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
 import { ROLES, roleLabel } from '../keys/NewKey';
-import { atLimitWords, limitText, perWindow, type Quota, QuotaBar } from '../keys/quota';
+import { atLimitWords, limitText, perWindow, type Quota, QuotaBar, quotaClass } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
 import { callsHref, formerByKey } from './agent';
 import { clientLabel } from './clients';
@@ -137,12 +137,12 @@ export function RoleCell({ k }: { k: APIKey }): ReactElement {
 const OVER: Record<Quota['at_limit'], string> = { block: 'blocked', alert: 'over', switch: 'switched' };
 
 // QuotaLine is a row's quota on one line: a thin bar over "82% of $5,000.00", amber from the quota's alert on,
-// red past its limit with what that does to the calls. The whole cell is the link to its budget, and the card
+// and past its limit with what that does to the calls: red only when it blocks them, amber when it lets them
+// through, as Home's budgets are (keys/quota.tsx, quotaTone). The whole cell is the link to its budget, and the card
 // behind it says the amounts and what happens at the limit. The bar is the quota cell's, the kit's Meter
 // (keys/quota.tsx, QuotaBar).
 export function QuotaLine({ q }: { q: Quota }): ReactElement {
   const over = q.share >= 1;
-  const warn = !over && q.share >= q.alert_at;
   const window = q.window === 'day' ? ` ${perWindow(q.window)}` : '';
   const text = `${percent(q.share)} of ${limitText(q.limit_usd)}${window}${over ? `, ${OVER[q.at_limit]}` : ''}`;
   const card = (
@@ -153,7 +153,7 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
   );
   return (
     <EntityLink kind="budget" name={q.budget} mono={false} card={card} className="ky-quota">
-      <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'}>
+      <span className={quotaClass(q)}>
         <QuotaBar q={q} />
         <span className="qt-t qt-nw">{text}</span>
       </span>
