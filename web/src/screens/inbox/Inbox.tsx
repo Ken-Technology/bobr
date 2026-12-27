@@ -288,8 +288,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const chipCount = (g?: InboxGroup) => (state === 'open' && data
     ? open(data.counts, g)
     : g ? listed.filter((it) => it.group === g).length : listed.length);
-  // A label of the switch with its count, once a list is read.
-  const chip = (label: string, g?: InboxGroup) => <>{label}{data && <>{' '}<span className="ib-n">{count(chipCount(g))}</span></>}</>;
+  // An option of the switch with its count, once a list is read: the kit draws the count.
+  const chip = (label: string, g?: InboxGroup) => ({ label, count: data ? chipCount(g) : undefined });
   const applyable = pickedItems.some((it) => firstWrite(it));
   const unavailable = data?.unavailable ?? [];
   // The kinds Add filter offers are the kinds of the group shown; the address holds the pick as ?kind=.
@@ -323,8 +323,6 @@ export function Inbox({ query }: { query: URLSearchParams }) {
 
   // The header's Rules, unless the tab's empty state already leads there with the page's filled button.
   const headerRules = bare && state !== 'dismissed' ? undefined : <Button size="sm" href={href('upstream')}>Rules</Button>;
-  // why is the reason Apply is off, as text: the bar says it only in a tooltip, which a phone has none of.
-  const why = selectable && state === 'open' && picked.length > 0 && !busy && !applyable ? NO_APPLY : undefined;
 
   return (
     <div className="ib" ref={root}>
@@ -339,7 +337,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
       {!bare && (
         <Toolbar label="Inbox">
           <Segmented label="Show" value={group ?? 'all'}
-            options={[{ value: 'all', label: chip('All') }, ...GROUPS.map((g) => ({ value: g, label: chip(GROUP_LABEL[g], g) }))]}
+            options={[{ value: 'all', ...chip('All') }, ...GROUPS.map((g) => ({ value: g, ...chip(GROUP_LABEL[g], g) }))]}
             onChange={(v) => {
               const g = v === 'all' ? undefined : v;
               navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
@@ -380,9 +378,9 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         {unrouted}
       </ListBody>
       {rows.length === 0 && unrouted}
-      {why && <p className="ib-why" role="note">{why}</p>}
       {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"), as on the other lists: it stays
-          in view while the list scrolls, and ticking a row moves nothing. */}
+          in view while the list scrolls, and ticking a row moves nothing. Why Apply is off is the bar's to say, in
+          words under its buttons (the kit's BulkBar). */}
       {selectable && <BulkBar count={picked.length} noun="items" actions={actions} onClear={() => setSelected(NO_IDS)} dock="foot" />}
       {applying && <ApplyDrawer items={applying} onClose={() => setApplying(undefined)} onApplied={applied} />}
     </div>

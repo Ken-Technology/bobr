@@ -8,14 +8,14 @@
 /* The bar sits inside the list's card, above the table: the count, the actions, then Clear at the right.
    A danger action (Delete) comes last, after a divider, with a red label. It wraps on a narrow screen. At the top of
    the card it takes the card's rounded corners: a card does not clip what it holds. */
-.bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:48px;padding:7px 10px 7px 16px;background:var(--violet-tint);border-bottom:1px solid var(--line)}
+.bulk-bar{display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;gap:6px;min-height:48px;padding:7px 10px 7px 16px;background:var(--violet-tint);border-bottom:1px solid var(--line)}
 .bulk-bar:first-child{border-top-left-radius:inherit;border-top-right-radius:inherit}
 /* Docked (BulkBar dock "foot"): under the list in place of above it. It sticks to the bottom of the box that
-   scrolls, with its border on top, and lines up with the table's first cell. It is one line, 48px high whatever
-   it holds, and more actions than fit scroll sideways: a toast is lifted over exactly that (toast.css). The rows
-   scroll under it, so the tint is drawn over the surface: alone it is see-through in the dark theme. */
-.bulk-bar.foot{position:sticky;bottom:0;z-index:3;flex:none;flex-wrap:nowrap;height:48px;overflow-x:auto;scrollbar-width:none;padding-left:20px;background:linear-gradient(var(--violet-tint),var(--violet-tint)),var(--surface);border-top:1px solid var(--line);border-bottom:0}
-.bulk-bar.foot::-webkit-scrollbar{display:none}
+   scrolls, with its border on top, and lines up with the table's first cell. It wraps as the bar above a list
+   does, so every action and Clear are on a phone's screen; it says its height to the page (--bulk-h), and a toast
+   is lifted over exactly that (toast.css). The rows scroll under it, so the tint is drawn over the surface: alone
+   it is see-through in the dark theme. */
+.bulk-bar.foot{position:sticky;bottom:0;z-index:3;flex:none;padding-left:20px;background:linear-gradient(var(--violet-tint),var(--violet-tint)),var(--surface);border-top:1px solid var(--line);border-bottom:0}
 .bulk-bar.foot > *{flex:none}
 .bulk-bar.foot:first-child{border-top-left-radius:0;border-top-right-radius:0}
 .bulk-bar.foot:last-child{border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
@@ -27,9 +27,16 @@
 .bulk-bar .btn.bulk-danger:not(:disabled){color:var(--red)}
 .bulk-bar .btn.bulk-danger:hover:not(:disabled){background:var(--red-bg)}
 .bulk-clear{margin-left:auto}
+/* Why an action is greyed, in words: a line of its own under the actions, one line a reason, in the text's color
+   (it is no error). It is the bar's last child, so the rule that keeps a docked bar's parts their width comes
+   before this one. */
+.bulk-bar > .bulk-why{display:flex;flex-direction:column;gap:2px;flex:1 1 100%;margin:0;padding-bottom:4px;font-size:12.5px;line-height:1.4;color:var(--text-2)}
 
-/* The drawer: the fields, then the review, then the buttons at the bottom right. */
+/* The drawer (BulkDrawer) is a sheet: its buttons are in the sheet's title bar, and its body is one column, the
+   fields and then the review, no wider than a sheet's own fields are beside their titles. The other drawers
+   that use these classes (the undo of a change set, a revert) keep their buttons in .bulk-ft under the step. */
 .bulk-step{display:flex;flex-direction:column;gap:14px}
+.bulk-sht .bulk-step{max-width:624px;padding-top:20px}
 .bulk-step:focus{outline:none}
 .bulk-fields{display:flex;flex-direction:column;gap:14px}
 .bulk-fields[hidden]{display:none}
@@ -40,6 +47,8 @@
 .bulk-ft{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:2px;padding-top:14px;border-top:1px solid var(--line)}
 .bulk-foot{display:flex;align-items:center;gap:6px;margin-right:auto;font-size:12px;color:var(--muted)}
 .bulk-foot svg{color:var(--faint)}
+/* in the sheet's foot the line about history stands alone */
+.bulk-sht .bulk-foot{margin-right:0;font-size:12.5px}
 
 /* The review: one entry per object, its name in mono and its sentences under it. */
 .bulk-rv{display:flex;flex-direction:column;gap:8px}

@@ -4,6 +4,7 @@
 // DataTable is the shared list table, styled by styles/datatable.css. It sorts (or shows the server's order), selects and opens rows, draws
 // 200 rows at a time so 5,000 stay smooth, and turns each row into two lines on a phone. Callers filter and page; ui/ListBody.tsx draws a
 // list's loading, empty and error states and its footer around it, and a list it loads more of is drawn whole (PagedRows).
+import * as React from 'react';
 import {
   type ChangeEvent,
   createContext,
@@ -152,6 +153,34 @@ const nothing = (v: ReactNode): boolean => v === undefined || v === null || type
 function emptyLine(label: string): string {
   const name = lowerLabel(label);
   return name ? `No ${name}` : 'Nothing here yet';
+}
+
+// warned are the tables already named to the developer, so a table that draws often is named once.
+const warned = new Set<string>();
+
+// warnNoEmpty tells the developer, in development only, that a table drew the kit's fallback: every list has an
+// empty state of its own (an icon, what the list is for, the one button that fills it), given as empty here or
+// to the ListBody around the table. It names the table by its label and by the component that drew it, which
+// React knows while the table is being drawn (for the first 10,000 elements of a busy moment: past that the
+// warning names the table alone).
+function warnNoEmpty(label: string): void {
+  if (!import.meta.env.DEV || warned.has(label)) return;
+  warned.add(label);
+  const stack = (React as { captureOwnerStack?: () => string | null }).captureOwnerStack?.() ?? '';
+  const by = /(?:at|in) ([\w$.]+)/.exec(stack)?.[1];
+  console.warn(`DataTable "${label}" has no rows and no empty state of its own, so it drew the kit's fallback. `
+    + `Pass empty, or draw it in a ListBody with empty.${by ? ` Drawn by ${by}.` : ''}`);
+}
+
+// FallbackEmpty is what a table with no rows and no empty of its own shows: the small empty state whole, with an
+// icon, "No" and the label, and one sentence that names the list. It is a stand-in, not a design: see warnNoEmpty.
+function FallbackEmpty({ label }: { label: string }): ReactElement {
+  const named = label.trim();
+  return (
+    <EmptyState className="sm" icon="rows" title={emptyLine(label)}>
+      {named ? `Nothing is listed under ${named} yet.` : 'This list is empty.'}
+    </EmptyState>
+  );
 }
 
 // lowerLabel is a list's label as it reads inside a sentence: "Operations" is "operations", "API keys" stays.
@@ -556,7 +585,7 @@ export function DataTable<R>(p: {
           })}
           {sorted.length === 0 && (
             <tr className="dtbl-empty">
-              <td colSpan={span} data-keep={whole}>{p.empty ?? <EmptyState title={emptyLine(p.label)} />}</td>
+              <td colSpan={span} data-keep={whole}>{p.empty ?? (warnNoEmpty(p.label), <FallbackEmpty label={p.label} />)}</td>
             </tr>
           )}
           {left > 0 && (

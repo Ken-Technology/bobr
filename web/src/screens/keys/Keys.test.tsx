@@ -161,7 +161,7 @@ describe('keys', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
-    expect(screen.getByRole('dialog', { name: 'Revoke · ci-deploy' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Revoke ci-deploy' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.filter((c) => c.method !== 'GET' && c.path !== '/admin/v1/query')).toHaveLength(0);

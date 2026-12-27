@@ -54,7 +54,7 @@ export function sendKeys(path: '/admin/v1/keys/revoke' | '/admin/v1/keys/update'
   };
 }
 
-// keysNoun is the keys a drawer acts on, for its title and its button: one key by its name ("Revoke · support-bot"),
+// keysNoun is the keys a drawer acts on, for its title and its button: one key by its name ("Revoke support-bot", "Set quota · support-bot"),
 // more by their count ("Revoke · 3 keys").
 const keysNoun = (names: string[]): string => (names.length === 1 ? names[0] : howMany(names.length, 'key'));
 // changedKeys is the keys a write changed, for the toast: one by its name in the code font (after lead, "the key "

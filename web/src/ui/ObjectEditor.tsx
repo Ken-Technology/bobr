@@ -34,7 +34,7 @@ import { type FormContext, Holds, type Problem, type Problems } from './formCont
 import { Button, Field, Icon } from './kit';
 import { type MoreItem, MoreMenu } from './MoreMenu';
 import { NoteField } from './NoteField';
-import { Sheet } from './Sheet';
+import { Sheet, SheetExtra } from './Sheet';
 import { toast } from './Toast';
 
 export { type FormContext, Holds, type Problem, type Problems, ProblemScope, useFormProblem } from './formContext';
@@ -318,6 +318,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   const uid = useId();
   const titleId = `${uid}-title`;
+  const waitId = `${uid}-wait`;
   const scroll = useRef<HTMLDivElement>(null);
   const fields = useRef<HTMLFieldSetElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
@@ -759,6 +760,17 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   // The footer's line: what went wrong or what the server said, else what the bar's buttons cannot say. Where
   // the draft stands (nothing changed yet, a check on its way) is the filled button's own state and words.
+  // waits is what the form's filled button waits for while it is off. A new object waits for a required field,
+  // which a person cannot see from a grey button: waiting says which in the footer, in the form's own words
+  // when its problem names the field, so it is read without a pointer to hover. A stored object waits for a
+  // change, which needs no sentence.
+  const waits = canReview ? undefined : !isNew ? 'Nothing changed yet.' : named ? 'Fill in the required fields first.' : 'Give it a name first.';
+  const missing = (): string | undefined => {
+    const q = attempt(() => p.problem?.(draft, name, stored), undefined);
+    const first = Array.isArray(q) ? q[0] : q;
+    return first === undefined ? undefined : typeof first === 'string' ? first : first.message;
+  };
+  const waiting = editable && isNew && !canReview && !inReview && !gone && conflict === null ? (named ? missing() ?? waits : waits) : undefined;
   let status = '';
   if (!editable) status = `You can read this ${noun}. Changing it needs the ${role} role.`;
   else if (inReview && !fresh) status = 'Changed since your review. Go back and review it again to save.';
@@ -769,7 +781,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       {note.checks && note.checks.length > 0 && <ul className="oe-checks">{note.checks.map((c, i) => <li key={i}>{checkText(c)}</li>)}</ul>}
       {note.more && note.more.length > 0 && <ul className="oe-checks">{note.more.map((m, i) => <li key={i}>{m}</li>)}</ul>}
     </div>
-  ) : <span className="oe-status">{status}</span>;
+  ) : <span id={waiting && !status ? waitId : undefined} className="oe-status">{status || waiting}</span>;
 
   const behalfField = <BehalfField value={behalf} onChange={setBehalf} required={needsBehalf} error={errors.behalf} />;
   const ctxError = (f: string) => fieldErrors.find((e) => e.field === f && !e.shown)?.message;
@@ -784,7 +796,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     primary = (
       <Button variant="primary" disabled={!fresh || conflict !== null || gone} aria-disabled={busy !== null || undefined}
         onClick={() => void save()}>
-        {busy === 'save' ? 'Saving' : `${isNew ? 'Create' : 'Save'} ${noun}`}
+        {busy === 'save' ? 'Saving' : <>{isNew ? 'Create' : 'Save'} <SheetExtra>{noun}</SheetExtra></>}
       </Button>
     );
   } else if (!editable) {
@@ -798,19 +810,19 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       </Button>
     );
   } else {
-    // Off until there is something to review; its title says what it waits for.
-    const waits = canReview ? undefined : !isNew ? 'Nothing changed yet.' : named ? 'Fill in the required fields first.' : 'Give it a name first.';
+    // Off until there is something to review; its title says what it waits for, and for a new object the
+    // footer says it in words (waiting, above), which the button is described by.
     primary = (
       <Button variant="primary" className="oe-go" disabled={!canReview} title={waits} aria-disabled={busy !== null || undefined}
-        onClick={() => void runReview()}>
-        {busy === 'review' ? 'Checking' : isNew ? 'Review and create' : 'Review changes'}
+        aria-describedby={waiting ? waitId : undefined} onClick={() => void runReview()}>
+        {busy === 'review' ? 'Checking' : <>Review <SheetExtra>{isNew ? 'and create' : 'changes'}</SheetExtra></>}
       </Button>
     );
   }
 
   // The footer: what went wrong or what the server said, always in view, then the review's other ways on after
   // an answer that turned Save off. It is in the page from the start and hidden while it has nothing to say.
-  const quiet = !note && status === '' && !(inReview && (conflict !== null || gone));
+  const quiet = !note && status === '' && !waiting && !(inReview && (conflict !== null || gone));
   const footer = (
     <div className="oe-foot" hidden={quiet}>
       {statusView}

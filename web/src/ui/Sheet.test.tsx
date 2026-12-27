@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Button } from './kit';
-import { Sheet } from './Sheet';
+import { Sheet, SheetExtra } from './Sheet';
 
 // jsdom lays nothing out, so the layout rules are read from the stylesheet, without its comments.
 async function sheet(name: string): Promise<string> {
@@ -376,12 +376,14 @@ describe('Sheet', () => {
     expect(css).toContain('.panel.sht.split .sht-scroll{padding:4px 24px 40px}');
   });
 
-  it('on a phone keeps the title beside the buttons while it fits there on two lines, and no button gives way to it', async () => {
+  it('on a phone keeps the title on one line beside the buttons, which shorten before the title moves', async () => {
     const css = await sheet('sheet.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // The buttons keep their column whole; the title has what they leave, and two lines of it.
+    // The title is one line at every width: the two lines it had on a phone ("New" over "budget") are gone.
     expect(phone).toContain('.panel.sht{grid-template-columns:auto minmax(0,1fr) auto}');
-    expect(phone).toContain('.sht-t{max-height:2.5em;line-height:1.25;white-space:normal}');
+    expect(css).toMatch(/\.sht-t\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
+    expect(phone).not.toMatch(/\n\s*\.sht-t\{[^}]*white-space:normal/);
+    expect(phone).not.toContain('max-height:2.5em');
     // The bar's measures are the design's at 390px: the title keeps its 16px, the buttons are 36px tall with
     // 12px inside, 8px apart (the bar's own gap) and 10px from the edge.
     expect(phone).not.toMatch(/\.sht-t\{[^}]*font-size/);
@@ -389,11 +391,19 @@ describe('Sheet', () => {
     expect(phone).toContain('.sht > .ph-acts{margin:0 10px 0 8px}');
     expect(phone).toContain('.sht > .ph-acts > .btn{height:36px;padding:0 12px}');
     expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}');
-    expect(phone).not.toContain('max-width:120px');
-    expect(phone).not.toContain('line-clamp');
     expect(phone).toContain('.sht-sub{display:none}');
     expect(phone).toContain('.sht > .ph-acts > *{flex:none}');
-    // No rule cuts the filled button's words: 'Review changes' never reads 'Review chang…'.
+    // When the title needs the room (Sheet measures it: data-bar="short"), Cancel is its icon in a square and a
+    // button drops the words it marked (SheetExtra). On a wide screen Cancel's icon is never drawn.
+    // The icon is hidden by a rule that outranks the one every icon is shown by (svg.i in tokens.css): a class
+    // alone would lose to it, and the full button would draw its icon and its word.
+    expect(css).toContain('.btn > svg.sht-ci{display:none}');
+    expect(phone).toContain('.sht[data-bar="short"] > .ph-acts > .btn:has(> .sht-lbl){width:36px;padding:0}');
+    expect(phone).toContain('.sht[data-bar="short"] > .ph-acts .sht-ci{display:block}');
+    expect(phone).toContain('.sht[data-bar="short"] > .ph-acts .sht-lbl,.sht[data-bar="short"] > .ph-acts .sht-x{display:none}');
+    // The marked words follow the button's first by a word space, not by the 6px between a button's parts.
+    expect(css).toContain('.btn > .sht-x{margin-left:-.2em}');
+    // No rule cuts the filled button's words with an ellipsis: 'Review changes' never reads 'Review chang…'.
     expect(phone).not.toContain('.btn.pri');
     expect(phone).not.toContain('text-overflow:ellipsis');
   });
@@ -406,7 +416,7 @@ describe('Sheet', () => {
     expect(phone).toContain('.sht[data-title="under"] > .ph-acts{grid-column:2 / -1;justify-self:end}');
     expect(phone).toContain('.sht[data-title="under"] > .pbody{grid-row:3}');
     // There the whole title is drawn, on as many lines as it needs; a word wider than the screen breaks last.
-    expect(phone).toContain('.sht[data-title="under"] .sht-t{max-height:none;overflow:visible;overflow-wrap:break-word}');
+    expect(phone).toContain('.sht[data-title="under"] .sht-t{overflow:visible;white-space:normal;overflow-wrap:break-word}');
   });
 
   describe('on a phone', () => {
@@ -415,61 +425,102 @@ describe('Sheet', () => {
       vi.restoreAllMocks();
     });
     const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: nothing, removeEventListener: nothing }));
-    // jsdom lays nothing out: sizes says how wide and tall the title's text is beside the buttons, and its box there.
-    const sizes = (text: { w: number; h: number }, box: { w: number; h: number }) => {
-      const beside = (el: Element) => el.closest('.panel')?.getAttribute('data-title') !== 'under';
-      const of = (k: 'w' | 'h', which: 'text' | 'box') => function (this: Element): number {
-        if (!this.classList.contains('sht-t')) return 0;
-        return which === 'box' || !beside(this) ? box[k] : text[k];
+    // jsdom lays nothing out: sizes says how wide the title's text is, and how wide its box is beside the buttons
+    // as they are (full), beside the short ones, and under the bar.
+    const sizes = (text: number, box: { full: number; short: number; under?: number }) => {
+      const boxOf = (el: Element) => {
+        const panel = el.closest('.panel');
+        if (panel?.getAttribute('data-title') === 'under') return box.under ?? 358;
+        return panel?.getAttribute('data-bar') === 'short' ? box.short : box.full;
       };
-      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(of('w', 'text'));
-      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(of('h', 'text'));
-      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(of('w', 'box'));
-      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(of('h', 'box'));
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return this.classList.contains('sht-t') ? Math.max(text, boxOf(this)) : 0;
+      });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return this.classList.contains('sht-t') ? boxOf(this) : 0;
+      });
     };
     const draw = (title = 'budget quota.caller.ana-example-com.f13e92a8') => {
-      render(<Sheet title={title} onClose={nothing} primary={<Button variant="primary">Review changes</Button>}><input aria-label="Limit" /></Sheet>);
+      render(<Sheet title={title} onClose={nothing} primary={<Button variant="primary">Review <SheetExtra>changes</SheetExtra></Button>}><input aria-label="Limit" /></Sheet>);
       return screen.getByRole('dialog', { name: title });
     };
 
-    it('puts a title under the buttons when a word of it is wider than the room beside them', () => {
+    it('leaves a title that fits beside the buttons where it is, and the buttons whole', () => {
       onPhone();
-      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
-      expect(draw().getAttribute('data-title')).toBe('under');
+      sizes(96, { full: 120, short: 200 });
+      const dialog = draw('alert support-errors');
+      expect(dialog.hasAttribute('data-title')).toBe(false);
+      expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
 
-    it('puts a title under the buttons when it needs more than two lines beside them', () => {
+    it('shortens the buttons when the title does not fit beside them whole, and keeps the title on its line', () => {
       onPhone();
-      sizes({ w: 96, h: 57 }, { w: 96, h: 38 });
-      expect(draw().getAttribute('data-title')).toBe('under');
+      sizes(140, { full: 60, short: 180 });
+      const dialog = draw('New experiment');
+      expect(dialog.getAttribute('data-bar')).toBe('short');
+      expect(dialog.hasAttribute('data-title')).toBe(false);
+      // Cancel keeps its name while only its icon is drawn; the filled button keeps the word that says what it does.
+      const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+      expect(cancel.className).toBe('btn out');
+      expect(cancel.querySelector('svg.sht-ci')).not.toBeNull();
+      expect(cancel.querySelector('.sht-lbl')!.textContent).toBe('Cancel');
+      const go = within(dialog).getByRole('button', { name: 'Review changes' });
+      expect(go.querySelector('.sht-x')!.textContent).toBe('changes');
+      expect(go.textContent).toBe('Review changes');
     });
 
-    it('leaves a title that fits beside the buttons where it is', () => {
+    it('puts a title under the bar only when it does not fit beside the short buttons either, and gives the buttons their words back', () => {
       onPhone();
-      sizes({ w: 96, h: 38 }, { w: 96, h: 38 });
-      expect(draw('alert support-errors').hasAttribute('data-title')).toBe(false);
+      sizes(326, { full: 60, short: 180 });
+      const dialog = draw();
+      expect(dialog.getAttribute('data-title')).toBe('under');
+      expect(dialog.hasAttribute('data-bar')).toBe(false);
+    });
+
+    it('draws Back with the arrow that goes back, and Cancel with the cross', () => {
+      onPhone();
+      sizes(140, { full: 60, short: 180 });
+      const { rerender } = render(<Sheet title="New experiment" onClose={nothing}>x</Sheet>);
+      const paths = () => screen.getByRole('button', { name: /Cancel|Back/ }).querySelector('svg')!.innerHTML;
+      const cross = paths();
+      rerender(<Sheet title="New experiment" onClose={nothing} cancelLabel="Back" onCancel={nothing}>x</Sheet>);
+      expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+      expect(paths()).not.toBe(cross);
     });
 
     it('measures the title again when the title changes: the review\'s short title goes back beside the buttons', () => {
       onPhone();
-      let text = { w: 326, h: 38 };
-      const box = { w: 96, h: 38 };
-      const beside = (el: Element) => el.closest('.panel')?.getAttribute('data-title') !== 'under';
-      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') && beside(this) ? text.w : box.w; });
-      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => box.w);
-      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => box.h);
-      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => box.h);
+      let text = 326;
+      const boxOf = (el: Element) => (el.closest('.panel')?.getAttribute('data-title') === 'under' ? 358 : el.closest('.panel')?.getAttribute('data-bar') === 'short' ? 180 : 96);
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') ? Math.max(text, boxOf(this)) : 0; });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') ? boxOf(this) : 0; });
       const page = (title: string) => <Sheet title={title} onClose={nothing} primary={<Button variant="primary">Review changes</Button>}>x</Sheet>;
       const { rerender } = render(page('budget quota.caller.ana-example-com.f13e92a8'));
       expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
-      text = { w: 96, h: 38 };
+      text = 96;
       rerender(page('Review changes'));
       expect(screen.getByRole('dialog').hasAttribute('data-title')).toBe(false);
+      expect(screen.getByRole('dialog').hasAttribute('data-bar')).toBe(false);
     });
 
-    it('does not measure again on a draw that changes neither the title nor the width, as a key typed in a field', () => {
+    it('measures again when a button\'s words change with the step, though the title and the width did not', () => {
       onPhone();
-      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
+      // The room beside the buttons follows the filled button's words: "Review and create" leaves 60px, "Create" 150px.
+      let full = 60;
+      const boxOf = (el: Element) => (el.closest('.panel')?.getAttribute('data-bar') === 'short' ? 180 : full);
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') ? Math.max(140, boxOf(this)) : 0; });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') ? boxOf(this) : 0; });
+      const page = (label: string) => <Sheet title="New experiment" onClose={nothing} primary={<Button variant="primary">{label}</Button>}>x</Sheet>;
+      const { rerender } = render(page('Review and create'));
+      expect(screen.getByRole('dialog').getAttribute('data-bar')).toBe('short');
+      full = 150;
+      rerender(page('Create'));
+      expect(screen.getByRole('dialog').hasAttribute('data-bar')).toBe(false);
+    });
+
+    it('does not measure again on a draw that changes neither the title, the buttons nor the width, as a key typed in a field', () => {
+      onPhone();
+      sizes(326, { full: 60, short: 180 });
       const read = vi.mocked(Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!.get!);
       const page = (value: string) => (
         <Sheet title="budget quota.caller.ana-example-com.f13e92a8" onClose={nothing} primary={<Button variant="primary">Review changes</Button>}>
@@ -484,9 +535,11 @@ describe('Sheet', () => {
       expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
     });
 
-    it('measures nothing on a wide screen: the title is cut with an ellipsis there', () => {
-      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
-      expect(draw().hasAttribute('data-title')).toBe(false);
+    it('measures nothing on a wide screen: the title is cut with an ellipsis there, and the buttons are whole', () => {
+      sizes(326, { full: 60, short: 180 });
+      const dialog = draw();
+      expect(dialog.hasAttribute('data-title')).toBe(false);
+      expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
   });
 

@@ -67,7 +67,7 @@ describe('agents, API keys and people in bulk', () => {
     await user.click(action('Set quota'));
     await user.click(within(screen.getByRole('dialog', { name: 'Set quota · ci-deploy' })).getByRole('button', { name: 'Cancel' }));
     await user.click(action('Revoke'));
-    const dialog = screen.getByRole('dialog', { name: 'Revoke · ci-deploy' });
+    const dialog = screen.getByRole('dialog', { name: 'Revoke ci-deploy' });
     expect(screen.queryByRole('dialog', { name: /1 key/ })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Revoke ci-deploy' }));

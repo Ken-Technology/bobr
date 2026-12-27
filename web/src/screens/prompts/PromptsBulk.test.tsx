@@ -82,7 +82,7 @@ describe('prompts bulk', () => {
     const { user } = open();
     await tick(user, 'reply-system');
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
-    let drawer = screen.getByRole('dialog', { name: 'Move a label · 1 prompt' });
+    let drawer = screen.getByRole('dialog', { name: 'Move a label · support/reply-system' });
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'production');
     await user.click(within(drawer).getByRole('button', { name: 'Remove it' }));
     expect(within(drawer).getByText('support/reply-system is bound at production by operation support.reply. Bind that operation to another label first, or untick it.')).toBeTruthy();
@@ -91,7 +91,7 @@ describe('prompts bulk', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
     await tick(user, 'tone');
     await user.click(within(bar()).getByRole('button', { name: 'Move a label' }));
-    drawer = screen.getByRole('dialog', { name: 'Move a label · 1 prompt' });
+    drawer = screen.getByRole('dialog', { name: 'Move a label · support/tone' });
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
     await user.click(within(drawer).getByRole('button', { name: 'Remove it' }));
     expect(within(drawer).getByText('None of these prompts has the label staging.')).toBeTruthy();

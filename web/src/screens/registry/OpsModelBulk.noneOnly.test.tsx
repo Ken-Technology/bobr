@@ -35,7 +35,7 @@ describe('operations: change model to a model whose only level is none', () => {
     await screen.findByRole('link', { name: 'support.classify' });
     await user.click(screen.getByRole('checkbox', { name: 'Select support.classify' }));
     await user.click(within(screen.getByRole('group', { name: 'Selected operations' })).getByRole('button', { name: 'Change model' }));
-    const dialog = screen.getByRole('dialog', { name: 'Change model · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Change model · support.classify' });
     const input = within(dialog).getByRole('combobox', { name: 'Model' });
     await user.click(input);
     await user.type(input, 'off-1');

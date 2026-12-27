@@ -7,11 +7,6 @@
    The two rules that start elsewhere say why: a part drawn outside .ib, on any page. */
 .ib{display:flex;flex-direction:column;flex:1;min-height:0}
 
-/* a count beside a label of the switch, one space after it, as the Budgets switch draws its own (budgets.css): the
-   kit's Segmented has no count of its own yet. A tab's count is the shell's (shell/shell.css). */
-.ib .ib-n{color:var(--faint);font-variant-numeric:tabular-nums}
-.ib .seg button.on .ib-n{color:var(--muted)}
-
 /* the lines between the toolbar and the list: what the tab holds, and what could not be read */
 .ib .ib-notes{flex:none;padding:0 20px 10px}
 .ib .ib-lede{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
@@ -40,8 +35,6 @@
    own line is over it, or at the foot of the page under the empty state, with a line of its own */
 .ib .ib-unrouted{flex:none;margin:0;padding:10px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--muted)}
 .ib .ib-list .ib-unrouted{border-top:0}
-/* why the bar's Apply is off, right over the bar docked at the foot: a phone shows no tooltip */
-.ib .ib-why{flex:none;margin:0;padding:8px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--muted)}
 
 /* the link a toast's sentence leads on with, beside its Undo. A toast is drawn outside .ib. */
 .ib-next{color:inherit;font-weight:500;text-decoration:underline;text-underline-offset:3px}
@@ -73,5 +66,4 @@
      first line (21px), not at the middle of its lines */
   .ib .ib-list .dtbl-ck + .dtbl-ic{align-self:flex-start;height:21px}
   .ib .ib-unrouted{padding:10px 16px}
-  .ib .ib-why{padding:8px 16px}
 }

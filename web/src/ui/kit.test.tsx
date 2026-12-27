@@ -455,6 +455,27 @@ describe('kit', () => {
     expect(onChange).toHaveBeenCalledWith('model');
   });
 
+  it('draws an option\'s count after its label, as the kit\'s own part', async () => {
+    const { rerender } = render(<Segmented label="Show" value="all" onChange={() => undefined}
+      options={[{ value: 'all', label: 'All', count: 1204 }, { value: 'spend', label: 'Spend', count: 0 }, { value: 'config', label: 'Config' }]} />);
+    // The count is the kit's span, written with the thousands comma; the button reads "All 1,204".
+    const all = screen.getByRole('button', { name: 'All 1,204' });
+    expect(all.textContent).toBe('All 1,204');
+    expect(all.querySelector('.seg-n')!.textContent).toBe('1,204');
+    // Zero is a count; an option with none draws no span.
+    expect(screen.getByRole('button', { name: 'Spend 0' }).querySelector('.seg-n')!.textContent).toBe('0');
+    expect(screen.getByRole('button', { name: 'Config' }).querySelector('.seg-n')).toBeNull();
+    // A count that is not read yet is left out, and the label stands alone.
+    rerender(<Segmented label="Show" value="all" onChange={() => undefined} options={[{ value: 'all', label: 'All', count: undefined }]} />);
+    expect(screen.getByRole('button', { name: 'All' }).textContent).toBe('All');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8');
+    // Faint beside the label, in the text weight and tabular figures; a step darker on the option that is on.
+    expect(css).toContain('.seg-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}');
+    expect(css).toContain('.seg button.on .seg-n{color:var(--muted)}');
+  });
+
   it('draws a small switch when asked, and marks every switch with its size for the sheet', () => {
     const options = [{ value: 'rendered', label: 'Rendered' }, { value: 'json', label: 'JSON' }];
     const { rerender } = render(<Segmented label="Format" value="rendered" onChange={() => undefined} options={options} />);

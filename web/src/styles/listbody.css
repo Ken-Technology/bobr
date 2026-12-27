@@ -18,6 +18,11 @@
 /* the page's own part of the footer (ListBody footer), after the count: totals, a count per state. It takes the
    room the count and the button leave and wraps inside itself; with under 180px left it takes the next line. */
 .lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+/* The count and those words read as one line, "5 alerts · 1 firing, 1 muted", joined by a middle dot and not by
+   the footer's gap. The dot is the count's, so it stays on the count's line when the words go under it; it sits
+   6px from either side (its right margin takes back half of the gap) and is drawn only when words follow. It is
+   for the eye: the empty alternative text keeps it from a screen reader, and no text of the page holds it. */
+.lbody-foot > [role="status"]:has(+ .lbody-more)::after{content:"\b7";content:"\b7" / "";margin:0 -6px 0 6px;color:var(--faint)}
 /* a later page that failed: the reason beside the count, in the text's color, then Try again */
 .lbody-bad{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 /* a list that did not load: the icon's square is red, as the failing mark is everywhere */

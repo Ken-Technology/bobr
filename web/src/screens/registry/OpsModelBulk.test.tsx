@@ -62,7 +62,7 @@ describe('operations: set thinking', () => {
 
   it("offers one model's own levels when every ticked operation runs it, and clears a level", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
-    const dialog = await open(user, ['support.reply'], 'Set thinking', 'Set thinking · 1 operation');
+    const dialog = await open(user, ['support.reply'], 'Set thinking', 'Set thinking · support.reply');
     await waitFor(() => {
       const select = within(dialog).getByLabelText('Level') as HTMLSelectElement;
       expect([...select.options].filter((o) => !o.hidden).map((o) => o.text)).toEqual(['Not set', 'Low', 'Medium', 'High']);
@@ -112,7 +112,7 @@ describe('operations: change model', () => {
 
   it('says that operations following their group will keep their own model, and sets none where they would take a level the model lacks', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
-    const dialog = await open(user, ['support.classify'], 'Change model', 'Change model · 1 operation');
+    const dialog = await open(user, ['support.classify'], 'Change model', 'Change model · support.classify');
     await pickModel(user, dialog, 'mid-1');
     await waitFor(() => expect(dialog.textContent).toContain('mid-1 has no thinking control.'));
     expect(within(dialog).queryByRole('group', { name: 'Thinking' })).toBeNull();

@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 import { ApiError } from '../api/client';
+import { count as n } from '../lib/format';
 import { copyByField } from './copyByField';
 import { Icon, type IconName } from './Icon';
 import { useSideScroll } from './sideScroll';
@@ -113,13 +114,14 @@ export function CardHeader({ title, icon, children, className, ...rest }: { titl
   );
 }
 
-// Segmented is a pill of buttons, one of them on. iconOnly makes each a square, named by its title. A row of chips wider than the screen scrolls sideways, shows the one that is on and fades at an edge with more past it (useSideScroll).
+// Segmented is a pill of buttons, one of them on. An option's count (how many rows it shows) is drawn after its
+// label, faint, and read with it: "All 14". iconOnly makes each a square, named by its title. A row of chips wider than the screen scrolls sideways, shows the one that is on and fades at an edge with more past it (useSideScroll).
 // size sm is the small switch of a card's or a section's head (Rendered / JSON, a tree's views): 26px high where
 // the default is 28px. On a phone every switch is 36px high, as high as a button there, whatever its size and
 // wherever it stands (styles/kit-more.css, by the class seg-md or seg-sm every Segmented carries).
 export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, size = 'md', className, ...rest }: {
   value: T;
-  options: { value: T; label: ReactNode; title?: string }[];
+  options: { value: T; label: ReactNode; title?: string; count?: number }[];
   onChange(v: T): void;
   iconOnly?: boolean;
   label: string;
@@ -140,6 +142,7 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
           onClick={() => onChange(o.value)}
         >
           {o.label}
+          {o.count !== undefined && <>{' '}<span className="seg-n">{n(o.count)}</span></>}
         </button>
       ))}
     </div>

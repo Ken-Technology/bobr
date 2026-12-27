@@ -12,7 +12,7 @@
 // A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
 // that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
 import { Fragment, useMemo } from 'react';
-import { count, dateShort, percent } from '../../lib/format';
+import { dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, parseHash } from '../../shell/route';
@@ -143,7 +143,8 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             options={FILTERS.map((f) => ({
               value: f,
               title: f === 'all' ? undefined : STATE_SENTENCE[f],
-              label: <>{f === 'all' ? 'All' : STATE_LABEL[f]} <span className="bud-n">{count(inState(f).length)}</span></>,
+              label: f === 'all' ? 'All' : STATE_LABEL[f],
+              count: inState(f).length,
             }))}
           />
           <SearchField {...tools.search} placeholder="Search budgets" help />

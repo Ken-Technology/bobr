@@ -1975,6 +1975,59 @@ describe('the editor\'s bar and its filled button', () => {
     expect(go().disabled).toBe(false);
   });
 
+  it('says in words what a new record\'s button waits for, not only in its tooltip', async () => {
+    // No name yet: the footer says so, and the greyed button is described by it.
+    const { user, unmount } = await setup({ props: { object: undefined, ready: (d) => d.limit !== null } });
+    const said = () => document.getElementById(go().getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(go().disabled).toBe(true);
+    expect(footer().hidden).toBe(false);
+    expect(footer().textContent).toBe('Give it a name first.');
+    expect(said()).toBe('Give it a name first.');
+    expect(go().title).toBe('Give it a name first.');
+    // Named, a required field of the form still empty: the editor's sentence where the form names no field.
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    expect(footer().textContent).toBe('Fill in the required fields first.');
+    expect(said()).toBe('Fill in the required fields first.');
+    // Filled: the button is on, and the footer has nothing left to say.
+    await setLimit(user, '5');
+    expect(go().disabled).toBe(false);
+    expect(go().hasAttribute('aria-describedby')).toBe(false);
+    expect(footer().hidden).toBe(true);
+    unmount();
+
+    // A form whose problem names the field: its own sentence, the first one.
+    await setup({ props: {
+      object: undefined, name: 'team-a', ready: (d) => d.limit !== null,
+      problem: (d) => (d.limit === null ? [{ field: 'limit', message: 'Set a limit: a budget needs one.' }, 'Pick a window.'] : undefined),
+    } });
+    expect(footer().textContent).toBe('Set a limit: a budget needs one.');
+    expect(document.getElementById(go().getAttribute('aria-describedby')!)!.textContent).toBe('Set a limit: a budget needs one.');
+    // It is a line of plain text, not an alert: nothing went wrong yet, and no field is marked.
+    expect(within(footer()).queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.field-err')).toBeNull();
+  });
+
+  it('says nothing in the footer for a stored record that waits for a change: its button says that', async () => {
+    await setup();
+    expect(go().disabled).toBe(true);
+    expect(go().title).toBe('Nothing changed yet.');
+    expect(footer().hidden).toBe(true);
+    expect(go().hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('marks the words of its filled button that a phone may leave out', async () => {
+    const { unmount } = await setup({ props: { object: undefined, name: 'team-a' } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().querySelector('.sht-x')!.textContent).toBe('and create');
+    unmount();
+    const { user } = await setup();
+    expect(go().querySelector('.sht-x')!.textContent).toBe('changes');
+    await setLimit(user, '250');
+    await user.click(go());
+    const save = await screen.findByRole('button', { name: 'Save budget' });
+    expect(save.querySelector('.sht-x')!.textContent).toBe('budget');
+  });
+
   it('is ready at once for a new record that needs nothing more: a fixed name, or a suggested one', async () => {
     const fixed = await setup({ props: { object: undefined, name: 'team-a' } });
     expect(go().disabled).toBe(false);
