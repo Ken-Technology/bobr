@@ -151,6 +151,16 @@ const PATHS: Path[] = [
   { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },
   { screen: 'budget', name: 'edit a budget, from its page', route: '#/budget/fake-a-monthly', open: (u) => editor(u, 'Edit', /^budget fake-a-monthly/) },
 
+  // The project's own dashboards: web/src/screens/dashboards. The chart sheet is a bare Sheet, the new dashboard a Dialog.
+  { screen: 'dashboards', name: 'add a chart', route: '#/dashboards/support-costs', open: (u) => pressThen(u, 'Add chart', 'Add chart') },
+  { screen: 'dashboards', name: 'edit a chart, from its card menu', route: '#/dashboards/support-costs',
+    open: async (u) => {
+      await press(u, 'More for Error rate');
+      await u.click(await screen.findByRole('menuitem', { name: 'Edit chart' }));
+      return dialog('Edit chart');
+    } },
+  { screen: 'dashboards', name: 'new dashboard', route: '#/dashboards', open: (u) => pressThen(u, 'New dashboard', 'New dashboard') },
+
   // Alerts: web/src/screens/alerts.
   { screen: 'alerts', name: 'new alert', route: '#/alerts', open: (u) => editor(u, 'New alert', /^New alert/) },
   { screen: 'alerts', name: 'edit an alert', route: '#/alerts/support-errors',
