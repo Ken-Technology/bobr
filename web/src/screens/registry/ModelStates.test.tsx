@@ -6,7 +6,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { statusOf } from '../../ui/status';
-import { inboxItems, upstreamModelRoutes, upstreamModels } from '../inbox/fixtures';
+import { fixtures as inbox, inboxItems, upstreamModelRoutes, upstreamModels } from '../inbox/fixtures';
 import { fixtures as registry } from './fixtures';
 import { type ModelState, stateText, stateTitle, UpstreamStatus } from './upstream';
 
@@ -57,7 +57,7 @@ describe('model upstream states', () => {
     expect(stateTitle(s({ state: 'newer_version', newer: 'small-1-1214', vendor: 'fake-b', new_model: 'small-1-1214' })))
       .toBe('A newer version is out: small-1-1214, added as small-1-1214. Operations still use this model.');
     expect(stateText(s({ state: 'price_changed' }))).toBe('Price changed');
-    expect(stateTitle(s({ state: 'price_changed' }))).toBe('A vendor changed the price calls to this model bill');
+    expect(stateTitle(s({ state: 'price_changed' }))).toBe('A vendor changed the price of this model');
     expect(stateText(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retiring Jan 4');
     expect(stateTitle(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retires on 2027-01-04');
     expect(stateText(s({ state: 'retiring', retires_at: '' }))).toBe('Retiring');
@@ -92,7 +92,8 @@ describe('model upstream states', () => {
 
   it.each([
     ['small-1', /^A newer version of small-1 is out: small-1-1214 at fake-b\./, 'new_version'],
-    ['large-1', /^A vendor changed the price calls to large-1 bill\./, 'price_change'],
+    // No inbox answers here, so the line cannot name the vendor: it still reads as a sentence.
+    ['large-1', /^A vendor changed the price of large-1\./, 'price_change'],
     ['mid-1', /^mid-1 (retires|retired) on /, 'retiring'],
   ])('says the state of %s in an amber line above Price, with a way to the inbox on its kind', async (model, words, kind) => {
     renderWithApp({ hash: `#/models/${model}`, routes: [...upstreamModelRoutes(), ...registry] });
@@ -104,6 +105,16 @@ describe('model upstream states', () => {
     expect(line.nextElementSibling?.classList.contains('rg-top')).toBe(true);
     expect(within(line).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
     expect(document.querySelector('header.hdr .hdr-facts')?.textContent).not.toContain('Upstream');
+  });
+
+  it('names the vendor that changed the price, from the inbox item behind the state, as a link to its page', async () => {
+    renderWithApp({ hash: '#/models/large-1', routes: [...inbox, ...registry] });
+    const row = await notice();
+    await waitFor(() => expect(row.querySelector(':scope > span')?.textContent).toBe('fake-a changed the price of large-1.Open in inbox'));
+    // The vendor is a name: the text face, and the kit's link. The model is this page's own id: the code font, no link.
+    const vendor = within(row).getByRole('link', { name: 'fake-a' });
+    expect([vendor.className, vendor.getAttribute('href')]).toEqual(['ent', '#/vendors/fake-a']);
+    expect([...row.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['large-1']);
   });
 
   it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {
@@ -127,6 +138,7 @@ describe('model upstream states', () => {
     // The line names the model bobr added, not the vendor's id at a vendor.
     expect(row.querySelector(':scope > span')?.textContent).toBe('A newer version of small-1 is out, added as model small-1-1214.Review switch');
     expect([...row.querySelectorAll(':scope > span .mono')].map((m) => m.textContent)).toEqual(['small-1', 'small-1-1214']);
+    expect(within(row).getByRole('link', { name: 'small-1-1214' }).getAttribute('href')).toBe('#/models/small-1-1214');
   });
 
   it('gives a read person no Review switch', async () => {
@@ -143,8 +155,10 @@ describe('model upstream states', () => {
     expect([mark.getAttribute('data-tone'), mark.textContent, mark.getAttribute('title')])
       .toEqual([statusOf('newer_version').tone, 'Newer version', 'A newer version is out: small-1-1214']);
     expect(mark.previousElementSibling?.tagName).toBe('H1');
-    // The line's links are the kit's sentence link, which is not violet (styles/kit.css).
-    expect([...new Set([...(await notice()).querySelectorAll('a')].map((a) => a.className))]).toEqual(['link rg-upn-a']);
+    // The line's actions are the kit's sentence link, which is not violet (styles/kit.css); the vendor it names is
+    // the kit's entity link.
+    expect([...(await notice()).querySelectorAll('a')].map((a) => [a.textContent, a.className]))
+      .toEqual([['fake-b', 'ent'], ['Review switch', 'link rg-upn-a'], ['Open in inbox', 'link rg-upn-a']]);
   });
 
   it('leaves the column empty when the route fails', async () => {
