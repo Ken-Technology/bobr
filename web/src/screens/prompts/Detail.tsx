@@ -10,7 +10,6 @@ import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago, count, duration, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
@@ -22,13 +21,14 @@ import { MessageCard } from '../../ui/MessageCard';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { WhereUsed } from '../../ui/WhereUsed';
+import { Bound } from './Bound';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
 import { reasonProblem } from './shared/reason';
 import { declaredOrInferred } from './shared/template';
 import type {
-  LabelRemove, PromptBinding, PromptExample, PromptStats, PromptVariable, PromptVersion, PromptVersionEntry, PromptVersions, PromptVersionStats, Summaries,
+  LabelRemove, PromptExample, PromptStats, PromptVariable, PromptVersion, PromptVersionEntry, PromptVersions, PromptVersionStats, Summaries,
 } from './shared/types';
 
 type Tab = 'versions' | 'diff' | 'labels' | 'bindings';
@@ -54,10 +54,7 @@ export function LabelPills({ labels }: { labels: Record<string, number> }) {
   return names.map((l) => <Pill key={l} tone={l === 'production' ? 'neutral' : 'outline'} className="mono">{`${l} v${labels[l]}`}</Pill>);
 }
 
-// bindingText names what binds a prompt: "support.reply", "support.reply (b)" for a variant.
-export function bindingText(b: PromptBinding): string {
-  return (b.kind === 'operation' ? b.name : `${b.kind} ${b.name}`) + (b.variant ? ` (${b.variant})` : '');
-}
+export { bindingText } from './Bound';
 
 // perCall is f of a version's stats, or the dash every table shows for no value when it had no calls.
 export const perCall = (s: PromptVersionStats | undefined, f: (s: PromptVersionStats) => string) => (s && s.calls > 0 ? f(s) : NONE);
@@ -121,9 +118,9 @@ const VARIABLE_COLUMNS: Column<PromptVariable>[] = [
   { key: 'name', header: 'Variable', mono: true, cell: (x) => x.name },
   {
     key: 'optional', header: 'Optional', phone: 'end', phoneLabel: false,
-    cell: (x) => (x.required === false ? <Pill tone="neutral">Optional</Pill> : null),
+    cell: (x) => (x.required === false ? <span className="muted">Optional</span> : null),
   },
-  { key: 'default', header: 'Default', phoneLabel: true, cell: (x) => (x.default ? <span className="mono">{x.default}</span> : null) },
+  { key: 'default', header: 'Default', phoneLabel: true, cell: (x) => x.default || null },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (x) => x.description ?? null },
 ];
 const EXAMPLE_COLUMNS: Column<PromptExample>[] = [
@@ -132,7 +129,7 @@ const EXAMPLE_COLUMNS: Column<PromptExample>[] = [
     key: 'variables', header: 'Variables', phoneLabel: false,
     cell: (x) => {
       const text = Object.entries(x.variables).map(([k, val]) => `${k}: ${val}`).join(', ');
-      return text ? <span className="mono">{text}</span> : null;
+      return text || null;
     },
   },
 ];
@@ -209,7 +206,6 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
 
 export function Detail({ name, query }: { name: string; query: URLSearchParams }) {
   const session = useSession();
-  const phone = usePhone();
   const canChange = can(session, 'change');
   const path = `/admin/v1/prompts/${encodeURIComponent(name)}`;
   const tab: Tab = TABS.find((t) => t.value === query.get('tab'))?.value ?? 'versions';
@@ -235,39 +231,33 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
   const actions = (
     <>
       {findScreen('playground') && version !== undefined && (
-        <Button size="sm" href={`#/playground?${new URLSearchParams({ prompt: name, version: String(version) })}`}>Try</Button>
+        <Button size="sm" href={`#/playground?${new URLSearchParams({ prompt: name, version: String(version) })}`}>Try in the playground</Button>
       )}
       {findScreen('prompt-edit') && <Button variant="primary" size="sm" href={href('prompt-edit', name)}>Edit</Button>}
     </>
   );
-  const tabs = <Tabs className={phone ? 'pr-ptabs' : undefined} value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
-  // The title is the name alone; beside it the header says what the page shows: the version, as a chip, the type
-  // and the labels. On a phone the header has no room for the tabs and the labels: they sit under it. Its crumb is
-  // the way back there.
+  const tabs = <Tabs value={tab} tabs={TABS.map((t) => ({ ...t, href: detailHref(name, { tab: t.value === 'versions' ? undefined : t.value, version: asked }) }))} />;
+  // The title is the name alone, with the version shown as a chip after it. The line of facts under it is what the
+  // prompt is: its type, its labels, and what uses it, each a link to its page; the Used by tab has the whole list.
   const header = (
-    <>
-      <PageHeader
-        icon="prompt"
-        crumbs={[{ label: 'Prompts', href: href('prompts') }]}
-        label={name}
-        title={name}
-        status={summary && (
-          <span className="pr-hstate">
-            {version !== undefined && <Chip mono><span className="sr">The version shown: </span>v{version}</Chip>}
-            <Chip>{summary.type}</Chip>
-            {!phone && <LabelPills labels={labels} />}
+    <PageHeader
+      icon="prompt"
+      crumbs={[{ label: 'Prompts', href: href('prompts') }]}
+      label={name}
+      title={name}
+      status={version !== undefined && <Chip mono outline><span className="sr">The version shown: </span>v{version}</Chip>}
+      tabs={tabs}
+      actions={actions}
+      facts={summary && (
+        <>
+          <Chip outline>{summary.type === 'chat' ? 'Chat' : 'Text'}</Chip>
+          <LabelPills labels={labels} />
+          <span className="pr-hused">
+            {summary.bindings.length ? <>Used by <Bound name={name} bindings={summary.bindings} shown={4} /></> : 'Not used yet'}
           </span>
-        )}
-        tabs={phone ? undefined : tabs}
-        actions={actions}
-      />
-      {phone && (
-        <nav className="pr-pnav" aria-label={name}>
-          {Object.keys(labels).length > 0 && <div className="pr-pnav-top"><span className="pr-badges"><LabelPills labels={labels} /></span></div>}
-          {tabs}
-        </nav>
+        </>
       )}
-    </>
+    />
   );
   // A prompt that does not exist has no tabs and nothing to edit: the page says so, as a missing run does, with the
   // way back and, for a person who may write one, the way to start it.
