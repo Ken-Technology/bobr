@@ -5,6 +5,8 @@
 // dry run says each object becomes, then one button that applies them all as one change set. The review
 // lists each object under its name in sentences (describeChange), what was already as asked, and the
 // write's warnings: a thinking level a model lacks under its own heading, the rest under "bobr warns".
+// After it closes the focus is never on the body: on what opened it, else on the table's first row or the
+// page's heading.
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { type ApiCheck, ApiError } from '../api/client';
 import type { Change } from '../api/types';
@@ -18,6 +20,7 @@ import { ChangeLine } from './ChangeLine';
 import { Button, Icon, Panel } from './kit';
 import { NoteField } from './NoteField';
 import { useBehalf } from './ObjectEditor';
+import { landFocus } from './Toast';
 import '../styles/form.css';
 import '../styles/bulk.css';
 
@@ -149,6 +152,13 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   // refocus moves the focus into the step drawn after a step change: the review's top, or the first field.
   const refocus = useRef(false);
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
+
+  // When the drawer is gone the panel gives the focus back to what opened it. After an apply that is often
+  // gone too (the bulk bar leaves with the selection), and the focus would fall to the body: it goes to the
+  // table's first row, or the page's heading. Asked a moment later, once the panel has had its say.
+  useEffect(() => () => {
+    window.setTimeout(landFocus, 0);
+  }, []);
 
   useEffect(() => {
     if (!refocus.current) return;

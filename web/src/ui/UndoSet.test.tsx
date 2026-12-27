@@ -14,6 +14,7 @@ import { SessionProvider } from '../session/session';
 import { replaceHash } from '../shell/route';
 import { formerWords, leaveNotice, NO_RESULT, renamedWords, usePageNotice } from '../lib/renames';
 import { dismissApplied, SetApplied } from './SetApplied';
+import { Sheet } from './Sheet';
 import { ToastHost } from './Toast';
 import { UndoSetDialog } from './UndoSet';
 
@@ -291,6 +292,68 @@ describe('SetApplied', () => {
     await screen.findByText(/^Undid 2 changes\./);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' }));
+  });
+
+  // WithSheet is the list page with an edit sheet open over it, as an alert's editor is over the alerts.
+  function WithSheet({ result, field = true }: { result: BulkResult; field?: boolean }) {
+    return (
+      <div className="app">
+        <main>
+          <h1>Operations</h1>
+          <table><tbody><tr tabIndex={0}><td>support.classify</td></tr></tbody></table>
+          <SetApplied message="Moved 2 operations to `search`." result={result} onClose={() => {}} />
+          <Sheet title="Edit operation support.reply" initialFocus={field ? 'field' : 'title'} onClose={() => {}}>
+            {field ? <input aria-label="Note" /> : <p>Nothing to fill in.</p>}
+          </Sheet>
+        </main>
+        <ToastHost />
+      </div>
+    );
+  }
+  const inSheet = () => screen.getByRole('dialog', { name: 'Edit operation support.reply' }).contains(document.activeElement);
+
+  it('puts the focus back into the open sheet, never on the body, when the undo over it is cancelled by key', async () => {
+    render(<WithSheet result={applied()} />);
+    const user = userEvent.setup();
+    await screen.findByText(/^Moved 2 operations to/);
+    expect(document.activeElement).toBe(screen.getByLabelText('Note'));
+    await user.keyboard('{F6}{Enter}');
+    await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Undo/ })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByLabelText('Note'));
+  });
+
+  it('puts the focus into the sheet when the undo was opened by a press that came from nowhere, and after the undo', async () => {
+    render(<WithSheet result={applied()} />);
+    const user = userEvent.setup();
+    await screen.findByText(/^Moved 2 operations to/);
+    // The focus on nothing, as after a press on the sheet's own text: the press on Undo has nowhere to go back to.
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.activeElement).toBe(document.body);
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Undo/ })).toBeNull());
+    expect(inSheet()).toBe(true);
+    // And after the undo itself, from the toast said again.
+    act(() => (document.activeElement as HTMLElement).blur());
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo 2 changes' }));
+    await screen.findByText(/^Undid 2 changes\./);
+    expect(inSheet()).toBe(true);
+  });
+
+  it('puts the focus on the title of a sheet with no field to take it', async () => {
+    render(<WithSheet result={applied()} field={false} />);
+    const user = userEvent.setup();
+    await screen.findByText(/^Moved 2 operations to/);
+    act(() => (document.activeElement as HTMLElement).blur());
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Undo/ })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Edit operation support.reply' }).querySelector('.ph-t'));
   });
 
   it('takes its toast away when a list asks, as a new bulk action starts', async () => {
