@@ -11,7 +11,7 @@ import { href, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
-import { Sheet } from '../../ui/Sheet';
+import { Sheet, SheetExtra } from '../../ui/Sheet';
 import { fillSnippet, Snippet } from '../../ui/Snippet';
 import { toast } from '../../ui/Toast';
 import { FirstCall } from './FirstCall';
@@ -41,16 +41,22 @@ interface Quick {
   wait: FirstCallWait;
 }
 
-function useQuick(): Quick {
-  const [how, setHow] = useState<How>('curl');
-  const [picked, setLang] = useState('');
+// picked is the way its caller holds (the address); without one the sheet keeps the pick itself.
+function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
+  const [own, setOwn] = useState<How>('curl');
+  const how = picked ?? own;
+  const setHow = (next: How) => {
+    setOwn(next);
+    onHow?.(next);
+  };
+  const [lang, setLang] = useState('');
   const [made, setMade] = useState<MadeKey>();
   const operations = useObjects('operation');
   const models = useObjects('model');
   const target = targetOf(operations.data, models.data);
   const tabs = snippetTabs(how, target, { envKey: !made });
   // A way with one language shows that one, whichever tab the last way was on.
-  const tab = tabs.find((t) => t.value === picked) ?? tabs[0];
+  const tab = tabs.find((t) => t.value === lang) ?? tabs[0];
   const values = snippetValues(target, location.origin, made?.secret);
   // With a key made here the wait asks for that key's calls; without one, for the project's next call.
   const wait = useFirstCall({ caller: made?.name });
@@ -64,7 +70,7 @@ function useQuick(): Quick {
 function Steps({ q }: { q: Quick }): ReactElement {
   return (
     <div className="qs-steps">
-      <Section title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
+      <Section number title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
         <div className="qs-picks">
           <RadioCards<How> label="How you call" value={q.how} onChange={q.setHow} options={HOWS} />
           <Button className="qs-agent" href={CONNECT} icon="bot" title="Opens Connect an agent">
@@ -72,22 +78,29 @@ function Steps({ q }: { q: Quick }): ReactElement {
           </Button>
         </div>
       </Section>
-      <Section title="Key" hint="Made here, for this snippet, and filled in below.">
-        <KeyStep made={q.made} onMade={q.setMade} />
+      <Section number title="Key" hint="Made here, for this snippet, and filled in below.">
+        <KeyStep made={q.made} onMade={q.setMade} onCreated={created} />
       </Section>
-      <Section title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
-        <Snippet label="Snippet" tabs={q.tabs} value={q.lang} onChange={q.setLang} values={q.values} />
+      <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
+        {/* A key made here is in the code, and bobr shows it only now: the snippet says so, as Connect's does. */}
+        <Snippet label="Snippet" tabs={q.tabs} value={q.lang} onChange={q.setLang} values={q.values} once={q.made ? 'key' : undefined} />
         {q.noModel && (
           <p className="qs-hint">
-            This project has no chat model yet. <a href="#/models">Add a model</a> first, then the snippet names it.
+            This project has no chat model yet. <a className="link" href="#/models">Add a model</a> first, then the snippet names it.
           </p>
         )}
       </Section>
-      <Section title="First call" hint="Stay on this sheet. The call shows here when it lands.">
+      <Section number title="First call" hint="Stay on this sheet. The call shows here when it lands.">
         <FirstCall wait={q.wait} />
       </Section>
     </div>
   );
+}
+
+// created says that the key was made, as every write says what it did. KeyStep tells it of a key the server made,
+// also when the sheet closed while the create ran.
+function created(name: string): void {
+  toast(`Created the key ${name}.`);
 }
 
 // copySnippet copies the code and says how it went, each in a sentence. The snippet's own copy button has a way
@@ -104,13 +117,16 @@ async function copySnippet(code: string): Promise<void> {
 
 // QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
-export function QuickstartSheet({ onClose }: { onClose(): void }): ReactElement {
-  const q = useQuick();
+// On a phone the title stays on the bar's one line: "Copy snippet" gives its second word for the room (SheetExtra)
+// and still says what it does; "Open the call" fits beside the title as it is. how is the way picked, held by the caller (the address), and onHow
+// hears a pick; without them the sheet keeps the pick itself.
+export function QuickstartSheet({ onClose, how, onHow }: { onClose(): void; how?: How; onHow?(how: How): void }): ReactElement {
+  const q = useQuick(how, onHow);
   const call = q.wait.call;
   const id = call ? call.call_id || call.id : undefined;
   const primary = id
     ? <Button variant="primary" onClick={() => navigate(href('calls', id))}>Open the call</Button>
-    : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy snippet</Button>;
+    : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
   return (
     <Sheet title="Send your first call" onClose={onClose} cancelLabel="Close" primary={primary}>
       <Steps q={q} />

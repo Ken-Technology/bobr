@@ -176,6 +176,55 @@ describe('KeyStep', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy key' }));
   });
 
+  it("says any other refusal under the field, in the server's words, and one it could not reach in its own", async () => {
+    const forbidden: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'only an admin creates a key' } } }),
+    };
+    const { user, onMade } = mount({}, [forbidden]);
+    const field = await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    expect(await screen.findByText('only an admin creates a key')).toBeTruthy();
+    // It is the field's error, not a toast: the form is still there to try again.
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByRole('alert')?.textContent ?? '').not.toContain('only an admin');
+    expect(onMade).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Create a key' }).getAttribute('aria-disabled')).toBeNull();
+    cleanup();
+    // No answer at all (the server is down, the network dropped) is said in bobr's own sentence.
+    const down = mount({}, []);
+    await nameField();
+    setTransport(() => Promise.reject(new TypeError('Failed to fetch')));
+    await down.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    expect(await screen.findByText('bobr did not answer. Try again.')).toBeTruthy();
+  });
+
+  it('holds Create a key while the request runs: a second press and Enter send nothing more', async () => {
+    let answer!: () => void;
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: async (req) => {
+        await new Promise<void>((done) => { answer = done; });
+        const body = JSON.parse(req.body ?? '{}') as { name: string; role: string };
+        return { status: 201, body: { key: SECRET, api_key: { id: 'key-9', project: 'demo', name: body.name, role: body.role, prefix: 'bobr_demo_ke', created_at: '2026-11-23T12:00:00Z' } } };
+      },
+    };
+    const { user, onMade, posts } = mount({}, [slow]);
+    const field = await nameField();
+    const create = screen.getByRole('button', { name: 'Create a key' });
+    await user.click(create);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    // Held, not disabled: it keeps the focus and says it takes no press.
+    expect(create.getAttribute('aria-disabled')).toBe('true');
+    await user.click(create);
+    field.focus();
+    await user.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+    answer();
+    await screen.findByText('This key is shown once. Copy it now.');
+    expect(onMade).toHaveBeenCalledTimes(1);
+    expect(posts()).toHaveLength(1);
+  });
+
   it("says a former name in the server's words", async () => {
     const { user } = mount({ defaultName: 'ci' }, keyRoutes({ ci: 'key ci is a former name of key ci-2, and its calls count there; pick another name' }));
     await nameField();

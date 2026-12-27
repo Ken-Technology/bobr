@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject, CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { navigate } from '../../shell/route';
@@ -13,6 +13,15 @@ import { fixtures as registryFixtures } from '../registry/fixtures';
 import { QUICKSTART } from './Quickstart';
 import source from './Quickstart.tsx?raw';
 import { POLL_MS } from './useFirstCall';
+
+// The stylesheet as written, without its comments: vitest hands a test no CSS, so it is read from the disk.
+let css = '';
+beforeAll(async () => {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  css = fs.readFileSync(`${dir}/quickstart.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+});
 
 // An invented key, as the server would answer it once.
 const SECRET = 'bobr_demo_key_shown_once';
@@ -64,6 +73,8 @@ function world(over: { operations?: ApiObject[]; models?: ApiObject[]; role?: st
 const sheet = () => screen.findByRole('dialog', { name: 'Send your first call' });
 // code is the snippet as it reads, its filled values included.
 const code = (el: HTMLElement) => within(el).getByRole('group', { name: 'Snippet' }).querySelector('pre')!.textContent!;
+// lit is the sections the sidebar marks as the open one.
+const lit = () => within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent);
 const stored = () => [localStorage, sessionStorage].flatMap((s) => Array.from({ length: s.length }, (_, i) => s.getItem(s.key(i)!) ?? '')).join(' ');
 
 describe('the quickstart sheet', () => {
@@ -77,6 +88,10 @@ describe('the quickstart sheet', () => {
     await renderSettled({ routes: world().routes, hash: QUICKSTART });
     const s = await sheet();
     expect(within(s).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['How you call', 'Key', 'Snippet', 'First call']);
+    // The four steps are the kit's numbered sections: the stylesheet counts them, and no rule of the sheet's own does.
+    expect([...s.querySelectorAll('.qs-steps > section')].map((x) => x.className)).toEqual(Array(4).fill('fsec numbered'));
+    expect(css).toContain('.qs-steps{');
+    expect(css).not.toContain('counter');
     const group = within(s).getByRole('radiogroup', { name: 'How you call' });
     expect(within(group).getAllByRole('radio').map((r) => [r.getAttribute('value'), (r as HTMLInputElement).checked])).toEqual([
       ['curl', true], ['openai', false], ['anthropic', false], ['langchain', false], ['vercel', false],
@@ -105,6 +120,8 @@ describe('the quickstart sheet', () => {
     expect(s.querySelector('.ph-x')!.getAttribute('aria-hidden')).toBe('true');
     const filled = [...s.querySelectorAll('.btn.pri')];
     expect(filled.map((b) => b.textContent)).toEqual(['Copy snippet']);
+    // On a phone the title keeps the bar's one line: the filled button marks the word it gives up for the room.
+    expect(filled[0].querySelector('.sht-x')!.textContent).toBe('snippet');
     expect(within(s).queryByRole('button', { name: 'Open the call' })).toBeNull();
     // Nothing on the sheet is a violet link.
     expect(s.querySelector('a.link')).toBeNull();
@@ -155,10 +172,19 @@ describe('the quickstart sheet', () => {
     const s = await sheet();
     expect(((await within(s).findByLabelText('Key name')) as HTMLInputElement).value).toBe('quickstart');
     await user.click(within(s).getByRole('button', { name: 'Create a key' }));
-    expect(await within(s).findByText(ONCE)).toBeTruthy();
+    // The line that says the key shows once is the kit's amber note.
+    expect((await within(s).findByText(ONCE)).className).toBe('note warn');
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/keys')!;
     expect(JSON.parse(sent.body!)).toEqual({ name: 'quickstart', role: 'call' });
+    // The write ends with a toast: a sentence, verb first, that names the key.
+    expect(await screen.findByText('Created the key quickstart.')).toBeTruthy();
+    expect(source).toContain('toast(`Created the key ${name}.`)');
     expect(code(s)).toContain(`-H "Authorization: Bearer ${SECRET}"`);
+    // The key in the snippet is the one value bobr shows only now: marked apart, under "Shown once", as in Connect.
+    const snippet = within(s).getByRole('group', { name: 'Snippet' });
+    expect([...snippet.querySelectorAll('mark.once')].map((m) => m.textContent)).toEqual([SECRET]);
+    expect(within(snippet).getByText('Shown once')).toBeTruthy();
+    expect(within(snippet).getByRole('button', { name: 'Copy code' }).getAttribute('aria-describedby')).toBe(within(snippet).getByText('Shown once').id);
     expect(code(s)).not.toContain('$BOBR_KEY');
     const polls = () => calls.filter((c) => c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:quickstart');
     await waitFor(() => expect(polls().length).toBeGreaterThan(0));
@@ -175,6 +201,94 @@ describe('the quickstart sheet', () => {
     await user.click(open);
     await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
+  });
+
+  it('stands over Home when it was opened from Home: Home stays behind it, lit in the sidebar', async () => {
+    const { user } = await renderSettled({ routes: world().routes, hash: '#/home' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const behind = () => screen.getByRole('heading', { level: 1 }).textContent;
+    // Home's first-call step is a link to the sheet's address.
+    act(() => navigate(QUICKSTART));
+    const s = await sheet();
+    expect(location.hash).toBe(QUICKSTART);
+    // The page behind is the one the person was on, not Calls.
+    expect(behind()).toBe('Home');
+    expect(lit()).toEqual(['Home']);
+    // A pick rewrites the address in place, and the page behind stays.
+    await user.click(within(s).getByRole('radio', { name: 'LangChain' }));
+    await waitFor(() => expect(location.hash).toBe(`${QUICKSTART}?with=langchain`));
+    expect(behind()).toBe('Home');
+    expect(lit()).toEqual(['Home']);
+    await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(location.hash).toBe('#/home'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
+    expect(behind()).toBe('Home');
+  });
+
+  it('keeps Home behind it when the person comes back to it from the call it opened', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const w = world();
+    const { user } = await renderSettled({ routes: w.routes, hash: '#/home' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    act(() => navigate(QUICKSTART));
+    let s = await sheet();
+    w.ledger.unshift({ ...ARRIVED, caller: 'someone' });
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
+    await user.click(await within(s).findByRole('button', { name: 'Open the call' }));
+    await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
+    // Back is a move through the history: the router no longer says where the sheet was opened from, the entry does.
+    act(() => history.back());
+    s = await sheet();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Home');
+    expect(lit()).toEqual(['Home']);
+    await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(location.hash).toBe('#/home'));
+  });
+
+  it('stands over Calls when it was opened from Calls or from its address alone, and closing leaves no entry to come back to', async () => {
+    const { user } = await renderSettled({ routes: world().routes, hash: QUICKSTART });
+    const s = await sheet();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Calls');
+    expect(lit()).toEqual(['Calls']);
+    const entries = history.length;
+    await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(location.hash).toBe('#/calls'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
+    // Calls took the place of the sheet's entry: Back does not open the sheet again.
+    expect(history.length).toBe(entries);
+    // From Calls, by its "Send a call" link, Calls is behind too.
+    act(() => navigate(QUICKSTART));
+    await sheet();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Calls');
+    expect(lit()).toEqual(['Calls']);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(location.hash).toBe('#/calls'));
+  });
+
+  it('keeps the way picked in the address, in place of the entry, so a reload opens on it', async () => {
+    const { user } = await renderSettled({ routes: world().routes, hash: QUICKSTART });
+    const s = await sheet();
+    const entries = history.length;
+    await user.click(within(s).getByRole('radio', { name: 'Anthropic SDK' }));
+    await waitFor(() => expect(location.hash).toBe(`${QUICKSTART}?with=anthropic`));
+    expect(history.length).toBe(entries);
+    expect(code(s)).toContain('from anthropic import Anthropic');
+    await user.click(within(s).getByRole('radio', { name: 'curl' }));
+    await waitFor(() => expect(location.hash).toBe(`${QUICKSTART}?with=curl`));
+    expect(history.length).toBe(entries);
+  });
+
+  it('opens on the way its address names, and on curl for a way it does not know', async () => {
+    const picked = (s: HTMLElement) => within(s).getAllByRole('radio').filter((r) => (r as HTMLInputElement).checked).map((r) => r.getAttribute('value'));
+    await renderSettled({ routes: world().routes, hash: `${QUICKSTART}?with=vercel` });
+    let s = await sheet();
+    expect(picked(s)).toEqual(['vercel']);
+    expect(code(s)).toContain('import { createOpenAI } from "@ai-sdk/openai";');
+    cleanup();
+    await renderSettled({ routes: world().routes, hash: `${QUICKSTART}?with=constructor` });
+    s = await sheet();
+    expect(picked(s)).toEqual(['curl']);
+    expect(code(s)).toContain('curl ');
   });
 
   it('returns to the page it was opened from when it closes: Home, not Calls', async () => {
@@ -236,7 +350,11 @@ describe('the quickstart sheet', () => {
     await renderSettled({ routes: world({ operations: [], models: [] }).routes, hash: QUICKSTART });
     const s = await sheet();
     expect(await within(s).findByText(/This project has no chat model yet\./)).toBeTruthy();
-    expect(within(s).getByRole('link', { name: 'Add a model' }).getAttribute('href')).toBe('#/models');
+    // The link in the sentence is the kit's link: the color of the text, underlined.
+    const add = within(s).getByRole('link', { name: 'Add a model' });
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'link']);
+    expect(css).toContain('.qs-hint{');
+    expect(css).not.toMatch(/\.qs-hint a\b|\.qs-note/);
     expect(code(s)).toContain('"model": "your-model"');
     expect(code(s)).not.toContain('X-Bobr-Operation');
   });
@@ -265,5 +383,12 @@ describe('the quickstart sheet', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
     expect(await within(s).findByText('The first call arrived')).toBeTruthy();
     expect(within(s).getByRole('button', { name: 'Open the call' })).toBeTruthy();
+    // The emptied project has no operation, no model and no vendor, and the call that arrived names none: it
+    // says who it is by its id, that it went through and how long it took.
+    const card = s.querySelector('.qs-call') as HTMLElement;
+    expect(card.querySelector('a.ent, a.tag, .ent')).toBeNull();
+    for (const name of ['agents.plan', 'large-1', 'fake-c']) expect(card.textContent).not.toContain(name);
+    expect(within(card).getByText('812 ms')).toBeTruthy();
+    expect(within(card).getByRole('img', { name: 'Success' })).toBeTruthy();
   });
 });

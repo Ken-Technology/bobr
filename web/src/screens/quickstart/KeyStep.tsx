@@ -113,7 +113,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
           </Field>
           <IconButton icon="copy" label="Copy key" onClick={() => void copy()} />
         </div>
-        <p className="qs-note"><Icon name="warn" size={14} />This key is shown once. Copy it now.</p>
+        <p className="note warn"><Icon name="warn" size={14} />This key is shown once. Copy it now.</p>
       </div>
     );
   }
