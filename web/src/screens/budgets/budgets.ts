@@ -77,6 +77,20 @@ export function windowLine(spec: BudgetSpec): string {
   return (spec.window || 'month') === 'total' ? w.charAt(0).toUpperCase() + w.slice(1) : `Each ${w}`;
 }
 
+// windowLines is a budget's window as a list draws it: how often it starts again, and on a small line under it
+// when it does next, on the budget's own clock ("Each month" over "Resets Jan 1"). A total never starts again and
+// says since when it counts ("Total" over "Since Nov 1"). zone is the time zone when it is not UTC: a wide row
+// leaves it to the tooltip (title, which says all of it) and a phone row, which has no tooltip, writes it.
+export function windowLines(b: Pick<BudgetStatus, 'spec' | 'resets_at'>): { words: string; zone: string; when: string; title: string } {
+  const s = b.spec;
+  const zone = s.timezone && s.timezone !== 'UTC' ? s.timezone : '';
+  if ((s.window || 'month') === 'total') {
+    return { words: 'Total', zone, when: s.starts_at ? `Since ${dayIn(s.starts_at, s.timezone)}` : '', title: windowLine(s) };
+  }
+  const when = b.resets_at ? `Resets ${dayIn(b.resets_at, s.timezone)}` : '';
+  return { words: `Each ${s.window || 'month'}`, zone, when, title: when ? `${windowLine(s)}. ${when}.` : windowLine(s) };
+}
+
 // amount is n in the metric's unit: dollars (the default), tokens or calls.
 export function amount(metric: BudgetMetric | undefined, n: number): string {
   if (metric === 'tokens') return tokens(n);
@@ -87,6 +101,11 @@ export function amount(metric: BudgetMetric | undefined, n: number): string {
 // unit is the word after an amount: none for dollars.
 export function unit(metric: BudgetMetric | undefined): string {
   return metric === 'tokens' ? ' tokens' : metric === 'calls' ? ' calls' : '';
+}
+
+// usedWord is the word over what a budget took so far: dollars are spent, calls and tokens are used.
+export function usedWord(metric: BudgetMetric | undefined): 'Spent' | 'Used' {
+  return metric === 'calls' || metric === 'tokens' ? 'Used' : 'Spent';
 }
 
 export type Badge = 'hard' | 'soft' | 'observe';
@@ -109,6 +128,17 @@ export function blockedCallers(b: BudgetStatus): string[] {
 // ticks are the shares of the limit that alert; an empty list means [0.8].
 export function ticks(spec: BudgetSpec): number[] {
   return spec.alert_at?.length ? spec.alert_at : [0.8];
+}
+
+// OVER_MOST is how far past its limit a bar still grows: four times the limit. Past that the limit would sit in
+// the bar's first quarter and its alert marks on top of each other.
+const OVER_MOST = 4;
+
+// barScale is what the whole of a budget's bar stands for, as a share of the limit: the limit itself until it is
+// passed, then what was used, so a bar past full is still full and the limit's mark moves in from its end: at 103%
+// it sits just short of the end, at 130% a quarter in. The alert marks move with it.
+export function barScale(used: number): number {
+  return used > 1 ? Math.min(used, OVER_MOST) : 1;
 }
 
 // blocks says whether a spent budget refuses the calls it counts: a hard budget with no cheaper model of its own to

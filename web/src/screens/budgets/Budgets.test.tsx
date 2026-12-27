@@ -107,7 +107,9 @@ describe('budgets screen', () => {
     const out = `Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`;
     expect(rowOf('fc').querySelector('.bud-line')!.getAttribute('title')).toBe(`$300.00 of $500.00. ${out}.`);
     expect([...rowOf('fc').querySelector('.bud-line')!.children].map((c) => c.textContent)).toEqual(['$300.00 of $500.00', out]);
-    expect(rowOf('fc').querySelector('.bud-win')!.textContent).toMatch(/^Total since .*, Europe\/Berlin$/);
+    // The window says how often it starts again and, on a small line under it, when: a total says since when.
+    expect(rowOf('fc').querySelector('.bud-win')!.getAttribute('title')).toMatch(/^Total since \w+ \d+, Europe\/Berlin$/);
+    expect(rowOf('fc').querySelector('.bud-when')!.textContent).toMatch(/^Since \w+ \d+$/);
     // A budget under its first alert mark has the green mark.
     expect([mark('fc').getAttribute('aria-label'), mark('fc').getAttribute('data-tone')]).toEqual(['OK', 'ok']);
     expect(chip('fc')).toBeNull();
@@ -132,8 +134,9 @@ describe('budgets screen', () => {
     expect(within(rowOf('fake-a-monthly')).getAllByRole('meter')).toHaveLength(1);
     expect(bar('fake-a-monthly').querySelectorAll('.mtr-tick')).toHaveLength(1);
     expect(fills('fake-a-monthly').map(([c, w]) => [c, Math.round(parseFloat(w))])).toEqual([['mtr-fill warn', 82], ['mtr-fill', 79]]);
-    // metered-op is spent: grey up to its first mark, at half the limit, and amber from there to the end.
-    expect(fills('metered-op')).toEqual([['mtr-fill warn', '100%'], ['mtr-fill', '50%']]);
+    // metered-op is spent, 129% of its limit: the bar stands for all 129%, so it is full, grey up to its first mark,
+    // at half the limit, and amber from there to the end.
+    expect(fills('metered-op').map(([c, w]) => [c, Math.round(parseFloat(w))])).toEqual([['mtr-fill warn', 100], ['mtr-fill', 39]]);
     // A bar under its first mark has no tint at all.
     expect(fills('fc')).toEqual([['mtr-fill', '60%']]);
     expect(document.querySelector('.bud-fill, .bud-tick')).toBeNull();
@@ -157,22 +160,56 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     const meter = await screen.findByRole('meter', { name: 'fc used' });
     expect([...meter.querySelectorAll('.mtr-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
+    // A tick is 1.5px wide: each has a wider target over it that a pointer can rest on, with the same words.
+    const targets = [...meter.parentElement!.querySelectorAll<HTMLElement>('.bud-at')];
+    expect(targets.map((t) => [t.getAttribute('title'), t.style.left])).toEqual([['Alerts at 70% of the limit', '70%'], ['Alerts at 90% of the limit', '90%']]);
+    expect(targets.every((t) => t.getAttribute('aria-hidden') === 'true')).toBe(true);
     // The sentence about the bar is the last of the fold's, so one line is all that sits under the table.
     expect(screen.getByText('A tick on a bar marks where the budget alerts, and the bar is tinted past the first one.').closest('.bud-states')).not.toBeNull();
     expect(document.querySelector('.bud-notes')!.children).toHaveLength(1);
   });
 
-  it('draws every row one height: a long scope is one line, a time zone a small line under its window, and under the bar one line holds the amounts and the reason, cut only out of width', async () => {
+  it('shows how far past its limit a budget is: the percent beside the bar, and the limit marked where it was passed', async () => {
+    renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
+    await screen.findByRole('link', { name: 'metered-op' });
+    const pct = (name: string) => rowOf(name).querySelector('.bud-meter > .bud-pct')!.textContent;
+    const limit = (name: string) => bar(name).querySelector<HTMLElement>('.bud-limit');
+    // Every row writes its percent beside its bar, so 120% and 129% do not read alike.
+    expect(['fake-a-monthly', 'metered-op', 'watch', 'fc', 'new-one'].map(pct)).toEqual(['120%', '129%', '100%', '60%', '12%']);
+    // Past the limit the bar stands for what was used: the limit is a mark of its own, as far in as the budget is
+    // over, with what it is in its tooltip; the alert marks move in with it.
+    expect([Math.round(parseFloat(limit('fake-a-monthly')!.style.left)), limit('fake-a-monthly')!.getAttribute('title')]).toEqual([83, 'The limit, $5.00']);
+    expect([Math.round(parseFloat(limit('metered-op')!.style.left)), limit('metered-op')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
+    expect([...bar('metered-op').querySelectorAll<HTMLElement>('.mtr-tick')].map((t) => Math.round(parseFloat(t.style.left)))).toEqual([39, 62]);
+    // A budget at its limit or under it has no such mark: the end of its bar is the limit.
+    expect([limit('watch'), limit('fc'), limit('new-one')]).toEqual([null, null, null]);
+    // A screen reader hears the share as before.
+    expect(screen.getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuetext')).toBe('129% used');
+  });
+
+  it('says when each budget starts again, as the Near a limit card does', async () => {
+    const now = new Date();
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures(now) });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(next);
+    const win = rowOf('fake-a-monthly').querySelector('.bud-win')!;
+    expect([...win.children].map((c) => [c.className, c.textContent])).toEqual([['bud-win-w', 'Each month'], ['bud-when', `Resets ${day}`]]);
+    expect(win.getAttribute('title')).toBe(`Each month. Resets ${day}.`);
+    expect(rowOf('watch').querySelector('.bud-when')!.textContent).toMatch(/^Resets \w+ \d+$/);
+  });
+
+  it('draws every row one height: a long scope takes a second line, the window says when it starts again on a small line under it, and under the bar one line holds the amounts and the reason, whole at 1280px', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures(now)] });
     await screen.findByRole('link', { name: 'fc' });
-    // The window with a time zone says it on a small line of its own, so neither is cut; its tooltip holds both.
+    // A time zone that is not UTC is in the window's tooltip, and written on a phone, which has none.
     const win = rowOf('fc').querySelector('.bud-win')!;
-    expect(win.textContent).toMatch(/^Total since \w+ \d+, Europe\/Berlin$/);
-    expect(win.getAttribute('title')).toBe(win.textContent);
+    expect(win.getAttribute('title')).toMatch(/^Total since \w+ \d+, Europe\/Berlin$/);
+    expect(win.querySelector('.bud-win-w')!.textContent).toBe('Total, Europe/Berlin');
     expect(win.querySelector('.bud-zone')!.textContent).toBe(', Europe/Berlin');
     expect(rowOf('new-one').querySelector('.bud-zone')).toBeNull();
-    // The scope has links, so the sheet cuts its one line and the line's tooltip says it whole.
+    // The scope has links, so the sheet lays it out: two lines at most, and its tooltip says it whole.
     const scope = rowOf('new-one').querySelector('.bud-scope-l')!;
     expect(scope.getAttribute('title')).toBe('model large-1 or small-2, not vendor fake-c');
     // Under the bar there is one line: what was spent, then why the row matters now, when it runs out or whose
@@ -188,16 +225,20 @@ describe('budgets screen', () => {
     expect(line('tenant-cap').getAttribute('title')).toBe('$9.60 across 5 tenants, $3.00 each');
     for (const b of listed()) expect(rowOf(b).querySelector('.bud-used')!.children.length).toBe(2);
     const css = await cssOf('budgets.css');
-    expect(css).toMatch(/\.bud \.bud-scope-l\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^}]*\}/);
+    // A scope too long for its column goes on to a second line, which the row's height has room for, and is cut
+    // only after that.
+    expect(css).toMatch(/\.bud \.bud-scope-l\{[^}]*-webkit-line-clamp:2[^}]*\}/);
+    expect(css).not.toMatch(/\.bud \.bud-scope-l\{[^}]*white-space:nowrap/);
     // The line is one line. The reason gives way long before the amounts do, and each ends in an ellipsis only
-    // when the cell is out of width; the cell itself is as wide as the window leaves room for, not capped at a stub.
+    // when the cell is out of width.
     expect(css).toMatch(/\.bud \.bud-line\{display:flex;min-width:0;[^}]*white-space:nowrap\}/);
     expect(css).toMatch(/\.bud \.bud-amt\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;/);
     expect(css).toMatch(/\.bud \.bud-why\{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
-    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:clamp\(225px,calc\(60vw - 543px\),325px\)\}/);
-    expect(css).not.toMatch(/\.bud \.bud-used\{[^}]*max-width:170px/);
-    // The scope stacks no lines of its own any more, and no rule is left for the sentence the row does not draw.
-    expect(css).not.toMatch(/\.bud \.bud-scope\{[^}]*flex-direction:column/);
+    // At 1280px and wider the cell is 330px, which holds the longest line a row writes ("$5.17 of $5.00 · Blocks
+    // calls from ana@example.com"), and the window's column is as wide as its two short lines.
+    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:330px\}/);
+    expect(css.split('@media')[0]).not.toMatch(/\.bud \.bud-win\{[^}]*max-width/);
+    // No rule is left for the sentence the row does not draw.
     expect(css).not.toMatch(/bud-out|bud-blocks/);
   });
 
@@ -246,7 +287,7 @@ describe('budgets screen', () => {
     expect(css).not.toContain('bud-edit');
   });
 
-  it('on a phone draws the name and its type, then the window, then the bar as wide as the row with the amounts whole', async () => {
+  it('on a phone draws the name and its type, then what it counts, its window and the bar as wide as the row with the amounts whole', async () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     const row = rowOf('fake-a-monthly');
@@ -254,15 +295,17 @@ describe('budgets screen', () => {
     // The first line: the mark, the name, and the type at the end.
     expect(row.querySelector('th')!.textContent).toBe('fake-a-monthly');
     expect(cellOf('Soft').classList.contains('dtbl-aside')).toBe(true);
-    // Under it the window and the bar with what was spent, with no header before either.
-    for (const cell of [cellOf('Each month'), cellOf('$4.10 of $5.00')]) {
+    // Under it, in one order in every card: what the budget counts, so a name like metered-op says what it limits,
+    // then the window and the bar with what was spent. Each says what it is, so none has its header before it.
+    const lines = [cellOf('fake-a'), cellOf('Each month'), cellOf('$4.10 of $5.00')];
+    for (const cell of lines) {
       expect(cell.className).not.toMatch(/hide-phone|dtbl-aside|dtbl-named/);
       // A screen reader still gets the header.
       expect(cell.querySelector('.dtbl-lbl')).not.toBeNull();
     }
+    expect(lines.map((c) => c.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Scope', 'Window', 'Used']);
+    expect([...row.children].filter((c) => lines.includes(c as HTMLElement))).toEqual(lines);
     expect(within(cellOf('$4.10 of $5.00')).getByRole('meter', { name: 'fake-a-monthly used' })).toBeTruthy();
-    // What it counts is on the budget's page there.
-    expect(within(row).getByText('fake-a').closest('td')!.classList.contains('hide-phone')).toBe(true);
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
     // The bar with what was spent has a line of its own in every row, so "of" and the limit are never cut.
     expect(phone).toMatch(/\.bud \.bud-used\{width:640px;max-width:100%\}/);
@@ -296,7 +339,8 @@ describe('budgets screen', () => {
     expect(['tenant-cap', 'metered-op', 'new-one'].map((n) => read(n)[0])).toEqual(['Over, not blocking', 'Over, not blocking', 'Catching up']);
     expect(document.querySelectorAll('.bud [data-tone="fail"]')).toHaveLength(1);
     // Red is the tint of the one bar that blocks, from its alert mark on; a spent budget that lets calls through is amber there.
-    expect(fills('fake-a-monthly')).toEqual([['mtr-fill fail', '100%'], ['mtr-fill', '80%']]);
+    // fake-a-monthly is at 120% here, so its alert mark, 80% of the limit, sits two thirds along the bar.
+    expect(fills('fake-a-monthly').map(([c, w]) => [c, Math.round(parseFloat(w))])).toEqual([['mtr-fill fail', 100], ['mtr-fill', 67]]);
     expect(fills('watch')).toEqual([['mtr-fill warn', '100%'], ['mtr-fill', '80%']]);
     expect(document.querySelectorAll('.bud .mtr-fill.fail')).toHaveLength(1);
     // The state sentences sit in one closed fold, the kit's, with the bar's sentence last.
@@ -311,6 +355,8 @@ describe('budgets screen', () => {
       'Catching up: bobr is adding up the calls already made in its window, after the budget was made or what it counts changed; calls go through meanwhile.',
       'OK: under its first alert mark.',
       'A tick on a bar marks where the budget alerts, and the bar is tinted past the first one.',
+      // One of the bars shown is past its limit, so the fold says what its darker mark is.
+      'A bar past its limit stands for all that was used, and a darker mark shows where the limit was passed.',
     ]);
     // Nothing follows the fold: a second line there showed half cut above the list's footer.
     expect(states.nextElementSibling).toBeNull();
@@ -751,10 +797,11 @@ describe('budgets list: the columns a window has room for', () => {
     const wide = step('(min-width:768px)');
     expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}');
     expect(wide).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
-    // With each column that goes, the used cell takes part of the room; it never gets under what the amounts need.
-    expect(step('(min-width:768px) and (max-width:1279px)')).toContain('.bud .bud-used{width:clamp(225px,calc(60vw - 471px),300px)}');
-    expect(step('(min-width:768px) and (max-width:1159px)')).toContain('.bud .bud-used{width:clamp(225px,calc(68vw - 468px),320px)}');
-    expect(step('(min-width:768px) and (max-width:1019px)')).toContain('.bud .bud-used{width:clamp(225px,calc(100vw - 600px),320px)}');
+    // Under 1280px the used cell gives way with the window, and takes the room of each column that goes; it never
+    // gets under what the amounts need.
+    expect(step('(min-width:768px) and (max-width:1279px)')).toContain('.bud .bud-used{width:clamp(260px,calc(100vw - 853px),330px)}');
+    expect(step('(min-width:768px) and (max-width:1159px)')).toContain('.bud .bud-used{width:clamp(260px,calc(100vw - 750px),330px)}');
+    expect(step('(min-width:768px) and (max-width:1019px)')).toContain('.bud .bud-used{width:clamp(220px,calc(100vw - 548px),330px)}');
     expect(css).not.toContain(':has(');
   });
 
