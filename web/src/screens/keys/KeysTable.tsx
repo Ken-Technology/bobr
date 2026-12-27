@@ -254,8 +254,9 @@ function emptyOf(tab: KeysTab, o: { admin: boolean; revoked: boolean; onNewKey?(
 
 const SORT = { key: 'month', dir: 'desc' } as const;
 
-// TabCounts is how many rows each tab lists, for the count the header draws on it.
+// TabCounts is how many rows each tab lists, for the count the header draws on it; none until the keys are read.
 export type TabCounts = Partial<Record<KeysTab, number>>;
+type OnCounts = (counts: TabCounts | undefined) => void;
 
 type Spend = { data?: SpendReport; error?: unknown; loading: boolean; reload(): void };
 type Quotas = ReturnType<typeof useQuotas>;
@@ -281,8 +282,7 @@ function spendLine(rows: Spender[], one: string, many: string): string {
 // for someone who is not an admin. An admin ticks rows outside Revoked. loading and error are the key list's.
 function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine, reload, loading = false, error, onRetry, onNewKey, onCounts }: {
   tab: KeysTab; query: URLSearchParams; admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas;
-  rates?: Map<string, ErrorRate>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void;
-  onCounts?(counts: TabCounts | undefined): void;
+  rates?: Map<string, ErrorRate>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void; onCounts?: OnCounts;
 }) {
   const t = TAB[tab];
   const nouns = admin ? t.nouns : CALLERS;
@@ -401,8 +401,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
 // a rename moves a key's spend and its quota to its new name. The error rates are not read again: a rename moves
 // no call of the past week.
 function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, onCounts }: {
-  tab: KeysTab; query: URLSearchParams; month: Spend; week: Spend; quotas: Quotas; rates: Map<string, ErrorRate>; round: number; onNewKey?(): void;
-  onCounts?(counts: TabCounts | undefined): void;
+  tab: KeysTab; query: URLSearchParams; month: Spend; week: Spend; quotas: Quotas; rates: Map<string, ErrorRate>; round: number; onNewKey?(): void; onCounts?: OnCounts;
 }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
@@ -437,9 +436,7 @@ const NO_AUTHORS = new Map<string, Authors>();
 // KeysTable is one tab's list: for an admin the tab's keys or people, else every caller and its spend on Agents.
 // round counts the keys made since the page opened: each new one reads the keys again. onCounts hears how many
 // rows each tab lists, for the header's tabs.
-export function KeysTable({ tab, query, round = 0, onNewKey, onCounts }: {
-  tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void; onCounts?(counts: TabCounts | undefined): void;
-}): ReactElement {
+export function KeysTable({ tab, query, round = 0, onNewKey, onCounts }: { tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void; onCounts?: OnCounts }): ReactElement {
   const admin = can(useSession(), 'admin');
   // The month and the week start where the page opened, so the reads stay the same.
   const [since] = useState(() => {

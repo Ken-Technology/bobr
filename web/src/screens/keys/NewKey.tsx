@@ -86,7 +86,7 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
     // button, so autoFocus runs.
     return (
       <Sheet title="New key" onClose={done} cancelLabel="Close" primary={<Button key="done" variant="primary" autoFocus onClick={done}>Done</Button>}>
-        <ShownOnce value={made} />
+        <Section title="Key"><ShownOnce value={made} /></Section>
       </Sheet>
     );
   }
