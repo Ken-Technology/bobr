@@ -32,33 +32,7 @@
 .spend .sp-near-used{display:flex;flex-direction:column;gap:5px;min-width:0}
 .spend .sp-near-foot{padding:10px 16px 12px;border-top:1px solid var(--line)}
 
-/* daily chart */
-.spend .spend-legend{display:flex;gap:16px;font-size:12px;color:var(--muted)}
-.spend .spend-legend span{display:inline-flex;align-items:center;gap:6px}
-.spend .spend-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--text)}
-.spend .spend-legend i.prev{background:none;border-top:2px dashed var(--faint);height:0}
-.spend .spend-chart-wrap{position:relative;padding:4px 12px 8px 4px}
-.spend .spend-chart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
-.spend .spend-chart text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
-.spend .spend-hit{cursor:pointer}
-.spend .g-line{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.spend .g-prev{fill:none;stroke:var(--faint);stroke-width:1.5;stroke-dasharray:3 4;opacity:.8}
-.spend .g-cur{fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.spend .g-area{fill:var(--text);opacity:.06}
-/* today, a partial day: a hollow dot with "Today so far" beside it, and no line to it */
-.spend .g-now{fill:var(--surface);stroke:var(--text);stroke-width:2}
-.spend .g-nowlbl{fill:var(--faint);font-size:11px}
-.spend .g-dot{fill:var(--text);stroke:var(--surface);stroke-width:2.5}
-.spend .g-dot2{fill:var(--surface);stroke:var(--faint);stroke-width:1.5}
-.spend .g-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1}
-.spend .spend-tip{position:absolute;pointer-events:none;background:var(--raised);box-shadow:var(--sh-menu);border-radius:10px;padding:8px 10px;font-size:12px;min-width:150px;opacity:0;transition:opacity 150ms var(--ease);z-index:3}
-.spend .spend-tip.on{opacity:1}
-.spend .spend-tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between}
-.spend .spend-tip .r span:first-child{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
-.spend .spend-tip .r b{font-weight:500}
-.spend .spend-tip .k1,.spend .spend-tip .k2{width:8px;height:2px;border-radius:2px;background:var(--text)}
-.spend .spend-tip .k2{background:var(--faint)}
-.spend .spend-tip .d{font-weight:500;margin-bottom:4px}
+/* the daily chart is the kit's chart card and line chart (ui/ChartCard.tsx, ui/charts): no rule of its own here */
 .spend .spend-gap{height:16px}
 
 /* breakdown: the kit's table in the card. The columns menu and the row height close the card's header 2px apart, as

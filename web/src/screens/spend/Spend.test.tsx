@@ -168,8 +168,8 @@ describe('spend', () => {
     // Selecting a variant follows it in the chart, and a day of it opens nothing.
     await user.click(screen.getByRole('button', { name: 'Show b on the chart' }));
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
-    const plot = screen.getByRole('img', { name: 'Daily spend of b, November 2026 against October 2026' }).querySelector('rect')!;
-    expect(plot.classList.contains('spend-hit')).toBe(false); // no pointer cursor on a day that opens nothing
+    const plot = screen.getByRole('img', { name: 'Daily spend of b, November 2026 against October 2026' }).querySelector('.ch-hit')!;
+    expect(plot.classList.contains('ch-click')).toBe(false); // no pointer cursor on a day that opens nothing
     plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
@@ -199,8 +199,8 @@ describe('spend', () => {
     // Selecting a caller follows it in the chart, and a day of it opens nothing, as for a variant.
     await user.click(screen.getByRole('button', { name: 'Show checkout-web on the chart' }));
     expect(window.location.hash).toBe('#/spend?by=caller&key=checkout-web');
-    const plot = screen.getByRole('img', { name: 'Daily spend of checkout-web, November 2026 against October 2026' }).querySelector('rect')!;
-    expect(plot.classList.contains('spend-hit')).toBe(false);
+    const plot = screen.getByRole('img', { name: 'Daily spend of checkout-web, November 2026 against October 2026' }).querySelector('.ch-hit')!;
+    expect(plot.classList.contains('ch-click')).toBe(false);
     plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 1 * 29 } });
     expect(window.location.hash).toBe('#/spend?by=caller&key=checkout-web');
@@ -249,32 +249,49 @@ describe('spend', () => {
   it('links the key chosen for the chart to its page, when it has one', async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
     await user.click(await screen.findByRole('button', { name: 'Show support on the chart' }));
-    const head = document.querySelector('.card-h') as HTMLElement;
-    expect(within(head).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+    // In the chart card's header, as the group's tag: the outlined chip with its kind's icon.
+    const tag = within(document.querySelector('.sp-daily .cc-a') as HTMLElement).getByRole('link', { name: 'support' });
+    expect(tag.getAttribute('href')).toBe('#/operations?group=support');
+    expect(tag.className).toBe('chip ol');
   });
 
-  it('draws today apart from the closed days, so a partial day does not look like a fall', async () => {
+  it("draws today as the kit draws an open bucket: a dashed segment to it, read as so far, and no loose dot", async () => {
     renderWithApp({ routes: [spend], hash: '#/spend' });
-    await screen.findByText('$500.00');
-    const svg = document.querySelector('.spend-chart svg')!;
-    // Nov 1 to Nov 22 have ended: 22 points, 21 segments, and the area adds two to the baseline.
-    expect(svg.querySelector('.g-cur')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
-    expect(svg.querySelector('.g-area')!.getAttribute('d')!.match(/L/g)).toHaveLength(23);
-    expect(svg.querySelector('.g-today')).toBeNull(); // no line drops to today
-    expect(svg.querySelector('circle.g-now')).toBeTruthy();
-    expect(svg.querySelector('.g-nowlbl')!.textContent).toBe('Today so far');
-    expect(svg.querySelectorAll('circle.g-dot')).toHaveLength(1); // on Nov 22, the last day that ended
+    const svg = await screen.findByRole('img', { name: 'Daily spend, November 2026 against October 2026' });
+    // The running month ends today: Nov 1 to Nov 23. The 22 days that ended are the solid line, 21 segments, and
+    // one dashed segment joins Nov 22 to today.
+    expect(svg.querySelector('path[data-series="cur"]')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
+    const open = svg.querySelector('path[data-open="cur"]')!;
+    expect(open.classList.contains('ch-open')).toBe(true);
+    expect(open.getAttribute('d')!.match(/L/g)).toHaveLength(1);
+    expect(svg.querySelector('circle')).toBeNull();
+    expect(document.body.textContent).not.toContain('Today so far');
+    // The month before is the same days, as the comparison line, and the table a screen reader gets says so far.
+    expect(svg.querySelector('path[data-series="prev"]')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
+    const heads = [...document.querySelectorAll('.sp-daily table tbody th')].map((th) => th.textContent);
+    expect(heads).toHaveLength(23);
+    expect(heads[22]).toBe('Nov 23, so far');
   });
 
-  it('draws the month in the text colour with a faint fill of it, and today a hollow dot', async () => {
-    const css = await cssOf('spend.css');
-    expect(css).toMatch(/\.spend \.g-cur\{fill:none;stroke:var\(--text\);/);
-    expect(css).toMatch(/\.spend \.g-area\{fill:var\(--text\);opacity:\.06\}/);
-    expect(css).toMatch(/\.spend \.g-now\{fill:var\(--surface\);stroke:var\(--text\);stroke-width:2\}/);
-    expect(css).toMatch(/\.spend \.spend-legend i\{[^}]*background:var\(--text\)\}/);
-    expect(css).toMatch(/\.spend \.g-prev\{fill:none;stroke:var\(--faint\);stroke-width:1\.5;stroke-dasharray:3 4;opacity:\.8\}/);
-    expect(css).not.toMatch(/g-today/);
-    expect(css.slice(css.indexOf('.spend .spend-legend'), css.indexOf('.spend .spend-gap'))).not.toContain('--violet');
+  it("sets the chart in the kit's chart card: a subtitle, expand, and the legend under the plot", async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend?group=support' });
+    const card = (await screen.findByRole('heading', { name: 'Daily spend' })).closest('.cc') as HTMLElement;
+    expect(card.classList.contains('sp-daily')).toBe(true);
+    expect(card.querySelector('.cc-h')!.textContent).toContain('November against October, per day');
+    // Expand opens the same spend large: the month up to now and the page's filter, split as the breakdown is.
+    const expand = within(card).getByRole('link', { name: /Expand/ });
+    const to = new URLSearchParams(expand.getAttribute('href')!.split('?')[1]);
+    expect(expand.getAttribute('href')!.startsWith('#/dashboards')).toBe(true);
+    expect(to.get('since')).toBe('2026-11-01T00:00:00Z');
+    expect(to.get('until')).toBe('2026-11-23T13:00:00Z');
+    expect(expand.getAttribute('href')).toContain('cost_usd');
+    expect(decodeURIComponent(expand.getAttribute('href')!)).toContain('group:support');
+    // The legend is the kit's, under the plot: the month, then the month before.
+    const legend = card.querySelector('.ch-legend')!;
+    expect([...legend.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['November', 'October']);
+    expect(card.querySelector('.ch-plot')!.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The screen's sheet draws no chart of its own any more.
+    expect(await cssOf('spend.css')).not.toMatch(/spend-legend|spend-chart|spend-tip|\.g-[a-z]/);
   });
 
   it('lists the budgets near a limit under the figures, worst first, from one read', async () => {
@@ -388,13 +405,16 @@ describe('spend', () => {
   it("opens a day's calls from the chart, of the selected key", async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?key=support' });
     const plot = (await screen.findByRole('img', { name: 'Daily spend of support, November 2026 against October 2026' }))
-      .querySelector('rect')!;
-    expect(plot.classList.contains('spend-hit')).toBe(true); // a day opens its calls: the pointer cursor
-    // jsdom lays nothing out: give the plot 29 px per day from x 0.
-    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+      .querySelector('.ch-hit')!;
+    expect(plot.classList.contains('ch-click')).toBe(true); // a day opens its calls: the pointer cursor
+    // jsdom lays nothing out: give the plot 29 px per day from x 0. The running month ends today, Nov 23.
+    plot.getBoundingClientRect = () => ({ left: 0, width: 22 * 29, top: 0, height: 236, right: 638, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });
-    expect(screen.getByText('Nov 23, so far')).toBeTruthy();
-    expect(screen.getByText('Oct 23')).toBeTruthy();
+    const tip = document.querySelector('.sp-daily .ch-tip') as HTMLElement;
+    expect(tip.querySelector('.d')!.textContent).toBe('Nov 23, so far');
+    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['November$0.00', 'October$0.00']);
+    // The reading links the day's calls too, which the keyboard reaches.
+    expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe('#/calls?group=support&since=2026-11-23&until=2026-11-24');
     await user.pointer({ keys: '[MouseRight]', target: plot, coords: { clientX: 22 * 29 } });
     await user.pointer({ keys: '[MouseMiddle]', target: plot, coords: { clientX: 22 * 29 } });
     expect(window.location.hash).toBe('#/spend?key=support');               // only the main button opens a day
@@ -404,10 +424,10 @@ describe('spend', () => {
 
   it("shows a day on the first tap and opens its calls on the second", async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    const plot = (await screen.findByRole('img', { name: /^Daily spend,/ })).querySelector('rect')!;
-    plot.getBoundingClientRect = () => ({ left: 0, width: 29 * 29, top: 0, height: 236, right: 841, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
+    const plot = (await screen.findByRole('img', { name: /^Daily spend,/ })).querySelector('.ch-hit')!;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 22 * 29, top: 0, height: 236, right: 638, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
-    expect(screen.getByText('Nov 21')).toBeTruthy();                       // the tooltip; day 21 has no axis label
+    expect(document.querySelector('.sp-daily .ch-pin .d, .sp-daily .ch-tip.on .d')!.textContent).toBe('Nov 21'); // the reading
     expect(window.location.hash).toBe('#/spend');
     await user.pointer({ keys: '[TouchA]', target: plot, coords: { clientX: 20 * 29 } });
     expect(window.location.hash).toBe('#/calls?since=2026-11-21&until=2026-11-22');
@@ -498,7 +518,7 @@ describe('spend', () => {
     };
     renderWithApp({ routes: [tiny], hash: '#/spend' });
     const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
-    const labels = [...svg.querySelectorAll('g text')];
+    const labels = [...svg.querySelectorAll('g > text:not(.ch-x)')];
     expect(labels.map((t) => t.textContent)).toEqual(['$0', '$0.001', '$0.002', '$0.003']); // one precision on the axis
     // An 11px label is at most 6.4px a character; it ends at its x, so it needs that much room on its left.
     for (const t of labels) expect(Number(t.getAttribute('x'))).toBeGreaterThanOrEqual(6.4 * t.textContent!.length);
@@ -512,13 +532,13 @@ describe('spend', () => {
     };
     renderWithApp({ routes: [tiny], hash: '#/spend' });
     const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
-    expect([...svg.querySelectorAll('g text')].map((t) => t.textContent)).toEqual(['$0', '$0.00004', '$0.00008', '$0.00012']);
+    expect([...svg.querySelectorAll('g > text:not(.ch-x)')].map((t) => t.textContent)).toEqual(['$0', '$0.00004', '$0.00008', '$0.00012']);
   });
 
   it('keeps the 44px label column for whole-dollar labels', async () => {
     renderWithApp({ routes: [spend], hash: '#/spend' });
     const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
-    expect(svg.querySelector('line.g-line')!.getAttribute('x1')).toBe('44');
+    expect(svg.querySelector('line.ch-grid')!.getAttribute('x1')).toBe('44');
   });
 
   it('opens the failed attempts behind what they cost with the filter the page has', async () => {
@@ -534,11 +554,13 @@ describe('spend', () => {
 
   it("links a tenant chosen for the chart to the tenant's page, and keeps a variant as words", async () => {
     renderWithApp({ routes: [spend], hash: '#/spend?by=tenant&key=t-acme' });
-    const head = await screen.findByRole('heading', { name: 'Daily spend: t-acme' });
-    expect(within(head).getByRole('link', { name: 't-acme' }).getAttribute('href')).toBe('#/tenants/t-acme');
+    await screen.findByRole('heading', { name: 'Daily spend' });
+    const acts = () => document.querySelector('.sp-daily .cc-a') as HTMLElement;
+    expect(within(acts()).getByRole('link', { name: 't-acme' }).getAttribute('href')).toBe('#/tenants/t-acme');
     cleanup();
     renderWithApp({ routes: [spend], hash: '#/spend?by=variant&key=default' });
-    expect((await screen.findByRole('heading', { name: 'Daily spend: default' })).querySelector('a')).toBeNull();
+    await screen.findByRole('heading', { name: 'Daily spend' });
+    expect(acts().querySelector('.chip.ol')!.textContent).toBe('default');
     expect(screen.queryByRole('link', { name: 'default' })).toBeNull();
   });
 
@@ -781,10 +803,9 @@ describe('spend', () => {
     expect(await screen.findByText('No operations match')).toBeTruthy();
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
     expect(screen.getByText('Nothing spent on Oct 1\u201323')).toBeTruthy();  // the same days of last month: the figures stay
-    // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
+    // An all-zero month keeps its chart, the kit's empty scale with the lines on its $0 baseline.
     const chart = screen.getByRole('img', { name: /^Daily spend/ });
-    expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
-    expect([...chart.querySelectorAll('text')].map((t) => t.textContent).filter((t) => t!.startsWith('$'))).toEqual(['$0']);
+    expect([...chart.querySelectorAll('g > text:not(.ch-x)')].map((t) => t.textContent)).toEqual(['$0', '$1', '$2', '$3']);
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(window.location.hash).toBe('#/spend?by=operation');
