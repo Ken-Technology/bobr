@@ -148,8 +148,8 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
               <a className="qlink" href={list.href}>{list.traces ? 'See the traces' : 'See all calls'}<Icon name="chevr" size={14} /></a>
             </div>
             {!list.traces && (
-              // The call list's cells take their look from the rules under its page's class (screens/calls/calls.css).
-              <div className="calls-page dash-pk-calls">
+              // The call list's cells take their look from rules under the table itself (screens/calls/calls.css).
+              <div className="dash-pk-calls">
                 {/* count is given only as 0, for the empty state: a count over 0 would draw the list's footer. */}
                 <ListBody className="card" label="Calls behind this chart" noun={['call', 'calls']} loading={calls.loading} rows={5} error={calls.error} onRetry={calls.reload}
                   count={found.length === 0 ? 0 : undefined}

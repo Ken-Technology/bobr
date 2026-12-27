@@ -117,7 +117,9 @@ const NEAR = '400px 0px';
 // useSeen is the prompts whose rows have come into view (or within NEAR of it), so the list asks only for their
 // stats: one request per prompt is fine for tens of prompts, slow for hundreds. box holds the list: its first
 // element is ListBody, the box the rows scroll in. With no IntersectionObserver it is undefined: every row counts
-// as seen. rows changes whenever the rows shown do.
+// as seen. rows changes whenever the rows shown do. The table also draws rows by itself, without a change of the
+// rows it was given: its "Show more" adds the ones past the first 200. So the list is watched for the rows drawn
+// in it, and each is observed once, when it is drawn.
 function useSeen(box: HTMLElement | null, rows: string): ReadonlySet<string> | undefined {
   const watching = typeof IntersectionObserver !== 'undefined';
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
@@ -128,8 +130,19 @@ function useSeen(box: HTMLElement | null, rows: string): ReadonlySet<string> | u
       const names = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.prompt!);
       setSeen((was) => (names.every((n) => was.has(n)) ? was : new Set([...was, ...names])));
     }, { root: scroller, rootMargin: NEAR });
-    scroller.querySelectorAll<HTMLElement>('[data-prompt]').forEach((row) => io.observe(row));
-    return () => io.disconnect();
+    const observed = new WeakSet<Element>();
+    const observe = () => scroller.querySelectorAll<HTMLElement>('[data-prompt]').forEach((row) => {
+      if (observed.has(row)) return;
+      observed.add(row);
+      io.observe(row);
+    });
+    observe();
+    const drawn = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(observe);
+    drawn?.observe(scroller, { childList: true, subtree: true });
+    return () => {
+      drawn?.disconnect();
+      io.disconnect();
+    };
   }, [box, rows, watching]);
   return watching ? seen : undefined;
 }
