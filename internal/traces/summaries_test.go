@@ -406,8 +406,9 @@ func TestSampleKeeps(t *testing.T) {
 	}
 }
 
-// refreshStore answers RefreshTraces from answers, then forever with the last one. ScanTraceSummaries, the read of
-// the summaries stored before root_status, answers scanErr, and done once it was called more than batches times.
+// refreshStore answers RefreshTraces from answers, then forever with the last one, and with err beside it: no
+// answers is 0. ScanTraceSummaries, the read of the summaries stored before root_status, answers scanErr, and done
+// once it was called more than batches times.
 type refreshStore struct {
 	core.Store
 	answers []int
@@ -431,11 +432,10 @@ func (f *refreshStore) RefreshTraces(_ context.Context, limit int) (int, error) 
 	if limit != 1000 {
 		panic(fmt.Sprint("limit ", limit))
 	}
-	if f.err != nil {
+	if len(f.answers) == 0 {
 		return 0, f.err
 	}
-	n := f.answers[min(f.calls, len(f.answers))-1]
-	return n, nil
+	return f.answers[min(f.calls, len(f.answers))-1], f.err
 }
 
 func TestRefreshRound(t *testing.T) {
@@ -491,9 +491,40 @@ func TestRefreshRound(t *testing.T) {
 		t.Fatal("the round did not end at its budget while earlier summaries were left")
 	}
 
+	refreshBudget = old
+	// A trace that cannot be rebuilt is the round's error, and does not keep the round from the earlier summaries:
+	// its mark comes back every time, so a round that stopped at it would never read past the batch that marked it.
 	boom := errors.New("boom")
-	st = &refreshStore{err: boom}
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 2}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 3 || st.scans != 3 {
+		t.Fatalf("a round with a trace that fails: calls %d, scans %d, err %v; want 3, 3 and boom", st.calls, st.scans, err)
+	}
+	// With none left to read the round ends after one read, with the error.
+	st = &refreshStore{answers: []int{1}, err: boom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// The refresh's error is the one returned when the read fails too: it came first.
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 1 {
+		t.Fatalf("calls %d, scans %d, err %v; want 1, 1 and boom", st.calls, st.scans, err)
+	}
+	// A refresh that failed before it took a mark was not failed by a trace: the round ends there, as before, and
+	// adds no marks nothing would take.
+	st = &refreshStore{err: boom, batches: 5}
 	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
-		t.Fatalf("calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
+		t.Fatalf("a refresh that took no mark: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
+	}
+	// A failure while marks are waiting ends the round as before: the traces coming in go first, on the next round.
+	st = &refreshStore{answers: []int{1000}, err: boom, batches: 5}
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
+		t.Fatalf("a failure with marks waiting: calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
+	}
+	// A round whose context has ended reads nothing more.
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	st = &refreshStore{answers: []int{1}, err: boom, batches: 5}
+	if err := RefreshRound(ended, st); !errors.Is(err, boom) || st.scans != 0 {
+		t.Fatalf("a round whose context ended: scans %d, err %v; want 0 and boom", st.scans, err)
 	}
 }

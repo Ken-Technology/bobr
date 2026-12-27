@@ -274,16 +274,19 @@ func checkViewQuery(q core.QuerySpec) error {
 // says the view is the project's and needs shared=true, as a PUT there does: GET at that address answers the
 // shared view, so "not found" would be untrue.
 // With expected_updated_at in the query it deletes only the view that was read, and answers 409 conflict when the
-// view was written since. The answer holds the view as it was stored: a view has no change row, so that is all a
-// client has to put it back from.
+// view was written since. The caller's own view that is gone answers the shared-view sentence only while the time
+// is the shared view's updated_at; with any other time the view read was the caller's own, deleted since: 404.
+// An expected_updated_at that is empty is 400 like any other that is no time: a client that lost the time it read
+// must not delete whatever is stored. The answer holds the view as it was stored: a view has no change row, so
+// that is all a client has to put it back from.
 func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 	name, shared, ok := viewTarget(w, r)
 	if !ok {
 		return
 	}
 	var readAt *time.Time
-	if v := r.URL.Query().Get("expected_updated_at"); v != "" {
-		at, err := time.Parse(time.RFC3339Nano, v)
+	if q := r.URL.Query(); q.Has("expected_updated_at") {
+		at, err := time.Parse(time.RFC3339Nano, q.Get("expected_updated_at"))
 		if err != nil {
 			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z")
 			return

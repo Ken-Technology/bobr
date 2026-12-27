@@ -985,6 +985,21 @@ describe('kit', () => {
       expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['New group']);
     });
 
+    it('never hides a plain button that no menu holds: beside a menu of the page, the filled button is not drawn as its icon', () => {
+      onPhone();
+      // Only the drawing with the filled button as its icon would fit: that drawing hides every plain button, and
+      // a bar with a menu of its own has no More to hold them.
+      lay(['icons']);
+      const menu = <MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} />;
+      const own = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
+      expect(barOf(own.container).hasAttribute('data-acts')).toBe(false);
+      expect(own.container.querySelector('.hdr-more')).toBeNull();
+      own.unmount();
+      // With no plain button beside the menu nothing would vanish, so the icon is still the step.
+      const bare = render(<PageHeader icon="ops" title="support.reply" actions={<>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
+      expect(barOf(bare.container).getAttribute('data-acts')).toBe('icons');
+    });
+
     it('measures nothing on a wide screen', () => {
       lay([]);
       const { container } = render(<PageHeader icon="ops" title="Operations" actions={ACTIONS()} />);

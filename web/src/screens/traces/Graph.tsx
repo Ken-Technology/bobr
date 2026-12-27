@@ -9,7 +9,8 @@
 // Dragging pans by scrolling the box; a pinch, or the wheel with Ctrl or Cmd held, zooms, up to four times the
 // drawing's size and never under the size it opened at. "Fit" is the overview: it scales a graph larger than its
 // box down until the whole of it shows, to a twentieth of its size at most, and the wheel then zooms between that
-// and four times. "Reset zoom" goes back to the drawing's own size. A plain wheel scrolls, as it does over any box.
+// and four times. "Reset zoom" goes back to the drawing's own size, and the wheel then goes out again to the size it
+// opened at. A plain wheel scrolls, as it does over any box.
 // A node starts with its status mark, as a row of the tree does, then the icon of its kind, from the tree's own
 // map (kindIcon), so a step has one icon in both views. The mark alone says that a step failed: the box and its
 // numbers take no red. A failing edge is red, and drawn over the others, so its line shows on a rail they share.
@@ -252,15 +253,19 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
     el.scrollTop = (at.y + NODE_H / 2 + PAD) * k - el.clientHeight / 2;
   }, [k, layout]);
   const opened = useRef<Layout | undefined>(undefined);
+  // openedAt is the scale the layout opened at, which stays the wheel's floor after Reset zoom.
+  const openedAt = useRef(1);
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!layout || !data || !el || opened.current === layout) return;
     opened.current = layout;
+    openedAt.current = 1;
     const whole = fitOf(layout);
     const room = el.clientWidth > 0 && el.clientHeight > 0 ? Math.min(el.clientWidth / whole.w, el.clientHeight / whole.h) : 1;
     if (room >= 1) return;
     const to = Math.max(OPEN_MIN, room);
     if (to > room) show.current = { id: firstSeen(data, layout), k: to };
+    openedAt.current = to;
     setZoomed({ layout, k: to, min: to });
   }, [layout, data]);
   // React's wheel listener is passive, so the one that keeps the browser from zooming the whole page is added
@@ -361,7 +366,7 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
       <div className="graph-bar">
         <Segmented label="Graph mode" value={mode} options={MODES} onChange={pick} />
         <Button size="sm" onClick={fit}>Fit</Button>
-        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: 1 })}>Reset zoom</Button>
+        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: openedAt.current })}>Reset zoom</Button>
       </div>
       {notes && notes.length > 0 && <div className="graph-notes"><p className="note"><Icon name="info" size={14} /><span className="tv-notes-t">{notes}</span></p></div>}
       {body}
