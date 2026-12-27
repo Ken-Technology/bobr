@@ -137,7 +137,7 @@ export function Exporters({ o, edit, onEdit, editHref }: {
               <DataTable label="Exporters" rows={rows} columns={columns} rowKey={(r) => r.name} subRows={under} rowClass={off}
                 rowHref={admin && editHref ? (r) => editHref(r.name) : undefined} />
             ) : (
-              <EmptyState icon="ext" title="No exporters yet" action={admin && <Button variant="primary" onClick={() => onEdit({})}>New exporter</Button>}>
+              <EmptyState icon="ext" title="No exporters yet" action={admin && <Button variant="primary" icon="plus" onClick={() => onEdit({})}>New exporter</Button>}>
                 {admin ? 'Add one to send each call as spans to your trace tool.' : 'An exporter sends each call as spans to a trace tool. An admin adds one here.'}
               </EmptyState>
             )}

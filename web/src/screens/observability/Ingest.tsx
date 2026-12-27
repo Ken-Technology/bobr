@@ -17,7 +17,7 @@ import { Button, Card, CardHeader, ErrorState, Field, Icon } from '../../ui/kit'
 import { Snippet } from '../../ui/Snippet';
 import { OperationEditor } from '../registry/OperationForm';
 import { useRegistry } from '../registry/registry';
-import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations } from './observability';
+import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations, utcDay } from './observability';
 import { FormSheet } from './parts';
 
 // The two variables an app's environment takes, as the kit's snippet draws them: {{endpoint}} is this server's
@@ -127,7 +127,7 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
           </Card>
           <div className="obs-two">
             <Card>
-              <CardHeader title="Today">{o.status?.ingest?.day && <span className="muted obs-small">{o.status.ingest.day}, UTC</span>}</CardHeader>
+              <CardHeader title="Today">{o.status?.ingest?.day && <span className="muted obs-small">{utcDay(o.status.ingest.day)}, UTC</span>}</CardHeader>
               {o.statusError !== undefined ? (
                 <div className="obs-in">
                   <p className="note warn"><Icon name="warn" size={14} /><span>The funnel did not load: {messageOf(o.statusError)}</span></p>

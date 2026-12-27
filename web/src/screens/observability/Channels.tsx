@@ -99,7 +99,7 @@ export function Channels({ o, edit, onEdit, editHref }: {
               <EmptyState
                 icon="bell" title="No channels yet"
                 action={admin
-                  ? <Button variant="primary" onClick={() => onEdit({})}>New channel</Button>
+                  ? <Button variant="primary" icon="plus" onClick={() => onEdit({})}>New channel</Button>
                   : <Button variant="outline" href={href('alerts')}>Open Alerts</Button>}
                 link={admin ? { label: 'Open Alerts', href: href('alerts') } : undefined}
               >

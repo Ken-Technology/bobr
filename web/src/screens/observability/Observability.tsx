@@ -44,7 +44,7 @@ export function Observability({ tab, query }: { tab?: string; query?: URLSearchP
       <SectionHeader
         tab="observability"
         tabs={<Tabs className="sec-tabs" role="navigation" aria-label="Observability" value={value} tabs={TABS} />}
-        actions={admin && loaded && value === 'exporters' && !none && <Button variant="primary" onClick={() => setEdit({})}>New exporter</Button>}
+        actions={admin && loaded && value === 'exporters' && !none && <Button variant="primary" icon="plus" onClick={() => setEdit({})}>New exporter</Button>}
       />
       {body}
     </div>

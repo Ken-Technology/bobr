@@ -28,7 +28,7 @@ export function ChannelsPage({ query }: { query?: URLSearchParams } = {}) {
     <div className="obs">
       <SectionHeader
         tab="channels"
-        actions={admin && !o.loading && !o.error && !none && <Button variant="primary" onClick={() => setEdit({})}>New channel</Button>}
+        actions={admin && !o.loading && !o.error && !none && <Button variant="primary" icon="plus" onClick={() => setEdit({})}>New channel</Button>}
       />
       {body}
     </div>

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { CallRow, SettingsSpec } from '../../api/types';
 import {
   channelSpec, type ExportHealth, exporterSpec, funnel, healthTone, mergeHealth, reasonProblem, traceUrlProblem, unknownOperations,
-  withObservability,
+  utcDay, withObservability,
 } from './observability';
 
 const row = (instance: string, h: Partial<ExportHealth>): ExportHealth => ({
@@ -157,5 +157,13 @@ describe('ingest', () => {
     const ops = unknownOperations(rows);
     expect(ops.slice(0, 2)).toEqual([{ name: 'b', last: '2026-11-25T11:45:00Z' }, { name: 'a', last: '2026-11-25T11:30:00Z' }]);
     expect(ops).toHaveLength(20);
+  });
+});
+
+describe('utcDay', () => {
+  it('writes a UTC day as the app writes a date, in any time zone', () => {
+    expect(utcDay('2026-11-25')).toBe('Nov 25');
+    expect(utcDay('2026-01-01')).toBe('Jan 1');
+    expect(utcDay('2026-12-31')).toBe('Dec 31');
   });
 });

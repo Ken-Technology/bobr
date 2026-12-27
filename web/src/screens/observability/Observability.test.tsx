@@ -473,7 +473,7 @@ describe('observability', () => {
     await user.type(within(form).getByLabelText('Note (optional)'), 'try it');
     await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     const refused = await within(form).findByText('observability.exporters.local.endpoint: the host is not allowed');
-    expect(refused.closest('[role="alert"]')!.className).toBe('note warn');
+    expect(refused.closest('[role="alert"]')!.className).toBe('note warn obs-refused');
   });
 
   it('a trace link without {trace_id} is not sent', async () => {
@@ -667,6 +667,8 @@ describe('observability', () => {
   it('the funnel lists outcomes in order with words', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/ingest' });
     await screen.findByText('Stored');
+    // The day the counts are of, as the app writes a date, and its zone.
+    expect((screen.getByRole('heading', { name: 'Today' }).closest('.card-h') as HTMLElement).textContent).toBe('TodayNov 25, UTC');
     const lines = [...document.querySelectorAll('.obs-funnel li')].map((li) => [...li.children].map((c) => c.textContent));
     expect(lines).toEqual([
       ['Stored', '412'], ['Already stored', '0'], ['Skipped: already recorded by the gateway', '230'], ['Skipped: not a model call', '0'],

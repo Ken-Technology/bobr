@@ -19,8 +19,8 @@
 .obs .obs-small{font-size:12.5px}
 /* a kit note inside a card, at the card's gutters */
 .obs .obs-in{padding:0 16px 12px}
-/* a kit note under a sheet's fields: what its button waits for, what the server refused */
-.obs .obs-form > .note{margin-top:14px}
+/* what the server refused, under a sheet's fields */
+.obs .obs-form > .obs-refused{margin-top:14px}
 
 /* the lists. A row's menu opens over the card's edge, so the table is no scroll box of its own (a box that scrolls
    sideways cuts what hangs out of it): where the table is wider than the page, the card grows with it and the
@@ -61,6 +61,7 @@
   .obs .obs-cb{padding:4px 14px 14px}
   .obs .obs-cb.obs-top{padding-top:14px}
   .obs .obs-note{padding:4px 14px 12px}
+  .obs .obs-note.obs-foot{padding-top:12px}
   .obs .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .obs .obs-in{padding:0 14px 12px}
   .obs .dtbl td .dtbl-v{white-space:normal}

@@ -132,7 +132,7 @@ export function Held({ id, text }: { id: string; text?: string }) {
 export function Refused({ text }: { text?: string }) {
   if (!text) return null;
   return (
-    <p className="note warn" role="alert">
+    <p className="note warn obs-refused" role="alert">
       <Icon name="warn" size={14} />
       <span>{text}</span>
     </p>
