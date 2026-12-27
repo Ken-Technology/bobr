@@ -9,6 +9,8 @@
 /* the queues: the kit's toolbar, list body and table in a column with a height, so the list scrolls inside it */
 .lb-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .lb-needs{font-size:12.5px}
+/* the judge in the sentence is a link to its page: the text's own colour sets it off from the muted words */
+.lb-needs .ent{color:var(--text)}
 /* New rubric's editor, drawn inside the empty state: .empty mutes its text (styles/kit.css) */
 .lb-host{color:var(--text)}
 
