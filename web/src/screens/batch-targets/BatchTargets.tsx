@@ -62,7 +62,7 @@ type Col = Column<Target> & { carries?: (t: Target) => unknown };
 // A phone row is the name and the source, then Model, p50, p95 and Row failures. It holds six columns, counted
 // as the table lists them, so each of its columns says where it goes; what it leaves out is in the target's peek.
 // Beside an open peek the table keeps the name, the model, the two times and the source.
-const COLUMNS: Col[] = [
+const COLUMNS: Col[] = ([
   // "fake-a@batch" is the handle the CLI takes, so it is in the code font; it opens the target beside the list.
   { key: 'target', header: 'Target', mono: true, keep: true, cell: (t) => targetName(t) },
   { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, keep: true, cell: (t) => <EntityLink kind="model" name={t.model} variant="tag" /> },
@@ -98,7 +98,8 @@ const COLUMNS: Col[] = [
   { key: 'samples', header: tip('Samples', 'Ended batches or calls the numbers come from.'), label: 'Samples', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
   // Where the numbers come from is a tag, not a status: a target has none.
   { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Chip outline>{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</Chip> },
-];
+  // Above a phone's width a target stays on one line: every column says so (the kit's nowrap).
+] as Col[]).map((c) => ({ ...c, nowrap: true }));
 
 // The filter's address is read by useListTools; the route's query gives the open target.
 export function BatchTargets({ query }: { query: URLSearchParams }) {

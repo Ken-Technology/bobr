@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { CALL_FIELDS, isSearchTerm, isTerm, keyNeedsValue, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { CALL_FIELDS, CALL_KEY_MENU, isSearchTerm, isTerm, keyNeedsValue, refusedLine, SEARCH_FIELD, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 
 describe('the call filter keys', () => {
   it('offers the common keys first, each once, named in sentence case', () => {
@@ -18,6 +18,9 @@ describe('the call filter keys', () => {
     expect(CALL_FIELDS.find((f) => f.key === 'job_id')!.label).toBe('Batch job');
     expect(CALL_FIELDS.filter((f) => f.number).map((f) => f.key)).toEqual(['tier', 'attempt', 'cost', 'latency', 'ttft', 'tokens', 'model_version']);
     expect(SEARCH_FIELDS.map((f) => f.value)).toEqual(['operation', 'model', 'caller']);
+    // The plain words search the operation; the other two the old picker offered are keys of the key menu.
+    expect(SEARCH_FIELD).toBe('operation');
+    expect(SEARCH_FIELDS.every((f) => CALL_KEY_MENU.some((k) => k.key === f.value))).toBe(true);
   });
 
   it('writes a number as its column does, and leaves text that is no number as typed', () => {

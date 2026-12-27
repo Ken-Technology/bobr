@@ -45,7 +45,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { hasTextSearch, keyNeedsValue, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
+import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
@@ -78,17 +78,19 @@ export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }
   return id ? <a className="ent mono" href={href('traces', kind, id)}>{id}</a> : null;
 }
 
-// Search is the toolbar's search field over the filter text. The field it searches follows the filter: field
-// is the one whose term q holds, else the person's pick. What is typed applies 300 ms after the last keystroke
-// in place of the address (onApply with commit false), and Enter or leaving the field settles it (commit
-// true): the screen then adds the one step to the history. Text that holds a term or the start of one
-// (status:error, status:) waits for the commit, as the call list's does: a term half typed (status:e) is no
-// filter yet, and a pause must not take it out of the field. On the commit the terms join the filter and
-// leave the field; the other words are the field's own term. Picking another field moves the term to it.
-function Search({ q, field, fields, error, onField, onApply }: {
-  q: string; field: string; fields: { value: string; label: string }[]; error?: string;
-  onField(field: string): void; onApply(q: string, commit: boolean): void;
+// Search is the toolbar's search field over the filter text. Its plain words are the start of a trace's name
+// (SEARCH_FIELD), and the one small control in it is the kit's key menu (keyMenu), which writes any other key:
+// the page gives it the text keys too where the project searches its traces' text. What is typed applies 300 ms
+// after the last keystroke in place of the address (onApply with commit false), and Enter or leaving the field
+// settles it (commit true): the screen then adds the one step to the history. Text that holds a term or the start
+// of one (status:error, status:) waits for the commit, as the call list's does: a term half typed (status:e) is
+// no filter yet, and a pause must not take it out of the field. On the commit the terms join the filter and
+// leave the field; the other words are the field's own term.
+function Search({ q, keyMenu, error, onApply }: {
+  q: string; keyMenu: readonly { key: string; label: string }[]; error?: string;
+  onApply(q: string, commit: boolean): void;
 }) {
+  const field = SEARCH_FIELD;
   const shown = searchOf(q, field);
   const [text, setText] = useState(shown);
   const [seen, setSeen] = useState(shown);
@@ -129,21 +131,9 @@ function Search({ q, field, fields, error, onField, onApply }: {
     const t = setTimeout(() => apply.current(false), 300);
     return () => clearTimeout(t);
   }, [text]);
-  const pick = (to: string) => {
-    onField(to);
-    const typed = text.trim();
-    // Nothing to move: the field shows what the filter holds for the new pick.
-    if (!typed && !shown) return;
-    const cleared = withSearch(q, field, '');
-    const next = typed ? withSearch(cleared, to, typed) : cleared;
-    const kept = searchOf(next, to);
-    setSeen(kept);
-    setText(kept);
-    onApply(next, true);
-  };
   return (
-    <SearchField value={text} onCommit={() => apply.current(true)} placeholder="Search traces" fields={fields} field={field}
-      onField={pick} keyMenu={TRACE_KEY_MENU} error={bad ?? error} help={SEARCH_HELP}
+    <SearchField value={text} onCommit={() => apply.current(true)} placeholder="Search traces"
+      keyMenu={keyMenu} error={bad ?? error} help={SEARCH_HELP}
       onChange={(v) => {
         setText(v);
         setBad(undefined); // it was about the text replaced
@@ -151,13 +141,17 @@ function Search({ q, field, fields, error, onField, onApply }: {
   );
 }
 
-// What the search field's help adds to the grammar: the keys Add filter does not offer.
+// What the search field's help adds to the grammar: what a plain word searches, and the keys Add filter does not offer.
 const SEARCH_HELP = (
   <>
+    A plain word finds the traces whose name starts with it.{' '}
     Two keys are only typed: <code>type:tool</code> finds the traces with a step of that type, and <code>meta.plan:pro</code> the ones with that
     metadata value.
   </>
 );
+
+// The key menu of a project that searches its traces' text: the keys Add filter offers, then the three text keys.
+const KEYS_WITH_TEXT = [...TRACE_KEY_MENU, ...TEXT_KEY_MENU];
 
 // What a text term answers while the project keeps no text index. The server's own line names a settings path.
 const TEXT_OFF = 'Full-text search is off for this project. An admin can turn it on in Settings.';
@@ -265,13 +259,11 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // the chip. An unknown range in the address asks for the last 24 hours, so the chip says that.
   const range = rangeView(p);
 
-  // The search. Full-text search is a project setting: its three fields are offered where it is on (or where
-  // the settings could not be read, and the server answers), and a field the address names is always shown.
+  // The search. Full-text search is a project setting: its three keys (text, input, output) are in the search
+  // field's key menu where it is on, or where the settings could not be read, and the server answers.
   const settings = useApi<ApiObject>(SETTINGS);
   const textOn = (settings.data?.spec as SettingsSpec | undefined)?.observability?.traces?.search_text === true;
-  const [picked, setPicked] = useState('name');
-  const field = searchFieldOf(p.q ?? '', picked);
-  const fields = SEARCH_FIELDS.filter((f) => !TEXT_SEARCH.includes(f.value) || textOn || settings.error !== undefined || f.value === field);
+  const keyMenu = textOn || settings.error !== undefined ? KEYS_WITH_TEXT : TRACE_KEY_MENU;
   // A filter the server refuses (400) keeps the rows shown, its message under the search field. A text term
   // while full-text search is off is refused too, in the app's words, and the rows on screen go: they
   // answered another filter.
@@ -423,9 +415,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
-      <Search q={p.q ?? ''} field={field} fields={fields} error={refusedRange ? undefined : refused} onField={setPicked} onApply={search} />
+      <Search q={p.q ?? ''} keyMenu={keyMenu} error={refusedRange ? undefined : refused} onApply={search} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
-      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', field)}
+      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', SEARCH_FIELD)}
         onChange={(q) => go({ q: q.trim() || undefined })} />
     </Toolbar>
   );

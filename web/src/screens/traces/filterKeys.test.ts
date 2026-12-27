@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { hasTextSearch, isSearchTerm, isTerm, keyNeedsValue, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { hasTextSearch, isSearchTerm, isTerm, keyNeedsValue, SEARCH_FIELD, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 
 // The keys internal/core/traces.go reads, without type (a step's type is not on a trace's row).
 const SERVER = ['name', 'user', 'session', 'tenant', 'environment', 'release', 'tag', 'status', 'operation', 'model', 'tool', 'agent', 'step', 'failed',
@@ -61,6 +61,10 @@ describe('trace filter keys', () => {
 
   it('searches by name, or in the text when the project keeps it', () => {
     expect(SEARCH_FIELDS.map((f) => [f.value, f.label])).toEqual([['name', 'Name'], ['text', 'Text'], ['input', 'Input'], ['output', 'Output']]);
+    // The plain words search the name; the three text keys are the key menu's, in words, and no key is there twice.
+    expect(SEARCH_FIELD).toBe('name');
+    expect(TEXT_KEY_MENU).toEqual([{ key: 'text', label: 'Text' }, { key: 'input', label: 'Input' }, { key: 'output', label: 'Output' }]);
+    expect(TRACE_KEY_MENU.filter((k) => TEXT_SEARCH.includes(k.key))).toEqual([]);
     expect(TEXT_SEARCH).toEqual(['text', 'input', 'output']);
   });
 

@@ -40,7 +40,7 @@ import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
   viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
-import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELD, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -119,10 +119,10 @@ function useNow(key: string): Date {
 // server says what is wrong with it.
 const dateWords = (v: string) => (Number.isNaN(Date.parse(v)) ? v : utcStamp(v));
 
-// What the search field's help says: the grammar by example, and the call id.
+// What the search field's help says: what a plain word searches, the grammar by example, and the call id.
 const SEARCH_HELP = (
   <>
-    Type a term to filter, then Enter: <code>vendor:fake-a</code>, <code>-status:ok</code>, <code>tier:1</code>, <code>cost:&gt;0.01</code>,{' '}
+    A plain word finds the calls whose operation starts with it. Type a term to filter, then Enter: <code>vendor:fake-a</code>, <code>-status:ok</code>, <code>tier:1</code>, <code>cost:&gt;0.01</code>,{' '}
     <code>since:2026-11-20</code>. A call id opens that call.
   </>
 );
@@ -133,11 +133,14 @@ const SEARCH_HELP = (
 // Text that holds a term or the start of one (status:error, since:2026-11-20, status:) or is a call id waits for
 // the commit: a term half typed is no filter yet. A word with a colon whose key is no filter key (llama3:8b) is
 // text to search for, as on the trace list. And onApply answers what is wrong with the text (a date that is
-// none): it shows under the field, and nothing is applied.
-function Search({ q, field, error, onField, onApply, onOpen }: {
-  q: string; field: string; error?: string;
-  onField(field: string): void; onApply(q: string, commit: boolean): string[]; onOpen(id: string): void;
+// none): it shows under the field, and nothing is applied. The field holds one small control, the kit's key menu:
+// the plain words are the start of the operation's name (SEARCH_FIELD), and the start of a model or a caller is a
+// term like any other (model:lar*), which the key menu starts and the help names.
+function Search({ q, error, onApply, onOpen }: {
+  q: string; error?: string;
+  onApply(q: string, commit: boolean): string[]; onOpen(id: string): void;
 }) {
+  const field = SEARCH_FIELD;
   const shown = searchOf(q, field);
   const [text, setText] = useState(shown);
   const [seen, setSeen] = useState(shown);
@@ -181,20 +184,8 @@ function Search({ q, field, error, onField, onApply, onOpen }: {
     const t = setTimeout(() => apply.current(false), 300);
     return () => clearTimeout(t);
   }, [text]);
-  const pick = (to: string) => {
-    onField(to);
-    const typed = text.trim();
-    // Nothing to move: the field shows what the filter holds for the new pick. Text with a term waits, as above.
-    if ((!typed && !shown) || UUID.test(typed) || splitTerms(typed).some(startsTerm)) return;
-    const cleared = withSearch(q, field, '');
-    const next = typed ? withSearch(cleared, to, typed) : cleared;
-    const kept = searchOf(next, to);
-    setSeen(kept);
-    setText(kept);
-    onApply(next, true);
-  };
   return (
-    <SearchField value={text} placeholder="Search calls" fields={SEARCH_FIELDS} field={field} onField={pick} keyMenu={CALL_KEY_MENU} help={SEARCH_HELP}
+    <SearchField value={text} placeholder="Search calls" keyMenu={CALL_KEY_MENU} help={SEARCH_HELP}
       error={errors.join(' ') || error}
       onChange={(v) => {
         setText(v);
@@ -264,9 +255,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   });
   const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true }));
 
-  // The search. The field it searches follows the filter: the one whose term q holds, else the person's pick.
-  const [picked, setPicked] = useState('operation');
-  const field = searchFieldOf(place.q, picked);
   // typing is the place a search being typed started from, and the address typing left. Each pause replaces the
   // address; the commit puts the first one back in its entry and adds the settled search after it.
   const typing = useRef<{ from: Place; at: string } | undefined>(undefined);
@@ -434,11 +422,11 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
-      <Search q={place.q} field={field} error={refusedRange ? undefined : refusedLine(list.refused)} onField={setPicked} onApply={search} onOpen={openTyped} />
+      <Search q={place.q} error={refusedRange ? undefined : refusedLine(list.refused)} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}
       <FilterBuilder label="Add filter" fields={CALL_FIELDS} value={textOf({ q: place.q, job_id: place.job_id })}
-        inSearch={(_term, at) => at === searchPlace(place.q, field)}
+        inSearch={(_term, at) => at === searchPlace(place.q, SEARCH_FIELD)}
         onChange={(text) => {
           const read = readText(text);
           go({ q: read.view.q, job_id: read.view.job_id });

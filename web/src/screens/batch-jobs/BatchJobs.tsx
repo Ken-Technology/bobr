@@ -102,7 +102,7 @@ export function Lanes({ job }: { job: Job }) {
 // nothing answers null, which the table draws as its dash. On a phone a column's header is the label before its
 // value in the row, so the deadline's is the word alone and the list's footer says the zone: the row keeps two lines.
 function columnsAt(now: Date, phone: boolean): Column<Job>[] {
-  return [
+  const columns: Column<Job>[] = [
     // The icon column is as narrow as its mark, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span role="img" aria-label="State" />, label: 'State', icon: true, hideable: false, cell: (j) => <StatusMark value={j.state} /> },
     { key: 'job', header: 'Job', mono: true, cell: (j) => shortId(j.id) },
@@ -117,6 +117,9 @@ function columnsAt(now: Date, phone: boolean): Column<Job>[] {
     { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? when(j.deadline_at, now) : null) },
     { key: 'eta', header: <Term help={ETA}>ETA</Term>, label: 'ETA', phone: 'hide', cell: (j) => etaOf(j, now, 'short') ?? null },
   ];
+  // Above a phone's width a job stays on one line: every column says so (the kit's nowrap), and the table
+  // scrolls sideways when the columns need more than the page.
+  return columns.map((c) => ({ ...c, nowrap: true }));
 }
 
 interface Pages { key: string; jobs: Job[]; next: string; error?: unknown; more?: unknown }

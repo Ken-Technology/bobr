@@ -441,6 +441,52 @@ describe('connect an agent: the sheet', () => {
     expect(await within(sheet).findByRole('button', { name: 'Done' })).toBeTruthy();
   });
 
+  it('names the role the key was made with, and turns the cards and the name off while the create runs', async () => {
+    let answer: (() => void) | undefined;
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    const held: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }) };
+    const { user, calls } = await renderSettled({ routes: [held, ...store], hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const name = within(sheet).getByRole('textbox', { name: 'Key name' }) as HTMLInputElement;
+    const cards = () => within(sheet).getAllByRole('radio').map((r) => (r as HTMLInputElement).disabled);
+    await user.click(within(sheet).getByRole('radio', { name: 'Admin' }));
+    expect([name.readOnly, cards()]).toEqual([false, [false, false, false, false]]);
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await waitFor(() => expect(cards()).toEqual([true, true, true, true]));
+    expect(name.readOnly).toBe(true);
+    // The request is on its way with the role it was sent with: a press on another card changes nothing.
+    await user.click(within(sheet).getByRole('radio', { name: 'Call' }));
+    expect((within(sheet).getByRole('radio', { name: 'Admin' }) as HTMLInputElement).checked).toBe(true);
+    await act(async () => answer!());
+    expect(sentKey(calls)).toEqual({ name: 'claude-code-ana', role: 'admin', client: 'claude-code' });
+    expect(await within(sheet).findByText("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members.")).toBeTruthy();
+    expect(within(sheet).queryByText(/This key's role is Call/)).toBeNull();
+  });
+
+  it('names the role the server answered for the key, and leaves for the list that role puts it in', async () => {
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    // A server that made the key with another role than the one asked for: the line says what the key is.
+    const asRead: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: async (req, m) => {
+        const made = await create.reply(req, m);
+        const body = made.body as { key: string; api_key: Record<string, unknown> };
+        return { ...made, body: { ...body, api_key: { ...body.api_key, role: 'read' } } };
+      },
+    };
+    const { user } = await renderSettled({ routes: [asRead, ...store], hash: '#/agents?connect=key' });
+    const sheet = await screen.findByRole('dialog', { name: 'Create a key' });
+    expect((within(sheet).getByRole('radio', { name: 'Call' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    expect(await within(sheet).findByText("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+    // A key that may do more than call is an agent's: Done leaves for Agents, not for API keys.
+    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(location.hash).toBe('#/agents');
+  });
+
   it('starts another client\'s sheet with its own name and role, and never this one\'s key', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
     const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });

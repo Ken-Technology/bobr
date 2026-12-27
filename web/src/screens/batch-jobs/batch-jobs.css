@@ -6,9 +6,9 @@
 
 .bj .bj-card{margin:0 0 16px}
 
-/* the kit's tables: above a phone's width a row stays on one line, but for an event's detail, which wraps */
+/* the kit's tables: above a phone's width a row stays on one line because its columns say nowrap, but for an
+   event's detail, which wraps and keeps the room a sentence needs */
 @media (min-width:768px){
-  .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *,.bj .dtbl[aria-label="Events"] .dtbl-row > :not(:last-child){white-space:nowrap}
   .bj .dtbl[aria-label="Events"] .dtbl-row > :last-child{min-width:240px;color:var(--text-2)}
 }
 

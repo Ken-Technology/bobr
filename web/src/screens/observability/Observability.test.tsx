@@ -686,8 +686,8 @@ describe('observability', () => {
     const first = await screen.findByRole('link', { name: 'notes.summarize' });
     const links = [...document.querySelectorAll<HTMLAnchorElement>('.obs-ops a')];
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['notes.summarize', '#/calls?q=operation%3Anotes.summarize%20source%3Aotel'],
-      ['import.parse', '#/calls?q=operation%3Aimport.parse%20source%3Aotel'],
+      ['notes.summarize', '#/calls?q=operation%3Anotes.summarize%20source%3Aotel&range=all'],
+      ['import.parse', '#/calls?q=operation%3Aimport.parse%20source%3Aotel&range=all'],
     ]);
     expect(first.closest('li')!.textContent).toContain('2 min ago');
     expect(screen.getByText(/to give it a group/).textContent).toBe('Register one to give it a group: its next ingested calls are filed under it.');

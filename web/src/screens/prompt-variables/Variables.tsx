@@ -28,7 +28,7 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Button, Card, CardHeader, EmptyState, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, Icon, Pill } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { filterRows, fromAddress, readListText, toAddress } from '../../ui/listTools';
@@ -291,7 +291,8 @@ export function PromptVariablesCard() {
         <p className="ex-lead">Every template variable across prompts, one line per variable and prompt, as CSV.</p>
         <div className="ex-act">
           <Button disabled={busy} onClick={download}>{busy ? 'Downloading...' : 'Download prompt variables'}</Button>
-          {failed && <p className="ex-err" role="alert">Could not download the prompt variables: {failed}</p>}
+          {/* The kit's failing note, as the registry's card beside it says a failed download. */}
+          {failed && <p className="note fail ex-failed" role="alert"><Icon name="x-circle" size={14} /><span><b>Could not download the prompt variables:</b> {failed}</span></p>}
         </div>
       </div>
     </Card>

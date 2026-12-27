@@ -309,6 +309,75 @@ describe('new key', () => {
     expect(document.body.textContent).not.toContain(DEMO_KEY);
   });
 
+  it('names the role the key was made with, not a card pressed while the create ran', async () => {
+    let answer: (() => void) | undefined;
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }),
+    };
+    const { calls, user } = await renderSettled({ routes: [held, ...store], hash: '#/keys?new' });
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    await user.type(within(dialog).getByLabelText('Key name'), 'ops-admin');
+    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    // The request is on its way with the role it was sent with: a press on another card changes nothing.
+    await user.click(within(dialog).getByRole('radio', { name: 'Call' }));
+    await act(async () => answer!());
+    expect(JSON.parse(posts(calls)[0].body!)).toEqual({ name: 'ops-admin', role: 'admin' });
+    expect(await within(dialog).findByText("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members.")).toBeTruthy();
+    expect(within(dialog).queryByText(/This key's role is Call/)).toBeNull();
+  });
+
+  it('names the role the server answered for the key, whatever the form holds', async () => {
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    // A server that made the key with another role than the one asked for: the line says what the key is.
+    const asRead: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: async (req, m) => {
+        const made = await create.reply(req, m);
+        const body = made.body as { key: string; api_key: Record<string, unknown> };
+        return { ...made, body: { ...body, api_key: { ...body.api_key, role: 'read' } } };
+      },
+    };
+    const { user } = await renderSettled({ routes: [asRead, ...store], hash: '#/keys?new' });
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    await user.type(within(dialog).getByLabelText('Key name'), 'ops-admin');
+    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    expect(await within(dialog).findByText("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+  });
+
+  it('turns the name, the tenant and the role cards off while the create runs, and on again after a refusal', async () => {
+    let answer: (() => void) | undefined;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: () => new Promise((r) => { answer = () => r({ status: 403, body: { error: { code: 'forbidden', message: 'this key cannot create keys' } } }); }),
+    };
+    const { user } = await renderSettled({ routes: [held, ...routes()], hash: '#/keys?new' });
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    const name = within(dialog).getByLabelText('Key name') as HTMLInputElement;
+    const tenant = within(dialog).getByLabelText('Tenant (optional)') as HTMLInputElement;
+    const cards = () => within(dialog).getAllByRole('radio').map((r) => (r as HTMLInputElement).disabled);
+    await user.type(name, 'ci-runner');
+    expect([name.readOnly, tenant.readOnly, cards()]).toEqual([false, false, [false, false, false, false]]);
+    await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await waitFor(() => expect(cards()).toEqual([true, true, true, true]));
+    expect([name.readOnly, tenant.readOnly]).toEqual([true, true]);
+    // The picked card stays the picked one, and each card keeps its sentence.
+    expect((within(dialog).getByRole('radio', { name: 'Call' }) as HTMLInputElement).checked).toBe(true);
+    expect(within(dialog).getByText('Make AI calls only. For an app that calls models through bobr.')).toBeTruthy();
+    await user.type(name, '-2');
+    await user.type(tenant, 'tenant-a');
+    expect([name.value, tenant.value]).toEqual(['ci-runner', '']);
+    await act(async () => answer!());
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('this key cannot create keys');
+    expect([name.readOnly, tenant.readOnly, cards()]).toEqual([false, false, [false, false, false, false]]);
+  });
+
   it('Escape closes the dialog and leaves the table', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));

@@ -87,10 +87,11 @@ function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onR
   const columns: Column<JobEvent>[] = [
     // UTC, as the lists write a time: "14:03:12" on today's UTC day. On another day the date comes first and the
     // seconds stay, "Nov 23, 14:03:12": a job plans, submits and escalates seconds apart, on whatever day it ran.
-    { key: 'time', header: 'Time (UTC)', label: 'Time', cell: (e) => eventTime(e.at, now) },
-    { key: 'kind', header: 'Kind', phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
-    { key: 'chunk', header: 'Chunk', mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
-    { key: 'rows', header: 'Rows', align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    { key: 'time', header: 'Time (UTC)', label: 'Time', nowrap: true, cell: (e) => eventTime(e.at, now) },
+    { key: 'kind', header: 'Kind', nowrap: true, phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
+    { key: 'chunk', header: 'Chunk', nowrap: true, mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
+    { key: 'rows', header: 'Rows', nowrap: true, align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    // The detail is the one cell that wraps: the others stay on one line (the kit's nowrap).
     { key: 'detail', header: 'Detail', phoneLabel: false, cell: (e) => eventWords(e, now) || null },
   ];
   return (

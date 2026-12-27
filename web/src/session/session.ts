@@ -8,6 +8,7 @@ import { createContext, createElement, type ReactNode, useCallback, useContext, 
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
 import { forgetRecent } from '../shell/recent';
+import { forgetFolds } from '../ui/folds';
 import { forgetKey, storedKey, storeKey } from './key';
 
 export { storedKey } from './key';
@@ -150,8 +151,12 @@ export function SessionProvider(props: { children: ReactNode }) {
     // In either mode: a key kept from key mode must not outlive signing out.
     forgetKey();
     // Nor the pages this person viewed in this project on this browser: signing out is how a person clears their
-    // own, and an ended session (a 401) is not. The lists of other people on the browser stay theirs.
-    if (s.principal) forgetRecent(s.principal.project, s.principal.name);
+    // own, and an ended session (a 401) is not. The lists of other people on the browser stay theirs. The same
+    // goes for the groups this person folded in a list (ui/folds.ts).
+    if (s.principal) {
+      forgetRecent(s.principal.project, s.principal.name);
+      forgetFolds(s.principal.project, s.principal.name);
+    }
     if (mode === 'oidc') {
       // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);

@@ -12,9 +12,9 @@ import { keyFixtures } from './fixtures';
 
 const routes = () => [...keyFixtures(), ...spendFixtures];
 // A tab's table is named as the tab: Agents, API keys or People.
-// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
-// until asked for: the word is what a person reads in the header.
-const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+// headText is a column header's word. A header with help (Quota) holds its mark and its sentence too, after the
+// sort button: the word is what a person reads in the header, the button's text.
+const headText = (h: Element) => (h.querySelector('.dtbl-sort') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 // names are the rows' names, top to bottom; the first cell of a row is its header.
 const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader').map((h) => h.querySelector('a.ent')?.textContent);

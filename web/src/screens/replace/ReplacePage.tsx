@@ -371,7 +371,8 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
       </p>
       <div className="rp-act">
         {set && undoable(result.changes) && <Button icon="undo" onClick={onUndo}>Undo all {count(set.size)}</Button>}
-        <Button icon="calls" href={callsHref({ model: to })}>See calls on the new model</Button>
+        {/* The link names its range, All time: the call list's own is the last 24 hours, and the model may have calls from before. */}
+        <Button icon="calls" href={`${callsHref({ model: to })}&range=all`}>See calls on the new model</Button>
         <Button variant="ghost" href={href('models')}>Back to models</Button>
       </div>
       <p className="rp-hist">

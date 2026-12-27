@@ -55,10 +55,20 @@ export const TRACE_KEY_MENU: readonly { key: string; label: string }[] = TRACE_F
 // its traces has them.
 export const SESSION_FIELDS: FilterField[] = [text('user', 'User'), text('environment', 'Environment'), text('tag', 'Tag'), number('cost', 'Cost', money)];
 
-// SEARCH_FIELDS are what the search field searches: a trace's name by prefix, or its text where the
-// project keeps text search on (the list offers those three only then).
+// TEXT_KEY_MENU are the keys that search a trace's text, as the key menu lists them after TRACE_KEY_MENU where the
+// project keeps text search on. Add filter does not offer them: a text is typed, not picked from values. They took
+// the place of the search field's "Search in" picker, which was the one way to a text search that was not typed.
+export const TEXT_KEY_MENU: readonly { key: string; label: string }[] =
+  TEXT_SEARCH.map((key) => ({ key, label: TRACE_FIELDS.find((f) => f.key === key)!.label }));
+
+// SEARCH_FIELD is what the search field's plain words search: a trace's name, by its start.
+export const SEARCH_FIELD = 'name';
+
+// SEARCH_FIELDS are the fields a search term's shape is read for (searchFieldOf): a trace's name by prefix, and
+// its text. The list had a "Search in" picker of them once; it reads SEARCH_FIELD alone now, and a text term is
+// a chip.
 export const SEARCH_FIELDS = [
-  { value: 'name', label: 'Name' }, { value: 'text', label: 'Text' }, { value: 'input', label: 'Input' }, { value: 'output', label: 'Output' },
+  { value: SEARCH_FIELD, label: 'Name' }, { value: 'text', label: 'Text' }, { value: 'input', label: 'Input' }, { value: 'output', label: 'Output' },
 ];
 
 const opOf = (field: string): Filter['op'] => (field === 'name' ? 'prefix' : 'eq');
@@ -118,9 +128,9 @@ export function searchOf(q: string, field: string): string {
   return i < 0 ? '' : parseTerm(splitTerms(q)[i])!.values[0];
 }
 
-// searchFieldOf is the field the search shows for q: the picked one when q holds its term or no search term
-// at all, else the first field whose term q holds. So a saved view or Back that brings text:refund opens the
-// field on Text, and does not leave a raw chip beside an empty Name field.
+// searchFieldOf is the field a search of SEARCH_FIELDS shows for q: the picked one when q holds its term or no
+// search term at all, else the first field whose term q holds. The trace list no longer asks: its field is
+// SEARCH_FIELD, and text:refund is a chip that reads "Text is refund".
 export function searchFieldOf(q: string, picked: string): string {
   if (searchOf(q, picked)) return picked;
   return SEARCH_FIELDS.find((f) => searchOf(q, f.value))?.value ?? picked;
