@@ -286,6 +286,25 @@ describe("an agent's page", () => {
     expect(await screen.findByRole('dialog', { name: 'Rename · key helper-bot' })).toBeTruthy();
   });
 
+  it('draws Revoke as the kit\'s danger button and each card\'s icon before its title, with no class of the page for either', async () => {
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const revoke = await within(card('Key')).findByRole('button', { name: 'Revoke' });
+    expect(revoke.className).toBe('btn gh dng sm');
+    // The others in the card stay outline buttons.
+    expect(within(card('Key')).getByRole('button', { name: 'Rename' }).className).toBe('btn out sm');
+    // The icon is the header's, before the heading and outside it: the heading's name is the title alone.
+    for (const name of ['What it may do', 'Quota', 'Key']) {
+      const head = card(name).querySelector('.card-h')!;
+      expect([head.firstElementChild!.tagName.toLowerCase(), head.children[1].tagName, head.children[1].textContent], name).toEqual(['svg', 'H2', name]);
+      expect(head.querySelector('h2 svg'), name).toBeNull();
+    }
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8');
+    expect(own).not.toContain('agp-danger');
+    expect(own).not.toContain('.card-h');
+  });
+
   it('revokes from the page and stays', async () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));

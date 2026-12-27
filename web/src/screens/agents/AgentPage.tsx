@@ -150,7 +150,7 @@ function RecentTraces({ name, now }: { name: string; now: Date }) {
 function FactCard({ title, icon, children, actions }: { title: string; icon: IconName; children: ReactNode; actions?: ReactNode }) {
   return (
     <Card className="agp-card" role="group" aria-label={title}>
-      <CardHeader title={<><Icon name={icon} size={16} />{title}</>} />
+      <CardHeader title={title} icon={icon} />
       <div className="agp-body">{children}</div>
       {actions && <div className="agp-foot">{actions}</div>}
     </Card>
@@ -272,7 +272,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
   };
   const button = (k: string, danger = false) => {
     const a = act(k);
-    return a && <Button size="sm" variant={danger ? 'ghost' : 'outline'} className={danger ? 'agp-danger' : undefined} onClick={() => start(a)}>{a.label}</Button>;
+    return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{a.label}</Button>;
   };
 
   const state = key && keyState(key, quota, now);
