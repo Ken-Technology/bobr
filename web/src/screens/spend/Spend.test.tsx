@@ -317,8 +317,10 @@ describe('spend', () => {
     expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
     expect(screen.queryByText('budgets are down')).toBeNull();
     cleanup();
+    // A past month has no card. The budgets are still read, once, for the count on the Budgets tab.
     const { calls } = await renderSettled({ routes: [spend, ...budgetFixtures()], hash: '#/spend?month=2026-10' });
-    expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
+    expect(calls.filter((c) => c.path === '/admin/v1/budgets')).toHaveLength(1);
   });
 
   it('projects nothing on the 1st, when no day of the month has ended', async () => {
@@ -456,7 +458,8 @@ describe('spend', () => {
     await user.click(screen.getByRole('button', { name: 'Operation' }));
     expect(window.location.hash).toBe('#/spend?by=operation');
     await screen.findByRole('button', { name: 'Show support.reply on the chart' });
-    const asked = calls.filter((c) => c.path === '/admin/v1/spend');
+    // The overview's own reads are by day. The read for the count on the Tenants tab is not one of them.
+    const asked = calls.filter((c) => c.path === '/admin/v1/spend' && c.query.has('interval'));
     expect(asked.length).toBeGreaterThanOrEqual(4);
     expect(asked.some((c) => c.query.has('limit'))).toBe(false);
   });

@@ -68,8 +68,9 @@ describe('suites tab', () => {
   it('opens after Runs among the Evals tabs', async () => {
     at('#/suites');
     const tabs = await screen.findByRole('navigation', { name: 'Evals' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']);
-    const on = within(tabs).getByRole('link', { name: 'Suites' });
+    // A tab's label is its first text; a tab over a list has its count after it ("Suites 3").
+    expect(within(tabs).getAllByRole('link').map((a) => a.firstChild!.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']);
+    const on = within(tabs).getByRole('link', { name: /^Suites( \d+)?$/ });
     expect(on.getAttribute('href')).toBe('#/suites');
     expect(on.getAttribute('aria-current')).toBe('page');
     const sidebar = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Evals' });

@@ -202,7 +202,7 @@ export function JudgeList() {
   const none = !!judges && judges.length === 0;
   return (
     <>
-      <SectionHeader tab="judges" actions={none ? undefined : <NewJudgeButton />} />
+      <SectionHeader tab="judges" counts={{ judges: judges?.length }} actions={none ? undefined : <NewJudgeButton />} />
       {!none && (
         <Toolbar label="Judges" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search judges" help />

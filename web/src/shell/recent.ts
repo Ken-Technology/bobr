@@ -4,7 +4,8 @@
 // What the person viewed last, for the palette: localStorage['bobr-recent:<project>:<who>'], eight pages
 // { href, label, at, kind? }, newest first, each page once. who is the signed-in principal's name, so two
 // people on one browser never read each other's list, and forgetRecent empties every list when a person
-// signs out or their session ends.
+// signs out or their session ends. A page follows its object: moved gives it the object's new address after a
+// rename, and forget drops a page that answers nothing is there.
 import { useMemo, useSyncExternalStore } from 'react';
 import { type Stored, stored } from '../lib/stored';
 
@@ -66,6 +67,50 @@ export function remember(project: string, v: { href: string; label: string; kind
   const kind = v.kind ?? was?.kind;
   if (list[0]?.href === href && list[0].label === label && list[0].kind === kind) return;
   store(project, who).set([{ href, label, at: now, ...(kind ? { kind } : {}) }, ...list.filter((r) => r.href !== href)].slice(0, MAX));
+}
+
+// segments are an address's words as they are written, without its query: "#/operations/support.reply?x=1" is
+// ["operations", "support.reply"].
+const segments = (href: string): string[] => href.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+const word = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+// moved follows a page the app sent from one address to another: an object renamed from its page, or one opened
+// under a former name. The two addresses differ in one word, the object's name, and every page kept under the old
+// name (the object's page, one of its tabs) takes the new one where it stands in the list, with the new name as
+// its label when the old name was. A page already kept under the new address stays once.
+export function moved(project: string, from: string, to: string, who?: string): void {
+  const a = segments(from);
+  const b = segments(to);
+  const at = a.findIndex((s, i) => s !== b[i]);
+  if (at < 1 || a.length !== b.length || a.some((s, i) => i > at && s !== b[i])) return;
+  const list = recent(project, who);
+  const under = (r: Recent) => {
+    const s = segments(r.href);
+    return s.length > at && a.slice(0, at + 1).every((x, i) => x === s[i]);
+  };
+  if (!list.some(under)) return;
+  const next = list.map((r) => {
+    if (!under(r)) return r;
+    const s = segments(r.href);
+    const q = r.href.indexOf('?');
+    const href = `#/${[...b.slice(0, at + 1), ...s.slice(at + 1)].join('/')}${q < 0 ? '' : r.href.slice(q)}`;
+    return { ...r, href, label: r.label === word(a[at]) ? word(b[at]) : r.label };
+  });
+  store(project, who).set(next.filter((r, i) => next.findIndex((x) => x.href === r.href) === i));
+}
+
+// forget drops the page kept under an address: its page said nothing is there (the object was deleted, or renamed
+// somewhere else).
+export function forget(project: string, href: string, who?: string): void {
+  const page = pageOf(href);
+  const list = recent(project, who);
+  if (list.some((r) => r.href === page)) store(project, who).set(list.filter((r) => r.href !== page));
 }
 
 // forgetRecent empties every list on this browser, the ones of other people and projects too: the next

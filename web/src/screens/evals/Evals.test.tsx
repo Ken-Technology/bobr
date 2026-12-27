@@ -337,7 +337,8 @@ describe('evals list', () => {
     await screen.findByRole('link', { name: 'run-q2' });
     expect(screen.queryByText('Suites', { selector: '.card-h h2' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
-    expect(calls.some((c) => c.path === '/admin/v1/objects/suite')).toBe(false);
+    // The suites are read once, for the count on their tab, and by nothing on this page.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1));
   });
 });
 

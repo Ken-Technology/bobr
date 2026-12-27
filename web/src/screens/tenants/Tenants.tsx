@@ -159,7 +159,7 @@ export function Tenants() {
 
   return (
     <>
-      <SectionHeader tab="tenants" />
+      <SectionHeader tab="tenants" counts={{ tenants: ready ? rows.length : undefined }} />
       <div className="scroll">
         <div className="content">
           {bulk.banner}

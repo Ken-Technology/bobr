@@ -124,7 +124,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const create = () => setEditing({});
   return (
     <div className="bud">
-      <SectionHeader tab="budgets" actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
+      <SectionHeader tab="budgets" counts={{ budgets: list.data ? all.length : undefined }} actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
       {!none && (
         <Toolbar label="Budgets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <Segmented<Filter>
