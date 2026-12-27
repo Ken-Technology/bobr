@@ -1,10 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// KeyStep is the key step of a first call: an admin names a key and creates it in place, and the key shows once,
-// for as long as whatever holds this step stays open. The caller keeps the made key in its own state, so closing
-// its surface forgets the key: nothing here writes it to storage or to the address. Anyone below admin is told to
-// ask an admin. It is not a form element, so it can sit inside a form.
+// KeyStep is how a key is made, wherever one is: the quickstart, Connect an agent and New key. An admin names a
+// key and creates it in place, and the key shows once, for as long as whatever holds this step stays open. The
+// caller keeps the made key in its own state, so closing its surface forgets the key: nothing here writes it to
+// storage or to the address. Anyone below admin is told to ask an admin. Alone it is not a form element, so it can
+// sit inside a form; with form it is the form a sheet's filled button submits (CreateKeyButton).
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -12,11 +13,11 @@ import type { Role4Key } from '../../api/types';
 import { headerProblem, NAME } from '../../lib/objects';
 import { formerNameProblem } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
-import { copyByField } from '../../ui/copyByField';
-import { Button, Field, Icon, IconButton } from '../../ui/kit';
+import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
+import { ShownOnce } from '../agents/Agents';
 import './quickstart.css';
 
 type CreateKeyRequest = components['schemas']['CreateKeyRequest'];
@@ -25,21 +26,41 @@ type CreateKeyResponse = components['schemas']['CreateKeyResponse'];
 // MadeKey is a key as its maker sees it once: its name and the secret.
 export interface MadeKey { name: string; secret: string }
 
-const NAME_RULE = "Use 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit.";
+// KeyStepState is what a step tells the bar that holds its button: busy while the request runs, named once the
+// name field holds something.
+export interface KeyStepState { busy: boolean; named: boolean }
+
+// CREATE_A_KEY is the one label of the button that makes a key.
+const CREATE_A_KEY = 'Create a key';
+
+// The words of the name's rule are the app's (Add model says the same of a model's name).
+const NAME_RULE = 'Use 1 to 128 lowercase letters, digits, dots, dashes or underscores, starting with a letter or digit.';
 const BAD_NOTE = 'Keep the note under 1000 bytes, on one line.';
 
 // keyBody is the body of POST /admin/v1/keys. client is in it only when set: the server reads an empty client as
-// a client to check, not as none.
-function keyBody(name: string, role: Role4Key, client?: string): CreateKeyRequest {
-  return client ? { name, role, client } : { name, role };
+// a client to check, not as none. tenant binds a call key to one tenant, and is left out for any other role.
+function keyBody(name: string, role: Role4Key, client?: string, tenant?: string): CreateKeyRequest {
+  return { name, role, ...(client ? { client } : {}), ...(role === 'call' && tenant ? { tenant } : {}) };
 }
 
-// refusal is why the server did not create the key, in words for under the name.
-function refusal(e: unknown, name: string): string {
+// taken is why the server refused the name (a 409), in words for under the name field; undefined for any other
+// refusal, which is the form's to say.
+function taken(e: unknown, name: string): string | undefined {
   const former = formerNameProblem(e);
   if (former) return former;
-  if (e instanceof ApiError && e.status === 409) return `A key named ${name} already exists. Choose another name.`;
-  return e instanceof ApiError ? e.message : 'bobr did not answer. Try again.';
+  return e instanceof ApiError && e.status === 409 ? `A key named ${name} already exists. Choose another name.` : undefined;
+}
+
+// toastKeyCreated is the one toast of a made key, said when the surface that showed it closes: the sheet says
+// "Created" itself while it is open.
+export function toastKeyCreated(name: string): void {
+  toast(`Created the key ${name}.`);
+}
+
+// CreateKeyButton is the filled button of a sheet whose KeyStep is a form: form is that step's form, state what
+// the step last told (onState). It waits for a name and holds while the request runs.
+export function CreateKeyButton({ form, state }: { form: string; state: KeyStepState }): ReactElement {
+  return <Button variant="primary" type="submit" form={form} disabled={!state.named} held={state.busy}>{CREATE_A_KEY}</Button>;
 }
 
 // OWN_KEY is the line for someone who has a key already, where the step sits over a snippet.
@@ -51,8 +72,10 @@ const OWN_KEY = 'A key you already have works too: the snippet reads it from $BO
 // in the caller's words for what reads it; null draws none, where nothing reads one. onCreated hears the name of a
 // key the server made, also when the step was closed while the create ran: the key exists then, so a list of keys
 // reads again. It gets no secret: only a step that is still open shows one. note adds the optional note under the
-// name: what is typed there is the reason the key's history keeps, and an empty one sends none.
-export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false }: {
+// name: what is typed there is the reason the key's history keeps, and an empty one sends none. tenant binds a
+// call key to that tenant. form makes the step a form of that id with no button of its own: the sheet that holds
+// it draws CreateKeyButton in its bar, and hears through onState what that button needs to know.
+export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call', client, ownKeyLine = OWN_KEY, onCreated, note: noted = false, tenant, form, onState }: {
   made?: MadeKey;
   onMade(key: MadeKey): void;
   defaultName?: string;
@@ -61,13 +84,22 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   ownKeyLine?: string | null;
   onCreated?(name: string): void;
   note?: boolean;
+  tenant?: string;
+  form?: string;
+  onState?(state: KeyStepState): void;
 }): ReactElement {
   const session = useSession();
   const [name, setName] = useState(defaultName);
   const [error, setError] = useState<string>();
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string>();
+  // A refusal that is not about the name (the server is down, this person may not make keys) is the form's.
+  const [refused, setRefused] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const named = name.trim() !== '';
+  const tell = useRef(onState);
+  tell.current = onState;
+  useEffect(() => tell.current?.({ busy, named }), [busy, named]);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -86,19 +118,6 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   }, [made]);
 
   if (made) {
-    // Where the page has no clipboard (plain http) or the browser refused it, the kit's hidden field copies.
-    const copy = async () => {
-      let ok = false;
-      try {
-        await navigator.clipboard.writeText(made.secret);
-        ok = true;
-      } catch {
-        ok = copyByField(made.secret);
-      }
-      // One toast call per sentence, each a literal: Toast.wording.test.ts reads them.
-      if (ok) toast('Copied the key.');
-      else toast({ message: 'Could not copy the key. Select it in the field and copy it.', tone: 'fail' });
-    };
     return (
       <div className="qs-key">
         <div className="qs-key-row">
@@ -107,13 +126,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
           </Field>
           <span className="qs-key-ok"><StatusIcon tone="ok" label="Created" /><span aria-hidden="true">Created</span></span>
         </div>
-        <div className="qs-key-row" ref={keyRow}>
-          <Field className="qs-key-f" label="Key">
-            <input className="input mono" readOnly value={made.secret} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
-          </Field>
-          <IconButton icon="copy" label="Copy key" onClick={() => void copy()} />
-        </div>
-        <p className="qs-note"><Icon name="warn" size={14} />This key is shown once. Copy it now.</p>
+        <div ref={keyRow}><ShownOnce value={made.secret} /></div>
       </div>
     );
   }
@@ -126,29 +139,35 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
 
   const create = async () => {
     if (busy) return;
+    const n = name.trim();
     // A note is checked only when one is given: the rule of the X-Bobr-Reason header.
     const why = noted ? note.trim() : '';
-    const badName = !NAME.test(name);
+    const badName = !NAME.test(n);
     const badNote = why !== '' && headerProblem(why) !== undefined;
     setError(badName ? NAME_RULE : undefined);
     setNoteError(badNote ? BAD_NOTE : undefined);
+    setRefused(undefined);
     if (badName || badNote) return;
     setBusy(true);
     try {
-      const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', keyBody(name, role, client), { reason: why || undefined });
+      const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', keyBody(n, role, client, tenant?.trim()), { reason: why || undefined });
       onCreated?.(res.api_key.name);
-      if (!live.current) return;
+      // A key made after its step closed still exists, and nothing is left to say so but a toast.
+      if (!live.current) return toastKeyCreated(res.api_key.name);
       madeHere.current = true;
       onMade({ name: res.api_key.name, secret: res.key });
     } catch (e) {
-      if (live.current) setError(refusal(e, name));
+      if (!live.current) return;
+      const inName = taken(e, n);
+      if (inName) setError(inName);
+      else setRefused(e instanceof ApiError ? e.message : 'bobr did not answer. Try again.');
     } finally {
       if (live.current) setBusy(false);
     }
   };
 
-  return (
-    <div className="qs-key">
+  const fields = (
+    <>
       <Field className="qs-key-f" label="Key name" error={error}>
         <input
           className="input" value={name} spellCheck={false} autoComplete="off"
@@ -170,8 +189,26 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
             setNoteError(undefined);
           }} />
       )}
-      <Button icon="key" held={busy} onClick={() => void create()}>Create a key</Button>
-      {ownKeyLine !== null && <p className="qs-key-line">{ownKeyLine}</p>}
+      {refused && <div className="field-err" role="alert">{refused}</div>}
+    </>
+  );
+  const ownKey = ownKeyLine !== null && <p className="qs-key-line">{ownKeyLine}</p>;
+  if (form) {
+    return (
+      <form id={form} className="qs-key" noValidate onSubmit={(e) => {
+        e.preventDefault();
+        void create();
+      }}>
+        {fields}
+        {ownKey}
+      </form>
+    );
+  }
+  return (
+    <div className="qs-key">
+      {fields}
+      <Button icon="key" held={busy} onClick={() => void create()}>{CREATE_A_KEY}</Button>
+      {ownKey}
     </div>
   );
 }
