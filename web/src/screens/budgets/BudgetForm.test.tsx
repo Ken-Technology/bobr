@@ -15,6 +15,7 @@ import { renderWithApp } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
 import { type BudgetSpec, dayKeyIn } from './budgets';
 import { BudgetEditor } from './BudgetForm';
+import { BUDGET_TEMPLATES } from './budgetTemplates';
 import { budgetFixtures, budgetObject, channelSettings, storedBudgets } from './fixtures';
 
 const NOW = new Date();
@@ -49,8 +50,12 @@ const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines 
 const wordsFor = (before: unknown, after: unknown) => describeChange('budget', before, after).map((l) => l.replaceAll('`', ''));
 const storedSpec = (name: string) => storedBudgets(NOW)[name].spec;
 
+// openNew opens New budget on the empty form. New budget opens on its templates: this presses the scratch card when
+// it is there.
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click((await screen.findAllByRole('button', { name: 'New budget' }))[0]);
+  const scratch = within(await drawerOf('New budget')).queryByRole('button', { name: 'Empty budget' });
+  if (scratch) await user.click(scratch);
   return drawerOf('New budget');
 }
 
@@ -963,5 +968,82 @@ describe('budget editor', () => {
     fail = false;
     await user.click(within(drawer).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
+  });
+});
+
+describe('new budget: start from a template', () => {
+  // openGrid opens New budget and returns the sheet it opens on.
+  async function openGrid() {
+    const app = renderWithApp({ hash: '#/budgets', routes: routes() });
+    await app.user.click((await screen.findAllByRole('button', { name: 'New budget' }))[0]);
+    return { ...app, grid: await drawerOf('New budget') };
+  }
+  // form is the New budget dialog once it holds the editor's form: the step has the same name and no form.
+  const form = () => waitFor(() => {
+    const drawer = screen.getByRole('dialog', { name: 'New budget' });
+    if (!drawer.querySelector('fieldset.oe-fields')) throw new Error('New budget has not drawn its form yet.');
+    return drawer;
+  });
+
+  it('opens on the template step: the question, four templates and the scratch card, and no form yet', async () => {
+    const { grid } = await openGrid();
+    expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
+    expect(within(grid).getByRole('heading', { level: 3, name: 'What should it limit?' })).toBeTruthy();
+    expect(within(grid).getByText(/^A template fills the limit, the window and what happens when it is spent\./)).toBeTruthy();
+    const templates = group(grid, 'Start from a template');
+    expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(BUDGET_TEMPLATES.map((t) => t.title));
+    expect(within(group(grid, 'Start from scratch')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Empty budget']);
+    expect(grid.querySelector('.btn.pri')).toBeNull();
+  });
+
+  it('fills the limit, the alerts and Watch only from Project cap, can be reviewed at once, and creates it as it stands', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(button(grid, 'Project cap, watch only'));
+    const drawer = await form();
+    expectFormFirst(drawer);
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('project-monthly');
+    expect((within(drawer).getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement).value).toBe('500');
+    expect(radio(drawer, 'Watch only').getAttribute('aria-checked')).toBe('true');
+    // The template set the limit, the one required field, so the filled button is live before anything is typed.
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    await user.click(button(drawer, 'Review and create'));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].path).toBe('/admin/v1/objects/budget/project-monthly');
+    expect(puts(calls)[0].query.get('dry_run')).toBe('true');
+    expect(specOf(calls)).toEqual({ limit: 500, mode: 'observe', alert_at: [0.5, 0.8, 1] });
+    await user.click(await within(drawer).findByRole('button', { name: 'Create budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    const said = [...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent ?? '');
+    expect(said.some((t) => /^Created (the )?budget project-monthly\.$/.test(t))).toBe(true);
+  });
+
+  it('gives each tenant a limit that blocks, from Monthly limit per tenant', async () => {
+    const { user, grid } = await openGrid();
+    await user.click(button(grid, 'Monthly limit per tenant, block'));
+    const drawer = await form();
+    expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('tenant-monthly');
+    expect((within(drawer).getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement).value).toBe('100');
+    expect(radio(drawer, 'Block').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('waits for a limit on the empty form', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
+    const drawer = await openNew(user);
+    await user.type(within(drawer).getByLabelText('Name'), 'reply-cap');
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    expect(button(drawer, 'Review and create').title).toBe('Fill in the required fields first.');
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Limit' }), '5');
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('closes an untouched template on Cancel without asking', async () => {
+    const { user, calls, grid } = await openGrid();
+    await user.click(button(grid, 'Daily cap per operation, reroute'));
+    const drawer = await form();
+    await user.click(button(drawer, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+    expect(puts(calls)).toHaveLength(0);
   });
 });
