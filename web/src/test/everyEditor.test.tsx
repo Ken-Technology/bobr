@@ -217,7 +217,7 @@ const PATHS: Path[] = [
   { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => start(u, 'New suite', 'Empty suite', /^New suite/) },
   { screen: 'evals', name: 'new suite, from a template', route: '#/suites',
     open: async (u) => filled(await start(u, 'New suite', 'Exact answers', /^New suite/), 'classify-exact') },
-  { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
+  { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => fromMenu(u, 'More for suite support-quality', 'Edit', /^suite support-quality/) },
   { screen: 'evals', name: 'start a run', route: '#/evals', open: (u) => pressThen(u, 'Start a run', 'Start a run') },
 
   // Datasets: web/src/screens/datasets (NewDataset, and AddFile on a dataset's page).

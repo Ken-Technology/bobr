@@ -1,13 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { Role4Key } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures, runs } from './fixtures';
 import { runTested } from './fixtures.tested';
+import { runVerdicts } from './fixtures.verdicts';
 import { canRescore, rescoreLines } from './RunActions';
 import type { EvalRunPreview } from './StartRun';
 
@@ -16,6 +17,13 @@ const asKey = (role: Role4Key): FixtureRoute => ({
 });
 const at = (hash: string, role: Role4Key = 'change', routes: FixtureRoute[] = []) =>
   renderWithApp({ hash, routes: [asKey(role), ...routes, ...fixtures] });
+
+// The demo keeps a stop, as a server does: each test starts on the run still running.
+const RUNNING = { run: runs['run-q3'], verdicts: runVerdicts['run-q3'] };
+afterEach(() => {
+  runs['run-q3'] = RUNNING.run;
+  runVerdicts['run-q3'] = RUNNING.verdicts;
+});
 
 describe('a run: stop', () => {
   it('stops a running run after a confirm, then reads it again', async () => {
@@ -31,6 +39,22 @@ describe('a run: stop', () => {
     expect(calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/runs/run-q3/stop')).toHaveLength(1);
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     expect(await screen.findByText('Stopped the run run-q3.')).toBeTruthy();
+  });
+
+  it('shows the run stopped once it is: the header, the reason under it and the result, and no Stop', async () => {
+    const { user } = at('#/evals/runs/run-q3');
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Stop run run-q3?' })).getByRole('button', { name: 'Stop run' }));
+    // The page reads the run again, and the demo answers what a server does after a stop.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByText('Stopped')).toBeTruthy();
+    expect(within(header).queryByText(/^Running/)).toBeNull();
+    // Why it stopped is under the bar, whole, as text.
+    expect(within(header).getByText('Stopped: requested')).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: 'Result' })).getByRole('heading', { level: 2 }).textContent)
+      .toBe('variant:concise is undecided: the run was stopped (requested).');
+    expect(await screen.findByRole('button', { name: 'Run again' })).toBeTruthy();
   });
 
   it("shows the server's refusal in the confirm", async () => {

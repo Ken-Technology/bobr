@@ -13,7 +13,7 @@ import { keyFixtures } from '../screens/keys/fixtures';
 import { renderSettled } from '../test/render';
 import { baseFixtures } from './base';
 import { changeSetFixtures } from './changeSets';
-import { emptied, emptyDemo, KEPT, writtenAt } from './empty';
+import { emptied, emptyDemo, everywhere, KEPT, writtenAt } from './empty';
 import { renameFixtures } from './renames';
 import { secretFixtures } from './secrets';
 import { thinkingFixtures } from './thinking';
@@ -56,6 +56,14 @@ describe('emptied', () => {
     expect(emptied('/x', wrapped)).toBe(wrapped);
     const deep = { result: { verdict: { reasons: ['slow'] }, score: 4 } };
     expect(emptied('/x', deep)).toBe(deep);
+    // An object is one thing also when it holds a list of its own beside its spec, written in this demo or not:
+    // one a person made and renamed reads back with its version, its former names and its routes.
+    const renamed = { kind: 'model', name: 'x', version: 3, former_names: ['old'], spec: { a: [1] } };
+    expect(emptied('/admin/v1/objects/model/x', renamed)).toBe(renamed);
+    expect(emptied('/admin/v1/objects/model/x', renamed, new Set(['x']))).toBe(renamed);
+    // A list of objects is still a list.
+    expect(emptied('/admin/v1/objects/model', [renamed])).toEqual([]);
+    expect(emptied('/x', { kind: 'model', name: 'x', rows: [1] })).toEqual({ kind: 'model', name: 'x', rows: [] });
   });
 
   it('answers the project settings with no channel and no exporter, and the rest as it is', () => {
@@ -106,6 +114,27 @@ describe('emptied', () => {
     expect(emptied('/admin/v1/callers', rows, keys)).toEqual([{ id: 'key-2' }, { id: 'c-3', name: 'first-key' }]);
     expect([writtenAt('/admin/v1/calls'), writtenAt('/admin/v1/calls/c-2'), writtenAt('/admin/v1/keys'), writtenAt('/admin/v1/callers')])
       .toEqual(['/admin/v1/keys', '/admin/v1/keys', '/admin/v1/keys', '/admin/v1/callers']);
+  });
+
+  it('keeps the presets among the views, the rows nobody saved, as a new project has them', () => {
+    const preset = { name: 'cost-by-operation', owner: '', page: 'analytics', updated_by: 'bobr' };
+    const mine = { name: 'my-view', owner: 'ana@example.com', page: 'analytics', updated_at: '2026-11-20T09:00:00Z' };
+    const theirs = { name: 'team-weekly', owner: '', page: 'analytics', updated_at: '2026-11-20T09:00:00Z' };
+    expect(emptied('/admin/v1/views', { views: [preset, theirs, mine] })).toEqual({ views: [preset] });
+    expect(emptied('/admin/v1/views', { views: [preset, theirs, mine] }, new Set(['my-view']))).toEqual({ views: [preset, mine] });
+    // Only that list: a row with no updated_at elsewhere is a row like any other.
+    expect(emptied('/x', { views: [preset] })).toEqual({ views: [] });
+  });
+
+  it('keeps a change of the audit log by the name it changed: the changes of what was written, whatever its kind', () => {
+    const rows = [{ id: 100, kind: 'vendor', name: 'my-vendor' }, { id: 7, kind: 'model', name: 'large-1' }, { id: 8, kind: 'operation', name: 'my-vendor' }];
+    const written = new Set(['my-vendor', '7']);
+    expect(emptied('/admin/v1/changes', { changes: rows, next_cursor: 'c2' }, written)).toEqual({ changes: [rows[0], rows[2]], next_cursor: '' });
+    expect(emptied('/admin/v1/changes?kind=vendor&name=my-vendor', { changes: rows, next_cursor: '' }, written)).toEqual({ changes: [rows[0], rows[2]], next_cursor: '' });
+    expect(emptied('/admin/v1/changes', { changes: rows, next_cursor: 'c2' })).toEqual({ changes: [], next_cursor: '' });
+    // It reads what every collection's writes left, not its own.
+    expect([everywhere('/admin/v1/changes'), everywhere('/admin/v1/changes?kind=vendor'), everywhere('/admin/v1/keys'), everywhere('/admin/v1/changes/7')])
+      .toEqual([true, true, false, false]);
   });
 
   it('leaves the session and what bobr ships', () => {
@@ -383,14 +412,22 @@ describe('every GET route of the demo', () => {
     const answers = await walk();
     const byPath = new Map(answers.map((a) => [a.path, a]));
     expect(MAIN.filter((path) => !answered(byPath.get(path)!))).toEqual([]);
-    expect(answers.filter((a) => answered(a) && !KEPT.includes(a.path) && rows(a.body) > 0).map((a) => a.path)).toEqual([]);
+    // The views are the one list with rows: the presets, which bobr ships and a new project has.
+    expect(answers.filter((a) => answered(a) && !KEPT.includes(a.path) && rows(a.body) > 0).map((a) => a.path)).toEqual(['/admin/v1/views']);
 
     expect(byPath.get('/admin/v1/inbox')!.body).toMatchObject({
       items: [], counts: { open: 0, auto_applied: 0, dismissed: 0 }, next_cursor: '', review_unrouted: 0, review_unrouted_prices: 0,
     });
     expect(byPath.get('/admin/v1/spend')!.body).toMatchObject({ rows: [], total: { calls: 0, cost_usd: 0 } });
     expect(byPath.get('/admin/v1/upstream/stats')!.body).toEqual({ days: 30, kinds: [] });
-    expect(byPath.get('/admin/v1/views')!.body).toEqual({ views: [] });
+    const views = (byPath.get('/admin/v1/views')!.body as { views: { name: string; owner: string; updated_at?: string }[] }).views;
+    const full = ((await fixtureTransport(demoRoutes())({ method: 'GET', path: '/admin/v1/views', query: new URLSearchParams(), headers: {} })).body);
+    expect(views.length).toBeGreaterThan(0);
+    expect(views.every((v) => v.owner === '' && v.updated_at === undefined)).toBe(true);
+    expect(views.map((v) => v.name)).toContain('cost-by-operation');
+    // Nothing a person saved is among them.
+    expect(views.map((v) => v.name)).not.toContain('support-costs');
+    expect(JSON.parse(full).views.length).toBe(views.length);
     // The project settings are one object: their channels and exporters are the lists two pages draw.
     const settings = byPath.get('/admin/v1/objects/settings/project')!.body as { spec: { observability: Record<string, unknown>; members: object } };
     expect(settings.spec.observability).toMatchObject({ health_channel: 'ops-hook' });
@@ -426,8 +463,43 @@ describe('a write in the emptied demo', () => {
     expect(names((await call('GET', '/admin/v1/objects/vendor')).body)).toEqual(['my-vendor']);
     expect((await call('GET', '/admin/v1/objects/model')).body).toEqual([]);
 
+    // The presets come first, as before the write: then the one view the person saved.
+    const presets = names(((await call('GET', '/admin/v1/views')).body as { views: unknown }).views);
     expect((await call('PUT', '/admin/v1/views/my-view', { page: 'analytics', query: { measures: ['calls'], by: ['vendor'] } })).status).toBe(200);
-    expect(names(((await call('GET', '/admin/v1/views')).body as { views: unknown }).views)).toEqual(['my-view']);
+    expect(names(((await call('GET', '/admin/v1/views')).body as { views: unknown }).views)).toEqual([...presets, 'my-view']);
+    expect(presets).toContain('cost-by-operation');
+    expect(presets).not.toContain('support-spend-week');
+  });
+
+  it('shows the change of a thing just made in its history, and no change of the demo\'s', async () => {
+    at('?fixture=empty');
+    const send = fixtureTransport(demoRoutes());
+    const call = async (method: string, path: string, body?: unknown, query: Record<string, string> = {}) => {
+      const res = await send({ method, path, query: new URLSearchParams(query), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, body: JSON.parse(res.body) as unknown };
+    };
+    // Names of this test's own: the demo's store is one for the file, and a second write of the same spec is no change.
+    const changes = async (query: Record<string, string> = {}) =>
+      ((await call('GET', '/admin/v1/changes', undefined, query)).body as { changes: { id: number; kind: string; name: string }[] }).changes;
+    expect(await changes()).toEqual([]);
+    const seeded = (await call('GET', '/admin/v1/objects/vendor/fake-a')).body as { spec: unknown };
+    const put = (await call('PUT', '/admin/v1/objects/vendor/history-vendor', { spec: seeded.spec })).body as { change: { id: number } };
+    // The History tab of the vendor asks for its changes: the one the write answered is there.
+    // Newest first, so the change of the write leads. (The demo's registry also invents earlier changes for any name.)
+    const history = await changes({ kind: 'vendor', name: 'history-vendor' });
+    expect([history[0].id, history[0].kind, history[0].name]).toEqual([put.change.id, 'vendor', 'history-vendor']);
+    const named = async (query: Record<string, string> = {}) => [...new Set((await changes(query)).map((c) => `${c.kind} ${c.name}`))].sort();
+    // The whole log holds the changes of that vendor and nothing the demo started with.
+    expect(await named()).toEqual(['vendor history-vendor']);
+    // A dry run writes nothing, so it leaves no row; a write in another collection joins the log, which is of every kind.
+    const model = ((await call('GET', '/admin/v1/objects/model/large-1')).body as { spec: unknown }).spec;
+    expect((await call('PUT', '/admin/v1/objects/model/dry-model', { spec: model }, { dry_run: 'true' })).status).toBe(200);
+    expect(await named()).toEqual(['vendor history-vendor']);
+    expect((await call('PUT', '/admin/v1/objects/model/history-model', { spec: model })).status).toBe(200);
+    expect(await named()).toEqual(['model history-model', 'vendor history-vendor']);
+    expect(await named({ kind: 'vendor', name: 'history-vendor' })).toEqual(['vendor history-vendor']);
+    // The history of a thing of the demo that nobody wrote stays empty.
+    expect(await changes({ kind: 'vendor', name: 'fake-a' })).toEqual([]);
   });
 
   // The quickstart waits for the first call of the key it made: the demo's ledger makes one arrive on the third

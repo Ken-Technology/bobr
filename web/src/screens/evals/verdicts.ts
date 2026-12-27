@@ -14,6 +14,12 @@ export const RESULT_WORDS: Record<RunVerdict['result'], string> = { passed: 'Pas
 
 export const RESULT_TONE: Record<RunVerdict['result'], 'ok' | 'fail' | 'warn'> = { passed: 'ok', failed: 'fail', undecided: 'warn' };
 
+// resultTone is the tone a result is drawn in: green for a pass, red for a fail, and none for an undecided one,
+// which is neither a warning nor stale: amber is kept for those.
+export function resultTone(result: RunVerdict['result']): 'ok' | 'fail' | 'neutral' {
+  return result === 'passed' ? 'ok' : result === 'failed' ? 'fail' : 'neutral';
+}
+
 // headlineVerdict is the verdict the page leads with: the first whose role is candidate, else the first
 // (a lone candidate is the run's baseline), as the server picks it for a list.
 export function headlineVerdict(vs: RunVerdict[] | undefined): RunVerdict | undefined {

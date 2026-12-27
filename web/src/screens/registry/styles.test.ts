@@ -16,15 +16,14 @@ async function sheet(file: string): Promise<string> {
 const phone = (css: string) => [...css.matchAll(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
 
 describe('registry stylesheets', () => {
-  it('stacks a Used by row and a Replace row on a phone: the name, then its phrase under it', async () => {
+  it('stacks a Used by row on a phone, the name then its phrase under it; a Replace row is the kit\'s phone row', async () => {
     const used = await sheet('../../styles/whereused.css');
     expect(used).toContain('@media (max-width:640px){.wu-groups.wu-two{columns:1;column-rule:none}.wu-row{grid-template-columns:minmax(0,1fr);row-gap:2px}.wu-wh{white-space:normal}}');
-    // The 640 px block is the last one in replace.css: the rules must sit after its opening.
+    // Replace switches to its phone layout where the shell does, 767px, and lays its two-column steps out as one.
     const css = await sheet('../replace/replace.css');
-    const at = css.indexOf('@media (max-width: 640px){');
-    expect(at).toBeGreaterThan(-1);
-    expect(css.slice(at)).toContain('.rp-page .rp-now li{flex-direction:column;align-items:flex-start;gap:2px}');
-    expect(css.slice(at)).toContain('.rp-page .rp-where{margin-left:0;font-size:12.5px}');
+    expect(css).not.toContain('640px');
+    expect(phone(css)).toContain('.rp-page .rp-one,.rp-page .rp-three{grid-template-columns:minmax(0,1fr)}');
+    expect(css).toContain('@media (min-width:768px){');
   });
 
   it('fits the Load now table in its card at 1280: a shorter meter, and a hold that wraps between its parts', async () => {
@@ -79,11 +78,11 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.avatar.sys');
   });
 
-  it("draws Replace's group headers white between hairlines, as the Used by card's", async () => {
+  // Replace's steps, tables, group rows, notes, fold and buttons are the kit's: its sheet has no rule that draws one.
+  it("leaves Replace's group rows, its step numbers, its boxes and its fold to the kit", async () => {
     const css = await sheet('../replace/replace.css');
-    expect(css).toContain('.rp-page .rp-g h3{margin:0;padding:8px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--text-2)}');
-    expect(css).toContain('.rp-page .rp-g h3 + .rp-now > li:first-child{border-top:0}');
-    expect(css).not.toMatch(/\.rp-g h3\{[^}]*background/);
+    for (const own of ['.rp-g ', '.rp-g{', '.rp-sh', '.rp-cmp th', '.rp-warns{', '.rp-new', '.rp-err', '.rp-more', 'border-radius:50%']) expect(css).not.toContain(own);
+    expect(css).not.toMatch(/background:var\(--(amber|red|green)-bg\)/);
   });
 
   it('keeps an operation\'s thinking level on one line', async () => {
@@ -130,10 +129,10 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.rg-upr');
   });
 
-  // A model page's More menu is the first of its header's actions. Opened leftward from its button, as a menu opens
-  // elsewhere, it would end past a phone's left edge; Edit and Replace everywhere to its right leave it room.
-  it("opens a header's first More menu rightward on a phone, inside the page", async () => {
-    expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
+  // A model page's header ends in its More menu and Edit, at the right of a phone. The menu opens leftward from its
+  // button, as the kit's does everywhere: a rule that opened it rightward would end it past the right edge.
+  it("leaves a header's More menu to open as the kit's does on a phone", async () => {
+    expect(await sheet('registry.css')).not.toContain('.more-list');
   });
 
   it("leaves the Models list's toolbar, its docked bar of ticked rows and its hidden status header to the kit", async () => {
@@ -164,11 +163,12 @@ describe('registry stylesheets', () => {
     expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
   });
 
-  it("sets a phone's In cell at the left of its card, as Out and every other value are", async () => {
-    const p = phone(await sheet('models-bulk.css'));
-    expect(p).toContain('.rg .mb-price{align-items:flex-start}');
-    expect(p).toContain('.rg .mb-price small{text-align:left}');
-    expect(p).toContain('.rg .mb-rate{white-space:normal}');
+  // A phone row is two lines, so the wide screen's stacked price is not drawn there (the kit's hide-phone): the sheet
+  // has no phone rule for it, only the one-sentence price the kit's only-phone shows.
+  it("gives a phone's In cell one sentence for both prices, and no phone rule for the stacked figure", async () => {
+    const css = await sheet('models-bulk.css');
+    expect(css).toContain('.rg .mb-phone{align-items:center;gap:6px;font-variant-numeric:tabular-nums}');
+    expect(phone(css)).toBe('');
   });
 
   it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {

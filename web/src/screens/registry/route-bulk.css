@@ -10,7 +10,8 @@
 .lf-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
 .lf-row .field{flex:0 0 200px}
 .lf-row .numf{flex:0 1 220px}
-@media (max-width: 640px){
+/* the shell's phone width, as every sheet of the app switches at */
+@media (max-width:767px){
   .rb-now li{grid-template-columns:minmax(0,1fr);gap:0}
   .lf-row .field,.lf-row .numf{flex:1 1 100%}
 }

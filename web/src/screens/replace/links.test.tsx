@@ -32,11 +32,13 @@ describe('ways into Replace', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Replace everywhere once, in the model page header', async () => {
-    await renderSettled({ hash: '#/models/large-1', routes: [...changeSetFixtures, ...registry] });
+  it('shows Replace everywhere as one link, on the Used by card that lists the places it moves; the header has it in More', async () => {
+    const { user } = await renderSettled({ hash: '#/models/large-1', routes: [...changeSetFixtures, ...registry] });
     const links = await screen.findAllByRole('link', { name: 'Replace everywhere' });
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/replace?from=large-1']);
-    expect(links[0].closest('header')).toBeTruthy();
+    expect(links.map((a) => [a.getAttribute('href'), a.className])).toEqual([['#/replace?from=large-1', 'btn out xs']]);
+    expect(links[0].closest('.card')?.querySelector('h2, h3')?.textContent).toBe('Used by');
+    await user.click(screen.getByRole('button', { name: 'More for model large-1' }));
+    expect(screen.getByRole('menuitem', { name: 'Replace everywhere' })).toBeTruthy();
   });
 
   it('offers no Replace everywhere to a caller who cannot change models', async () => {
@@ -44,6 +46,7 @@ describe('ways into Replace', () => {
     await renderSettled({ hash: '#/models/large-1', routes: [readOnly, ...changeSetFixtures, ...registry] });
     expect(await screen.findByText(/name this model/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Replace everywhere' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More for model large-1' })).toBeNull();
   });
 
   it('goes from a ticked row on Models to the Replace page', async () => {

@@ -11,8 +11,7 @@
 .mf .mf-budgets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .mf .mf-panel{display:flex;flex-direction:column;gap:14px}
 .mf .mf-note{margin:0;font-size:12.5px;color:var(--muted)}
-.mf .mf-warn{padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
-.mf .mf-warn a,.mf .mf-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
+.mf .mf-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
 .mf .mf-more{align-self:flex-start}
 .mf .mf-more svg{transition:transform .15s}
 .mf .mf-more[aria-expanded="true"] svg{transform:rotate(180deg)}

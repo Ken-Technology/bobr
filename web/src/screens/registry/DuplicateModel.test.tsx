@@ -73,7 +73,9 @@ describe('Duplicate on the model page', () => {
     await waitFor(() => expect(location.hash).toBe('#/models/large-2'));
     expect(await screen.findByRole('heading', { level: 1, name: 'large-2' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText('No model named large-2.')).toBeNull();
+    expect(screen.queryByText(/^No model named large-2/)).toBeNull();
+    // The write ends with a toast, as every write does: one sentence, verb first, with the article.
+    expect(document.querySelector('.toasts')?.textContent).toContain('Duplicated the model large-1 as large-2.');
     const sent = calls.find((c) => c.method === 'POST' && c.path === DUP)!;
     expect(JSON.parse(sent.body!)).toEqual({ to: 'large-2' });
     expect(sent.headers['X-Bobr-Reason']).toBeUndefined();
@@ -159,7 +161,7 @@ describe('Duplicate on the model page', () => {
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'large-5' })).toBeTruthy();
-    expect(screen.queryByText('No model named large-5.')).toBeNull();
+    expect(screen.queryByText(/^No model named large-5/)).toBeNull();
   });
 
   it('refuses a note that cannot travel with the write, and sends nothing', async () => {

@@ -258,7 +258,10 @@ describe('route editor', () => {
 
   it('warns on a Batch entry whose vendor takes no batch jobs', async () => {
     const { user } = draw([{ vendors: [{ vendor: 'fake-a', vendor_model: 'a', lane: 'batch' }, { vendor: 'fake-b', vendor_model: 'b', lane: 'batch' }] }]);
-    expect(await within(entry(0, 1)).findByText(/Vendor fake-a takes no batch jobs, so batch jobs skip this entry\./)).toBeTruthy();
+    const warning = await within(entry(0, 1)).findByText(/Vendor fake-a takes no batch jobs, so batch jobs skip this entry\./);
+    // The warning is the kit's amber note with its icon, not a box of the editor's own.
+    expect(warning.closest('p')?.className).toBe('note warn');
+    expect(warning.closest('p')?.querySelector('svg')).not.toBeNull();
     expect(within(entry(0, 2)).queryByText(/takes no batch jobs/)).toBeNull();
     await user.selectOptions(select(entry(0, 1), 'Lane'), 'flex');
     expect(within(entry(0, 1)).queryByText(/takes no batch jobs/)).toBeNull();
@@ -450,7 +453,7 @@ async function openRoute(user: UserEvent, opener = 'Edit route'): Promise<HTMLEl
 // review runs the dry run and waits for its answer, the review's Save button, as ObjectEditor's own tests do.
 // "Checking with a dry run" in the footer is not the answer.
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
   await within(drawer).findByRole('button', { name: 'Save model' });
   expect(within(drawer).getByText(/bobr checked this with a dry run/)).toBeTruthy();
 }
@@ -525,12 +528,12 @@ describe('route editor drawer', () => {
     expect(spin(t1, 'Start limit').value).toBe('6');
     expect(spin(t1, 'Wait for a free vendor').value).toBe('1.5');
     await setNumber(user, spin(t1, 'Lowest limit'), '7');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Tier 1: the lowest limit cannot be above the start limit.');
     expect(puts(writes)).toHaveLength(0);
     await setNumber(user, spin(t1, 'Lowest limit'), '2');
     await setNumber(user, spin(t1, 'Wait for a free vendor'), '601');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Tier 1: a call can wait at most 600 seconds.');
     await setNumber(user, spin(t1, 'Wait for a free vendor'), '2.5');
     await review(user, drawer);
@@ -551,27 +554,27 @@ describe('route editor drawer', () => {
     await user.type(within(added).getByRole('combobox', { name: 'Vendor' }), 'fake-c');
     await user.keyboard('{Enter}');
     await user.type(within(added).getByRole('textbox', { name: "Vendor's model id" }), 'c-large-2');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe(
       'Tier 1, vendor 3: vendor fake-c already serves the Live lane in tier 1, vendor 1, and a route uses a vendor once per lane. ' +
         'Pick another lane here, or another vendor.',
     );
     await user.selectOptions(within(added).getByRole('combobox', { name: 'Lane' }), 'batch');
     await user.type(spin(added, 'Timeout per attempt'), '3601');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Tier 1, vendor 3: the timeout per attempt is at most 3,600 seconds.');
     await setNumber(user, spin(added, 'Timeout per attempt'), '60');
     const aliases = within(drawer).getByRole('combobox', { name: 'Aliases' });
     await user.type(aliases, 'Large-Latest{Enter}');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Alias "Large-Latest" is listed twice: aliases match in any case.');
     await user.click(button(drawer, 'Remove Large-Latest'));
     await user.type(aliases, 'large@low{Enter}');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Alias "large@low" is 1 to 248 characters of printable ASCII, with no space, @ or comma.');
     await user.click(button(drawer, 'Remove large@low'));
     await user.click(own(within(drawer).getByRole('group', { name: 'Tiers' }), 'Remove row 2'));
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Keeping time for the last tier needs at least two tiers with Live entries. Add a tier, or clear this.');
     expect(puts(writes)).toHaveLength(0);
     await user.clear(spin(drawer, 'Time kept for the last tier'));
@@ -589,13 +592,13 @@ describe('route editor drawer', () => {
     await user.clear(within(row).getByRole('combobox', { name: 'Vendor' }));
     await user.type(within(row).getByRole('combobox', { name: 'Vendor' }), 'fake-b');
     await user.keyboard('{Enter}');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe(
       "Tier 0, vendor 1: this entry claims zero data retention for fake-a. Keep that claim for fake-b, or remove it to use fake-b's own. " +
         '1 more problem to fix.',
     );
     await user.click(within(within(row).getByRole('group', { name: 'Privacy claim set for fake-a' })).getByRole('button', { name: 'Keep it' }));
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe(
       "Tier 0, vendor 1: this entry has its own price, set for fake-a. Keep it for fake-b, or remove it to use the model's price.",
     );
@@ -680,7 +683,7 @@ describe('route editor drawer', () => {
     expect(bodyOf(puts(writes)[0]).spec.route[0].vendors[0]).toEqual(odd);
     await user.click(within(drawer).getByRole('button', { name: 'Back' }));
     await setNumber(user, spin(entry(0, 1, drawer), 'Retry time'), '4');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Tier 0, vendor 1: the retry time is more than 5 seconds, or empty: no retry starts with 5 seconds or less of it left.');
     expect(puts(writes)).toHaveLength(1);
   });
@@ -695,7 +698,7 @@ describe('route editor drawer', () => {
     expect(bodyOf(puts(writes)[0]).spec.route[0].vendors[0]).toEqual(odd);
     await user.click(within(drawer).getByRole('button', { name: 'Back' }));
     await setNumber(user, spin(entry(0, 1, drawer), 'First token wait'), '7');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe(
       'Tier 0, vendor 1: the first token wait must be shorter than the first answer wait: the first answer wait would end the wait first.',
     );
@@ -730,7 +733,7 @@ describe('route editor drawer', () => {
     expect(more.getAttribute('aria-expanded')).toBe('false');
     // Tier 0 holds FULL, whose rate limit a pool tier cannot take.
     await user.click(within(within(drawer).getByRole('group', { name: tierTitle(0) })).getByRole('switch', { name: 'Share load as a pool' }));
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const message = 'Tier 0, vendor 1: a rate limit does not work on a pool tier: the pool has its own queue and slot accounting. Clear it, or turn the pool off.';
     expect(alertOf(drawer).textContent).toBe(message);
     expect(within(entry(0, 1, drawer)).getByRole('button', { name: 'More' }).getAttribute('aria-expanded')).toBe('true');
@@ -754,7 +757,7 @@ describe('route editor drawer', () => {
     expect(more().getAttribute('aria-expanded')).toBe('true');
     expect(await within(entry(0, 1, drawer)).findByText(dialect)).toBeTruthy();
     await user.click(more());
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe(dialect);
     expect(more().getAttribute('aria-expanded')).toBe('true');
     const thinking = select(group('Dialect', entry(0, 1, drawer)), 'Thinking field');
@@ -763,7 +766,7 @@ describe('route editor drawer', () => {
     // A price below 0 inside the own price: the fold opens on it and marks the field.
     await setNumber(user, spin(group('Own price', entry(0, 1, drawer)), 'Input'), '-1');
     await user.click(more());
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(alertOf(drawer).textContent).toBe('Tier 0, vendor 1: A price cannot be below 0.');
     expect(more().getAttribute('aria-expanded')).toBe('true');
     expect(spin(group('Own price', entry(0, 1, drawer)), 'Input').getAttribute('aria-invalid')).toBe('true');

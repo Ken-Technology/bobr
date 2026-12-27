@@ -21,14 +21,21 @@ const D = 'variant:default';
 const C = 'variant:concise';
 
 const table = () => screen.findByRole('table', { name: 'Results by check' });
-const heads = (t: HTMLElement) => [...t.querySelectorAll('thead th')].map((th) => th.querySelector('.rc-col')?.textContent ?? th.textContent);
-const body = (t: HTMLElement) => [...t.querySelectorAll<HTMLTableRowElement>('tbody tr:not(.rc-tot)')];
+// The table is the kit's: the row of column names, each side's its candidate, under a row of the roles.
+const heads = (t: HTMLElement) => [...t.querySelectorAll('thead .dtbl-hd th')].map((th) => th.querySelector('.rc-col')?.textContent ?? th.textContent);
+// roles are the words over the sides, each with how many columns it stands over.
+const roles = (t: HTMLElement) => [...t.querySelectorAll<HTMLTableCellElement>('thead .dtbl-grp th')].map((th) => [th.textContent, th.colSpan]);
+const body = (t: HTMLElement) => [...t.querySelectorAll<HTMLTableRowElement>('tbody tr.dtbl-row:not(.rc-tot)')];
 const nameOf = (tr: HTMLTableRowElement) => tr.querySelector('.rc-name')!.textContent;
 // A cell's value is its .dtbl-v, without the label a phone card shows.
 const valueOf = (el: Element) => (el.querySelector('.dtbl-v') ?? el).textContent;
-const kindOf = (tr: HTMLTableRowElement) => valueOf(tr.querySelector('.rc-kind')!);
-const counts = (tr: HTMLTableRowElement) => [...tr.querySelectorAll('.rc-side')].map((td) => td.querySelector('.rc-n')?.textContent ?? valueOf(td));
-const diffOf = (tr: HTMLTableRowElement) => { const d = tr.querySelector('.rc-d'); return d ? valueOf(d) : undefined; };
+const kindOf = (tr: HTMLTableRowElement) => valueOf(tr.children[1]);
+// A row's cells are the check, its kind, a cell per side, then the difference when the run has two sides.
+const sideCount = (tr: HTMLTableRowElement) => tr.closest('table')!.querySelectorAll('thead .rc-col').length;
+const sidesOf = (tr: HTMLTableRowElement) => [...tr.children].slice(2, 2 + sideCount(tr)) as HTMLElement[];
+const counts = (tr: HTMLTableRowElement) => sidesOf(tr).map((td) => td.querySelector('.rc-n')?.textContent ?? valueOf(td));
+const diffCell = (tr: HTMLTableRowElement) => tr.children[2 + sideCount(tr)] as HTMLElement | undefined;
+const diffOf = (tr: HTMLTableRowElement) => { const d = diffCell(tr); return d ? valueOf(d) : undefined; };
 
 describe('a run: results by check', () => {
   it('shows each check with each side, under its heading', async () => {
@@ -36,18 +43,18 @@ describe('a run: results by check', () => {
     const t = await table();
     expect(screen.getByRole('heading', { level: 2, name: 'Results by check' })).toBeTruthy();
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
-    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Baseline', 'Candidate']);
+    expect(roles(t)).toEqual([['Baseline', 1], ['Candidate', 1]]);
     expect([...t.querySelectorAll('thead .mono')].map((e) => e.textContent)).toEqual([D, C]);
 
     const [format, judge, people] = body(t);
     expect(body(t)).toHaveLength(3);
     expect([nameOf(format), kindOf(format), ...counts(format), diffOf(format)]).toEqual(['format', 'Code', '34 of 34', '34 of 34', 'Same']);
     expect([nameOf(judge), kindOf(judge), ...counts(judge), diffOf(judge)]).toEqual(['helpful', 'Judge', '31 of 33', '32 of 33', 'not counted']);
-    // helpful is not trusted yet: its row is grey, and "not counted" opens the judge.
-    expect([judge.classList.contains('rc-off'), format.classList.contains('rc-off'), people.classList.contains('rc-off')]).toEqual([true, false, false]);
+    // helpful is not trusted yet: its row is the kit's dimmed row, and "not counted" opens the judge.
+    expect([judge.classList.contains('dtbl-dim'), format.classList.contains('dtbl-dim'), people.classList.contains('dtbl-dim')]).toEqual([true, false, false]);
     expect(within(judge).getByRole('link', { name: 'Not counted: open judge helpful' }).getAttribute('href')).toBe('#/judges/helpful');
     expect([...judge.querySelectorAll('.rc-mean')].map((e) => e.textContent)).toEqual(['mean 0.939', 'mean 0.970']);
-    expect(within(judge).getAllByText('1 grader error').map((e) => e.className)).toEqual(['st warn', 'st warn']);
+    expect(within(judge).getAllByText('1 grader error').map((e) => [e.className, e.getAttribute('data-tone')])).toEqual([['si-w', 'warn'], ['si-w', 'warn']]);
     expect([nameOf(people), kindOf(people), ...counts(people), diffOf(people)]).toEqual(['helpful', 'People', '4 of 5', NONE, NONE]);
     expect(people.querySelector('.rc-mean')).toBeNull();
     // jsdom keeps four decimals of an inline width, so the bar's share is compared as a number.
@@ -74,7 +81,7 @@ describe('a run: results by check', () => {
     ])]);
     const t = await table();
     expect(body(t).map(kindOf)).toEqual(['Code', 'Judge', 'People', 'App feedback', 'Imported']);
-    expect(body(t).map(diffOf)).toEqual(['+2 cases', 'not counted', 'Same', '+1 case', '-1 case']);
+    expect(body(t).map(diffOf)).toEqual(['+2 cases', 'not counted', 'Same', '+1 case', '\u22121 case']);
     expect(body(t)[0].querySelector('.rc-d')!.className).toBe('rc-d rc-up');
     expect(body(t).map(nameOf)).toEqual(['format', 'helpful', 'tone/warmth', 'thumbs', 'pass']);
   });
@@ -100,7 +107,9 @@ describe('a run: results by check', () => {
     const t = await table();
     expect(heads(t)).toEqual(['Check', 'Kind', D]);
     expect(t.querySelector('.rc-d')).toBeNull();
-    expect(t.querySelector('thead .rc-role')).toBeNull();
+    expect(heads(t)).not.toContain('Difference');
+    expect(t.querySelector('thead .dtbl-grp')).toBeNull();
+    expect(t.querySelector('.rc-role')).toBeNull();
   });
 
   it('puts "not counted" beside the judge name when the run has no Difference column', async () => {
@@ -161,9 +170,9 @@ describe('a run: results by check, the rarer cases', () => {
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], baseline: C })]);
     const t = await table();
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
-    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Candidate', 'Baseline']);
+    expect(roles(t)).toEqual([['Candidate', 1], ['Baseline', 1]]);
     // This answer has no tested, so nothing says the judge does not count: its difference is worded.
-    expect(body(t).map(diffOf)).toEqual(['Same', '-1 case', NONE]);
+    expect(body(t).map(diffOf)).toEqual(['Same', '\u22121 case', NONE]);
     // The stored diff is concise against default, the other way round: it is not shown with its sign flipped.
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
     expect([...tot.children].map(valueOf)).toEqual(['Score all checks', '', '0.939', '0.970', NONE]);
@@ -175,8 +184,9 @@ describe('a run: results by check, the rarer cases', () => {
     ])]);
     const t = await table();
     expect(heads(t)).toEqual(['Check', 'Kind', 'bobr:small-1', 'bobr:small-2', 'Difference']);
-    expect(t.querySelector('thead .rc-role')).toBeNull();
-    expect(body(t).map(diffOf)).toEqual(['-1 case']);
+    expect(t.querySelector('thead .dtbl-grp')).toBeNull();
+    expect(t.querySelector('.rc-role')).toBeNull();
+    expect(body(t).map(diffOf)).toEqual(['\u22121 case']);
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
     expect([...tot.children].map(valueOf)).toEqual(['Score all checks', '', '0.800', '0.600', NONE]);
   });
@@ -186,7 +196,7 @@ describe('a run: results by check, the rarer cases', () => {
       { name: 'helpful', criterion: 'helpful', kind: 'judge', sides: [side(D, 33, 31, 1), side(C, 0, 0, 2)] },
     ])]);
     const [judge] = body(await table());
-    const [, concise] = [...judge.querySelectorAll<HTMLElement>('.rc-side')];
+    const [, concise] = sidesOf(judge);
     expect(concise.querySelector('.rc-n')).toBeNull();
     expect(concise.querySelector('.rc-mean')).toBeNull();
     expect(valueOf(concise)).toBe('2 grader errors');
@@ -200,8 +210,10 @@ describe('a run: results by check, the rarer cases', () => {
     ])]);
     const t = await table();
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, third]);
-    expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Baseline', 'Candidate', 'Candidate']);
+    // The two candidates stand side by side under one "Candidate".
+    expect(roles(t)).toEqual([['Baseline', 1], ['Candidate', 2]]);
     expect(t.querySelector('.rc-d')).toBeNull();
+    expect(heads(t)).not.toContain('Difference');
     expect(counts(body(t)[0])).toEqual(['34 of 34', '33 of 34', '30 of 34']);
   });
 
@@ -221,7 +233,7 @@ describe('the words of a check', () => {
     expect(checkName({ name: 'tone', criterion: 'warmth', kind: 'people', sides: [] })).toBe('tone/warmth');
     expect(passedText(side(D, 1200, 1187))).toBe('1,187 of 1,200');
     expect(passedText(side(D, 0, 0))).toBeUndefined();
-    expect(differenceWords(side(D, 33, 31), side(C, 33, 29))).toBe('-2 cases');
+    expect(differenceWords(side(D, 33, 31), side(C, 33, 29))).toBe('\u22122 cases');
     expect(differenceWords(side(D, 33, 31), side(C, 0, 0))).toBeUndefined();
     expect(differenceWords(undefined, side(C, 33, 29))).toBeUndefined();
   });
@@ -233,18 +245,21 @@ describe('the words of a check', () => {
     const rows = [...t.querySelectorAll<HTMLTableRowElement>('tbody tr')];
     expect(rows.every((tr) => tr.classList.contains('dtbl-row'))).toBe(true);
     const [format, judge] = body(t);
-    expect(format.querySelector('.rc-check')!.classList.contains('dtbl-title')).toBe(true);
+    expect(format.children[0].classList.contains('dtbl-title')).toBe(true);
     // Its tones are its own classes: the upstream screen styles a bare .up as a flex column. The judge does not
     // count, so its difference cell holds "not counted" and no tone.
-    expect([format, judge].map((tr) => tr.querySelector('.rc-d')!.className)).toEqual(['rc-d rc-same', 'rc-d']);
+    expect([format, judge].map((tr) => diffCell(tr)!.querySelector('.rc-d')?.className)).toEqual(['rc-d rc-same', undefined]);
     expect([...format.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual(['Kind', `Baseline ${D}`, `Candidate ${C}`, 'Difference']);
+    // Every value of the second line has its label before it on a phone.
+    expect([...format.querySelectorAll(':scope > td')].every((td) => td.classList.contains('dtbl-named'))).toBe(true);
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
     expect(tot.children[0].classList.contains('dtbl-title')).toBe(true);
     expect(tot.children[0].textContent).toBe('Score all checks');
-    expect(tot.children[1].className).toBe('rc-none');
-    expect([...tot.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual([`Baseline ${D}`, `Candidate ${C}`, 'Difference']);
+    // The score has no kind: its cell holds nothing, not a dash, so a phone card can leave it out.
+    expect(tot.children[1].querySelector('.dtbl-v')!.childNodes).toHaveLength(0);
+    expect([...tot.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual(['Kind', `Baseline ${D}`, `Candidate ${C}`, 'Difference']);
     // Only the candidate's name is mono: its role is a word.
-    const sides = [...format.querySelectorAll('.rc-side .dtbl-lbl')];
+    const sides = sidesOf(format).map((td) => td.querySelector('.dtbl-lbl')!);
     expect(sides.map((l) => l.classList.contains('mono'))).toEqual([false, false]);
     expect(sides.map((l) => l.querySelector('.mono')?.textContent)).toEqual([D, C]);
   });

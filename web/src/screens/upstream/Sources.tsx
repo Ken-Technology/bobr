@@ -16,6 +16,7 @@ import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { ConfirmDialog, Switch } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { useReloadInbox } from '../inbox/count';
 import {
   checkable, every, type Shown, type Source, SOURCES, sourceGives, sourceLabel, sourceState, switchedText, switchName, switchSentence,
@@ -79,7 +80,9 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
     setTurnError(undefined);
     try {
       await api.send('PUT', `${SOURCES}/${encodeURIComponent(turning.source.name)}`, { enabled: turning.on }, { reason: note || undefined });
-      setSaid({ text: switchedText(turning.source, turning.on) });
+      // The card's line is for what a check found: a switch is a write, and says so in a toast as every write does.
+      setSaid(undefined);
+      toast(switchedText(turning.source, turning.on));
       closeTurn();
       list.reload();
     } catch (e) {

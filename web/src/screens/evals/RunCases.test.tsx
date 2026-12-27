@@ -13,10 +13,19 @@ import { casePage } from './fixtures.cases';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
-const rows = () => [...document.querySelectorAll<HTMLElement>('.cs-table tbody tr.dtbl-row')];
-const ids = () => rows().map((r) => r.querySelector('.cs-id')!.textContent);
-const row = (id: string) => rows().find((r) => r.querySelector('.cs-id')!.textContent === id)!;
+// The cases are the kit's table: a row per case, the open case in a row of its own under its row.
+const rows = () => [...document.querySelectorAll<HTMLElement>('table[aria-label="Cases"] > tbody > tr.dtbl-row')];
+// A row's id is its title: the name alone when a pill follows it.
+const idOf = (r: HTMLElement) => (r.querySelector('th .dtbl-n') ?? r.querySelector('th'))!.textContent;
+const ids = () => rows().map(idOf);
+const row = (id: string) => rows().find((r) => idOf(r) === id)!;
 const cell = (r: HTMLElement, i: number) => r.children[i].querySelector('.dtbl-v')!.textContent;
+// scoreOf is an answer's mark and its score: the kit's status icon, named by the kit's word, before the number.
+const scoreOf = (answer: HTMLElement) => {
+  const n = answer.querySelector('.cs-n')!;
+  const mark = within(n as HTMLElement).getByRole('img');
+  return [mark.getAttribute('aria-label'), mark.getAttribute('data-tone'), n.textContent];
+};
 const detail = (id: string) => screen.findByRole('region', { name: `Case ${id}` });
 const caseCalls = (calls: ApiRequest[], runId: string) => calls.filter((c) => c.path === `/admin/v1/eval/runs/${runId}/cases`);
 // paged answers a run's cases 20 to a page whatever the limit asked, so 34 cases take two pages.
@@ -42,7 +51,9 @@ describe('a run: cases', () => {
     await waitFor(() => expect(ids()).toHaveLength(34));
     expect(ids().slice(0, 3)).toEqual(['c01', 'c02', 'c03']);
     const cands = candidatesOf(runs['run-q2']);
-    expect([...table.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Case', 'Input', 'Expected', ...cands]);
+    expect([...table.querySelectorAll('thead th[scope="col"]')].map((th) => th.textContent)).toEqual(['Case', 'Input', 'Expected', ...cands]);
+    // A candidate's column is headed by its id in the code font.
+    expect([...table.querySelectorAll('thead th[scope="col"] .mono')].map((e) => e.textContent)).toEqual(cands);
     expect(cell(row('c11'), 2)).toBe('[q11] Can I change my billing address?');
     expect(cell(row('c11'), 3)).toBe('Answer 11: point to the help page.');
     expect(cell(row('c12'), 3)).toBe(NONE);
@@ -52,23 +63,49 @@ describe('a run: cases', () => {
     expect(within(row('c01')).queryByText('Changed')).toBeNull();
     const base = c12.children[4 + cands.indexOf('variant:default')] as HTMLElement;
     expect(base.querySelector('.cs-1')!.textContent).toBe('GOOD question. I cannot help with that.');
-    expect(within(base).getByText('0.000').closest('.st')!.className).toBe('st fail');
+    expect(scoreOf(base)).toEqual(['Failed', 'fail', '0.000']);
     expect(base.querySelector('.cs-fl')!.textContent).toBe('did not pass helpful/helpful');
     const other = c12.children[4 + cands.indexOf('variant:concise')] as HTMLElement;
     expect(other.querySelector('.cs-1')!.textContent).toBe('GOOD reply');
-    expect(within(other).getByText('1.000').closest('.st')!.className).toBe('st ok');
+    expect(scoreOf(other)).toEqual(['Passed', 'ok', '1.000']);
     expect(other.querySelector('.cs-fl')).toBeNull();
 
     const c05 = row('c05').children[4] as HTMLElement;
-    expect(within(c05).getByText('no score').className).toBe('st warn');
+    expect(within(c05).getByText('No score').getAttribute('data-tone')).toBe('warn');
     expect(c05.querySelector('.cs-fl')!.textContent).toBe('could not grade helpful/helpful');
-    expect(screen.queryByText(/^Showing /)).toBeNull();
+    expect(screen.queryByText(/ of 34 cases$/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  // On a phone a row is two lines, and each value of the second has its column's name before it: without it both
+  // sides' answers ran together with nothing to say whose each was.
+  it("names each side's answer with its candidate on a phone row", async () => {
+    at('#/evals/runs/run-q2', [judged('run-q2')]);
+    await waitFor(() => expect(ids()).toHaveLength(34));
+    const cands = candidatesOf(runs['run-q2']);
+    const cells = [...row('c12').querySelectorAll<HTMLElement>(':scope > td:not(.dtbl-ck)')];
+    expect(cells.map((td) => td.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Input', 'Expected', ...cands]);
+    expect(cells.every((td) => td.classList.contains('dtbl-named'))).toBe(true);
+    expect(cells.slice(2).map((td) => td.querySelector('.dtbl-lbl .mono')?.textContent)).toEqual(cands);
+  });
+
+  it("shows an answer's error and its kind in words, as the kit's failing mark", async () => {
+    const page = casePage('run-q2');
+    const first = page.cases[0];
+    page.cases = [{ ...first, answers: first.answers.map((a) => ({ ...a, status: 'error' as const, error: 'rate_limit', first_line: '', score: null, passed: null })) }];
+    at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', page)]);
+    await waitFor(() => expect(ids()).toEqual([first.case]));
+    const one = row(first.case).children[4] as HTMLElement;
+    expect(within(one).getByText('Error: rate limit').getAttribute('data-tone')).toBe('fail');
+    expect(within(one).getByText('No answer')).toBeTruthy();
   });
 
   it('keeps a long case id in its column, whole in its title', async () => {
     at('#/evals/runs/run-q2', [judged('run-q2')]);
     await waitFor(() => expect(ids()).toHaveLength(34));
-    expect(row('c01').querySelector('.cs-id')!.getAttribute('title')).toBe('c01');
+    const title = row('c01').querySelector('th')!;
+    expect(title.getAttribute('title')).toBe('c01');
+    expect(title.classList.contains('dtbl-cut')).toBe(true);
   });
 
   it('keeps the cases that changed, failed or errored, with a count for each, and leaves the address alone', async () => {
@@ -119,7 +156,7 @@ describe('a run: cases', () => {
       .toEqual(['All 34', 'Changed 0', 'Failed 0', 'Errors 0']);
     expect(screen.getByText('Pass and fail on the code checks')).toBeTruthy();
     const c05 = row('c05').children[4] as HTMLElement;
-    expect(within(c05).getByText('1.000').closest('.st')!.className).toBe('st ok');
+    expect(scoreOf(c05)).toEqual(['Passed', 'ok', '1.000']);
   });
 
   it('says nothing of the score it read when it is the full score', async () => {
@@ -142,24 +179,28 @@ describe('a run: cases', () => {
     const first = caseCalls(calls, 'run-q2')[0];
     expect(first.query.get('limit')).toBe('50');
     expect(first.query.get('cursor')).toBeNull();
-    expect(screen.getByText('Showing 20 of 34')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('20 of 34 cases');
 
-    await user.click(screen.getByRole('button', { name: 'Show 14 more' }));
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(ids()).toHaveLength(34));
     expect(caseCalls(calls, 'run-q2')[1].query.get('cursor')).toBe(casePage('run-q2', { limit: 20 }).next_cursor);
-    expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Failed 3' }));
     await waitFor(() => expect(ids()).toEqual(['c12', 'c14', 'c18']));
     expect(caseCalls(calls, 'run-q2').at(-1)!.query.get('cursor')).toBeNull();
   });
 
-  it('offers at most 50 more cases at a time', async () => {
+  it('loads at most 50 more cases at a time', async () => {
     const page = casePage('run-q2');
     const many = { ...page, counts: { ...page.counts, all: 120 }, next_cursor: 'c40' };
-    at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', many)]);
-    expect(await screen.findByRole('button', { name: 'Show 50 more' })).toBeTruthy();
-    expect(screen.getByText('Showing 34 of 120')).toBeTruthy();
+    const { calls, user } = at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', many)]);
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    expect(screen.getByRole('status').textContent).toBe('34 of 120 cases');
+    await user.click(more);
+    await waitFor(() => expect(caseCalls(calls, 'run-q2')).toHaveLength(2));
+    expect(caseCalls(calls, 'run-q2')[1].query.get('limit')).toBe('50');
+    expect(caseCalls(calls, 'run-q2')[1].query.get('cursor')).toBe('c40');
   });
 
   it('drops the answer to an older filter, and keeps the counts while a new one reads', async () => {
@@ -198,31 +239,37 @@ describe('a run: cases', () => {
     const { user } = at('#/evals/runs/run-q1');
     await waitFor(() => expect(ids()).toHaveLength(34));
     const depth = history.length;
-    await user.click(within(row('c12')).getByRole('button', { name: 'Show case c12' }));
+    await user.click(row('c12').children[2] as HTMLElement);
     expect(window.location.hash).toBe('#/evals/runs/run-q1?case=c12');
     expect(history.length).toBe(depth);
     const d = await detail('c12');
     expect(row('c12').nextElementSibling!.contains(d)).toBe(true);
-    expect(row('c12').className).toContain('on');
-    expect(within(row('c12')).getByRole('button', { name: 'Show case c12' }).getAttribute('aria-expanded')).toBe('true');
+    expect(row('c12').nextElementSibling!.className).toBe('dtbl-sub');
+    expect(row('c12').classList.contains('on')).toBe(true);
+    expect(row('c12').getAttribute('aria-current')).toBe('true');
 
     // The case as dataset support-gold holds it: c12 asks its question and expects nothing.
-    expect(await within(d).findByText('[q12] How do I cancel my plan?')).toBeTruthy();
+    // The question and each answer are the kit's message cards, as a step's input and output are on the trace page.
+    const asked = await within(d).findByText('[q12] How do I cancel my plan?');
+    expect(asked.closest('article')!.getAttribute('aria-label')).toBe('User message');
     expect(d.querySelector('.ev-expected')).toBeNull();
     expect(within(d).getByRole('heading', { name: 'Answers', level: 3 })).toBeTruthy();
     const text = within(d).getByText('GOOD question. I cannot help with that.');
+    expect(text.closest('article')!.getAttribute('aria-label')).toBe('Assistant message');
+    expect(within(d).getAllByRole('article', { name: 'Assistant message' })).toHaveLength(1);
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
-    expect(within(helpful).getByRole('img', { name: 'Failed' })).toBeTruthy();
-    expect(within(helpful).getByText('Judge')).toBeTruthy();
+    expect(within(helpful).getByRole('img', { name: 'Failed' }).getAttribute('data-tone')).toBe('fail');
+    // A check's source is a kind, not a state: a neutral chip, never violet.
+    expect(within(helpful).getByText('Judge').className).toBe('chip sm');
     expect(within(helpful).getByText('0.000')).toBeTruthy();
     expect(within(helpful).queryByText('The reply does not answer the question.')).toBeNull();
     const format = within(d).getByText('format', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
-    expect(within(format).getByRole('img', { name: 'Passed' })).toBeTruthy();
-    expect(within(format).getByText('Code')).toBeTruthy();
+    expect(within(format).getByRole('img', { name: 'Passed' }).getAttribute('data-tone')).toBe('ok');
+    expect(within(format).getByText('Code').className).toBe('chip sm');
     // run-q1 has no baseline, so no gate to say the judge is left out of.
     expect(within(d).getByText('scored by helpful')).toBeTruthy();
-    // The result's status and state in words.
-    expect(within(d).getAllByText('Answered').length).toBeGreaterThan(0);
+    // The result's status is the kit's mark with the kit's word, and its state in words.
+    expect(within(d).getAllByText('Success').map((e) => e.getAttribute('data-tone'))).toEqual(['ok']);
     expect(within(d).getAllByText('Scored').length).toBeGreaterThan(0);
 
     // The judge's reasons come after the answer and its checks, labelled.
@@ -235,7 +282,7 @@ describe('a run: cases', () => {
     expect(within(why).getByText('The reply does not answer the question.')).toBeTruthy();
 
     // One case is open at a time; a click on the open row closes it.
-    await user.click(within(row('c18')).getByRole('button', { name: 'Show case c18' }));
+    await user.click(row('c18').children[2] as HTMLElement);
     expect(window.location.hash).toBe('#/evals/runs/run-q1?case=c18');
     expect(await detail('c18')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Case c12' })).toBeNull();
@@ -250,17 +297,23 @@ describe('a run: cases', () => {
     const failed = { ...e, results: e.results.map((r) => ({ ...r, status: 'error' as const, error_kind: 'rate_limit', state: 'unscored' as const, score: null })) };
     at('#/evals/runs/run-q1?case=c12', [answer('GET', '/admin/v1/eval/runs/run-q1/results/c12', failed)]);
     const d = await detail('c12');
-    expect((await within(d).findAllByText('Failed: rate limit')).length).toBeGreaterThan(0);
-    expect(within(d).getAllByText('Not scored').length).toBeGreaterThan(0);
+    const failedMarks = await within(d).findAllByText('Error: rate limit');
+    expect(failedMarks.map((e) => e.getAttribute('data-tone'))).toEqual(failedMarks.map(() => 'fail'));
+    expect(within(d).getAllByText('Unscored').length).toBeGreaterThan(0);
     expect(within(d).queryByText('error: rate_limit')).toBeNull();
   });
 
-  it('opens a case on Enter on its chevron', async () => {
+  it('opens the focused row on Enter, and closes it on Space', async () => {
     const { user } = at('#/evals/runs/run-q1');
     await waitFor(() => expect(ids()).toHaveLength(34));
-    within(row('c07')).getByRole('button', { name: 'Show case c07' }).focus();
+    expect(row('c07').tabIndex).toBe(0);
+    row('c07').focus();
     await user.keyboard('{Enter}');
     expect(window.location.hash).toBe('#/evals/runs/run-q1?case=c07');
+    await detail('c07');
+    row('c07').focus();
+    await user.keyboard(' ');
+    expect(window.location.hash).toBe('#/evals/runs/run-q1');
   });
 
   it('opens the case the address names and scrolls to it', async () => {
@@ -283,7 +336,7 @@ describe('a run: cases', () => {
     try {
       const { user } = at('#/evals/runs/run-q2');
       await waitFor(() => expect(ids()).toHaveLength(34));
-      await user.click(within(row('c03')).getByRole('button', { name: 'Show case c03' }));
+      await user.click(row('c03').children[3] as HTMLElement);
       await detail('c03');
       await user.click(row('c03').children[2] as HTMLElement);
       expect(window.location.hash).toBe('#/evals/runs/run-q2');
@@ -361,7 +414,9 @@ describe('a run: one case opened', () => {
     at('#/evals/runs/run-q1?case=c05');
     const d = await detail('c05');
     expect(await within(d).findByText('the judge answered text that is not JSON')).toBeTruthy();
-    expect(within(d).getAllByText('grader error').length).toBeGreaterThan(0);
+    const errors = within(d).getAllByText('Grader error');
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((e) => e.getAttribute('data-tone') === 'warn')).toBe(true);
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(helpful).queryByRole('img')).toBeNull();
     expect(within(d).queryByRole('heading', { name: 'Why the judge scored it this way' })).toBeNull();

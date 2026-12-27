@@ -1046,6 +1046,15 @@ describe('kit', () => {
     expect(container.innerHTML).toBe('<div class="empty sm"><p class="empty-t">Nothing here</p></div>');
   });
 
+  it("marks the empty state of an object that is not there, for the shell's list of viewed pages, and looks the same", () => {
+    const { container } = render(<EmptyState gone title="This trace is not stored." />);
+    expect(container.innerHTML).toBe('<div class="empty" data-gone=""><p class="empty-t">This trace is not stored.</p></div>');
+    // An error keeps no such mark: a request that failed says nothing about the object.
+    cleanup();
+    const failed = render(<ErrorState error={new Error('down')} />);
+    expect(failed.container.querySelector('[data-gone]')).toBeNull();
+  });
+
   it('gives each mark its own mask id', () => {
     const { container } = render(<><Mark size={20} /><Mark size={18} /></>);
     const ids = [...container.querySelectorAll('mask')].map((m) => m.id);

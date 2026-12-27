@@ -16,7 +16,10 @@ import { AddChart } from './AddChart';
 import { type DashAddress, dashHref } from './address';
 import { type AdHoc, Board } from './Board';
 import { type ChartDef, type DashboardChart, keyed } from './presets';
-import { dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, saveDashboard, type Stored } from './store';
+import {
+  added, type Change, changeDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed, replaced, saveDashboard,
+  shifted, type Stored,
+} from './store';
 
 const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
@@ -96,11 +99,20 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
   const full = stored.charts.length >= MAX_CHARTS;
   const last = stored.charts.length - 1;
   // The sheet is in the address, so a reload keeps it: ?add adds a chart and ?edit=<key> changes the chart of
-  // that key (c1, c2, ... by place, as chart= names one). adding is the place of the chart being changed, -1 for
-  // a new one, undefined for no sheet: for who may not change the dashboard, a new chart on a full one, and a
-  // key no chart has.
+  // that key (c1, c2, ... by place, as chart= names one). No sheet opens for who may not change the dashboard,
+  // for a new chart on a full one, or for a key no chart has.
   const editAt = address.edit === undefined ? -1 : keyed(stored.charts).findIndex((c) => c.key === address.edit);
-  const adding = !canEdit ? undefined : address.add ? (full ? undefined : -1) : editAt >= 0 ? editAt : undefined;
+  const wanted = !canEdit ? undefined : address.add ? 'add' : address.edit !== undefined ? `edit ${address.edit}` : undefined;
+  // sheet is the open sheet: the chart it changes and its place, as they were when it opened, or place -1 and no
+  // chart for a new one. It is kept while the address asks for the same sheet, so the list read again under an
+  // open sheet (someone else stored the dashboard) neither closes the form nor hands it another chart: a key
+  // names a place, and another chart may stand there now.
+  const sheet = useRef<{ wanted: string; chart?: DashboardChart; at: number } | undefined>(undefined);
+  if (wanted === undefined) sheet.current = undefined;
+  else if (sheet.current?.wanted !== wanted) {
+    sheet.current = address.add ? (full ? undefined : { wanted, at: -1 }) : editAt >= 0 ? { wanted, chart: stored.charts[editAt], at: editAt } : undefined;
+  }
+  const adding = sheet.current;
   const asked = address.add === true || address.edit !== undefined;
   // The dashboard with no sheet open.
   const closed = dashHref({ ...address, add: undefined, edit: undefined });
@@ -116,41 +128,51 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
   };
   // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
   const saved = () => replaceHash(closed);
-  // held is the charts as last stored or read. An Undo pressed later puts its chart back among them, so it
-  // takes nothing away that was added, moved or removed since. It follows the list when what is read changes.
-  const held = useRef(stored.charts);
-  const read = JSON.stringify(stored.charts);
+  // held is the dashboard as last stored or read: its charts and the updated_at a save names. Every change is
+  // made on it, so an Undo pressed later takes nothing away that was added, moved or removed since, and a second
+  // press before the list is read again names what the first one stored. It follows the list when what is read
+  // changes.
+  const held = useRef(stored);
+  const read = JSON.stringify([stored.updatedAt, stored.charts]);
   const seen = useRef(read);
   if (seen.current !== read) {
     seen.current = read;
-    held.current = stored.charts;
+    held.current = stored;
   }
-  // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts there.
-  const follow = useRef<number | undefined>(undefined);
+  // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts
+  // there. follow is that chart and the place it was moved to.
+  const follow = useRef<{ chart: DashboardChart; to: number } | undefined>(undefined);
   useEffect(() => {
     if (follow.current === undefined) return;
-    document.querySelector<HTMLElement>(`.dash-menu[data-place="${follow.current}"] [aria-haspopup]`)?.focus();
+    const place = placeOf(stored.charts, follow.current.chart, follow.current.to);
+    document.querySelector<HTMLElement>(`.dash-menu[data-place="${place}"] [aria-haspopup]`)?.focus();
     follow.current = undefined;
   }, [stored.charts]);
 
-  // put stores the charts, reads the list again and says what happened. undo, when given, is what the toast's
-  // Undo stores (from the charts held then) and says.
-  async function put(charts: DashboardChart[], done: string, undo?: { charts(now: DashboardChart[]): DashboardChart[]; done: string }): Promise<void> {
-    await saveDashboard({ ...stored, charts });
-    held.current = charts;
+  // put makes one change to the charts, reads the list again and says what happened. When someone else stored the
+  // dashboard first, changeDashboard makes the change on what it holds now, and the person hears of it only when
+  // that cannot be done: the page then reads the list again too, so it draws what is stored. undo, when given, is
+  // what the toast's Undo changes and says.
+  async function put(change: Change, done: string, undo?: { change: Change; done: string }): Promise<void> {
+    try {
+      held.current = await changeDashboard(held.current, change);
+    } catch (e) {
+      if (e instanceof Outdated) onChanged();
+      throw e;
+    }
     onChanged();
-    toast(undo ? { message: done, action: { label: 'Undo', run: () => change(undo.charts(held.current), undo.done) } } : done);
+    toast(undo ? { message: done, action: { label: 'Undo', run: () => press(undo.change, undo.done) } } : done);
   }
-  // change is put for a press with no form to show a refusal in: a toast says what did not happen.
-  function change(charts: DashboardChart[], done: string, undo?: { charts(now: DashboardChart[]): DashboardChart[]; done: string }): void {
-    void put(charts, done, undo).catch((e: unknown) => {
+  // press is put for a press with no form to show a refusal in: a toast says what did not happen.
+  function press(change: Change, done: string, undo?: { change: Change; done: string }): void {
+    void put(change, done, undo).catch((e: unknown) => {
       follow.current = undefined;
       toast({ message: said(e, 'The dashboard was not saved.'), tone: 'fail' });
     });
   }
-  const move = (c: ChartDef, from: number, to: number) => {
-    follow.current = to;
-    change(moved(stored.charts, from, to), `Moved the chart ${c.title} ${to < from ? 'earlier' : 'later'}.`);
+  const move = (chart: DashboardChart, from: number, by: -1 | 1) => {
+    follow.current = { chart, to: from + by };
+    press(shifted(chart, from, by), `Moved the chart ${chart.title} ${by < 0 ? 'earlier' : 'later'}.`);
   };
   // keyed() names a chart c1, c2, ... by its place.
   const at = (c: ChartDef) => Number(c.key.slice(1)) - 1;
@@ -161,15 +183,12 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
     const only = last === 0 ? 'It is the only chart.' : undefined;
     const items: MoreItem[] = [
       { key: 'edit', label: 'Edit chart', run: () => setAdding(i) },
-      { key: 'earlier', label: 'Move earlier', disabled: i === 0, reason: only ?? 'It is the first chart.', run: () => move(c, i, i - 1) },
-      { key: 'later', label: 'Move later', disabled: i === last, reason: only ?? 'It is the last chart.', run: () => move(c, i, i + 1) },
+      { key: 'earlier', label: 'Move earlier', disabled: i === 0, reason: only ?? 'It is the first chart.', run: () => move(chart, i, -1) },
+      { key: 'later', label: 'Move later', disabled: i === last, reason: only ?? 'It is the last chart.', run: () => move(chart, i, 1) },
       {
         key: 'remove', label: 'Remove chart',
-        run: () => change(stored.charts.filter((_, j) => j !== i), `Removed the chart ${c.title}.`, {
-          // Back at its place, or at the end of a list that has grown shorter since.
-          charts: (now) => [...now.slice(0, i), chart, ...now.slice(i)],
-          done: `Put back the chart ${c.title}.`,
-        }),
+        // Undo puts it back at its place, or at the end of a list that has grown shorter since.
+        run: () => press(removed(chart, i), `Removed the chart ${c.title}.`, { change: putBack(chart, i), done: `Put back the chart ${c.title}.` }),
       },
     ];
     return <div className="dash-menu" data-place={i}><MoreMenu label={`More for ${c.title}`} items={items} /></div>;
@@ -188,7 +207,8 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
         message: `Deleted the dashboard ${label}.`,
         action: {
           label: 'Undo',
-          run: () => void saveDashboard({ ...stored, charts: held.current }).then(() => {
+          // Put back as a new dashboard, with the charts it last held: there is none to have been stored since.
+          run: () => void saveDashboard({ name: stored.name, shared: stored.shared, charts: held.current.charts }).then(() => {
             onChanged();
             toast(`Put back the dashboard ${label}.`);
           }, (e: unknown) => toast({ message: said(e, 'The dashboard was not put back.'), tone: 'fail' })),
@@ -216,10 +236,10 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
           </EmptyState>
         )} />
       {adding !== undefined && (
-        <AddChart editing={adding < 0 ? undefined : stored.charts[adding]} address={address} views={views} onClose={() => setAdding(undefined)}
-          onSave={(chart) => (adding < 0
-            ? put([...stored.charts, chart], `Added the chart ${chart.title}.`)
-            : put(stored.charts.map((c, j) => (j === adding ? chart : c)), `Saved the chart ${chart.title}.`)).then(saved)} />
+        <AddChart editing={adding.chart} address={address} views={views} onClose={() => setAdding(undefined)}
+          onSave={(chart) => (adding.chart
+            ? put(replaced(adding.chart, adding.at, chart), `Saved the chart ${chart.title}.`)
+            : put(added(chart), `Added the chart ${chart.title}.`)).then(saved)} />
       )}
       {deleting && (
         <ConfirmDialog title={`Delete ${label}?`} confirmLabel="Delete dashboard" danger busy={busy} error={error || undefined}

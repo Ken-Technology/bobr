@@ -70,7 +70,8 @@ function at(hash: string, extra: FixtureRoute[] = []) {
 // openSuite opens Edit on a suite's row of the Suites tab.
 async function openSuite(name: string, extra: FixtureRoute[] = []) {
   const app = at('#/suites', extra);
-  await app.user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  await app.user.click(await screen.findByRole('button', { name: `More for suite ${name}` }));
+  await app.user.click(screen.getByRole('menuitem', { name: 'Edit' }));
   return { ...app, drawer: await screen.findByRole('dialog', { name: `suite ${name}` }) };
 }
 
@@ -135,12 +136,14 @@ describe('suite editor', () => {
     at('#/suites', [asPerson('read')]);
     expect(await screen.findByRole('link', { name: 'support-quality' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit support-quality' })).toBeNull();
+    // A row with no action the person may take has no menu.
+    expect(screen.queryByRole('button', { name: 'More for suite support-quality' })).toBeNull();
   });
 
   it('draws New suite and Edit for the change role', async () => {
-    at('#/suites', [asPerson('change')]);
-    expect(await screen.findByRole('button', { name: 'Edit support-quality' })).toBeTruthy();
+    const { user } = at('#/suites', [asPerson('change')]);
+    await user.click(await screen.findByRole('button', { name: 'More for suite support-quality' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
@@ -337,7 +340,8 @@ describe('suite editor', () => {
     expect(location.hash).toBe('#/suites');
     expect(await screen.findByRole('link', { name: 'demo-suite' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Edit demo-suite' }));
+    await user.click(screen.getByRole('button', { name: 'More for suite demo-suite' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     const again = await screen.findByRole('dialog', { name: 'suite demo-suite' });
     await waitFor(() => expect(names(again)).toEqual(['pattern']));
     expect((within(cards(again)[0]).getByLabelText('Pattern') as HTMLInputElement).value).toBe('\\S');
@@ -367,14 +371,22 @@ describe('suite editor', () => {
   it('waits for what a new suite tests, then says the missing check, then the problem of the check it adds', async () => {
     const { user, drawer, calls } = await openNew();
     const go = () => button(drawer, 'Review and create');
+    // What the held button waits for is a sentence on the form, read without hovering: every required field
+    // still empty, by its name, shorter with each one filled.
+    const waits = () => drawer.querySelector('.se-waits')?.textContent;
+    expect(waits()).toBe('Review and create waits for a name, the operation it tests and a dataset.');
+    expect(within(drawer).getByRole('status').textContent).toBe(waits());
     await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
     // The operation and the dataset are required: the button waits for both and says so.
     expect(go().disabled).toBe(true);
     expect(go().title).toBe('Fill in the required fields first.');
+    expect(waits()).toBe('Review and create waits for the operation it tests and a dataset.');
     await pick(user, drawer, 'Operation', 'agents.plan');
     expect(go().disabled).toBe(true);
+    expect(waits()).toBe('Review and create waits for a dataset.');
     await pick(user, drawer, /^Dataset/, 'plan-cases');
     expect(go().disabled).toBe(false);
+    expect(waits()).toBeUndefined();
     // A suite with no check is said by the press, not by the button: its checks are a list, not a field.
     await user.click(go());
     expect((await within(drawer).findByRole('alert')).textContent).toBe('Add at least one check.');
@@ -911,8 +923,10 @@ describe('new suite: start from a template', () => {
     expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('agent-limits');
     expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Agent trace limits');
     expect(names(drawer)).toEqual(['no-loops', 'limits']);
-    // A suite of traces needs no operation and no dataset, so the filled button is live before anything is typed.
+    // A suite of traces needs no operation and no dataset, so the filled button is live before anything is typed,
+    // and the form has nothing to say it waits for.
     expect(button(drawer, 'Review and create').disabled).toBe(false);
+    expect(drawer.querySelector('.se-waits')).toBeNull();
     await user.click(button(drawer, 'Review and create'));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     expect(puts(calls)[0].path).toBe('/admin/v1/objects/suite/agent-limits');

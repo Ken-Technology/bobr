@@ -102,7 +102,7 @@ export function TraceView({ traceId }: { traceId: string }) {
   let body;
   if (missing) {
     body = (
-      <EmptyState icon="trace" title="This trace is not stored." action={<Button size="sm" href={href('traces')}>Back to traces</Button>}>
+      <EmptyState gone icon="trace" title="This trace is not stored." action={<Button size="sm" href={href('traces')}>Back to traces</Button>}>
         It is older than the kept period, or the id is wrong.
       </EmptyState>
     );

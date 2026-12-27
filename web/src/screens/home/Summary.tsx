@@ -17,7 +17,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { type QueryResult, useQuery } from '../analytics/analytics';
 import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
 import { weekStart } from '../keys/spenders';
-import type { TraceSummary } from '../traces/list';
+import { summaryStatus, type TraceSummary } from '../traces/list';
 import { Block } from './Block';
 import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
@@ -69,8 +69,10 @@ const OPERATIONS: Column<OperationRow>[] = [
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (o) => money(o.cost) },
 ];
 
+// A trace's mark is the one its row in the trace list has (summaryStatus), where the row's link opens it: a trace
+// that went on after a failed step is amber "Recovered" in both, and red in neither.
 const TRACES: Column<TraceSummary>[] = [
-  { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={t.status} /> },
+  { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={summaryStatus(t)} /> },
   { key: 'name', header: 'Trace', cell: (t) => t.name || t.trace_id, after: (t) => failed(t.failed_steps) },
   // A chip says what it is, so its header is left to a screen reader on a phone.
   { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={5000} /> },

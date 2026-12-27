@@ -1,7 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A run's result, the page's lead: the lead verdict's sentence as a banner in its result's tone, what
+// A run's result, the page's lead: the lead verdict's sentence as a banner in its result's tone (green for a
+// pass, red for a fail, no color for an undecided one), what
 // else kept it from passing, its numbers beside the baseline's, then one line for each other candidate.
 // The sentence is the server's, so the page, the CLI and the MCP say the same; the lines under it are
 // worded here from their codes. A run with no verdicts (an older server) draws nothing; a calibration
@@ -11,20 +12,30 @@ import { Fragment, type ReactElement } from 'react';
 import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
-import { Icon, type IconName, Status } from '../../ui/kit';
+import { Icon, type IconName } from '../../ui/kit';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
 import { type EvalRunDetail, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
 import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
-import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, soFarWords } from './verdicts';
+import { headlineVerdict, reasonWords, RESULT_WORDS, resultTone, sentenceReason, soFarWords } from './verdicts';
 import './run-result.css';
 
 const ICON: Record<RunVerdict['result'], IconName> = { passed: 'check', failed: 'x', undecided: 'info' };
 
-// ResultPill is a verdict's result in a word and its tone: Passed green, Failed red, Undecided amber, and
-// the faint dash of an empty cell with no verdict. It is a Status (a dot and a word): the kit's Pill has
-// no red, and a failed run's status is a Status too.
+// ResultMark is a verdict's result as the kit's status mark, with the kit's word for it (Passed, Failed,
+// Undecided); with word the word follows the mark. Passed is the green check and Failed the red cross. Undecided
+// is the empty ring: the kit reads it as a warning, and amber is kept for a warning or something stale, which a
+// result its interval leaves open is not.
+export function ResultMark({ result, word }: { result: RunVerdict['result']; word?: boolean }): ReactElement {
+  if (result !== 'undecided') return <StatusMark value={result} word={word} />;
+  const said = statusOf(result).word;
+  return word ? <StatusMark tone="none" word={said} /> : <StatusMark tone="none" label={said} />;
+}
+
+// ResultPill is a verdict's result as its mark and its word, and the faint dash of an empty cell with no verdict.
 export function ResultPill({ verdict }: { verdict?: RunVerdict | null }): ReactElement {
   if (!verdict) return <span className="faint">{NONE}</span>;
-  return <Status tone={RESULT_TONE[verdict.result]}>{RESULT_WORDS[verdict.result]}</Status>;
+  return <ResultMark result={verdict.result} word />;
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -156,7 +167,7 @@ export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }
   const numbers = head.score === null ? [] : tiles(head);
   return (
     <section className="card rr-ban" aria-label="Result">
-      <div className={`rr-hl ${RESULT_TONE[head.result]}`}>
+      <div className={`rr-hl ${resultTone(head.result)}`}>
         <span className="rr-ic" aria-hidden="true"><Icon name={ICON[head.result]} size={18} /></span>
         <div className="rr-tx">
           <h2 className="rr-title"><Sentence text={said(head)} names={names} /></h2>
