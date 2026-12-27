@@ -19,10 +19,13 @@ import { describeQuota, holdWarning, removedResult, removeQuotaAction, switchOpt
 
 const routes = () => [...keyFixtures(), ...spendFixtures, ...registryFixtures];
 // A tab's table is named as the tab: Agents, API keys or People.
+// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
+// until asked for: the word is what a person reads in the header.
+const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
 const cell = (name: string, header: string, tab = 'Agents') => {
-  const headers = within(table(tab)).getAllByRole('columnheader').map((h) => h.textContent);
+  const headers = within(table(tab)).getAllByRole('columnheader').map(headText);
   return row(name, tab).children[headers.indexOf(header)] as HTMLElement;
 };
 const value = (name: string, header: string, tab = 'Agents') => cell(name, header, tab).querySelector('.dtbl-v')?.textContent ?? cell(name, header, tab).textContent;
@@ -52,7 +55,7 @@ describe('quotas on agents, API keys and people', () => {
 
   it('shows each row its quota, after its spend', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
-    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    const headers = within(table()).getAllByRole('columnheader').map(headText);
     expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
     // One line under the bar: the share used of the limit, the whole cell a link to the quota's budget.
     expect(value('support-bot', 'Quota')).toMatch(/^[\d,.]+% of \$3,000\.00(, switched)?$/);
