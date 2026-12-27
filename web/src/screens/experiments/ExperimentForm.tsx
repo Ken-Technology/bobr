@@ -21,6 +21,7 @@ import { Button, ErrorState, Field, Icon, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
 import { Sheet } from '../../ui/Sheet';
+import { Missing } from '../judges/Missing';
 import { countsOutcomes, findMeasure, fromShown, isCallMeasure, type Measure, measureLabel, toShown, unitLabel, useMeasures } from './measures';
 import { type Plan, planNote, usePlan } from './plan';
 import { lower, SPLIT_BY, stopWords } from './words';
@@ -208,6 +209,11 @@ function problem(d: Spec, measures: Measure[], stored: Spec | undefined): Proble
   return out.length ? out : undefined;
 }
 
+// experimentMissing is what Review and create still waits for, in the form's order and in words.
+export function experimentMissing(d: Spec): string[] {
+  return [...(d.operation ? [] : ['an operation']), ...(d.primary?.metric ? [] : ['a primary measure'])];
+}
+
 // New experiment (no object) or edit of a stored one, in a wide ObjectEditor drawer. When the stored
 // experiment has started (state running, stopped or concluded), operation, control and unit are read only.
 export function ExperimentForm(p: { object?: ApiObject; operation?: string; onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
@@ -218,8 +224,9 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   const initial = useMemo(() => ({ operation: p.operation ?? '', primary: { metric: 'cost_per_call' }, mde: 0.05 }) as Spec, [p.operation]);
   return (
     <ObjectEditor<Spec> kind="experiment" noun="experiment" object={p.object} wide nameHint={NAME_HINT} initial={initial}
-      // Review and create waits for what every experiment has: its operation and its primary measure.
-      ready={(d) => !!d.operation && !!d.primary?.metric}
+      // Review and create waits for what every experiment has: its operation and its primary measure. The form
+      // says which of them is missing in words (Missing), since the held button says it only on hover.
+      ready={(d) => experimentMissing(d).length === 0}
       problem={(d, _name, saved) => problem(d, m.measures, saved)}
       describe={(before, after) => (before ? describeEdit(before, after, m.measures)
         : describeNew(after, name.current, armsOf(opSpec(ops.data, after.operation)), m.measures))}
@@ -310,6 +317,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
 
   return (
     <div className="exf">
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...experimentMissing(draft)]} />}
       <Section title="What it tests" hint="An experiment splits one operation's live calls between its variants and tells you which one is better.">
         <Field label="Operation" data-field="operation" hint={FROZEN_HINT} error={errorFor('operation')}>
           <ObjectPicker kind="operation" value={op || null} hint={opHint} disabled={started} onChange={pickOperation} />

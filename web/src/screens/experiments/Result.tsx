@@ -8,13 +8,13 @@
 // groups were recorded has none of them: the page then shows what it showed before.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { components } from '../../api/schema';
-import { count, delta, sig4 } from '../../lib/format';
+import { count, delta } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, Icon, type IconName } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { places } from './places';
-import { change } from './units';
+import { change, minusSigns, sig4Change } from './units';
 import './result.css';
 
 type S = components['schemas'];
@@ -76,7 +76,7 @@ function resultNums(res: ExperimentResult): Num[] {
   if (res.change !== undefined) {
     // In the metric's unit, as the tables below write it: an error_rate change of 0.25 is "+25.0%".
     const dp = places([res.change, res.low, res.high]);
-    const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4(v, true));
+    const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4Change(v));
     out.push({
       k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
       v: say(res.change),
@@ -112,7 +112,7 @@ export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null 
         <span className={`xr-ic ${tone}`}><Icon name={ICON[tone]} size={16} /></span>
         <h2 className="xr-h">
           {withNames(res.sentence, names).map((p, i) =>
-            typeof p === 'string' ? <Fragment key={i}>{p}</Fragment> : <span key={i} className="mono">{p.name}</span>,
+            typeof p === 'string' ? <Fragment key={i}>{minusSigns(p)}</Fragment> : <span key={i} className="mono">{p.name}</span>,
           )}
         </h2>
       </div>

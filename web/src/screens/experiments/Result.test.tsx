@@ -40,7 +40,10 @@ describe('experiment result', () => {
     open('#/experiments/reply-thinking');
     const res = await result();
     await screen.findByRole('heading', { name: 'Split check' });
-    expect(res.querySelector('h2')!.textContent).toBe(REPLY);
+    // The server's sentence, its negative numbers with the minus sign the numbers under it have, not a hyphen;
+    // a name's hyphen stays.
+    expect(res.querySelector('h2')!.textContent).toBe(REPLY.replace('is -2.7%', 'is \u22122.7%').replace('interval -8.1%', 'interval \u22128.1%'));
+    expect(res.querySelector('h2')!.textContent).toContain('low-thinking');
     const cards = [...document.querySelectorAll('.exp-page .content .card')];
     expect(cards[0]).toBe(res);
     expect(within(cards[1] as HTMLElement).getByRole('heading', { level: 2 }).textContent).toBe('What each variant ran');
@@ -57,7 +60,7 @@ describe('experiment result', () => {
   it('shows the numbers the sentence reads', async () => {
     open('#/experiments/reply-thinking');
     const res = await result();
-    for (const t of ['-60 ms', 'interval -180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
+    for (const t of ['\u221260 ms', 'interval \u2212180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();

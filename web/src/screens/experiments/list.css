@@ -19,3 +19,15 @@
 .exl .exl-arm{color:var(--muted)}
 .exl .exl-chg{font-weight:500;font-variant-numeric:tabular-nums}
 .exl .exl-ci{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* the state in words, on a phone row's second line */
+.exl .exl-word{color:var(--text-2)}
+
+/* A phone row: the name and how long it runs, then one line of the state, the operation, the phase and the split,
+   then the primary metric on a line of its own, its name before its change. */
+@media (max-width:767px){
+  .exl .exl-phase{flex-direction:row}
+  .exl .dtbl-row > td:has(> .dtbl-v > .exl-metric){flex-basis:100%}
+  .exl .exl-metric{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+  .exl .exl-cmp{flex-wrap:wrap}
+}

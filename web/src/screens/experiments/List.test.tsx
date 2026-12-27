@@ -200,6 +200,33 @@ describe('experiment list', () => {
     expect(screen.queryByText(/bobr |json/i)).toBeNull();
   });
 
+  it('says the state in words on a phone row, which has no tooltip to read the mark with, and leaves the weights to the page', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      renderWithApp({ routes: fixtures, hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'reply-thinking' });
+      const word = (name: string) => [...rowOf(name).querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'State in words')!;
+      expect(word('reply-thinking').querySelector('.dtbl-v')!.textContent).toBe('Running');
+      expect(word('draft-concise').querySelector('.dtbl-v')!.textContent).toBe('Concluded');
+      expect(word('classify-small').querySelector('.dtbl-v')!.textContent).toBe('Draft');
+      // It is the first cell after the name, a phone keeps it, and it is not one of the columns to hide.
+      expect(rowOf('reply-thinking').querySelector('th.dtbl-title')!.nextElementSibling).toBe(word('reply-thinking'));
+      expect(word('reply-thinking').className).not.toContain('hide-phone');
+      expect(screen.getAllByRole('columnheader', { name: 'State' })).toHaveLength(1);
+      // The arms' weights are the wide table's: a phone row keeps the phase alone on its line.
+      expect(rowOf('reply-thinking').querySelector('.exl-w')!.classList.contains('hide-phone')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('has no column of words on a wide screen, where the mark has its tooltip', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/experiments' });
+    await screen.findByRole('link', { name: 'reply-thinking' });
+    expect(screen.queryByRole('columnheader', { name: 'State in words' })).toBeNull();
+    expect(document.querySelector('.exl-word')).toBeNull();
+  });
+
   it('tells a reader who may create an experiment', async () => {
     renderWithApp({
       routes: [
@@ -208,7 +235,7 @@ describe('experiment list', () => {
       ],
       hash: '#/experiments',
     });
-    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.')).toBeTruthy();
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. A person with the change role creates one here.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New experiment' })).toBeNull();
   });
 
@@ -289,8 +316,9 @@ describe('experiment list', () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, cmp)] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
     const row = within(rowOf('reply-short'));
-    expect(row.getByText('-0.001235')).toBeTruthy();
-    expect(row.getByText('[-0.002, -0.0004568]')).toBeTruthy();
+    // A negative change has the minus sign, as the percent of another row does, never a hyphen.
+    expect(row.getByText('\u22120.001235')).toBeTruthy();
+    expect(row.getByText('[\u22120.002, \u22120.0004568]')).toBeTruthy();
   });
 
   it('shows one line per treatment arm, each named, with its verdict', async () => {

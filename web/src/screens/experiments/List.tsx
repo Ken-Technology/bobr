@@ -10,9 +10,10 @@
 // the address names; a created draft opens its page.
 import { Fragment, useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
-import { delta, sig4 } from '../../lib/format';
+import { delta } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -30,6 +31,7 @@ import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { ExperimentForm } from './ExperimentForm';
+import { sig4Change } from './units';
 import './list.css';
 
 type S = components['schemas'];
@@ -81,9 +83,9 @@ function change(c: Comparison): { value: string; interval: string } {
     return { value: delta(c.relative), interval: `[${delta(c.relative_low)}, ${delta(c.relative_high)}]` };
   }
   if (c.change !== undefined && c.low !== undefined && c.high !== undefined) {
-    return { value: sig4(c.change, true), interval: `[${sig4(c.low, true)}, ${sig4(c.high, true)}]` };
+    return { value: sig4Change(c.change), interval: `[${sig4Change(c.low)}, ${sig4Change(c.high)}]` };
   }
-  const value = c.relative !== undefined ? delta(c.relative) : c.change !== undefined ? sig4(c.change, true) : '';
+  const value = c.relative !== undefined ? delta(c.relative) : c.change !== undefined ? sig4Change(c.change) : '';
   return { value, interval: 'no interval' };
 }
 
@@ -149,8 +151,9 @@ const COLUMNS: Column<Summary>[] = [
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
-        {/* Each arm and its weight stay on one line; a long list wraps between arms. */}
-        <span className="mono exl-sub exl-w">
+        {/* Each arm and its weight stay on one line; a long list wraps between arms. A phone row has no room for
+            them beside the phase: they are on the experiment's page. */}
+        <span className="mono exl-sub exl-w hide-phone">
           {e.phase.arms.map((a, i) => (
             <Fragment key={a}>
               {i > 0 && ' / '}
@@ -175,6 +178,13 @@ const COLUMNS: Column<Summary>[] = [
   },
 ];
 
+// WORD is the state in words: a phone row's second line starts with it, since a phone has no tooltip to read the
+// status mark with. It is no column of the wide table and not in the columns menu.
+const WORD: Column<Summary> = {
+  key: 'word', header: 'State in words', phone: 'line', phoneLabel: false, hideable: false,
+  cell: (e) => <span className="exl-word">{statusOf(stateOf(e)).word}</span>,
+};
+
 export function List({ query }: { query: URLSearchParams }) {
   // One request answers every experiment; the toolbar filters them in the browser.
   const list = useApi<S['ExperimentList']>(PATH);
@@ -185,6 +195,12 @@ export function List({ query }: { query: URLSearchParams }) {
   }, [all]);
   const tools = useListTools({ path: 'experiments', rows: all, fields, text: searched, noun: ['experiment', 'experiments'] });
   const cols = useColumns('experiments', COLUMNS);
+  const phone = usePhone();
+  const shown = useMemo(() => {
+    if (!phone) return cols.columns;
+    const at = cols.columns.findIndex((c) => c.key === 'name') + 1;
+    return [...cols.columns.slice(0, at), WORD, ...cols.columns.slice(at)];
+  }, [phone, cols.columns]);
   const [density, setDensity] = useDensity('experiments');
   // Creating an experiment takes the change role, as the server asks for the write.
   const creator = can(useSession(), 'change');
@@ -207,10 +223,10 @@ export function List({ query }: { query: URLSearchParams }) {
         filtered={tools.body.filtered && !none}
         empty={{
           icon: 'flask', title: 'No experiments yet',
-          body: `An experiment compares the variants of one operation on live calls.${creator ? '' : ' Someone with the change role creates one here.'}`,
+          body: `An experiment compares the variants of one operation on live calls.${creator ? '' : ' A person with the change role creates one here.'}`,
           action: creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined,
         }}>
-        <DataTable label="Experiments" rows={tools.rows} columns={cols.columns} rowKey={(e) => e.name}
+        <DataTable label="Experiments" rows={tools.rows} columns={shown} rowKey={(e) => e.name}
           rowHref={(e) => href('experiments', e.name)} stickyHeader density={density} />
       </ListBody>
       {creating && (
