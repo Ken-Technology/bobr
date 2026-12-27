@@ -68,7 +68,7 @@ describe('SectionHeader', () => {
     Object.assign(page, { tab: 'vendors', own: false, counts: { models: 0, vendors: 0, catalog: 2 } });
     renderWithApp({ hash: '#/vendors' });
     const tabs = await screen.findByRole('navigation', { name: 'Models' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog 2']);
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog 2', 'Families', 'Review']);
     expect(tabs.querySelectorAll('.n')).toHaveLength(1);
     Object.assign(page, { own: true, counts: undefined });
   });

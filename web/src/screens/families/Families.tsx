@@ -148,7 +148,7 @@ export function FamilyList() {
 
   return (
     <>
-      <SectionHeader tab="families" actions={none ? null : newButton('sm')} />
+      <SectionHeader tab="families" counts={{ families: list.data?.length }} actions={none ? null : newButton('sm')} />
       <Toolbar label="Families" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <SearchField {...tools.search} placeholder="Search families" help />
         <FilterBuilder {...tools.builder} />

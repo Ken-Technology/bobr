@@ -226,8 +226,12 @@ describe('families', () => {
     renderWithApp({ routes: familyRoutes(), hash: '#/families' });
     await screen.findByRole('link', { name: 'swift' });
     const tabs = screen.getByRole('navigation', { name: 'Models' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
-    expect(within(tabs).getByRole('link', { name: 'Families' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabs).getAllByRole('link').map((a) => (a.firstChild?.textContent ?? '').trim())).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
+    // The tab says how many families there are, from the list the page reads; Review is a queue and says none.
+    const own = within(tabs).getByRole('link', { name: 'Families 2' });
+    expect(own.getAttribute('aria-current')).toBe('page');
+    expect(own.querySelector('.n')?.textContent).toBe('2');
+    expect(within(tabs).getByRole('link', { name: 'Review' }).querySelector('.n')).toBeNull();
     expect(within(tabs).getByRole('link', { name: 'Review' }).getAttribute('href')).toBe('#/review');
     // The toolbar starts at the search: the tab row says where the page is.
     const bar = screen.getByRole('toolbar', { name: 'Families' });

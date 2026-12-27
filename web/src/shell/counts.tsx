@@ -91,6 +91,9 @@ export const TAB_COUNTS: Record<string, UseCount | typeof PAGE | typeof STREAM> 
   vendors: objects('vendor'),
   // The catalog is read a page at a time, so its list never holds the number; the catalog's status does.
   catalog: listed<S['CatalogStatus']>('/admin/v1/catalog/status', (a) => (typeof a.models === 'number' ? a.models : undefined)),
+  families: objects('family'),
+  // The review queue is what waits for a decision, as the inbox: its own switch counts the open items.
+  review: STREAM,
   calls: STREAM,
   traces: STREAM,
   batch: STREAM,
