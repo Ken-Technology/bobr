@@ -52,8 +52,8 @@ const drift = (rows: DriftAnswerRow[] = STEP_11): FixtureRoute => ({
 
 const asked = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/verdicts/drift');
 
-// cardOf is the card whose header reads title.
-const cardOf = async (title: string) => (await screen.findByRole('heading', { name: title })).closest('.card') as HTMLElement;
+// cardOf is the chart card whose header reads title.
+const cardOf = async (title: string) => (await screen.findByRole('heading', { name: title })).closest('section') as HTMLElement;
 
 // any is a report row of lead.fit with the given fields; flags and kind may hold values the schema does not list.
 const any = (over: Record<string, unknown>) => ({ ...row('fake-w1', '2026-11-26', 0.9), ...over }) as unknown as DriftAnswerRow;
@@ -85,6 +85,11 @@ describe('drift', () => {
     const flags = within(card).getByRole('list', { name: 'Flags of b2b' });
     const w1 = within(flags).getByText('fake-w1').closest('li') as HTMLElement;
     expect(within(w1).getByText('shift')).toBeTruthy();
+    // Shift is a warning: an amber chip. No pill is drawn, so none is violet.
+    expect(within(w1).getByText('shift').closest('.chip')!.className).toContain('warn');
+    expect(document.querySelector('.dr .pill')).toBeNull();
+    // The kind is a small neutral chip in the card's header.
+    expect(within(card).getByText('boolean').closest('.chip')!.className).toBe('chip sm');
     expect(w1.textContent).toMatch(/Nov\s26/);
     const w2 = within(flags).getByText('fake-w2').closest('li') as HTMLElement;
     expect(within(w2).queryByText('shift')).toBeNull();
@@ -97,7 +102,7 @@ describe('drift', () => {
     const daily = card.querySelector('details.dr-daily') as HTMLDetailsElement;
     expect(daily.open).toBe(false);
     expect(daily.querySelector('summary')!.textContent).toBe('Daily numbers, 28 rows');
-    const table = within(card).getByRole('table');
+    const table = within(card).getByRole('table', { name: 'Daily numbers' });
     expect(daily.contains(table)).toBe(true);
     expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Vendor', 'Day', 'Value', 'Baseline', 'Flags']);
     const today = within(table).getAllByRole('row').find((r) => r.textContent?.startsWith('fake-w1Nov 26')) as HTMLElement;
@@ -142,12 +147,20 @@ describe('drift', () => {
   it('shows the empty and error states', async () => {
     const chat = [obj('operation', 'support.reply', { group: 'support', type: 'chat' })];
     const first = renderWithApp({ routes: [registry(chat), drift()], hash: '#/drift' });
-    expect(await screen.findByText('No evaluation operations yet.')).toBeTruthy();
+    const none = (await screen.findByText('No evaluation operations yet')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i')).toBeTruthy();
+    expect(none.textContent).toContain('Verdict drift follows the answers of operations of the type evaluation, day by day.');
+    expect(within(none).getByRole('link', { name: 'Open Operations' }).getAttribute('href')).toBe('#/operations');
     expect(asked(first.calls)).toEqual([]);
     cleanup();
 
-    renderWithApp({ routes: [registry(), drift([])], hash: '#/drift' });
-    expect(await screen.findByText('No verdicts in these days.')).toBeTruthy();
+    // 14 days by default and no question: the way on is a longer look back.
+    const second = renderWithApp({ routes: [registry(), drift([])], hash: '#/drift' });
+    const quiet = (await screen.findByText('No verdicts in these days')).closest('.empty') as HTMLElement;
+    expect(quiet.querySelector('.empty-i')).toBeTruthy();
+    expect(quiet.textContent).toContain('lead.fit recorded no verdict in the last 14 days.');
+    await second.user.click(within(quiet).getByRole('button', { name: 'Look at 90 days' }));
+    await waitFor(() => expect(window.location.hash).toContain('days=90'));
     cleanup();
 
     let n = 0;
@@ -173,11 +186,27 @@ describe('drift', () => {
     expect(b2b.querySelectorAll('.dr-shift').length).toBe(3);
   });
 
+  it('offers one way on from no verdicts: every question, else 90 days, else the operation', async () => {
+    const { user } = renderWithApp({ routes: [registry(), drift([])], hash: '#/drift?question=b2b' });
+    const picked = (await screen.findByText('No verdicts in these days')).closest('.empty') as HTMLElement;
+    expect(picked.textContent).toContain('lead.fit recorded no verdict on this question in the last 14 days.');
+    expect(within(picked).queryByRole('button', { name: 'Look at 90 days' })).toBeNull();
+    await user.click(within(picked).getByRole('button', { name: 'Show all questions' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/drift'));
+    cleanup();
+
+    renderWithApp({ routes: [registry(), drift([])], hash: '#/drift?days=90' });
+    const long = (await screen.findByText('No verdicts in these days')).closest('.empty') as HTMLElement;
+    expect(long.textContent).toContain('lead.fit recorded no verdict in the last 90 days.');
+    expect(within(long).queryByRole('button')).toBeNull();
+    expect(within(long).getByRole('link', { name: 'Open lead.fit' }).getAttribute('href')).toBe('#/operations/lead.fit');
+  });
+
   it('a read user sees the screen', async () => {
     renderWithApp({ routes: [signedInAs('read'), registry(), drift()], hash: '#/drift' });
     const card = await cardOf('lead.fit / b2b');
     expect(within(card).getByRole('img', { name: 'Daily value of b2b for 2 vendors' })).toBeTruthy();
-    expect(within(card).getByRole('table')).toBeTruthy();
+    expect(within(card).getByRole('table', { name: 'Daily numbers' })).toBeTruthy();
     const page = card.closest('.dr') as HTMLElement;
     expect(within(page).queryAllByRole('button')).toEqual([]);
   });
@@ -226,11 +255,12 @@ describe('drift', () => {
       expect(yTicks(await cardOf('lead.fit / rank'))).toEqual(['0', '1', '2', '3']);
     });
 
-    it('shows a flag it does not know as a pill', async () => {
+    it('shows a flag it does not know as a chip', async () => {
       renderWithApp({ routes: [registry(), drift([any({ flags: ['spike'] })])], hash: '#/drift' });
       const card = await cardOf('lead.fit / b2b');
       const flags = within(card).getByRole('list', { name: 'Flags of b2b' });
-      expect(within(flags).getByText('spike').closest('.pill')).toBeTruthy();
+      // Outlined: the screen does not know what it means, so it gives it no tone.
+      expect(within(flags).getByText('spike').closest('.chip')!.className).toBe('chip sm ol');
       expect(within(flags).queryByText('No flags')).toBeNull();
     });
   });
