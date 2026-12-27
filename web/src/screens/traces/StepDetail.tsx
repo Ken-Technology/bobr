@@ -320,12 +320,6 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
   };
 }
 
-// CallHolder gives a call drawn under it (the call's side panel on the trace page) what the trace knows
-// about the step, so its measures, its tags and its attempts read as they do beside the trace list.
-export function CallHolder({ id, item, agent, children }: { id: string; item: StepItem; agent?: string; children: ReactNode }): ReactElement {
-  return <StepHolder.Provider value={heldOf(id, item, agent)}>{children}</StepHolder.Provider>;
-}
-
 // HeldCall is a step that went through bobr, drawn by the call's own reader (calls/CallPanel.tsx) under
 // what the trace knows about it. Until the call is read, and when it cannot be, the same header stands
 // over the call's answer, so a step never loses its name.

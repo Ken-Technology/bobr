@@ -18,6 +18,11 @@
 .kit-frame.well{background:var(--well)}
 .kit-frame.pad{padding:16px}
 .kit-frame > .hdr{border-bottom:0}
+/* a frame is a page of its own: a side panel in it starts at the frame's top, not under the kit page's header;
+   one that stands for a page with a header (kit-page) keeps its header's line and has the panel under it */
+.kit-frame{--hdr-h:0px}
+.kit-frame.kit-page{position:relative;display:flex;flex-direction:column;animation:none}
+.kit-frame.kit-page > .hdr{border-bottom:1px solid var(--line)}
 /* The app scrolls inside its page; while the kit page is shown the document grows instead. */
 html.kit-tall,html.kit-tall body{height:auto}
 html.kit-tall .app{height:auto;min-height:100dvh}

@@ -40,11 +40,10 @@ function holdList(match: (q: URLSearchParams) => boolean, held: (release: () => 
 }
 
 describe('inbox', () => {
-  it('is the first section, with a count, and the landing page', async () => {
-    expect(SECTIONS[0].key).toBe('inbox');
-    expect(SECTIONS[0].tabs).toEqual([{ path: 'inbox', label: 'Inbox' }]);
-    expect(parseHash('').path).toBe('inbox');
-    renderWithApp({ hash: '#', routes: inboxRoutes() });
+  it('is the section after Home, with a count', async () => {
+    expect(SECTIONS.slice(0, 2).map((s) => s.key)).toEqual(['home', 'inbox']);
+    expect(SECTIONS[1].tabs).toEqual([{ path: 'inbox', label: 'Inbox' }]);
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const link = within(nav).getByRole('link', { name: /Inbox/ });
     await waitFor(() => expect(link.querySelector('.count')?.textContent).toBe('13'));
@@ -74,15 +73,15 @@ describe('inbox', () => {
       expect(badge()).toBe('3');
       await act(() => vi.advanceTimersByTimeAsync(1_000));
       await waitFor(() => expect(badge()).toBe('4'));
-      expect(calls.filter((c) => c.path === '/admin/v1/inbox').map((c) => c.query.get('limit'))).toEqual(['1', '1']);
+      expect(calls.filter((c) => c.path === '/admin/v1/inbox').map((c) => c.query.get('limit'))).toEqual(['3', '3']);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('opens only an empty address on the inbox: an address that names a page keeps it', () => {
-    expect(parseHash('#/').path).toBe('inbox');
-    expect(parseHash('#/?state=dismissed')).toMatchObject({ path: 'inbox', rest: [] });
+  it('opens only an empty address on Home: an address that names a page keeps it', () => {
+    expect(parseHash('#/').path).toBe('home');
+    expect(parseHash('#/?state=dismissed')).toMatchObject({ path: 'home', rest: [] });
     expect(parseHash('#/spend').path).toBe('spend');
     expect(parseHash('#/budget/fake-a-monthly')).toMatchObject({ path: 'budget', rest: ['fake-a-monthly'] });
   });

@@ -65,6 +65,9 @@ const cell = () => null;
 const COLS: Column<Row>[] = ['Name', 'Model', 'Vendor', 'Took', 'Tokens', 'Cost'].map((header) => ({ key: header.toLowerCase(), header, cell }));
 const MANY: Column<Row>[] = [...COLS, ...['Status', 'Started', 'Tenant', 'Operation'].map((header) => ({ key: header.toLowerCase(), header, cell }))];
 
+// START has two columns that are off until a person ticks them: a wide list starts with the columns that fit.
+const START: Column<Row>[] = [...COLS, { key: 'trace', header: 'Trace id', cell, hidden: true }, { key: 'tenant', header: 'Tenant', cell, hidden: true }];
+
 // Rows is a table's row-height button, and the height the table would draw.
 function Rows() {
   const [density, setDensity] = useDensity('kit-menus');
@@ -141,6 +144,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-row">
           <Auto id="columns-many" note="ten columns: a search field first"><Cols list="kit-menus-many" all={MANY} /></Auto>
+          <Auto id="columns-start" note="two columns start hidden (Column.hidden): they are off until ticked here, and Reset columns, offered only once a choice differs from the start, brings that start back"><Cols list="kit-menus-start" all={START} /></Auto>
         </div>
       </>
     ),
