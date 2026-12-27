@@ -1187,9 +1187,15 @@ describe('registry: editing', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
+    // New operation opens on its templates: the scratch card opens the form.
+    const scratch = within(await screen.findByRole('dialog', { name: 'New operation' })).queryByRole('button', { name: 'Empty operation' });
+    if (scratch) await user.click(scratch);
     const drawer = await screen.findByRole('dialog', { name: 'New operation' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    // Review and create waits for the group, so it is picked first: the name's problem is then the first thing said.
+    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     // The name's problem shows under the field and in the footer.
@@ -1197,8 +1203,6 @@ describe('registry: editing', () => {
     expect(writes).toHaveLength(0);
     await user.clear(within(drawer).getByLabelText('Name'));
     await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
-    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
-    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');
