@@ -45,3 +45,9 @@
 .combo-opt[aria-selected="true"] .combo-ck{background:var(--violet);box-shadow:none}
 .combo-opt[aria-selected="true"] .combo-ck svg{opacity:1}
 
+@media (max-width:767px){
+  /* On a phone a field in a row of two is some 150px wide, and a list that wide cuts every option and wraps the
+     line under them. The list takes the width its longest line needs, never less than its field's and never more
+     than the window's; the combobox slides it back by what would leave the window at the right (OptionList). */
+  .combo-pop{right:auto;width:max-content;min-width:100%;max-width:calc(100vw - 16px)}
+}
