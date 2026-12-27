@@ -10,6 +10,7 @@ import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
 import { NONE } from '../../lib/format';
 import { editRole, headerProblem, useObjects, writeObject } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -28,14 +29,22 @@ import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
 
-// Counted draws a rule row's last 30 days: each count an inbox tab lists links there, filtered to the kind. The dash
-// (loading) is faint. A phone hides the table's head, so the cell names its column there.
-function Counted({ stats, kind }: { stats: Stats | undefined; kind: string }) {
+// RuleRow is a row of the project's rules: a kind of change with its rule, or the retirement row (no kind), which
+// has no rule to pick.
+interface RuleRow { kind?: RuleKind; when: string; note: string }
+const RULE_ROWS: RuleRow[] = [
+  ...RULE_KINDS.map((k): RuleRow => ({ kind: k.kind, when: k.when, note: k.note })),
+  { when: 'A model is retiring, or a vendor no longer lists it', note: 'Calls to a retired model fail, so these always show.' },
+];
+
+// counted draws a rule row's last 30 days: each count an inbox tab lists links there, filtered to the kind. Nothing
+// while the counts load or for a kind they leave out: the table draws its dash there, and a phone row leaves it out.
+function counted(stats: Stats | undefined, kind: string) {
   const s = statParts(stats, kind);
+  if (s === NONE) return null;
   return (
-    <>
-      <span className="up-lbl">Last 30 days: </span>
-      {s === NONE ? <span className="faint">{NONE}</span> : typeof s === 'string' ? s : (
+    <span className="up-n">
+      {typeof s === 'string' ? s : (
         <>
           {s.seen}:{' '}
           {s.parts.map((p, i) => (
@@ -46,7 +55,7 @@ function Counted({ stats, kind }: { stats: Stats | undefined; kind: string }) {
           ))}
         </>
       )}
-    </>
+    </span>
   );
 }
 
@@ -54,6 +63,7 @@ const CONFLICT = "Someone else changed the project's settings meanwhile. Change 
 
 export function UpstreamPage() {
   const session = useSession();
+  const phone = usePhone();
   const admin = can(session, editRole('settings'));
   const vendorAdmin = can(session, editRole('vendor'));
   const settings = useObjects('settings');
@@ -101,6 +111,29 @@ export function UpstreamPage() {
     }
   };
 
+  // The project's rules, a row a kind: when, what bobr does (the three choices, or the rule in words for someone
+  // who cannot change it), and what the last 30 days counted. The retirement row has nothing to pick or count.
+  const ruleColumns: Column<RuleRow>[] = [
+    { key: 'when', header: 'When', cut: false, width: '30%',
+      cell: (r) => <><div className="up-when">{r.when}</div><div className="muted up-note">{r.note}</div></> },
+    { key: 'does', header: 'What bobr does', phoneLabel: false,
+      cell: (r) => {
+        const kind = r.kind;
+        if (!kind) return <span className="muted">Always in the inbox</span>;
+        if (!admin) return RULE_WORDS[ruleOf(rules, kind)];
+        return (
+          <Segmented
+            label={labelOf(kind)}
+            value={ruleOf(rules, kind)}
+            options={RULES.map((o) => ({ value: o, label: RULE_WORDS[o] }))}
+            onChange={(o) => o !== ruleOf(rules, kind) && setPending({ kind, rule: o })}
+          />
+        );
+      } },
+    { key: 'n', header: 'Last 30 days', width: '32%',
+      cell: (r) => (r.kind ? counted(stats.data, r.kind) : <span className="faint up-skip">Not counted</span>) },
+  ];
+
   const columns: Column<ApiObject>[] = [
     { key: 'vendor', header: 'Vendor', cell: (v) => <EntityLink kind="vendor" name={v.name} preview={false} /> },
     ...RULE_KINDS.map((k): Column<ApiObject> => ({
@@ -140,36 +173,10 @@ export function UpstreamPage() {
           </p>
           <Card>
             <CardHeader title="What to do when something changes"><span className="muted up-hint">The project's rule, for every vendor</span></CardHeader>
-            <div className="up-wrap">
-              <table className="up-rules">
-                <thead><tr><th scope="col">When</th><th scope="col">What bobr does</th><th scope="col" className="up-n">Last 30 days</th></tr></thead>
-                <tbody>
-                  {RULE_KINDS.map((k) => (
-                    <tr key={k.kind}>
-                      <th scope="row"><div>{k.when}</div><div className="muted up-note">{k.note}</div></th>
-                      <td>
-                        {admin ? (
-                          <Segmented
-                            label={k.label}
-                            value={ruleOf(rules, k.kind)}
-                            options={RULES.map((r) => ({ value: r, label: RULE_WORDS[r] }))}
-                            onChange={(r) => r !== ruleOf(rules, k.kind) && setPending({ kind: k.kind, rule: r })}
-                          />
-                        ) : RULE_WORDS[ruleOf(rules, k.kind)]}
-                      </td>
-                      <td className="muted up-n"><Counted stats={stats.data} kind={k.kind} /></td>
-                    </tr>
-                  ))}
-                  <tr>
-                    <th scope="row">
-                      <div>A model is retiring, or a vendor no longer lists it</div>
-                      <div className="muted up-note">Calls to a retired model fail, so these always show.</div>
-                    </th>
-                    <td className="muted">Always in the inbox</td>
-                    <td className="up-n up-skip"><span className="faint">Not counted</span></td>
-                  </tr>
-                </tbody>
-              </table>
+            {/* The short table's phone row is one line, which a rule's three choices do not fit: a phone gets the
+                kit's two-line row, with the choices stacked under the kind. */}
+            <div className="up-rules-t">
+              <DataTable brief={!phone} label="Project rules" rows={RULE_ROWS} rowKey={(r) => r.kind ?? 'retiring'} columns={ruleColumns} />
             </div>
             {noneFollows && (
               <div className="up-foot" role="note">

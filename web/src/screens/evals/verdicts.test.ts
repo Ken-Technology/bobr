@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { RunVerdict, VerdictReason } from './evals';
-import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, soFarWords, whyLines } from './verdicts';
+import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, resultTone, sentenceReason, soFarWords, whyLines } from './verdicts';
 
 // ALL is every reason code the API names. It is typed by the API's enum, so typecheck fails here when
 // the API adds a code or drops one.
@@ -169,5 +169,11 @@ describe('the result words', () => {
   it('names and tones each result', () => {
     expect(RESULT_WORDS).toEqual({ passed: 'Passed', failed: 'Failed', undecided: 'Undecided' });
     expect(RESULT_TONE).toEqual({ passed: 'ok', failed: 'fail', undecided: 'warn' });
+  });
+
+  it('draws an undecided result plain: amber is for a warning or something stale, and it is neither', () => {
+    expect(resultTone('passed')).toBe('ok');
+    expect(resultTone('failed')).toBe('fail');
+    expect(resultTone('undecided')).toBe('neutral');
   });
 });

@@ -2,19 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Suites tab at #/suites, built as every list page is: one toolbar (search, Add filter, the columns menu and
-// the row height) over every suite in one table, in the list's own scroll box with its count. A row leads with its
-// last result as a status mark (the newest done run's verdict), then its name over its operation, its dataset, its
-// checks in words, the score that result read, the trend of its runs and the status of its judges. A suite's name
-// opens the runs list filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx.
+// the row height) over every suite in one table, in the list's own scroll box with its count. A row is one line.
+// It leads with its last result as a status mark (the newest done run's verdict), then its name, the operation it
+// tests, its dataset, its checks counted by kind, the last result in words with the score it read, the trend of
+// its runs and its judges, each with the kit's word for how far it is trusted (the first, then "+N"). The row's
+// two actions, Start a run (StartRun.tsx) and Edit (SuiteEditor.tsx), are in its More menu. On a phone a row is
+// two lines: the mark, the name and the menu, then the operation and the last result.
+// A suite has no page: its name opens the runs list filtered to it, and the row itself opens nothing.
 // The filter is in the address (operation, dataset and the text), through useListTools.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
-import { useObjects, useSharedGet } from '../../lib/objects';
+import { editRole, useObjects, useSharedGet } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
+import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { Chip } from '../../ui/Chip';
@@ -27,9 +31,11 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import {
   type CalibrationAnswer,
@@ -46,15 +52,19 @@ import {
   trendText,
 } from './evals';
 import type { RunListItem } from './runs';
+import { ResultMark } from './RunResult';
 import { runHref } from './RunState';
-import { StartRunButton } from './StartRun';
-import { EditSuiteButton, NewSuiteButton } from './SuiteEditor';
+import { StartRun } from './StartRun';
+import { NewSuiteButton, SuiteEditor } from './SuiteEditor';
 import { suiteActions } from './SuitesBulk';
 import './suites.css';
 
 const RUNS = '/admin/v1/eval/runs';
 // TREND_RUNS is how many of a suite's newest runs its row reads: the trend draws up to 20.
 const TREND_RUNS = 20;
+
+// JUDGES_SHOWN is how many of a suite's judges its row names before "+N".
+const JUDGES_SHOWN = 1;
 
 const specOf = (o: ApiObject) => (o.spec ?? {}) as unknown as Partial<SuiteSpec>;
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -76,11 +86,15 @@ export function checksWords(spec: Partial<SuiteSpec> | undefined): string {
   return `${count(scorers.length)} checks: ${parts.join(', ')}`;
 }
 
-// ChecksCell is checksWords as the table draws it: a line breaks only after the count ("2 checks:" over "1 code,
-// 1 judge"), never inside either part, so the column can narrow without a phrase broken word by word.
-function ChecksCell({ spec }: { spec: Partial<SuiteSpec> | undefined }) {
-  const [n, kinds] = checksWords(spec).split(': ');
-  return kinds === undefined ? <span className="su-nw">{n}</span> : <><span className="su-nw">{n}:</span> <span className="su-nw">{kinds}</span></>;
+// checksShort is a suite's checks as its one-line cell says them, under the column's own head: the counts by kind
+// without the total checksWords leads with, "2 code, 1 judge", "1 judge", "No checks".
+export function checksShort(spec: Partial<SuiteSpec> | undefined): string {
+  const words = checksWords(spec);
+  const at = words.indexOf(': ');
+  if (at < 0) return words;
+  const kinds = words.slice(at + 2);
+  // One check says its kind alone ("1 check: judge"): with its count it reads as the others do.
+  return /^\d/.test(kinds) ? kinds : `1 ${kinds}`;
 }
 
 // Unread is a cell whose read failed: the faint dash every empty cell shows, with why in its title.
@@ -93,38 +107,32 @@ function useSuiteRuns(suite: string) {
   return useSharedGet<RunList>(RUNS, { suite, limit: TREND_RUNS });
 }
 
-// Trend draws up to 20 runs' scores, oldest left: a point per run and its interval as a thin line,
-// then the latest score, with the range over the runs in the title. One run shows only its score. Each score is
-// the one its result reads, as Last result does, and the title and each point say when it is the code checks'.
+// Trend draws up to 20 runs' scores, oldest left, as one line with a dot on the latest: the kit's look of a small
+// trend, in the text's grey. Its name says how many runs and which score they read, and its title the latest
+// score and the range over the runs; the score itself is in Last result, beside it. One run has no trend to draw.
 function Trend({ points }: { points: TrendPoint[] }) {
-  if (!points.length) return null;
-  const latest = <span className="ev-tv">{fmtScore(points[points.length - 1].score)}</span>;
-  if (points.length === 1) return <span className="ev-tr one" title={trendText(points)}>{latest}</span>;
-  const W = 92;
-  const H = 34;
-  const PAD = 4;
+  if (points.length < 2) return null;
+  const W = 56;
+  const H = 20;
+  const PAD = 3;
   const x = (i: number) => PAD + (i * (W - 2 * PAD)) / (points.length - 1);
-  // The y axis spans the points' intervals, so a short interval still shows as a line.
-  let lo = Math.min(...points.map((p) => p.low ?? p.score));
-  let hi = Math.max(...points.map((p) => p.high ?? p.score));
+  // The y axis spans the scores, and at least 0.05, so runs that scored the same draw a level line.
+  let lo = Math.min(...points.map((p) => p.score));
+  let hi = Math.max(...points.map((p) => p.score));
   if (hi - lo < 0.05) {
     lo = (lo + hi) / 2 - 0.025;
     hi = lo + 0.05;
   }
   const y = (v: number) => PAD + ((hi - v) / (hi - lo)) * (H - 2 * PAD);
+  const last = points[points.length - 1];
   return (
-    <span className="ev-tr" title={trendText(points)}>
-      <svg className="ev-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs${codeChecksWords(points)}`}>
-        <polyline className="ev-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />
-        {points.map((p, i) => (
-          <g key={p.id} className="ev-tp">
-            <title>{`${p.id} · ${dateShort(p.at)} · ${fmtScore(p.score)}${p.codeChecks ? ' on the code checks' : ''}`}</title>
-            {p.low !== null && p.high !== null && <line className="ev-ti" x1={x(i)} x2={x(i)} y1={y(p.low)} y2={y(p.high)} />}
-            <circle cx={x(i)} cy={y(p.score)} r={2.5} />
-          </g>
-        ))}
+    <span className="su-tr" title={trendText(points)}>
+      <svg className="su-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Trend of ${points.length} runs${codeChecksWords(points)}`}>
+        <polyline className="su-tl" points={points.map((p, i) => `${x(i)},${y(p.score)}`).join(' ')} />
+        <circle className="su-tp" cx={x(points.length - 1)} cy={y(last.score)} r={2.25}>
+          <title>{`${last.id} · ${dateShort(last.at)} · ${fmtScore(last.score)}${last.codeChecks ? ' on the code checks' : ''}`}</title>
+        </circle>
       </svg>
-      {latest}
     </span>
   );
 }
@@ -151,46 +159,46 @@ function useCalibrations(judges: string[]): Record<string, JudgeRead> {
   return reads;
 }
 
-// JudgeChip is a judge the suite names and where it stands, in the kit's words and tone (ui/status.ts): "Trusted",
-// "Not trusted yet", "Not calibrated", as the Judges list says them.
+// JudgeChip is one judge as one chip: the kit's status mark for how far it is trusted, its name, and the kit's
+// word for that state ("Trusted", "Not trusted yet", "Not calibrated"), as the Judges tab says it. The reason the
+// calibration gave is the chip's title, and the judge's own page says it whole. A calibration that could not be
+// read leaves the name alone.
 function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
-  const { data, error } = read ?? {};
-  const status = data && statusOf(data.status);
+  const { data } = read ?? {};
   return (
-    <span className="ev-jc" title={data?.reason}>
-      <span className="mono">{name}</span>
-      {error ? <span className="muted">-</span> : status && <Chip size="sm" tone={status.tone}>{status.word}</Chip>}
+    <Chip size="sm" className="su-jc" title={data?.reason}>
+      {data && <StatusMark value={data.status} size={14} aria-hidden="true" />}
+      <span className="mono su-jn">{name}</span>
+      {data && <span className="su-jw">{statusOf(data.status).word}</span>}
+    </Chip>
+  );
+}
+
+// Judges are a suite's judges in its row: the first as a chip, the rest as "+N", named in its title.
+function Judges({ names, reads }: { names: string[]; reads: Record<string, JudgeRead> }) {
+  const rest = names.slice(JUDGES_SHOWN);
+  return (
+    <span className="su-js">
+      {names.slice(0, JUDGES_SHOWN).map((j) => <JudgeChip key={j} name={j} read={lookup(reads, j)} />)}
+      {rest.length > 0 && <Chip size="sm" title={rest.join(', ')} aria-label={`and ${rest.join(', ')}`}>{`+${count(rest.length)}`}</Chip>}
     </span>
   );
 }
 
-// SuiteName is the suite's name, a plain link to its runs (the kit's link of a suite), with the operation it tests
-// under it as its tag.
-function SuiteName({ obj }: { obj: ApiObject }) {
-  const op = specOf(obj).operation;
-  return (
-    <span className="su-name">
-      <EntityLink kind="suite" name={obj.name} className="su-link" title={obj.name} />
-      {op && <span className="su-op"><EntityLink kind="operation" name={op} variant="tag" className="sm" /></span>}
-    </span>
-  );
-}
-
-// LastResult is a done run's result in numbers: the score and interval its verdict read (with "on the code checks"
-// under it when that score is the code checks', as the Trend beside it says too), and the candidate it is about,
-// linking the run, with the verdict's sentence in the title. The verdict's word is the row's status mark
-// (SuiteStatus). A run an older server lists has no verdict: then the headline candidate's score.
+// LastResult is a done run's result on one line, a link to the run: the verdict's word as the kit says it
+// (Passed, Failed, Undecided), the score the verdict read and its interval, and "code checks" when that score is
+// the code checks' alone. The verdict's sentence, which names the candidate, is the link's title and the run
+// page's lead. A run an older server lists has no verdict: then the headline candidate's score and interval.
 function LastResult({ run }: { run: RunListItem }) {
   const v = run.verdict;
   const c = headline(run);
+  const between = v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high);
   return (
-    <a className="ev-ls su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
-      <span className="ev-lsv">
-        <b>{fmtScore(v ? v.score : c?.score)}</b>
-        <span className="muted">{v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high)}</span>
-      </span>
-      {v?.measure === 'code_score' && <span className="muted ev-lsm">on the code checks</span>}
-      <span className="mono muted ev-ell ev-lsc">{v?.candidate ?? c?.candidate}</span>
+    <a className="su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
+      {v && <span className="su-rw">{statusOf(v.result).word}</span>}
+      <b>{fmtScore(v ? v.score : c?.score)}</b>
+      <span className="muted su-ri">{between}</span>
+      {v?.measure === 'code_score' && <span className="muted su-rm">code checks</span>}
     </a>
   );
 }
@@ -205,7 +213,8 @@ function SuiteLast({ suite }: { suite: string }) {
 }
 
 // SuiteStatus is the row's first cell: the suite's last result as the app's one status mark, named by its word
-// (Passed, Failed, Undecided), from the row's one read of its runs. A suite with no done run, a run an older server
+// (Passed, Failed, Undecided), from the row's one read of its runs. An undecided result is the empty ring, not the
+// amber dash: it is neither a warning nor stale (ResultMark). A suite with no done run, a run an older server
 // lists without a verdict and a read that failed have no status to read: each draws the empty ring under its own
 // name.
 function SuiteStatus({ suite }: { suite: string }) {
@@ -214,13 +223,17 @@ function SuiteStatus({ suite }: { suite: string }) {
   if (!data) return null;
   const last = lastDone(data.runs) as RunListItem | undefined;
   if (!last) return <StatusIcon tone="none" label="No runs yet" />;
-  return last.verdict ? <StatusMark value={last.verdict.result} /> : <StatusIcon tone="none" label="No verdict" />;
+  return last.verdict ? <ResultMark result={last.verdict.result} /> : <StatusIcon tone="none" label="No verdict" />;
 }
 
+// SuiteTrend is the trend of a suite's runs, from the row's one read of them. Fewer than two runs with a score
+// have no trend: the cell then shows the table's dash, as every cell with no value does.
 function SuiteTrend({ suite }: { suite: string }) {
   const { data, error } = useSuiteRuns(suite);
   if (error) return <Unread />;
-  return data ? <Trend points={trendPoints(data.runs)} /> : null;
+  if (!data) return null;
+  const points = trendPoints(data.runs);
+  return points.length < 2 ? <span className="none">{NONE}</span> : <Trend points={points} />;
 }
 
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
@@ -266,34 +279,44 @@ export function SuitesPage(): ReactElement {
     noun: 'suites', actions: suiteActions(), picked: tools.rows.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: suites.reload, dock: 'foot',
   });
   const judges = useCalibrations([...new Set((all ?? []).flatMap((o) => judgesOf(specOf(o))))]);
+  // doing is the row action open in its sheet: a run of a suite being started, or a suite being edited. The sheets
+  // are drawn by the page, not in the row's cell, so a table cell's styles never reach them.
+  const [doing, setDoing] = useState<{ what: 'run' | 'edit'; suite: ApiObject } | null>(null);
+  const session = useSession();
+  const mayRun = can(session, 'change');
+  const mayEdit = can(session, editRole('suite'));
+  // actionsOf are a row's actions, in its More menu: the ones the person's role may take.
+  const actionsOf = (o: ApiObject): MoreItem[] => [
+    ...(mayRun ? [{ key: 'run', label: 'Start a run', icon: 'play' as const, run: () => setDoing({ what: 'run', suite: o }) }] : []),
+    ...(mayEdit ? [{ key: 'edit', label: 'Edit', icon: 'settings' as const, run: () => setDoing({ what: 'edit', suite: o }) }] : []),
+  ];
   const columns: Column<ApiObject>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (o) => <SuiteStatus suite={o.name} /> },
-    { key: 'suite', header: 'Suite', sort: byName, hideable: false, cell: (o) => <SuiteName obj={o} /> },
-    { key: 'dataset', header: 'Dataset', phoneLabel: true,
+    { key: 'suite', header: 'Suite', sort: byName, hideable: false,
+      cell: (o) => <EntityLink kind="suite" name={o.name} className="su-link" title={o.name} /> },
+    // A tag and a result in words say what they are: no label before them on a phone.
+    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+      cell: (o) => {
+        const op = specOf(o).operation;
+        return op ? <EntityLink kind="operation" name={op} variant="tag" className="sm" /> : null;
+      } },
+    { key: 'dataset', header: 'Dataset', phone: 'hide',
       cell: (o) => {
         const d = specOf(o).dataset;
         return d ? <EntityLink kind="dataset" name={d} className="su-nw" /> : null;
       } },
-    // "2 checks: 1 code, 1 judge" says what it is: no label before it on a phone.
-    { key: 'checks', header: 'Checks', phoneLabel: false, cell: (o) => <ChecksCell spec={specOf(o)} /> },
-    { key: 'last', header: 'Last result', phoneLabel: true, cell: (o) => <SuiteLast suite={o.name} /> },
+    { key: 'checks', header: 'Checks', phone: 'hide', cell: (o) => <span className="su-nw" title={checksWords(specOf(o))}>{checksShort(specOf(o))}</span> },
+    { key: 'last', header: 'Last result', phone: 'line', phoneLabel: false, cell: (o) => <SuiteLast suite={o.name} /> },
     { key: 'trend', header: 'Trend', phone: 'hide', cell: (o) => <SuiteTrend suite={o.name} /> },
-    // phone: 'line' keeps the judges in a phone row whatever comes before them: a table that places a column leaves
-    // off the unplaced ones past its sixth.
-    { key: 'judges', header: 'Judges', phone: 'line', phoneLabel: true,
-      cell: (o) => {
+    { key: 'judges', header: 'Judges', phone: 'hide', cell: (o) => {
         const names = judgesOf(specOf(o));
-        return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={lookup(judges, j)} />)}</span> : null;
+        return names.length ? <Judges names={names} reads={judges} /> : null;
       } },
-    { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right',
-      cell: (o) => (
-        <span className="su-acts">
-          <StartRunButton suite={o.name} variant="outline" />
-          <EditSuiteButton suite={o} onSaved={suites.reload} />
-        </span>
-      ) },
+    // The row's menu ends its first line on a phone.
+    { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right', phone: 'end',
+      cell: (o) => <MoreMenu label={`More for suite ${o.name}`} items={actionsOf(o)} /> },
   ];
   const cols = useColumns('suites', columns);
   // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.
@@ -333,6 +356,26 @@ export function SuitesPage(): ReactElement {
       {/* The bar of the ticked rows is docked under the list (useBulk's dock): it stays in view while the list scrolls. */}
       {changer && bulk.bar}
       {bulk.drawer}
+      {doing?.what === 'run' && (
+        <StartRun suite={doing.suite.name} onClose={() => setDoing(null)}
+          onStarted={(run) => {
+            setDoing(null);
+            // The address first: a toast belongs to the screen the address names when it is said.
+            navigate(runHref(run.id));
+            toast(`Started the run ${run.id}.`);
+          }} />
+      )}
+      {doing?.what === 'edit' && (
+        <SuiteEditor object={doing.suite} onClose={() => setDoing(null)}
+          onSaved={() => {
+            setDoing(null);
+            suites.reload();
+          }}
+          onDeleted={() => {
+            setDoing(null);
+            suites.reload();
+          }} />
+      )}
     </div>
   );
 }

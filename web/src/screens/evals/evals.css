@@ -5,73 +5,22 @@
 .ev-page{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
 .ev-page .ev-content{display:flex;flex-direction:column;gap:16px}
 .ev-page .ev-card{overflow:hidden}
-.ev-page .ev-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ev-page .ev-none{margin:0;padding:12px 16px 16px;font-size:13.5px}
 .ev-page .ev-stale{margin:0;padding:8px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45}
-.ev-page .ev-more{padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
-
-/* the suites: a table on wide screens */
-.ev-page .ev-sr{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 148px minmax(0,1.3fr) minmax(0,1.2fr);gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
-.ev-page .ev-sr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
-.ev-page .ev-sr > *{min-width:0}
-.ev-page .ev-sn{display:flex;flex-direction:column;min-width:0}
-.ev-page .ev-sn .muted{font-size:12px}
-.ev-page .ev-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .ev-ls{display:flex;flex-direction:column;min-width:0;border-radius:6px}
-/* violet is for selection and focus: a hovered result underlines its score */
-.ev-page .ev-ls:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
-.ev-page .ev-ls b{font-weight:500}
-.ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
-.ev-page .ev-lsc{font-size:12px}
-.ev-page .ev-lsm{font-size:12px}
-.ev-page .ev-g{display:flex;flex-direction:column;gap:1px;min-width:0}
-/* the reason: two lines at most, a link to the run, whose page shows every reason */
-.ev-page .ev-gr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
-.ev-page a.ev-gr:hover{color:var(--text-2);text-decoration:underline;text-underline-offset:3px}
-.ev-page .ev-sj{display:flex;flex-wrap:wrap;gap:6px}
-.ev-page .ev-jc{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 4px 0 8px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;white-space:nowrap}
-.ev-page .ev-jc > .muted{padding-right:4px}
-
-/* the trend */
-.ev-page .ev-tr{display:flex;align-items:center;gap:8px}
-.ev-page .ev-tv{font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--text-2)}
-.ev-page .ev-trend{display:block;flex:none;overflow:visible}
-.ev-page .ev-tl{fill:none;stroke:var(--line);stroke-width:1}
-.ev-page .ev-ti{stroke:var(--muted);stroke-width:1}
-/* the points are the text's grey: violet is for selection and focus */
-.ev-page .ev-tp circle{fill:var(--text-2)}
-
-/* recent runs */
-.ev-page .ev-rr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 120px minmax(0,1.2fr) 88px;gap:14px;align-items:center;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
-.ev-page .ev-rr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-.ev-page .ev-rr > *{min-width:0}
-.ev-page .ev-rid{color:var(--violet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .ev-rid:hover{text-decoration:underline;text-underline-offset:3px}
-.ev-page .ev-rk .muted{margin-left:4px}
-/* the status stays in its column: a failed run's long reason ends in an ellipsis, whole in the title */
-.ev-page .ev-rst{overflow:hidden}
-.ev-page .ev-rst > *{max-width:100%}
-.ev-page .ev-rsc{display:flex;align-items:baseline;gap:6px;min-width:0}
-.ev-page .ev-rsc b{font-weight:500}
-.ev-page .ev-ra{text-align:right;white-space:nowrap}
 
 /* the run page */
 /* a section's heading over its cards, one step above a card's title, as a dialog's title */
 .ev-page .ev-h2{margin:8px 0 0;font-size:15px;font-weight:600;letter-spacing:-.005em}
 .ev-page .ev-imp{margin:0;padding:10px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
-.ev-page .ev-cr{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1.2fr) 84px 150px;gap:14px;align-items:center;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
-.ev-page .ev-cr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
-.ev-page .ev-cr > *{min-width:0}
-.ev-page .ev-cn{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .ev-cs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.ev-page .ev-cs b{font-weight:500}
-.ev-page .ev-cp,.ev-page .ev-cx{display:flex;flex-direction:column;gap:1px;font-size:13px}
-.ev-page .ev-cx .st{font-size:13px}
-.ev-page .ev-cc{text-align:right}
-.ev-page .ev-cl{text-align:right;font-size:12.5px;white-space:nowrap}
+/* the candidates (RunNumbers.tsx), in the kit's table: the score with its interval over a bar, then the counts,
+   each on a line of its own */
+.ev-page .ev-cs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:132px;max-width:220px}
+.ev-page .ev-cs b{font-weight:500;font-variant-numeric:tabular-nums}
+.ev-page .ev-cp,.ev-page .ev-cx{display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:13px}
+/* the bar measures: it is the text's grey, as the bar of a check's passes is (run-checks.css) */
 .ev-page .ev-bar{position:relative;display:block;flex-basis:100%;height:4px;border-radius:4px;background:var(--track)}
-.ev-page .ev-bfill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--violet);opacity:.45}
-.ev-page .ev-bdot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9px;background:var(--violet)}
+.ev-page .ev-bfill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--text-2);opacity:.45}
+.ev-page .ev-bdot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9px;background:var(--text-2)}
 
 /* the diff */
 .ev-page .ev-db{padding:10px 16px 14px;border-top:1px solid var(--line)}
@@ -87,46 +36,29 @@
 .ev-page .ev-n{color:var(--faint);font-weight:400}
 .ev-page .ev-hold{margin:0;padding:4px 16px 10px;font-size:12.5px}
 
-/* one case, opened in place (CaseDetail.tsx) */
+/* one case, opened in place (CaseDetail.tsx): its messages and answers are the kit's message cards */
 .ev-page .ev-sec{margin-bottom:20px}
+.ev-page .ev-sec:last-child{margin-bottom:0}
 .ev-page .ev-sec h3{margin:0 0 8px;font-size:12.5px;font-weight:600}
-.ev-page .ev-box{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
-.ev-page .ev-turn{padding:10px 12px}
-.ev-page .ev-turn + .ev-turn{border-top:1px dashed var(--line)}
-.ev-page .ev-role{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
+.ev-page .ev-msgs{display:flex;flex-direction:column;gap:8px}
+/* what is no message has a message card's box: an expected value in rows, "Output not stored" */
+.ev-page .ev-box{margin:0;padding:10px 12px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);font-size:13.5px}
 .ev-page .ev-text{margin:0;font-family:var(--mono);font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
-.ev-page .ev-pad{padding:10px 12px}
 .ev-page .ev-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
 .ev-page .ev-col{min-width:0}
 .ev-page .ev-colh{font-weight:500;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .ev-out + .ev-out{margin-top:14px}
 .ev-page .ev-rep{font-size:12px;margin-bottom:4px}
-.ev-page .ev-of{display:flex;flex-wrap:wrap;gap:2px 10px;margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
-.ev-page .ev-of .st{font-size:12.5px}
+.ev-page .ev-of{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
 .ev-page .ev-sc{padding:8px 0;border-top:1px solid var(--line)}
 .ev-page .ev-sch{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px}
 .ev-page .ev-sch b{font-weight:500}
-.ev-page .ev-sch .st{font-size:12.5px}
 .ev-page .ev-reason{margin-top:4px}
 .ev-page .ev-judge{display:flex;gap:10px;margin-top:2px;font-size:12px}
 .ev-page .ev-held{margin:0;padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
 
-/* a phone: stacked rows */
+/* a phone */
 @media (max-width:767px){
-  .ev-page .ev-sr{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
-  .ev-page .ev-sr.th{display:none}
-  .ev-page .ev-sn,.ev-page .ev-sl,.ev-page .ev-sg,.ev-page .ev-sj{grid-column:1 / -1}
-  .ev-page .ev-st{grid-column:1 / -1}
-  /* one run's trend is its score, which Last score shows just above */
-  .ev-page .ev-st:has(> .ev-tr.one){display:none}
-  .ev-page .ev-rr{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:8px 16px}
-  .ev-page .ev-rr.th{display:none}
-  .ev-page .ev-rr > :nth-child(2),.ev-page .ev-rr > :nth-child(3){font-size:12.5px;color:var(--muted)}
-  .ev-page .ev-cr{grid-template-columns:minmax(0,1fr) auto;row-gap:4px;padding:10px 16px}
-  .ev-page .ev-cr.th{display:none}
-  .ev-page .ev-cs,.ev-page .ev-cp,.ev-page .ev-cx{grid-column:1 / -1}
-  .ev-page .ev-cl{text-align:left}
-  /* with no column headers, a lone "-" says nothing: a cost or latency not recorded is left out */
-  .ev-page .ev-cr .ev-nr{display:none}
+  .ev-page .ev-cs{max-width:none}
   .ev-page .ev-outs{grid-template-columns:minmax(0,1fr)}
 }

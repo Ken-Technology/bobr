@@ -311,6 +311,26 @@ describe('agents, API keys and people', () => {
     expect(headers()).toEqual(['Name', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
   });
 
+  it('takes every status term out of the filter when Revoked is picked: two states, a negated one, and the one in the address', async () => {
+    // Two states are one term of q. Revoked has no Status field, so a term left there would be a word no row holds.
+    const two = await renderSettled({ routes: routes(), hash: '#/agents?q=status:active,unused' });
+    await scope(two.user, 'Revoked');
+    expect(window.location.hash).toBe('#/agents?show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+    cleanup();
+    // The other terms of q stay as typed, the negated state goes.
+    const not = await renderSettled({ routes: routes(), hash: `#/agents?q=${encodeURIComponent('-status:blocked triage -role:admin,read')}` });
+    await scope(not.user, 'Revoked');
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('q')).toBe('triage -role:admin,read');
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('show')).toBe('revoked');
+    expect(names()).toEqual(['triage-agent']);
+    cleanup();
+    const one = await renderSettled({ routes: routes(), hash: '#/agents?status=active' });
+    await scope(one.user, 'Revoked');
+    expect(window.location.hash).toBe('#/agents?show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+  });
+
   it('lists one kind a tab, and the revoked keys under Revoked, in the address', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     const show = screen.getByRole('group', { name: 'Show' });
@@ -360,6 +380,38 @@ describe('agents, API keys and people', () => {
     expect(queries.map((c) => [c.method, JSON.parse(c.body!)])).toEqual([['POST', {
       grain: 'calls', measures: ['calls', 'error_rate'], by: ['caller'], since: '2026-12-09T00:00:00Z', limit: 50, order: '-calls',
     }]]);
+  });
+
+  it("counts the calls a renamed key made under its former name in its error rate, and opens them from its card", async () => {
+    // support-bot was helper-old until this week: a call keeps the name its key had when it was made.
+    const renamed: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes',
+      reply: () => ({ body: { changes: [{
+        id: 91, project: 'demo', kind: 'key', name: 'support-bot', version: 2, renamed_from: 'helper-old', before: { name: 'helper-old', role: 'change' },
+        after: { name: 'support-bot', role: 'change' }, reason: '', actor: 'bo', actor_kind: 'user', created_at: '2026-12-14T10:00:00Z',
+      }], next_cursor: '' } }),
+    };
+    const rates: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: () => ({ body: {
+        columns: [{ name: 'caller', kind: 'key' }, { name: 'calls', kind: 'measure' }, { name: 'error_rate', kind: 'measure' }],
+        rows: [{ keys: ['support-bot'], values: [100, 0.01] }, { keys: ['helper-old'], values: [300, 0.05] }],
+        totals: { keys: [], values: [400, 0.04] }, filters: [], source: 'raw', approximate: false,
+      } }),
+    };
+    await renderSettled({ routes: [renamed, rates, ...routes()], hash: '#/agents' });
+    // 1 of 100 under the new name and 15 of 300 under the old one.
+    const rate = cell('support-bot', 'Error rate, 7 days').querySelector('.ky-err')!;
+    expect([rate.textContent, rate.getAttribute('title')]).toEqual(['4.0%', '16 of 400 calls failed']);
+    // The card's way to its calls lists them under both names.
+    within(row('support-bot')).getByRole('link', { name: 'support-bot' }).focus();
+    const tip = await screen.findByRole('dialog', { name: 'support-bot' });
+    expect(within(tip).getByText('4.0% errors')).toBeTruthy();
+    expect(within(tip).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot%2Chelper-old&/);
+    // A key that was never renamed keeps the plain address.
+    within(row('ci-deploy')).getByRole('link', { name: 'ci-deploy' }).focus();
+    const other = await screen.findByRole('dialog', { name: 'ci-deploy' });
+    expect(within(other).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Aci-deploy&/);
   });
 
   it('shows each caller its error rate over the week, red over 5%, and a dash when the query fails', async () => {

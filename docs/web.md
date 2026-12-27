@@ -135,7 +135,7 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | Settings | General | `#/settings` |
 | Settings | Upstream changes | `#/upstream` |
 | Settings | Export | `#/export` |
-| Settings | History | `#/history`; one change set at `#/history?set=<id>`, the changes bobr made itself at `#/history?actor=upstream` |
+| Settings | History | `#/history`; one change set open beside the list at `#/history?set=<id>` and one change at `?change=<id>`, the changes bobr made itself at `#/history?actor=upstream`, one kind at `?kind=<kind>`, the search at `?q=` |
 | Settings | Members and roles | `#/access` |
 | Settings | Channels | `#/channels` |
 | Settings | Observability | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |

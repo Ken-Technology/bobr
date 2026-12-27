@@ -6,8 +6,10 @@
 // ids). Add to a dataset copies the ticked cases, as the run read them (its dataset at its dataset_as_of), into
 // another cases dataset of the run's operation: the dataset write's own dry run first, then the write with an
 // optional note. A copy keeps its id, so a case the dataset holds under that id is replaced, and so its split,
-// which follows the id: a held-out case stays held out.
-import { type ReactElement, type ReactNode, useState } from 'react';
+// which follows the id: a held-out case stays held out. Each opens the kit's sheet (ui/Sheet.tsx): Cancel, then the
+// one filled button, in its title bar. Neither is a change set of objects with a history entry, so neither is the
+// kit's BulkDrawer, which reviews one.
+import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
@@ -18,8 +20,10 @@ import { useSession } from '../../session/session';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Select } from '../../ui/form';
-import { Button, Field, Panel } from '../../ui/kit';
+import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { Sheet } from '../../ui/Sheet';
+import { landFocus } from '../../ui/Toast';
 import { type EvalRunDetail, operationOf, plural, seesHoldout } from './evals';
 import '../../styles/form.css';
 
@@ -63,18 +67,22 @@ export function runCaseActions(run: EvalRunDetail): ListAction<string>[] {
   ];
 }
 
-// Step is a panel's body: its fields, the server's refusal, then the buttons at the bottom right.
-function Step({ title, onClose, error, buttons, children }: {
-  title: string; onClose(): void; error?: string; buttons: ReactNode; children: ReactNode;
+// Step is one step of an action, in a sheet: its fields, then the server's refusal. primary is the sheet's one
+// filled button; back, in a second step, takes Cancel's place and goes to the first. After the sheet closes the
+// focus is never left on the body: the bar's button that opened it is gone once the ticks are cleared.
+function Step({ title, onClose, error, primary, back, busy, children }: {
+  title: string; onClose(): void; error?: string; primary: ReactNode; back?(): void; busy?: boolean; children: ReactNode;
 }): ReactElement {
+  useEffect(() => () => {
+    window.setTimeout(landFocus, 0);
+  }, []);
   return (
-    <Panel modal title={title} onClose={onClose} className="bulk-dr">
-      <div className="bulk-step">
+    <Sheet title={title} onClose={onClose} primary={primary} cancelLabel={back ? 'Back' : 'Cancel'} onCancel={back} aria-busy={busy || undefined}>
+      <div className="rcb-step">
         {children}
         {error && <div className="bulk-err" role="alert">{error}</div>}
-        <div className="bulk-ft">{buttons}</div>
       </div>
-    </Panel>
+    </Sheet>
   );
 }
 
@@ -100,13 +108,8 @@ function AskToLabel({ run, picked, onClose, onApplied }: { run: EvalRunDetail } 
     }
   };
   return (
-    <Step title={`Ask people to label · ${plural(picked.length, 'case')}`} onClose={onClose} error={error}
-      buttons={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!rubric} held={busy} onClick={() => void send()}>Queue for labels</Button>
-        </>
-      }>
+    <Step title={`Ask people to label · ${plural(picked.length, 'case')}`} onClose={onClose} error={error} busy={busy}
+      primary={<Button variant="primary" disabled={!rubric} held={busy} onClick={() => void send()}>Queue for labels</Button>}>
       <p className="rcb-lede">
         Every candidate's answer to these cases goes into the rubric's queue, for people to label on the Labels tab. An answer
         already queued, or with no stored output, is left out.
@@ -211,17 +214,16 @@ function AddToDataset({ run, picked, onClose, onApplied }: { run: EvalRunDetail 
   const title = `Add to a dataset · ${plural(picked.length, 'case')}`;
   if (review) {
     return (
-      <Step title={title} onClose={onClose} error={error}
-        buttons={
-          <>
-            <Button held={busy} onClick={() => {
-              setReview(undefined);
-              setError(undefined);
-            }}>Back</Button>
-            <Button variant="primary" disabled={n === 0 || noteProblem !== undefined} held={busy} onClick={() => void apply()}>
-              {n === 0 ? 'Nothing to add' : `Add ${plural(n, 'case')}`}
-            </Button>
-          </>
+      <Step title={title} onClose={onClose} error={error} busy={busy}
+        back={() => {
+          if (busy) return;
+          setReview(undefined);
+          setError(undefined);
+        }}
+        primary={
+          <Button variant="primary" disabled={n === 0 || noteProblem !== undefined} held={busy} onClick={() => void apply()}>
+            {n === 0 ? 'Nothing to add' : `Add ${plural(n, 'case')}`}
+          </Button>
         }>
         <ul className="rcb-review" aria-label="What changes">
           {reviewLines(review, source).map((l) => <li key={l}><ChangeLine text={l} /></li>)}
@@ -231,13 +233,8 @@ function AddToDataset({ run, picked, onClose, onApplied }: { run: EvalRunDetail 
     );
   }
   return (
-    <Step title={title} onClose={onClose} error={error}
-      buttons={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!dataset} held={busy} onClick={() => void check()}>Review</Button>
-        </>
-      }>
+    <Step title={title} onClose={onClose} error={error} busy={busy}
+      primary={<Button variant="primary" disabled={!dataset} held={busy} onClick={() => void check()}>Review</Button>}>
       <p className="rcb-lede">
         <ChangeLine text={`Copies the ticked cases, as this run read them from \`${source}\`, into another cases dataset${ofOp}. Each keeps its id and its split.`} />
       </p>

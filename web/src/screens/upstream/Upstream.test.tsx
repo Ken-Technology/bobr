@@ -9,7 +9,7 @@ import { SETTINGS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sourceRoutes } from './fixtures';
-import { RULE_SHORT, ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
+import { RULE_KINDS, RULE_SHORT, ruleOf, ruleSentence, withProjectRule, withVendorRules } from './rules';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -98,6 +98,21 @@ describe('upstream rules', () => {
     expect(screen.getByText('Always in the inbox')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Applied automatically' }).getAttribute('href')).toBe('#/inbox?state=auto_applied');
     expect(screen.getByRole('link', { name: 'Applied automatically' }).className).toBe('link');
+  });
+
+  it("draws the project's rules in the kit's short table: a row a kind, then the retirement row", async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const table = await screen.findByRole('table', { name: 'Project rules' });
+    expect(table.className.split(' ')).toEqual(expect.arrayContaining(['dtbl', 'brief']));
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'What bobr does', 'Last 30 days']);
+    expect(within(table).getAllByRole('rowheader').map((h) => h.querySelector('.up-when')!.textContent)).toEqual([
+      ...RULE_KINDS.map((k) => k.when), 'A model is retiring, or a vendor no longer lists it',
+    ]);
+    // Each row's choice is in its own row, named by its kind.
+    for (const k of RULE_KINDS) {
+      expect(within(within(table).getByText(k.when).closest('tr') as HTMLElement).getByRole('group', { name: k.label })).toBeTruthy();
+    }
+    expect(document.querySelector('.up-rules')).toBeNull(); // the table it built by hand
   });
 
   it('writes the project rule with the note, after a confirm', async () => {
@@ -204,6 +219,7 @@ describe('upstream rules', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toHaveLength(0);
+    expect(document.querySelector('.toasts')?.textContent ?? '').toBe('');
     expect(within(price).getByRole('button', { name: 'Ask me in the inbox' }).getAttribute('aria-pressed')).toBe('true');
   });
 

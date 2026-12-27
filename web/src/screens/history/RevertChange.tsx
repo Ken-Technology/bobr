@@ -6,7 +6,7 @@
 // button then writes it as a new change. The server writes the change's before over the object as it is now, so a
 // later change of the object goes too: the dialog says so when the dry run's before is not the change's after. A
 // change that created its object deletes it. A refusal (a change bobr never reverts, an object already gone) is the
-// server's message.
+// server's message. A revert that was written says so in a toast.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, NoChange, WriteResult } from '../../api/types';
@@ -15,6 +15,7 @@ import { ReviewList } from '../../ui/BulkDrawer';
 import { Button, Icon, Panel } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { useBehalf } from '../../ui/ObjectEditor';
+import { toast } from '../../ui/Toast';
 import '../../styles/form.css';
 import '../../styles/bulk.css';
 import '../../styles/undo.css';
@@ -37,6 +38,7 @@ export function RevertChangeDialog({ c, onClose, onReverted }: { c: Change; onCl
   const behalf = useBehalf();
   const dry = behalf.dry;
   const path = `/admin/v1/changes/${c.id}/revert`;
+  const kind = c.kind.replace(/_/g, ' ');
 
   useEffect(() => {
     let live = true;
@@ -57,6 +59,7 @@ export function RevertChangeDialog({ c, onClose, onReverted }: { c: Change; onCl
     try {
       await api.send<WriteResult | NoChange>('POST', path, undefined, { reason: note.trim() || undefined, onBehalfOf: behalf.value });
       reloadKinds([c.kind]);
+      toast(`Reverted the change to the ${kind} ${c.name}.`);
       onReverted();
     } catch (e) {
       if (!behalf.failed(e)) setStep({ kind: 'refused', message: refusal(e) });
@@ -64,7 +67,6 @@ export function RevertChangeDialog({ c, onClose, onReverted }: { c: Change; onCl
     }
   }
 
-  const kind = c.kind.replace(/_/g, ' ');
   const name = <span className="mono">{c.name}</span>;
   const created = c.before === null || c.before === undefined;
   const later = step.kind === 'review' && !created && specKey(step.change.before) !== specKey(c.after);

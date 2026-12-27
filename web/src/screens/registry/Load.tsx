@@ -8,11 +8,12 @@ import { Fragment, type ReactNode, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, RouteVendor } from '../../api/types';
 import { circuitOf, circuitWords, type OpenCircuit } from '../../lib/breaker';
-import { ago, count } from '../../lib/format';
+import { ago, count, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Status } from '../../ui/kit';
+import { Button } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
 import {
   barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, learned, type VendorHold,
 } from '../capacity/capacity';
@@ -79,22 +80,26 @@ export function LoadMeter({ m, text = loadText(m) }: { m: CapacityMember; text?:
   );
 }
 
-// HoldText is a vendor's hold as a row shows it, in amber: it ends on its own. "held, 8 min left", or "tenant key
-// held, 4 min left" when the hold is on a tenant's key, which the title names. Where the table is tight, the time goes
-// under the hold, each part whole, so the model page's table fits its card.
+// whole keeps a part of a cell's words on one line: its spaces do not break.
+const whole = (part: string) => part.replace(/ /g, '\u00a0');
+
+// HoldText is a vendor's hold as a row shows it: the app's status mark in amber, as it ends on its own, with its
+// words. "held, 8 min left", or "tenant key held, 4 min left" when the hold is on a tenant's key, which the title
+// names. Where the table is tight, the time goes under the hold, each part whole, so the model page's table fits
+// its card.
 function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
   return (
-    <Status tone="warn" className="ld-hold" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
-      <span><span className="ld-nw">{hold.key_id ? 'tenant key held,' : 'held,'}</span> <span className="ld-nw">{holdLeft(hold, now)}</span></span>
-    </Status>
+    <StatusMark tone="warn" size={14} className="ld-hold" title={hold.key_id ? `Key ${hold.key_id}` : undefined}
+      word={`${whole(hold.key_id ? 'tenant key held,' : 'held,')} ${whole(holdLeft(hold, now))}`} />
   );
 }
 
-// CircuitText is a route entry's open circuit as its Load now cell shows it, after the meter: red while bobr sends
-// nothing there, amber once the next call tries the vendor again. Nothing when none is open.
+// CircuitText is a route entry's open circuit as its Load now cell shows it, after the meter: the app's status mark
+// with the circuit's words, red while bobr sends nothing there, amber once the next call tries the vendor again.
+// Nothing when none is open.
 export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
   if (!c) return null;
-  return <Status tone={c.trial ? 'warn' : 'fail'}>{circuitWords(c, now.getTime())}</Status>;
+  return <StatusMark tone={c.trial ? 'warn' : 'fail'} size={14} className="ld-circ" word={circuitWords(c, now.getTime())} />;
 }
 
 // rateLimit is the calls and tokens a minute bobr holds a member to, each part whole ("500 calls", "200,000 tokens"),
@@ -107,10 +112,10 @@ export function rateLimit(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source
 }
 
 // RateLimit is a Limit a minute cell: "500 calls · 200,000 tokens a minute", breaking only between its parts, then where
-// it came from on a small grey line.
+// it came from on a small grey line. A member bobr holds to neither is the dash every empty cell shows, never a blank.
 export function RateLimit({ m }: { m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'> }) {
   const r = rateLimit(m);
-  if (!r) return null;
+  if (!r) return <span className="none">{NONE}</span>;
   const last = r.parts.length - 1;
   return (
     <span className="ld-rate">
@@ -189,9 +194,10 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? <RateLimit m={r.m} /> : '') },
-    { key: '429', header: 'Last rate limit', cell: (r) => (r.m ? <Whole text={last429Text(r.m, now)} /> : '') },
-    { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
+    // A cell with nothing to say gives the table nothing, so it draws its dash; no cell is left blank.
+    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m && rateLimit(r.m) ? <RateLimit m={r.m} /> : undefined) },
+    { key: '429', header: 'Last rate limit', cell: (r) => (r.m ? <Whole text={last429Text(r.m, now)} /> : undefined) },
+    { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : undefined) },
   ];
   return (
     <>

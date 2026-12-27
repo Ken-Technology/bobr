@@ -1,35 +1,36 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root; the moved parts (the last score,
-   the trend, the judge chips) keep their rules in evals.css. The toolbar, the list's box, the table and the docked
-   bulk bar are the kit's: nothing here names a class of theirs. */
-.ev-page .su-name{display:flex;flex-direction:column;gap:3px;min-width:0}
-.ev-page .su-link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* the operation's tag under the name keeps its own width and the regular weight on a phone, where the name is medium */
-.ev-page .su-op{display:flex;font-weight:400}
-.ev-page .su-res{gap:2px}
-/* The two buttons stack when the table is short of room, so its last column stays inside the page at 1280 wide. */
-.ev-page .su-acts{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+/* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root. The toolbar, the list's box, the
+   table, the chips, the row's menu and the docked bulk bar are the kit's: nothing here names a class of theirs.
+   A row is one line, so each cell's own part stays on one line and a long name ends in an ellipsis. */
+.ev-page .su-link{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A name or a short phrase stays on one line: a name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}
 
-/* Wider than a phone, a judge chip drops its state under its name when the Judges column is short of room, and the
-   trend its latest score under its line, so the table's last column stays inside the page at 1280 wide; on one
-   line the chip is the round chip evals.css draws. */
-@media (min-width:768px){
-  .ev-page .su-list .ev-jc{flex-wrap:wrap;height:auto;min-height:24px;row-gap:2px;padding-block:2px;border-radius:12px}
-  .ev-page .su-list .ev-tr{flex-wrap:wrap;row-gap:2px}
-}
+/* the last result: its word, the score, its interval and what the score read, a link to the run. Violet is for
+   selection and focus: the score underlines on hover. */
+.ev-page .su-res{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap;border-radius:6px}
+.ev-page .su-res b{font-weight:500;font-variant-numeric:tabular-nums}
+.ev-page .su-res:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.ev-page .su-ri{font-variant-numeric:tabular-nums}
+.ev-page .su-rm{font-size:12.5px}
 
-/* On a phone a judge chip fits the row: its name ends in an ellipsis, its status stays whole. The Last result
-   reads as the row's other pairs do: the score, its interval, "on the code checks" and the candidate on one line
-   after the label, where a wide screen stacks them, and they wrap part by part when the row is short of room. One
-   class more than the column evals.css gives the link, which loads after this sheet. */
-@media (max-width:767px){
-  .ev-page .su-list .ev-jc{min-width:0;max-width:100%}
-  .ev-page .su-list .ev-sj{min-width:0;max-width:100%}
-  .ev-page .su-list .ev-jc > .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .ev-page .su-list .ev-jc > .pill{flex:none}
-  .ev-page .su-list .su-res{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+/* the trend: one line in the text's grey, a dot on the latest run */
+.ev-page .su-tr{display:inline-flex;align-items:center}
+.ev-page .su-trend{display:block;flex:none;overflow:visible}
+.ev-page .su-tl{fill:none;stroke:var(--text-2);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.ev-page .su-tp{fill:var(--text-2)}
+
+/* the judges: the first as one chip (its mark, its name, the kit's word for its state), the rest as "+N" */
+.ev-page .su-js{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.ev-page .su-jc{gap:5px;min-width:0}
+.ev-page .su-jn{overflow:hidden;text-overflow:ellipsis}
+.ev-page .su-jw{color:var(--muted)}
+
+/* Under 1440px the row has no room for all of it on one line: the last result keeps its word and its score, and
+   leaves the interval and what the score read to the run's page and to the link's title, which holds the verdict's
+   sentence. The judge beside it says in words when its scores do not count. */
+@media (max-width:1439px){
+  .ev-page .su-ri,.ev-page .su-rm{display:none}
 }

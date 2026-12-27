@@ -338,7 +338,9 @@ bobr explain errors --since 2h --by vendor
 
 A saved view is a named query and the page of the web app it opens (`analytics`, `calls` or `traces`). An `analytics` view opens as a chart over Monitoring > Dashboards (`#/dashboards?view=<name>`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
 
-A view whose page is `dashboard` is a dashboard: it holds no query of its own but `charts`, a list of up to 24, each with a `title`, a `type` (`line`, `bar`, `number` or `table`), a `query` under the rules of a view's query, and a `span` of 1 or 2 columns. `PUT /admin/v1/views/NAME` with `{"page":"dashboard","charts":[...]}` saves it, and the list sent replaces the stored one, so its order is the dashboard's. `bobr view save` saves a view of one query, and `bobr query --view` does not run a dashboard.
+A view whose page is `dashboard` is a dashboard: it holds no query of its own but `charts`, a list of up to 24, each with a `title`, a `type` (`line`, `bar`, `number` or `table`), a `query` under the rules of a view's query, and a `span` of 1 or 2 columns. `PUT /admin/v1/views/NAME` with `{"page":"dashboard","charts":[...]}` saves it, and the list sent replaces the stored one, so its order is the dashboard's. `bobr view save` saves a view of one query, and `bobr query --view` does not run a dashboard. Two people who change a shared dashboard at once would undo each other that way, so a writer that read the dashboard first sends the `updated_at` it read as `expected_updated_at`: the write answers 409 `conflict` when the dashboard was written or deleted since, and the writer reads it again and sends its change again. A write without it replaces whatever is stored.
+
+A dashboard and a view of one query never replace each other: saving one under the name the other has, for the same owner, answers 409 `conflict` and says which the stored one is. Pick another name, or delete the stored one first.
 
 ```sh
 bobr view save errs --measure error_rate --by vendor --since 24h

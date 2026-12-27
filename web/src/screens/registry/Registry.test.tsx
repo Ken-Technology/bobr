@@ -539,11 +539,11 @@ describe('registry: screens', () => {
   it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    expect([cellsOf('large-1')[0], cellsOf('large-1')[1]]).toEqual(['large-1', 'chat']);
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1]]).toEqual(['large-1', 'Chat']);
     expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(listPrice('large-1').textContent).toBe('$3.00');
     expect(cellsOf('large-1')[3]).toBe('$15.00');
-    expect([cellsOf('small-1')[0], cellsOf('small-1')[1]]).toEqual(['small-1', 'chat']);
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1]]).toEqual(['small-1', 'Chat']);
     expect(routeOf('small-1')).toEqual([['fake-b']]);
     expect(listPrice('small-1').textContent).toBe('$0.20');
     expect(cellsOf('small-1')[3]).toBe('$0.80');

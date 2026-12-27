@@ -585,8 +585,9 @@ const QUERY: Struct = {
   },
 };
 const CHART: Struct = { go: 'core.DashboardChart', fields: { title: 'string', type: 'string', query: QUERY, span: 'int' } };
-const INPUT: Struct = { go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART] } };
-interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[] }
+const INPUT: Struct = { go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART], expected_updated_at: 'time.Time' } };
+// expected_updated_at is '' when the body names none, or null.
+interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[]; expected_updated_at: string }
 
 const isStruct = (s: Shape): s is Struct => typeof s === 'object' && 'fields' in s;
 const isList = (s: Shape): s is readonly [Shape] => Array.isArray(s);
@@ -687,9 +688,13 @@ function viewProblem(input: ViewInput): string {
 
 // viewFixtures answers GET /admin/v1/views and PUT and DELETE /admin/v1/views/{name} from views,
 // which PUT and DELETE change. A preset is never changed or deleted. A view of page dashboard keeps its charts.
-// A PUT answers what the server's putView answers: the same checks in the same order, with its messages.
+// A PUT answers what the server's putView answers: the same checks in the same order, with its messages. So it
+// refuses, 409, a dashboard over a view of one query of the same owner and name and the reverse, and with
+// expected_updated_at a view that is no longer the one that was read. Each write stores a later updated_at.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
+  const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
+  const isBoard = (page: string) => page === 'dashboard';
   return [
     {
       method: 'GET',
@@ -711,11 +716,25 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         if (typeof input === 'string') return invalid(input);
         const problem = viewProblem(input);
         if (problem) return invalid(problem);
+        const i = views.findIndex((v) => v.name === name && v.owner === owner);
+        const was = i < 0 ? undefined : views[i];
+        // The store's refusals (internal/store's viewRefusal), in its order and its words.
+        if (!was && input.expected_updated_at) return conflict(`view ${name} was deleted since it was read`);
+        if (was && isBoard(was.page) && !isBoard(input.page)) {
+          return conflict(`view ${name} is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first`);
+        }
+        if (was && !isBoard(was.page) && isBoard(input.page)) {
+          return conflict(`view ${name} is a view of the ${was.page} page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first`);
+        }
+        if (was && input.expected_updated_at && Date.parse(input.expected_updated_at) !== Date.parse(was.updated_at ?? '')) {
+          return conflict(`view ${name} was changed by another write since it was read`);
+        }
+        // Never the updated_at it replaces, also under a test's stopped clock: the next writer's check needs it to move.
+        const at = Math.max(Date.now(), was?.updated_at ? Date.parse(was.updated_at) + 1 : 0);
         const view: SavedView = {
           project: 'demo', name, owner, page: input.page as SavedView['page'], query: input.query,
-          ...(input.charts.length ? { charts: input.charts } : {}), updated_at: new Date().toISOString(), updated_by: ME,
+          ...(input.charts.length ? { charts: input.charts } : {}), updated_at: new Date(at).toISOString(), updated_by: ME,
         };
-        const i = views.findIndex((v) => v.name === name && v.owner === owner);
         if (i < 0) views.push(view);
         else views[i] = view;
         return { body: view };

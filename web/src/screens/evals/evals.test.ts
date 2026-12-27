@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
+import { NONE } from '../../lib/format';
 import {
   codeDiffOf,
   diffTone,
@@ -177,18 +178,25 @@ describe('runStatus', () => {
 });
 
 describe('formats', () => {
-  it('writes scores, intervals and diffs, and "-" for null', () => {
+  it("writes scores, intervals and diffs with a real minus sign, and the table's dash for none", () => {
     expect(fmtScore(0.93939)).toBe('0.939');
     expect(fmtScore(1)).toBe('1.000');
-    expect(fmtScore(null)).toBe('-');
+    expect(fmtScore(-0.061)).toBe('\u22120.061');
+    // A score that rounds to nothing has no sign.
+    expect(fmtScore(-0.0001)).toBe('0.000');
+    expect(fmtScore(null)).toBe(NONE);
     expect(fmtInterval(0.804, 0.983)).toBe('[0.804, 0.983]');
-    expect(fmtInterval(-0.061, 0.121)).toBe('[-0.061, 0.121]');
-    expect(fmtInterval(null, null)).toBe('-');
+    expect(fmtInterval(-0.061, 0.121)).toBe('[\u22120.061, 0.121]');
+    expect(fmtInterval(null, null)).toBe(NONE);
+    expect(fmtInterval(0.1, undefined)).toBe(NONE);
     expect(fmtDiff(0.03)).toBe('+0.030');
-    expect(fmtDiff(-0.012)).toBe('-0.012');
-    expect(fmtDiff(0)).toBe('+0.000');
-    expect(fmtDiff(-0.0001)).toBe('+0.000');
-    expect(fmtDiff(null)).toBe('-');
+    expect(fmtDiff(-0.012)).toBe('\u22120.012');
+    // As the kit's delta: a change that rounds to nothing has no sign.
+    expect(fmtDiff(0)).toBe('0.000');
+    expect(fmtDiff(-0.0001)).toBe('0.000');
+    expect(fmtDiff(null)).toBe(NONE);
+    // Never the hyphen a keyboard types: it reads as a dash, and an empty cell's dash as a minus.
+    for (const said of [fmtScore(-1), fmtInterval(-1, -0.5), fmtDiff(-1), fmtScore(null), fmtDiff(undefined)]) expect(said).not.toContain('-');
   });
 });
 
