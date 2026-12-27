@@ -1,0 +1,12 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The template step of a new operation, suite or budget (TemplateStart.tsx): the question and its line over the
+   cards, and the room under the sheet's bar that a form's first section brings itself. The cards are the kit's
+   TemplateGrid and are styled there: every rule here names a class of this file's own. */
+.stf{display:flex;flex-direction:column;gap:22px;padding-top:22px}
+.stf-q{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.stf-d{max-width:64ch;margin:2px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+@media (max-width:767px){
+  .stf{gap:18px;padding-top:18px}
+}
