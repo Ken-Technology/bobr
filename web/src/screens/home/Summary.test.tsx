@@ -16,6 +16,9 @@ import { kindOf } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, modelOf, operationRows, tilesOf } from './summary';
 
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
+
 const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
 const signedInAs = (role: 'read' | 'admin'): FixtureRoute =>
@@ -458,6 +461,29 @@ describe("Home's summary on a project with less", () => {
       row.querySelector('.hm-used')!.getAttribute('title')]).toEqual(
       ['Blocking', 'fail', 'mtr-fill fail', '100', '100% $50.00 of $50.00', '100% used: $50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
+  });
+
+  it("says a budget's reset day in the budget's time zone, in its row and in its card, wherever the browser is", async () => {
+    const budget = (name: string, timezone: string | undefined, resets_at: string) => ({
+      name, spec: { limit: 50, window: 'month', timezone, match: { vendor: ['fake-a'] } }, state: 'ok', spent: 5, limit: 50, used: 0.1, bucket_counts: {}, resets_at,
+    });
+    // Midnight of Jan 1 in each budget's zone. West of UTC the first two are still Dec 31 on the browser's clock,
+    // and the third is Dec 31 on every clock but its own.
+    const budgets = [budget('utc-monthly', 'UTC', '2027-01-01T00:00:00Z'), budget('plain-monthly', undefined, '2027-01-01T00:00:00Z'), budget('tokyo-monthly', 'Asia/Tokyo', '2026-12-31T15:00:00Z')];
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const { user } = await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets }) });
+      const rows = rowsOf(TABLES[3]);
+      expect(rows.map((r) => [nameOf(r), valueOf(r, 3)]).sort()).toEqual([['plain-monthly', 'Jan 1'], ['tokyo-monthly', 'Jan 1'], ['utc-monthly', 'Jan 1']]);
+      const row = rows.find((r) => nameOf(r) === 'utc-monthly')!;
+      await user.hover(link(row));
+      const c = await card('Budget utc-monthly');
+      expect(within(c).getByText('Resets').nextElementSibling!.textContent).toBe('Jan 1');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it("draws a budget's bar in the color of the state the server gave it: a budget exactly at its alert mark is amber, as its mark is", async () => {

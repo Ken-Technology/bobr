@@ -6,7 +6,7 @@
 // The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
 import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
-import { ago, count, dateShort, money, NONE, percent, utcStamp } from '../../lib/format';
+import { ago, count, money, NONE, percent, utcStamp } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
@@ -20,7 +20,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { callsHref as agentCalls } from '../agents/agent';
 import { clientIcon, clientLabel } from '../agents/clients';
 import { type QueryResult, useQuery } from '../analytics/analytics';
-import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_SENTENCE, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
+import { blocks, type BudgetList, type BudgetStatus, dayIn, fillTone, shownState, STATE_SENTENCE, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
 import { weekStart } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
 import { Block } from './Block';
@@ -154,6 +154,8 @@ const usedWhole = (b: BudgetStatus) => `${percent(b.used)} used: ${usedText(b)}$
 
 // A budget's name is one line, cut where its cell ends: a quota's name holds its caller's and is often longer than
 // the cell. The link's tooltip holds it whole; the card's title is cut as the cell is.
+// A budget's reset day is the day in the budget's own time zone (dayIn), in its card and in its column, as the
+// Budgets list and Spend say it: the browser's clock would name the day before, west of the budget's zone.
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget',
@@ -161,7 +163,7 @@ const BUDGETS: Column<BudgetStatus>[] = [
       <EntityLink kind="budget" name={b.name} className="hm-long" title={b.name} card={(
         <HoverCard title={b.name} icon="budget" aside={<StatusMark value={stateOf(b)} of="budget" word />}
           chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
-          rows={b.resets_at ? [['Resets', dateShort(b.resets_at)]] : []}
+          rows={b.resets_at ? [['Resets', dayIn(b.resets_at, b.spec.timezone)]] : []}
           links={[{ label: 'Open budget', href: entityHref('budget', b.name) }]} />
       )} />
     ) },
@@ -176,7 +178,7 @@ const BUDGETS: Column<BudgetStatus>[] = [
       <span className="hm-used-t"><b>{percent(b.used)}</b> <small>{usedText(b)}</small></span>
     </span>
   ) },
-  { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dateShort(b.resets_at) },
+  { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dayIn(b.resets_at, b.spec.timezone) },
 ];
 
 // part is a block's body: what went wrong with its read, its empty state, or its table in a card.
