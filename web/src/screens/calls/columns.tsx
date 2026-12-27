@@ -19,7 +19,8 @@ import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { dayOf } from '../traces/list';
 import { CallerLink } from './CallerLink';
-import { type CallGroup, compareCalls, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
+import { CallCost, hasCost } from './CallCost';
+import { type CallGroup, compareCalls, errorWords, pickOf, span, zeroRetention } from './calls';
 
 // A call slower than this draws its duration as slow.
 export const SLOW_MS = 5000;
@@ -117,8 +118,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
       } },
     { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, ...sorts('duration'), cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null) },
-    // A call that did not answer and cost nothing has no cost to show; one that answered for free shows its zero.
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (hasCost(g.cost, g.latest.status) ? <CostChip usd={g.cost} /> : null) },
     { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
       cell: (g) => (g.latest.model ? (
         <span className="calls-cell">
@@ -203,7 +203,7 @@ export function CallAttempts({ g, href }: { g: CallGroup; href: string }): React
               {cacheOf(a) !== '-' && <span>Cache {cacheOf(a)}</span>}
               {a.ttft_ms ? <span>TTFT {ttftOf(a)}</span> : null}
               <DurationChip size="sm" ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
-              <CostChip size="sm" usd={a.cost_usd ?? 0} />
+              <CallCost size="sm" usd={a.cost_usd} status={a.status} />
               {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
             </a>
           </li>
