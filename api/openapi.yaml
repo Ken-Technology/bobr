@@ -9473,7 +9473,12 @@ paths:
         view as it was stored, so a client can put back exactly what it
         deleted. With `expected_updated_at`, the `updated_at` the client
         read, the delete fails with `conflict` (409) when the view was
-        written since: read it again before deleting it.
+        written since: read it again before deleting it. A view read at
+        the address without `shared` can be the project's shared one (GET
+        falls back to it): a delete there, of a name the caller has no view
+        of, answers `conflict` too, with a message that says the view is
+        the project's, and deletes nothing. Send it again with
+        `shared=true`. A name that neither has answers `not_found` (404).
       x-bobr-role: read
       parameters:
         - name: expected_updated_at

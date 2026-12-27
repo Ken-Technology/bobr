@@ -101,9 +101,12 @@ func TestViewsStore(t *testing.T) {
 	if !errors.Is(err, core.ErrNotFound) || err.Error() != "view zeta not found" {
 		t.Fatalf("a second delete: %v, want not found", err)
 	}
-	// The shared team is not bob's own: deleting it as bob's finds nothing.
-	if err := st.DeleteView(ctx, "views-p1", "bob", "team"); !errors.Is(err, core.ErrNotFound) {
-		t.Fatalf("delete team as bob's own: %v, want not found", err)
+	// The shared team is not bob's own: deleting it as bob's deletes nothing, and says whose it is.
+	if err := st.DeleteView(ctx, "views-p1", "bob", "team"); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("delete team as bob's own: %v, want a conflict", err)
+	}
+	if got, want := names("bob"), []string{"/team"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the refused delete %q, want %q", got, want)
 	}
 
 	other, err := st.ListViews(ctx, "views-p2", "ana")

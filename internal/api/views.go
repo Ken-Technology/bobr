@@ -270,6 +270,9 @@ func checkViewQuery(q core.QuerySpec) error {
 
 // deleteView deletes the caller's own view, or with shared=true the shared one, which needs change. A preset
 // cannot be deleted; without shared, a preset's name deletes the caller's own view of that name when there is one.
+// Without shared, a name the caller has no view of while the project has a shared one answers 409 conflict and
+// says the view is the project's and needs shared=true, as a PUT there does: GET at that address answers the
+// shared view, so "not found" would be untrue.
 // With expected_updated_at in the query it deletes only the view that was read, and answers 409 conflict when the
 // view was written since. The answer holds the view as it was stored: a view has no change row, so that is all a
 // client has to put it back from.

@@ -129,6 +129,39 @@ func TestViewsStoreSharedViewReadAsOwn(t *testing.T) {
 	if err := st.PutViewIfUnchanged(ctx, own, at); !errors.Is(err, core.ErrConflict) || err.Error() != "view mine was deleted since it was read" {
 		t.Fatalf("a write to a view of ana's own that is gone: %v", err)
 	}
+	// A delete of ana's own view of the name finds the shared one too: it is refused with the same words, with
+	// or without the updated_at that was read, and the shared view stays.
+	const deleteShared = "view team-board is the project's shared view, not your own: send the delete with shared=true"
+	for _, readAt := range []*time.Time{nil, &at} {
+		if _, err := st.TakeView(ctx, "views-s1", "ana", "team-board", readAt); !errors.Is(err, core.ErrConflict) || err.Error() != deleteShared {
+			t.Fatalf("a delete of ana's own with readAt %v: %v, want a conflict: %s", readAt, err, deleteShared)
+		}
+	}
+	if err := st.DeleteView(ctx, "views-s1", "ana", "team-board"); !errors.Is(err, core.ErrConflict) || err.Error() != deleteShared {
+		t.Fatalf("DeleteView of ana's own: %v, want a conflict: %s", err, deleteShared)
+	}
+	if vs, err := st.ListViews(ctx, "views-s1", "ana"); err != nil || len(vs) != 1 || !reflect.DeepEqual(vs[0], shared) {
+		t.Fatalf("after the refused deletes: %+v %v, want only the shared view", vs, err)
+	}
+	// A name neither has is still not found, and so is a shared view that is not there.
+	if _, err := st.TakeView(ctx, "views-s1", "ana", "mine", nil); !errors.Is(err, core.ErrNotFound) || err.Error() != "view mine not found" {
+		t.Fatalf("a delete of a view nobody has: %v, want not found", err)
+	}
+	if _, err := st.TakeView(ctx, "views-s1", "", "mine", nil); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a delete of a shared view that is not there: %v, want not found", err)
+	}
+	// The owner's own view of the name is the one deleted, and the shared one stays.
+	mine := shared
+	mine.Owner, mine.UpdatedBy = "ana", "ana"
+	if err := st.PutView(ctx, mine); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.TakeView(ctx, "views-s1", "ana", "team-board", nil); err != nil || got.Owner != "ana" {
+		t.Fatalf("a delete of ana's own view beside the shared one: %+v %v", got, err)
+	}
+	if vs, err := st.ListViews(ctx, "views-s1", "ana"); err != nil || len(vs) != 1 || !reflect.DeepEqual(vs[0], shared) {
+		t.Fatalf("after ana's own is deleted: %+v %v, want only the shared view", vs, err)
+	}
 	// The shared view itself, gone, was deleted too.
 	if err := st.DeleteView(ctx, "views-s1", "", "team-board"); err != nil {
 		t.Fatal(err)
