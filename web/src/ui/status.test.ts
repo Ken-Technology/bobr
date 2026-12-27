@@ -130,8 +130,8 @@ describe('statusOf', () => {
     expect(statusOf('leak', { of: 'split' })).toEqual({ tone: 'fail', word: 'Units leaked' });
     // A comparison that is not decided yet is no warning while an experiment runs: the empty ring. An eval gate
     // that could not decide waits on a person, and stays amber.
-    expect(statusOf('undecided', { of: 'verdict' })).toEqual({ tone: 'none', word: 'Undecided' });
-    expect(['better', 'worse', 'equivalent', 'untrustworthy', 'guardrail'].map((s) => statusOf(s, { of: 'verdict' }).word)).toEqual(['Better', 'Worse', 'Equivalent', 'Untrustworthy', 'Guardrail broken']);
+    expect(statusOf('undecided', { of: 'comparison' })).toEqual({ tone: 'none', word: 'Undecided' });
+    expect(['better', 'worse', 'equivalent', 'untrustworthy', 'guardrail'].map((s) => statusOf(s, { of: 'comparison' }).word)).toEqual(['Better', 'Worse', 'Equivalent', 'Untrustworthy', 'Guardrail broken']);
     expect(read('undecided')).toBe('warn: Undecided');
     expect(read('ok')).toBe('ok: Success');
   });
