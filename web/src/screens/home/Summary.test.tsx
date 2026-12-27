@@ -232,7 +232,7 @@ describe("Home's summary on a project with less", () => {
 
   it('gives the traces table its empty state too, and a failed trace its failed step in red', async () => {
     const quota = { name: 'quota.caller.ci-deploy', spec: { limit: 50, window: 'month', hard: true, match: { caller: ['ci-deploy'] } }, state: 'exhausted',
-      spent: 50, limit: 50, used: 1, bucket_counts: {}, resets_at: '2027-01-01T00:00:00Z' };
+      spent: 50, limit: 50, used: 1, bucket_counts: {}, resets_at: '2027-01-01T12:00:00Z' };
     await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets: [quota] }) });
     const block = screen.getByRole('region', { name: 'Recent traces' });
     expect(within(block).getByText('No traces yet')).toBeTruthy();
@@ -250,7 +250,7 @@ describe("Home's summary on a project with less", () => {
       spent: 50, limit: 50, used: 1, bucket_counts: {} };
     const keys = [
       { id: 'k1', project: 'demo', name: 'ci-deploy', role: 'change', client: 'codex', prefix: 'bobr_x', created_at: '2026-03-01T00:00:00Z', last_used_at: new Date().toISOString() },
-      { id: 'k2', project: 'demo', name: 'night-batch', role: 'call', client: 'cursor', prefix: 'bobr_y', created_at: '2026-03-01T00:00:00Z', last_used_at: '2026-03-02T00:00:00Z' },
+      { id: 'k2', project: 'demo', name: 'night-batch', role: 'call', client: 'cursor', prefix: 'bobr_y', created_at: '2026-03-01T00:00:00Z', last_used_at: '2026-03-02T12:00:00Z' },
       { id: 'k3', project: 'demo', name: 'support-bot', role: 'call', client: 'claude-code', prefix: 'bobr_z', created_at: '2026-03-01T00:00:00Z', last_used_at: new Date().toISOString() },
     ];
     const ops = { columns: [{ name: 'operation', kind: 'key' }, ...['cost_usd', 'calls', 'error_rate', 'fallback_rate'].map((name) => ({ name, kind: 'measure' }))],
