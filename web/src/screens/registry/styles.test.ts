@@ -110,10 +110,9 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
   });
 
-  it("shows an override's settings on a phone, on a line under its tenant", async () => {
-    const p = phone(await sheet('registry.css'));
-    expect(p).not.toContain('.rg .rg-ov > :nth-child(2){display:none}');
-    expect(p).toContain('.rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}');
+  it('leaves an override row to the kit table: no grid of its own', async () => {
+    // What an override sets still shows on a phone: OperationOverview.test.tsx reads it off the table's cells.
+    expect(await sheet('registry.css')).not.toContain('.rg-ov');
   });
 
   it('lets a route bar wrap rather than cut a vendor name', async () => {

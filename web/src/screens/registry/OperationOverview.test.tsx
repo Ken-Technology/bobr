@@ -72,6 +72,21 @@ describe("an operation's overview", () => {
     expect(within(overrides).getByRole('link', { name: 'tenant-ap' }).getAttribute('href')).toBe('#/tenants/tenant-ap');
   });
 
+  it("draws the overrides as the kit's short table, and keeps what each sets on a phone", async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    const table = within(card('Overrides')).getByRole('table', { name: 'Overrides' });
+    expect(table.classList.contains('brief')).toBe(true);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['For', 'Sets', '']);
+    const cells = [...table.querySelectorAll('tbody tr.ov-row')[0].children] as HTMLElement[];
+    expect(cells).toHaveLength(3);
+    // On a phone a row is one line: who it is for, what it sets (never left off), and Edit at its end.
+    expect(cells[0].classList.contains('dtbl-title')).toBe(true);
+    expect(cells[1].classList.contains('hide-phone')).toBe(false);
+    expect(cells[1].textContent).toContain('thinking low');
+    expect(cells[2].classList.contains('dtbl-aside')).toBe(true);
+    expect(within(cells[2]).getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
+  });
+
   it("links an override's group", () => {
     const o = { kind: 'override', name: 'tenant-9.support', spec: { tenant: 'tenant-9', group: 'support', settings: { thinking: 'low' } } } as unknown as ApiObject;
     render(<OverrideRow o={o} />);
