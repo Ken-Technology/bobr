@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Panel } from './kit';
-import { ViewPicker, viewWords } from './ViewPicker';
+import { ViewPicker, viewSlug, viewWords } from './ViewPicker';
 
 const VIEWS = [
   { name: 'cost-by-operation', owner: '', preset: true },
@@ -31,15 +31,126 @@ describe('ViewPicker', () => {
     expect(viewWords('ttft_by_operation')).toBe('TTFT by operation');
   });
 
-  it('names the open view on its button, reads Views with none, and marks a changed page', () => {
-    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} />);
-    const button = screen.getByRole('button', { name: 'Views' });
-    expect([button.className, button.getAttribute('aria-haspopup'), button.querySelector('.pick-v')!.textContent]).toEqual(['btn out pick', 'dialog', 'Views']);
+  it('writes what a person types as the name the store keeps', () => {
+    expect(viewSlug('Failed traces')).toBe('failed-traces');
+    expect(viewSlug('  Failed, last 24 hours! ')).toBe('failed-last-24-hours');
+    expect(viewSlug('Café über 2s')).toBe('cafe-uber-2s');
+    // A name the store takes as it is stays as it is.
+    for (const kept of ['my-costs', 'p95.by_model', 'a--b']) expect(viewSlug(kept)).toBe(kept);
+    // It starts with a letter or a digit and is 128 characters at most, without a dash at its end.
+    expect(viewSlug('...-_draft')).toBe('draft');
+    expect(viewSlug(`${'a'.repeat(127)} bcd`)).toBe('a'.repeat(127));
+    expect(viewSlug('a'.repeat(200))).toHaveLength(128);
+    // Nothing to keep: no letter and no digit.
+    expect([viewSlug(''), viewSlug('  '), viewSlug('?!')]).toEqual(['', '', '']);
+    // The words it is shown as are the ones typed.
+    expect(viewWords(viewSlug('Failed traces'))).toBe('Failed traces');
+  });
+
+  it('names the open view on its button, and the default view the screen passes when none is open', () => {
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} defaultLabel="All traces" />);
+    const button = screen.getByRole('button', { name: 'View: All traces' });
+    expect([button.className, button.getAttribute('aria-haspopup'), button.querySelector('.pick-v')!.textContent]).toEqual(['btn out pick', 'dialog', 'All traces']);
+    expect(button.textContent).not.toContain('Views');
     expect(button.querySelector('.pick-dirty')).toBeNull();
-    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" />);
+    // The button hides beside an open peek, as the rest of a toolbar but its search.
+    expect(button.parentElement!.className).toBe('pop-wrap pk-hide');
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" defaultLabel="All traces" />);
     expect(screen.getByRole('button', { name: 'View: My costs' }).querySelector('.pick-v')!.textContent).toBe('My costs');
-    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" dirty />);
-    expect(screen.getByRole('button', { name: 'View: My costs, edited' }).querySelector('.pick-dirty')).not.toBeNull();
+    // A screen that passes no default keeps the old word, for the tests that find the button by it.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} />);
+    expect(screen.getByRole('button', { name: 'Views' })).toBeTruthy();
+  });
+
+  it('keeps the open view lit after a change, with the word changed on the button and on its row', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" dirty defaultLabel="All traces" />);
+    const button = screen.getByRole('button', { name: 'View: My costs, changed' });
+    expect([button.querySelector('.pick-v')!.textContent, button.querySelector('.pick-dirty')!.textContent]).toEqual(['My costs', 'changed']);
+    const panel = await open(user);
+    const row = within(panel).getByRole('button', { name: 'My costs, changed' });
+    expect([row.className, row.getAttribute('aria-current'), row.querySelector('.views-chg')!.textContent]).toEqual(['menu-row on', 'true', 'changed']);
+    expect(row.querySelector('svg.tick')).not.toBeNull();
+    // No other row carries the word.
+    expect(panel.querySelectorAll('.views-chg')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    // The default view changed: the same mark, and nothing to overwrite.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} dirty defaultLabel="All traces" onSave={async () => undefined} />);
+    expect(screen.getByRole('button', { name: 'View: All traces, changed' }).querySelector('.pick-dirty')!.textContent).toBe('changed');
+    await open(user);
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save current as a view' })).toBeTruthy();
+  });
+
+  it('saves the changes over the open view without asking its name again, or as a new view', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<(name: string, shared: boolean) => Promise<void>>(async () => undefined);
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" dirty onSave={onSave} />);
+    let panel = await open(user);
+    // The two take the place of "Save current as a view".
+    expect(within(panel).queryByRole('button', { name: 'Save current as a view' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Save as new' })).toBeTruthy();
+    await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    // No form, no question: the view's own name and group.
+    expect(onSave.mock.calls).toEqual([['my-costs', false]]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View: My costs, changed' }));
+
+    // Save as new opens the form, empty.
+    panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save as new' }));
+    expect((within(panel).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('');
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Save as new' }));
+
+    // A refusal stays in the menu, which stays open.
+    onSave.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Your role cannot change this view.'));
+    await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    expect((await within(panel).findByRole('alert')).textContent).toBe('Your role cannot change this view.');
+    expect(screen.getByRole('dialog', { name: 'Saved views' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    // A shared view is changed with the change role, by its own group; a preset by no one.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="weekly-errors" dirty onSave={onSave} />);
+    panel = await open(user);
+    expect(within(panel).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Save as new' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="weekly-errors" dirty onSave={onSave} />);
+    await user.click(within(await open(user)).getByRole('button', { name: 'Save changes' }));
+    expect(onSave).toHaveBeenLastCalledWith('weekly-errors', true);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="cost-by-operation" dirty onSave={onSave} />);
+    panel = await open(user);
+    expect(within(panel).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    // Without a change the menu offers the one row it always had.
+    await user.keyboard('{Escape}');
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="my-costs" onSave={onSave} />);
+    panel = await open(user);
+    expect([within(panel).queryByRole('button', { name: 'Save changes' }), within(panel).queryByRole('button', { name: 'Save as new' })]).toEqual([null, null]);
+    expect(within(panel).getByRole('button', { name: 'Save current as a view' })).toBeTruthy();
+  });
+
+  it('lists the default view first when the screen can open it, ticked while no view is open', async () => {
+    const user = userEvent.setup();
+    const onDefault = vi.fn();
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} defaultLabel="All traces" onDefault={onDefault} />);
+    let panel = await open(user);
+    const first = within(panel).getAllByRole('button')[0];
+    expect([first.textContent, first.className, first.getAttribute('aria-current')]).toEqual(['All traces', 'menu-row on', 'true']);
+    expect(first.querySelector('svg.tick')).not.toBeNull();
+    expect(document.activeElement).toBe(first);
+    await user.keyboard('{Escape}');
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" defaultLabel="All traces" onDefault={onDefault} />);
+    panel = await open(user);
+    const row = within(panel).getByRole('button', { name: 'All traces' });
+    expect([row.className, row.getAttribute('aria-current')]).toEqual(['menu-row', null]);
+    await user.click(row);
+    expect(onDefault).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // A screen with no way to open it lists no such row.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" defaultLabel="All traces" />);
+    expect(within(await open(user)).queryByRole('button', { name: 'All traces' })).toBeNull();
   });
 
   it('lists the shared views and the person\'s own, and opens the one picked', async () => {
@@ -134,14 +245,57 @@ describe('ViewPicker', () => {
     expect(document.activeElement).toBe(name);
     // Sharing needs the change role.
     expect(within(panel).queryByRole('checkbox', { name: 'Shared' })).toBeNull();
-    await user.type(name, 'My Costs');
+    // A plain field for a plain name: no code font, no slug to type.
+    expect([name.className, name.getAttribute('placeholder')]).toEqual(['input', 'Failed traces']);
+    // Nothing a name can be made of is refused, in words a person can act on.
+    await user.type(name, '?!');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(within(panel).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
+    expect(within(panel).getByText('Give the view a name with a letter or a digit in it.')).toBeTruthy();
     expect(onSave).not.toHaveBeenCalled();
     await user.clear(name);
-    await user.type(name, 'p95-by-model{Enter}');
-    expect(onSave).toHaveBeenCalledWith('p95-by-model', false);
+    // What a person types is sent as the name the store keeps, and shown back as typed.
+    await user.type(name, 'Failed traces{Enter}');
+    expect(onSave).toHaveBeenCalledWith('failed-traces', false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(<ViewPicker views={[...VIEWS, { name: 'failed-traces', owner: 'ana' }]} me="ana" canChange={false} onPick={pick} onSave={onSave} current="failed-traces" />);
+    expect(screen.getByRole('button', { name: 'View: Failed traces' })).toBeTruthy();
+  });
+
+  it('says how a name will read when it cannot be kept as typed', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => undefined);
+    render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} onSave={onSave} />);
+    const panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
+    const name = within(panel).getByRole('textbox', { name: 'Name' });
+    await user.type(name, 'failed traces');
+    // The same words: nothing to say.
+    expect(panel.querySelector('.field-hint')).toBeNull();
+    await user.clear(name);
+    await user.type(name, 'Failed, last 24 hours');
+    expect(panel.querySelector('.field-hint')!.textContent).toBe('It will read "Failed last 24 hours".');
+    await user.keyboard('{Enter}');
+    expect(onSave).toHaveBeenCalledWith('failed-last-24-hours', false);
+  });
+
+  it('refuses a name another page\'s view has, with the sentence the screen gives', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(async () => undefined);
+    const taken = vi.fn((name: string) => (name === 'cost-by-vendor' ? 'Cost by vendor is a dashboard. Pick another name.' : undefined));
+    render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} onSave={onSave} taken={taken} />);
+    const panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
+    const name = within(panel).getByRole('textbox', { name: 'Name' });
+    await user.type(name, 'Cost by vendor{Enter}');
+    // It is asked with the name the store would keep.
+    expect(taken).toHaveBeenLastCalledWith('cost-by-vendor');
+    expect(within(panel).getByText('Cost by vendor is a dashboard. Pick another name.')).toBeTruthy();
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(onSave).not.toHaveBeenCalled();
+    // Another name saves.
+    await user.clear(name);
+    await user.type(name, 'Cost by tenant{Enter}');
+    expect(onSave).toHaveBeenCalledWith('cost-by-tenant', false);
   });
 
   it('warns when the name hides or is hidden by a view of the other group, and asks before it replaces one of the same group', async () => {
@@ -151,16 +305,16 @@ describe('ViewPicker', () => {
     const panel = await open(user);
     await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
     const name = within(panel).getByRole('textbox', { name: 'Name' });
-    await user.type(name, 'weekly-errors');
-    expect(within(panel).getByText('A shared view is named weekly-errors: yours will open in its place for you.')).toBeTruthy();
+    await user.type(name, 'Weekly errors');
+    expect(within(panel).getByText('A shared view is named Weekly errors: yours will open in its place for you.')).toBeTruthy();
     await user.clear(name);
     await user.type(name, 'my-costs');
     await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
-    expect(within(panel).getByText('A view of yours is named my-costs: it will open in place of this one for you.')).toBeTruthy();
+    expect(within(panel).getByText('A view of yours is named My costs: it will open in place of this one for you.')).toBeTruthy();
     // Unshared again, the name is one of the person's own: saving asks first.
     await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(within(panel).getByText('Replace my-costs?')).toBeTruthy();
+    expect(within(panel).getByText('Replace My costs?')).toBeTruthy();
     expect(onSave).not.toHaveBeenCalled();
     await user.click(within(panel).getByRole('button', { name: 'Replace' }));
     expect(onSave).toHaveBeenCalledWith('my-costs', false);
@@ -208,7 +362,7 @@ describe('ViewPicker', () => {
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Replace' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
-    expect(within(panel).queryByText('Replace my-costs?')).toBeNull();
+    expect(within(panel).queryByText('Replace My costs?')).toBeNull();
     expect(within(panel).getByRole('button', { name: 'Save' })).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     // A deleted row is gone: the open view's row takes the focus, and Escape still closes the popover.
