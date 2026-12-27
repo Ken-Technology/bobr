@@ -12,6 +12,7 @@ import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { SessionProvider } from '../../session/session';
 import { renderWithApp } from '../../test/render';
+import { budgetDetailFixtures } from '../budget/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { type BudgetSpec, dayKeyIn } from './budgets';
 import { BudgetEditor } from './BudgetForm';
@@ -21,7 +22,11 @@ import { budgetFixtures, budgetObject, channelSettings, storedBudgets } from './
 const NOW = new Date();
 
 // routes answers the budgets, then the registry objects the pickers list.
-const routes = (extra: FixtureRoute[] = []): FixtureRoute[] => [...extra, ...budgetFixtures(NOW), channelSettings(), ...registry];
+// routes answers the list and, for the page a stored budget is edited from, its detail, over one store of budgets.
+const routes = (extra: FixtureRoute[] = []): FixtureRoute[] => {
+  const list = budgetFixtures(NOW);
+  return [...extra, ...budgetDetailFixtures(NOW, list), ...list, channelSettings(), ...registry];
+};
 
 const drawerOf = (name: string) => screen.findByRole('dialog', { name });
 const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HTMLElement;
@@ -59,9 +64,12 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
   return drawerOf('New budget');
 }
 
-// openEdit opens the drawer on a stored budget and waits for its form: the drawer reads the budget first.
+// openEdit opens the drawer on a stored budget and waits for its form: the drawer reads the budget first. A stored
+// budget is edited from its page, which its row in the list opens: the list has no Edit of its own.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  await user.click(await screen.findByRole('link', { name }));
+  await waitFor(() => expect(location.hash).toBe(`#/budget/${name}`));
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
   await screen.findByRole('spinbutton', { name: 'Limit' });
   return drawerOf(`budget ${name}`);
 }
@@ -471,8 +479,9 @@ describe('budget form', () => {
     const tables = await within(drawer).findAllByRole('table', { name: 'As it is and after the change' });
     expect(within(tables[0]).getByRole('columnheader', { name: 'As it is, $5.00' })).toBeTruthy();
     expect(within(tables[0]).getByRole('columnheader', { name: 'After, $10.00' })).toBeTruthy();
-    const preview = first.calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview')!;
-    expect(JSON.parse(preview.body!)).toEqual({ ...storedBudgets(NOW)['fake-a-monthly'].spec, limit: 10 });
+    // The review asks for the draft's preview beside the stored budget's: the one with the new limit is the draft's.
+    const previews = first.calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview').map((c) => JSON.parse(c.body!) as BudgetSpec);
+    expect(previews.find((p) => p.limit === 10)).toEqual({ ...storedBudgets(NOW)['fake-a-monthly'].spec, limit: 10 });
     cleanup();
 
     const failed: FixtureRoute = {
@@ -816,8 +825,7 @@ describe('budget form', () => {
 
   it('reads a budget by name before drawing its form, saves with no note, and closes', async () => {
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
-    await user.click(await screen.findByRole('button', { name: 'Edit metered-op' }));
-    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await openEdit(user, 'metered-op');
     expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/metered-op')).toBe(true);
     const drawer = await drawerOf('budget metered-op');
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '8');
