@@ -1,0 +1,506 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Plot is what LineChart and BarChart share: the axes, the series colors, the reading of one bucket and the
+// legend. The marks are lines, one per series, or bars, the series of a bucket stacked.
+//
+// The reading. A pointer over the plot marks the nearest bucket with a dashed hairline and shows one tooltip
+// for every series there. The tooltip ends inside the plot: with more series than it has room for it lists
+// the largest and says how many more. A tooltip with links (tooltipHref, a series' href) takes the pointer:
+// it stays while the pointer travels to it, and the reading holds still on the way. On a touch screen there
+// is no floating tooltip: the reading is pinned under the plot, and clears when another chart is touched or
+// anything else is tapped. From the keyboard the plot is one stop: left and right move the reading, Home and
+// End jump, Escape clears it, Enter clicks the point. A chart also has a visually hidden table of its values, a
+// row per bucket, so no screen writes one: in a ChartCard always, on its own when asked (table).
+//
+// The caller words everything: the values (format), the y labels (axis), the x labels (tick), the reading's
+// heading (when).
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Icon } from '../Icon';
+import { ChartFrame } from './frame';
+import { axisTicks, niceMax } from './scale';
+import '../../styles/charts.css';
+
+// ChartPoint is a bucket of a chart: its name as the caller gave it, and its place.
+export interface ChartPoint { bucket: string; index: number }
+// SeriesPoint is one series' value at a bucket.
+export interface SeriesPoint extends ChartPoint { key: string; value: number }
+
+// A series: its key, its name in the legend and the tooltip, and one point per bucket, null for none. tone
+// takes it out of the numbered colors: other is the folded rest, ok a pass rate, fail errors, compare the
+// same measure over another time (dashed, in the muted gray). value follows the name in the legend ("Previous
+// 7 days, $3,312.48"), link makes the name there a link to the series' own page, and fill draws a faint area
+// under a line. href is where the series' row in the tooltip leads, for the bucket it is read at.
+export interface LineSeries {
+  key: string;
+  label: string;
+  points: (number | null)[];
+  tone?: 'other' | 'ok' | 'fail' | 'compare';
+  value?: string;
+  link?: string;
+  fill?: boolean;
+  href?(point: SeriesPoint): string | undefined;
+}
+
+export interface PlotProps {
+  series: LineSeries[];
+  buckets: string[];
+  format(v: number): string;
+  threshold?: { value: number; label: string };
+  height?: number;
+  label: string;
+  axis?(v: number): string;
+  tick?(bucket: string): string;
+  when?(bucket: string): string;
+  open?: boolean;
+  selected?: string;
+  onPoint?(seriesKey: string, bucket: string): void;
+  legend?: boolean;
+  // Where the reading's first line leads (the calls of that bucket), and its words: "View calls" when not told.
+  tooltipHref?(point: ChartPoint): string | undefined;
+  tooltipLabel?(point: ChartPoint): string;
+  // The visually hidden table of the values, a row per bucket. A chart in a ChartCard has it unless this is
+  // false; a chart on its own has it when this is true, as its screen may draw a table of the same values.
+  table?: boolean;
+}
+
+const R = 6;
+const T = 10;
+const B = 26;
+// The tooltip is TIP_MIN to TIP_MAX wide, as charts.css has it, and sits GAP from the hairline. It starts
+// TIP_TOP under the top gridline; its padding and its heading take TIP_HEAD and each line TIP_ROW.
+const TIP_MIN = 180;
+const TIP_MAX = 280;
+const GAP = 16;
+const TIP_TOP = 6;
+const TIP_HEAD = 39;
+const TIP_ROW = 21;
+// How long a tooltip with links waits for the pointer on its way to it.
+const HOLD = 160;
+// What a character of an 11px label takes, about.
+const CHAR = 6.4;
+
+// seriesClass is a series' color class: its tone's, or ch-s1 to ch-s8 by its place. The ninth starts over
+// with ch-rep beside it: the same color drawn dashed, with a ring in the legend.
+export function seriesClass(s: { tone?: LineSeries['tone'] }, i: number): string {
+  return s.tone ? `ch-${s.tone}` : `ch-s${(i % 8) + 1}${i >= 8 ? ' ch-rep' : ''}`;
+}
+
+// path draws values as one line, broken where a value is missing. A value alone draws nothing here: it is
+// a dot (lone).
+function path(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string {
+  let out = '';
+  let pen = false;
+  values.forEach((v, i) => {
+    if (v === null) {
+      pen = false;
+      return;
+    }
+    const p = `${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    out += pen ? `L${p}` : `M${p}`;
+    pen = true;
+  });
+  return out;
+}
+
+// area closes each unbroken run of two values or more down to the zero line.
+function area(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string {
+  let out = '';
+  let run: number[] = [];
+  const close = () => {
+    if (run.length > 1) {
+      out += `M${x(run[0]).toFixed(1)},${y(0).toFixed(1)}${run.map((i) => `L${x(i).toFixed(1)},${y(values[i]!).toFixed(1)}`).join('')}L${x(run[run.length - 1]).toFixed(1)},${y(0).toFixed(1)}Z`;
+    }
+    run = [];
+  };
+  values.forEach((v, i) => (v === null ? close() : run.push(i)));
+  close();
+  return out;
+}
+
+// lone is the places of the values with no value on either side: a line cannot show them, so each is a dot.
+function lone(values: (number | null)[]): number[] {
+  return values.flatMap((v, i) => (v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? [i] : []));
+}
+
+// cut is text no wider than width at about CHAR a character, ended with an ellipsis when it is cut.
+function cut(text: string, width: number): string {
+  const room = Math.max(1, Math.floor(width / CHAR));
+  return text.length > room ? `${text.slice(0, room - 1)}…` : text;
+}
+
+// One chart shows a pinned or keyboard reading at a time, the chart touched last: latest clears that chart's reading
+// when another is touched.
+let latest: (() => void) | null = null;
+
+export function Plot({
+  marks, series, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true,
+  tooltipHref, tooltipLabel, table,
+}: PlotProps & { marks: 'lines' | 'bars' }): ReactElement | null {
+  const root = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const down = useRef<{ touch: boolean; shown: boolean }>({ touch: false, shown: false });
+  const wait = useRef<{ timer: number; next: number | null }>({ timer: 0, next: null });
+  const [width, setWidth] = useState(720);
+  // In a chart card the plot takes the height the card gives it, never less than it asked for, so two cards in a
+  // row end their legends on one line.
+  const [given, setGiven] = useState(0);
+  // The bucket read, and what reads it: a pointer (the tooltip), a finger (pinned under the plot) or the keys.
+  const [read, setRead] = useState<{ at: number; by: 'pointer' | 'touch' | 'keys' } | null>(null);
+  const framed = useContext(ChartFrame);
+  const empty = !series.length || !buckets.length;
+
+  // The plot's box exists only while there is something to draw, so the observer follows it.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (el.clientWidth) setWidth(el.clientWidth);
+    if (framed && el.clientHeight) setGiven(el.clientHeight);
+    const ro = new ResizeObserver(([e]) => {
+      const [w, h] = [Math.round(e.contentRect.width), Math.round(e.contentRect.height)];
+      if (w > 0) setWidth(w);
+      if (framed && h > 0) setGiven(h);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [empty, framed]);
+
+  const stop = () => {
+    window.clearTimeout(wait.current.timer);
+    wait.current = { timer: 0, next: null };
+  };
+  const clear = useRef(() => {
+    stop();
+    setRead(null);
+  });
+  useEffect(() => () => {
+    stop();
+    if (latest === clear.current) latest = null;
+  }, []);
+
+  // A pinned reading goes when anything outside the chart is tapped, and a pointer's when Escape is pressed.
+  const by = read?.by;
+  useEffect(() => {
+    if (!by || by === 'keys') return;
+    const out = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) clear.current();
+    };
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') clear.current();
+    };
+    if (by === 'touch') document.addEventListener('click', out);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('click', out);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [by]);
+
+  if (empty) return null;
+
+  const W = width;
+  const narrow = W < 520;
+  const asked = height ?? (narrow ? 190 : 236);
+  const H = framed ? Math.max(asked, given) : asked;
+  const n = buckets.length;
+  const bars = marks === 'bars';
+  // A value that is no number is a gap, and a point past the last bucket is not drawn. A bar has no depth under zero.
+  const pts = series.map((s) => buckets.map((_, i) => {
+    const v = s.points[i] ?? null;
+    return v === null || !Number.isFinite(v) ? null : bars ? Math.max(0, v) : v;
+  }));
+  const tops = bars ? buckets.map((_, i) => pts.reduce((sum, p) => sum + (p[i] ?? 0), 0)) : pts.flatMap((p) => p.map((v) => v ?? 0));
+  const most = Math.max(0, threshold?.value ?? 0, ...tops);
+  const least = Math.min(0, ...tops);
+  // From zero up in three round steps; with a value under zero, the same steps as far down as it reaches.
+  const step = niceMax(Math.max(most, -least)) / 3;
+  const [lo, hi] = least < 0 ? [-Math.ceil(-least / step - 1e-9) * step, Math.max(1, Math.ceil(most / step - 1e-9)) * step] : [0, step * 3];
+  const lines = Math.round((hi - lo) / step);
+  const grid = axisTicks(hi - lo, lines).map((v) => Number((v + lo).toPrecision(12))).map((v) => ({ v, text: axis(v) }));
+  // The y labels end 10px left of the plot, at about 6.6px a character.
+  const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));
+  const span = Math.max(1, n - 1);
+  const band = (W - L - R) / n;
+  // A line runs from edge to edge, a lone bucket sits in the middle, and a bar in the middle of its share.
+  const x = (i: number) => (bars || n === 1 ? L + band * (i + 0.5) : L + (i * (W - L - R)) / span);
+  const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const floor = H - B;
+  const thick = Math.max(2, Math.min(band * 0.56, 44));
+
+  // The x labels sit an even number of buckets apart, five at most, the last bucket labeled too when it has
+  // room; fewer in a narrow plot or when the labels are long, down to the first and the last, or the first alone.
+  const names = buckets.map(tick);
+  const wide = Math.max(...names.map((t) => t.length)) * CHAR + 24;
+  const fit = Math.max(1, Math.min(5, Math.floor((W - L - R) / wide)));
+  const every = Math.max(1, Math.ceil((n - 1) / Math.max(1, fit - 1)));
+  const ticks = fit === 1 ? [0] : Array.from({ length: Math.floor((n - 1) / every) + 1 }, (_, k) => k * every);
+  if (fit > 1 && n - 1 - ticks[ticks.length - 1] >= every / 2) ticks.push(n - 1);
+  const anchor = (i: number) => (bars || n === 1 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle');
+
+  const ranked = series.map((s, i) => ({ s, cls: seriesClass(s, i), p: pts[i] }));
+  const has = selected !== undefined && series.some((s) => s.key === selected);
+  // The selected line is drawn last, so it sits on top.
+  const drawn = has && !bars ? [...ranked.filter((r) => r.s.key !== selected), ...ranked.filter((r) => r.s.key === selected)] : ranked;
+  const classOf = (key: string, cls: string, mark = 'ch-line') => `${mark} ${cls}${has ? (key === selected ? ' ch-selected' : ' ch-faded') : ''}`;
+  // With the last bucket open, each line is solid up to the bucket before it and dashed from there.
+  const tail = open && n > 1 ? n - 1 : n;
+  // One series, or one beside its comparison, is told by its stroke: the legend shows lines, not dots.
+  const strokes = !bars && (series.length === 1 || series.some((s) => s.tone === 'compare'));
+  const swatch = (r: { s: LineSeries; cls: string }) => (strokes || r.s.tone === 'compare' ? `${r.cls} ch-ln` : r.cls);
+
+  const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const share = r.width > 0 ? (e.clientX - r.left) / r.width : 0;
+    return Math.max(0, Math.min(n - 1, bars ? Math.floor(share * n) : Math.round(share * span)));
+  };
+
+  const at = read && read.at < n ? read.at : null;
+  // The reading lists the series that have a value at the bucket: lines largest first, bars as they are stacked.
+  const rows = at === null ? [] : ranked.flatMap((r) => {
+    const v = r.p[at];
+    return v === null ? [] : [{ ...r, v, href: r.s.href?.({ bucket: buckets[at], index: at, key: r.s.key, value: v }) }];
+  });
+  // A comparison follows the series it is compared with, and the folded rest is last, whatever their values.
+  const late = (r: { s: LineSeries }) => (r.s.tone === 'other' ? 2 : r.s.tone === 'compare' ? 1 : 0);
+  if (!bars) rows.sort((a, b) => late(a) - late(b) || b.v - a.v);
+  const heading = at === null ? '' : `${when(buckets[at])}${open && at === n - 1 ? ', so far' : ''}`;
+  const all = at === null ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
+  const allText = at === null || all === undefined ? '' : tooltipLabel?.({ bucket: buckets[at], index: at }) ?? 'View calls';
+  const links = all !== undefined || rows.some((r) => r.href !== undefined);
+  const pinned = read?.by === 'touch';
+  // The tooltip has room for so many lines between its top and the plot's floor; the last of them says how
+  // many series are left out. The selected series and the folded rest are never among those.
+  const room = Math.max(2, Math.floor((floor - T - TIP_TOP - TIP_HEAD) / TIP_ROW));
+  const kept = rows.filter((r) => r.s.tone === 'other' || (has && r.s.key === selected));
+  const top = rows.filter((r) => !kept.includes(r)).slice(0, Math.max(0, room - 1 - kept.length));
+  const listed = pinned || rows.length <= room ? rows : rows.filter((r) => kept.includes(r) || top.includes(r));
+  const more = rows.length - listed.length;
+
+  // The tooltip sits right of the hairline, or left of it near the right edge, and is never wider than the
+  // room on its side, so a long name is cut and not the tooltip. In a plot with no room for its least width
+  // on either side it keeps to the right edge, over the hairline.
+  const tipAt = (cx: number): CSSProperties => {
+    if (cx + GAP + TIP_MIN + GAP <= W) return { left: cx + GAP, maxWidth: Math.min(TIP_MAX, W - cx - GAP) };
+    // It ends GAP before the hairline, or at the plot's right edge: placed from the right, so it is as wide as
+    // its lines need and not as the strip left of the edge allows.
+    const end = cx >= GAP + TIP_MIN ? cx - GAP : W;
+    return { right: W - end, maxWidth: Math.min(TIP_MAX, end) };
+  };
+
+  const show = (i: number, how: 'pointer' | 'touch' | 'keys') => {
+    stop();
+    setRead({ at: i, by: how });
+  };
+  // claim makes this the one chart with a pinned or keyboard reading.
+  const claim = () => {
+    if (latest && latest !== clear.current) latest();
+    latest = clear.current;
+  };
+  const later = (next: number | null) => {
+    wait.current.next = next;
+    if (wait.current.timer) return;
+    wait.current.timer = window.setTimeout(() => {
+      const to = wait.current.next;
+      stop();
+      setRead(to === null ? null : { at: to, by: 'pointer' });
+    }, HOLD);
+  };
+
+  const move = (e: PointerEvent<SVGRectElement>) => {
+    const i = bucketAt(e);
+    if (e.pointerType === 'touch') return show(i, 'touch');
+    // A tooltip with links follows the hairline, so a move toward it would take it along: the reading waits
+    // a moment, and the pointer is on the tooltip by then or gets the bucket it moved to.
+    if (links && read?.by === 'pointer' && at !== null && i !== at && (i > at) === !('right' in tipAt(x(at)))) return later(i);
+    show(i, 'pointer');
+  };
+  const leave = (e: PointerEvent<SVGRectElement>) => {
+    if (e.pointerType === 'touch' || read?.by !== 'pointer') return;
+    if (links) {
+      stop();
+      later(null);
+    } else clear.current();
+  };
+
+  // point is the clicked series: the selected one, else the line whose value at the bucket is nearest the
+  // pointer, or the part of the bar under it.
+  const point = (e: MouseEvent<SVGRectElement>) => {
+    if (!onPoint || (down.current.touch && !down.current.shown)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = bucketAt(e);
+    const py = r.height > 0 ? ((e.clientY - r.top) / r.height) * H : 0;
+    let stack = 0;
+    // A series with a gap at the bucket has no point there to click.
+    const there = ranked.flatMap(({ s, p }) => {
+      const v = p[i];
+      if (v === null) return [];
+      if (!bars) return [{ key: s.key, far: Math.abs(y(v) - py) }];
+      const [from, to] = [y(stack), y((stack += v))];
+      return [{ key: s.key, far: py > from ? py - from : py < to ? to - py : 0 }];
+    });
+    const key = has ? selected : there.length ? there.reduce((a, b) => (b.far < a.far ? b : a)).key : undefined;
+    if (key !== undefined) onPoint(key, buckets[i]);
+  };
+
+  const keys = (e: KeyboardEvent<SVGSVGElement>) => {
+    const to = e.key === 'ArrowRight' ? (at === null ? 0 : Math.min(n - 1, at + 1))
+      : e.key === 'ArrowLeft' ? (at === null ? n - 1 : Math.max(0, at - 1))
+        : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+    if (to !== null) {
+      e.preventDefault();
+      claim();
+      show(to, 'keys');
+    } else if ((e.key === 'Enter' || e.key === ' ') && at !== null && onPoint) {
+      e.preventDefault();
+      const key = has ? selected : rows[0]?.s.key;
+      if (key !== undefined) onPoint(key, buckets[at]);
+    }
+  };
+
+  const line = ({ s, cls, v, href }: (typeof rows)[number]): ReactNode => {
+    const inner = <><span><i className={swatch({ s, cls })} />{s.label}</span><b>{format(v)}</b></>;
+    return href === undefined ? <div key={s.key} className="r">{inner}</div> : <a key={s.key} className="r" href={href}>{inner}</a>;
+  };
+  const reading = at !== null && (
+    <>
+      <div className="d">{heading}</div>
+      {all !== undefined && <a className="ch-tip-a" href={all}>{allText}<Icon name="arrow" size={12} /></a>}
+      {listed.map(line)}
+      {more > 0 && <div className="ch-more">{more} more</div>}
+    </>
+  );
+
+  let base = buckets.map(() => 0);
+  return (
+    <div
+      className={bars ? 'ch ch-b' : 'ch'}
+      ref={root}
+      onBlur={(e) => read?.by === 'keys' && !e.currentTarget.contains(e.relatedTarget as Node | null) && clear.current()}
+      onKeyDown={(e) => {
+        // Escape on the plot or on a link of its reading: the reading goes first, and the sheet or peek around
+        // the chart takes the next Escape.
+        if (e.key !== 'Escape' || read?.by !== 'keys') return;
+        e.stopPropagation();
+        clear.current();
+      }}
+    >
+      <div className="ch-plot" ref={box} style={framed ? { minHeight: asked } : undefined}>
+        {/* One stop for the keyboard. A pointer reads the plot without taking focus: no ring around a plot that was only touched. */}
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} tabIndex={0} onKeyDown={keys} onMouseDown={(e) => e.preventDefault()}>
+          {grid.map(({ v, text }) => (
+            <g key={v}>
+              <line className={v === 0 && lo < 0 ? 'ch-grid ch-zero' : 'ch-grid'} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+              <text x={L - 10} y={y(v) + 4} textAnchor="end">{text}</text>
+            </g>
+          ))}
+          {ticks.map((i) => (
+            <text key={i} className="ch-x" x={x(i)} y={H - 6} textAnchor={anchor(i)}>{names[i]}</text>
+          ))}
+          {bars ? ranked.map(({ s, cls, p }) => {
+            const from = base;
+            base = base.map((b, i) => b + (p[i] ?? 0));
+            return (
+              <g key={s.key} data-series={s.key} className={classOf(s.key, cls, 'ch-bars')}>
+                {p.map((v, i) => v !== null && v > 0 && (
+                  <rect
+                    key={i}
+                    className={`ch-bar${at !== null && at !== i ? ' ch-dim' : ''}${open && i === n - 1 ? ' ch-open' : ''}`}
+                    x={x(i) - thick / 2}
+                    y={y(from[i] + v)}
+                    width={thick}
+                    height={Math.max(0, y(from[i]) - y(from[i] + v))}
+                  />
+                ))}
+              </g>
+            );
+          }) : (
+            <>
+              {drawn.filter(({ s }) => s.fill).map(({ s, cls, p }) => (
+                <path key={s.key} data-area={s.key} className={classOf(s.key, cls, 'ch-area')} d={area(p, x, y)} />
+              ))}
+              {drawn.map(({ s, cls, p }) => (
+                <path key={s.key} data-series={s.key} className={classOf(s.key, cls)} d={path(p.map((v, j) => (j < tail ? v : null)), x, y)} />
+              ))}
+              {tail < n && drawn.filter(({ p }) => p[n - 1] !== null).map(({ s, cls, p }) => (
+                <path key={s.key} data-open={s.key} className={`${classOf(s.key, cls)} ch-open`} d={path(p.map((v, j) => (j >= tail - 1 ? v : null)), x, y)} />
+              ))}
+              {drawn.flatMap(({ s, cls, p }) => lone(p).map((i) => (
+                <circle key={`${s.key} ${i}`} data-dot={s.key} className={classOf(s.key, cls, 'ch-dot')} cx={x(i)} cy={y(p[i]!)} r={3} />
+              )))}
+            </>
+          )}
+          {threshold && (
+            <g className="ch-thr">
+              <line x1={L} x2={W - R} y1={y(threshold.value)} y2={y(threshold.value)} aria-label={threshold.label} />
+              {/* At the left end: the live lines end on the right, where they would cross the label. */}
+              <text x={L} y={y(threshold.value) - 4} textAnchor="start">{cut(threshold.label, W - L - R)}</text>
+            </g>
+          )}
+          {at !== null && !bars && <line className="ch-hair" x1={x(at)} x2={x(at)} y1={T} y2={floor} />}
+          {at !== null && !bars && listed.map(({ s, cls, v }) => <circle key={s.key} className={`ch-mark ${cls}`} cx={x(at)} cy={y(v)} r={4} />)}
+          <rect
+            className={onPoint ? 'ch-hit ch-click' : 'ch-hit'}
+            x={L}
+            y={0}
+            width={Math.max(0, W - L - R)}
+            height={H}
+            fill="transparent"
+            onPointerMove={move}
+            onPointerDown={(e) => {
+              const i = bucketAt(e);
+              const touch = e.pointerType === 'touch';
+              down.current = { touch, shown: at === i };
+              claim();
+              show(i, touch ? 'touch' : 'pointer');
+            }}
+            onPointerLeave={leave}
+            onClick={point}
+          />
+        </svg>
+      </div>
+      <div
+        className={at === null || pinned ? 'ch-tip' : links ? 'ch-tip on act' : 'ch-tip on'}
+        style={at === null || pinned ? undefined : { ...tipAt(x(at)), top: T + TIP_TOP }}
+        aria-hidden={at !== null && !pinned && links ? undefined : true}
+        onPointerEnter={stop}
+        onPointerLeave={() => read?.by === 'pointer' && later(null)}
+      >
+        {!pinned && reading}
+      </div>
+      {pinned && <div className="ch-pin">{reading}</div>}
+      {legend && (
+        <ul className="ch-legend" aria-label="Legend">
+          {ranked.map((r) => (
+            <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined}>
+              <i className={swatch(r)} />
+              <span>{r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
+      <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}` : ''}</span>
+      {(table ?? framed) && (
+        <div className="ch-sr">
+          <table>
+            <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                {series.map((s) => <th key={s.key} scope="col">{s.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {buckets.map((b, i) => (
+                <tr key={i}>
+                  <th scope="row">{when(b)}{open && i === n - 1 ? ', so far' : ''}</th>
+                  {pts.map((p, k) => <td key={series[k].key}>{p[i] === null ? '' : format(p[i]!)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -7,7 +7,7 @@
 // condition without one.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { timeOfDay } from '../../lib/format';
+import { dateShort, timeOfDay } from '../../lib/format';
 import { axisText } from '../../ui/charts/axis';
 import { LineChart } from '../../ui/charts/LineChart';
 import {
@@ -50,7 +50,8 @@ export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec
 // still runs (open), each line's step into it is drawn dashed: that hour holds only part of its calls. The
 // legend shows only when the alert splits by a key; without one the single line is named by the measure. A
 // point's value in the tooltip is the measure's own, also with compare: a point on the line is not a
-// percent change.
+// percent change. The tooltip's heading carries the date: the chart spans 24 hours, so its first and its last
+// hour are the same time of day.
 function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; open: boolean; lines: Line[] }) {
   const threshold = spec.compare ? undefined : spec.condition.value;
   const unit = unitOf(spec.measure);
@@ -63,6 +64,7 @@ function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; 
         format={(v) => formatValue(v, spec.measure)}
         axis={(v) => axisText(v, unit)}
         tick={(b) => timeOfDay(b).slice(0, 5)}
+        when={(b) => `${dateShort(b)}, ${timeOfDay(b).slice(0, 5)}`}
         threshold={threshold === undefined ? undefined : { value: threshold, label: `Threshold ${valueText(threshold, spec)}` }}
         height={168}
         open={open}

@@ -21,7 +21,45 @@ describe('Chip', () => {
   });
 });
 
+describe('Chip, small, outlined and linked', () => {
+  it('is 20px for a tree row when small, and a hairline tag when outlined', () => {
+    render(<><Chip size="sm" icon="clock">210 ms</Chip><Chip size="sm" outline>retried</Chip><Chip outline>beta</Chip></>);
+    expect(screen.getByText('210 ms').className).toBe('chip sm');
+    expect(screen.getByText('retried').className).toBe('chip sm ol');
+    expect(screen.getByText('beta').className).toBe('chip ol');
+  });
+
+  it("says a failing step's reason in red and one that only warns in amber", () => {
+    render(<><Chip size="sm" tone="fail">timeout</Chip><Chip size="sm" tone="warn">retried</Chip></>);
+    expect(screen.getByText('timeout').className).toBe('chip fail sm');
+    expect(screen.getByText('retried').className).toBe('chip warn sm');
+  });
+
+  it('is one link, the whole chip, when it has an address', () => {
+    render(<Chip href="#/keys" outline icon="bot">support-bot</Chip>);
+    const tag = screen.getByRole('link', { name: 'support-bot' });
+    expect([tag.tagName, tag.className, tag.getAttribute('href')]).toEqual(['A', 'chip ol', '#/keys']);
+    expect(tag.querySelector('svg')).not.toBeNull();
+  });
+
+  it('draws the small and the outlined chip as the mock does', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
+    expect(css).toContain('.chip.sm{height:20px;padding:0 6px;border-radius:5px;font-size:12px}');
+    expect(css).toContain('.chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain('.chips.one{flex-wrap:nowrap;min-width:0}');
+  });
+});
+
 describe('the measure chips', () => {
+  it("is red when the time is a failed step's, and small in a tree row", () => {
+    render(<><DurationChip ms={402} fail size="sm" /><TokensChip n={3290} size="sm" /><CostChip usd={0.0042} size="sm" /></>);
+    expect(screen.getByText('402 ms').className).toBe('chip fail sm');
+    expect(screen.getByText('3.3k').className).toBe('chip sm');
+    expect(screen.getByText('$0.0042').className).toBe('chip sm');
+  });
+
   it('writes a duration with the clock, red only from the slow mark up', () => {
     const { rerender } = render(<DurationChip ms={820} />);
     expect(screen.getByText('820 ms').className).toBe('chip');

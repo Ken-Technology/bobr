@@ -1,16 +1,41 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "rows": the page header, the id chip, the empty state, the status icon, the chips, linked
-// names and the icons the refreshed kit added. Each entry shows every state once.
+// The kit page's group "rows": the page header, the id chip, the empty state, the status icon and every status
+// word, the chips, linked names and tags, the hover card and the icons the refreshed kit added. Each
+// entry shows every state once.
 import type { ReactNode } from 'react';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { EntityLink } from './EntityLink';
+import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
-import { StatusIcon } from './StatusIcon';
+import { STATUS_TONES, statusOf } from './status';
+import { StatusIcon, StatusMark } from './StatusIcon';
 
 const ADDED: IconName[] = ['home', 'clock', 'coin', 'columns', 'filter', 'expand', 'terminal', 'grid', 'search', 'check-circle', 'x-circle', 'dash-circle', 'spinner'];
-const TONES = [['ok', 'Success'], ['fail', 'Error'], ['warn', 'Warning'], ['running', 'Running'], ['none', 'No status']] as const;
+// The icons the first screens wished for, and the ones the rebuilt screens asked for.
+const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace', 'ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
+// Every status string a screen gets from the API, grouped as status.ts reads them.
+const STATUSES: [string, string[]][] = [
+  ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
+  ['a run', ['running', 'paused', 'done', 'stopped', 'failed']],
+  ['a batch job', ['validating', 'in_progress', 'finalizing', 'completed', 'expired', 'cancelling', 'cancelled']],
+  ['an alert', ['firing', 'pending', 'resolved']],
+  ['switched off', ['off', 'muted', 'revoked']],
+];
+// Two cards a screen writes itself: it has the facts, the card only draws them.
+const TRACE_CARD = (
+  <HoverCard title="invoke_agent support-bot" icon="trace" label="Trace invoke_agent support-bot" aside={<IdChip value="tr_8f3a61c2" label="trace id" />}
+    chips={<><Chip icon="clock">3.7 s</Chip><Chip icon="tokens">5.7k tokens</Chip><Chip>$0.03</Chip><Chip>6 steps</Chip></>}
+    note="Recovered: refund_order timed out once and was retried. Started Dec 27, 00:40."
+    links={[{ label: 'Open trace', href: '#/kit/rows' }]} />
+);
+const ALERT_CARD = (
+  <HoverCard title="Support errors" icon="bell" label="Alert Support errors" aside={<StatusMark value="firing" word />}
+    chips={<><Chip>Firing since 00:39</Chip><Chip>Fired 3 times, 7 d</Chip></>}
+    note="Error rate is over 20% in the last 5 minutes, for the vendor fake-a."
+    links={[{ label: 'Open alert', href: '#/kit/rows' }]} />
+);
 const ROOT = { root: { label: 'demo', href: '#/kit/rows' } };
 
 function It({ note, grow, children }: { note: string; grow?: boolean; children: ReactNode }) {
@@ -18,6 +43,23 @@ function It({ note, grow, children }: { note: string; grow?: boolean; children: 
     <div className={grow ? 'kit-it grow' : 'kit-it'}>
       {children}
       <small>{note}</small>
+    </div>
+  );
+}
+
+// A step of a trace's tree, as the mock draws it: the status mark first (a passing step has one too), the kind's
+// tile and the name, then its small chips on one line that never wraps.
+function Step({ status, icon, name, depth = 0, children }: { status: string; icon: IconName; name: ReactNode; depth?: number; children: ReactNode }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, padding: `7px 8px 7px ${8 + depth * 18}px` }}>
+      <StatusMark value={status} ended style={{ marginTop: 2 }} />
+      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, borderRadius: 6, background: 'var(--hover)', flex: 'none' }}>
+        <Icon name={icon} size={12} />
+      </span>
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 0 }}>
+        <b style={{ fontSize: 13, fontWeight: 500, lineHeight: '20px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</b>
+        <span className="chips one">{children}</span>
+      </span>
     </div>
   );
 }
@@ -138,19 +180,43 @@ export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'StatusIcon',
     render: () => (
-      <div className="kit-row">
-        {TONES.map(([tone, label]) => (
-          <It key={tone} note={`${tone}: 16 and 14`}>
-            <span className="chips">
-              <StatusIcon tone={tone} label={label} />
-              <StatusIcon tone={tone} label={label} size={14} />
+      <>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 12.5, maxWidth: 760 }}>
+          Every tone with its word. statusOf (ui/status.ts) reads a status string as the tone and the word, and StatusMark draws it; no
+          screen maps a status itself.
+        </p>
+        <div className="kit-row">
+          {STATUS_TONES.map(({ tone, word }) => (
+            <It key={tone} note={`${tone}: 16, 14 and 20`}>
+              <span className="chips" style={{ gap: 8 }}>
+                <span className="si-w"><StatusIcon tone={tone} label={word} />{word}</span>
+                <StatusIcon tone={tone} label={word} size={14} />
+                <StatusIcon tone={tone} label={word} size={20} />
+              </span>
+            </It>
+          ))}
+        </div>
+        <div className="kit-row">
+          <It note="first in a row, before the name">
+            <span><StatusIcon {...statusOf('error')} /> support.reply</span>
+          </It>
+          <It note="a step that set no status: ended is Success, still going is Running, not known is No status">
+            <span className="chips" style={{ gap: 14 }}>
+              <StatusMark value="unset" ended word /><StatusMark value="unset" ended={false} word /><StatusMark value="unset" word />
             </span>
           </It>
+          <It note="a label that says more keeps the status's tone">
+            <StatusMark value="recovered" label="Recovered: 1 step failed, retried" word />
+          </It>
+        </div>
+        {STATUSES.map(([what, values]) => (
+          <div className="kit-row" key={what}>
+            <It note={what}>
+              <span className="chips" style={{ gap: 14 }}>{values.map((v) => <StatusMark key={v} value={v} word />)}</span>
+            </It>
+          </div>
         ))}
-        <It note="first in a row, before the name">
-          <span><StatusIcon tone="fail" label="Error" /> support.reply</span>
-        </It>
-      </div>
+      </>
     ),
   },
   {
@@ -164,13 +230,29 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="ok, warn, fail">
             <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
           </It>
+          <It note="a tag is outlined; small is 20px, for a tree row">
+            <span className="chips"><Chip outline>beta</Chip><Chip size="sm" icon="clock">210 ms</Chip><Chip size="sm" outline>retry</Chip></span>
+          </It>
         </div>
         <div className="kit-row">
           <It note="a row's measures: duration, tokens, cost">
             <span className="chips"><DurationChip ms={820} /><TokensChip n={1204} /><TokensChip n={1} /><CostChip usd={0.0042} /></span>
           </It>
-          <It note="red only when it is the row's problem: slow, or over its cost">
-            <span className="chips"><DurationChip ms={5500} slowMs={5000} /><TokensChip n={3400000} /><CostChip usd={18.5} fail /></span>
+          <It note="red only when it is the row's problem: slow, failed, or over its cost">
+            <span className="chips"><DurationChip ms={5500} slowMs={5000} /><DurationChip ms={402} fail /><TokensChip n={3400000} /><CostChip usd={18.5} fail /></span>
+          </It>
+          <It note="a reason: red when the step failed, amber when it only warns">
+            <span className="chips"><Chip size="sm" tone="fail">timeout</Chip><Chip size="sm" tone="warn">retried</Chip></span>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="a step's row: the status mark first on every step, small chips on one line, a failed step's time and reason in red">
+            <div className="kit-frame" style={{ maxWidth: 292, padding: 6 }}>
+              <Step status="recovered" icon="bot" name="invoke_agent support-bot"><DurationChip ms={3700} size="sm" /><TokensChip n={5700} size="sm" /><CostChip usd={0.03} size="sm" /></Step>
+              <Step status="unset" icon="model" depth={1} name={<>chat <span className="mono">large-1</span></>}><DurationChip ms={1200} size="sm" /><TokensChip n={2410} size="sm" /><CostChip usd={0.012} size="sm" /></Step>
+              <Step status="error" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={402} fail size="sm" /><Chip size="sm" tone="fail">timeout</Chip></Step>
+              <Step status="ok" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={288} size="sm" /><Chip size="sm" outline>retry</Chip></Step>
+            </div>
           </It>
         </div>
       </>
@@ -179,29 +261,85 @@ export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'Linked names',
     render: () => (
-      <div className="kit-row">
-        <It note="a name is plain and underlines on hover and focus">
-          <span className="chips" style={{ gap: 14 }}>
-            <EntityLink kind="operation" name="support.reply" preview={false} />
-            <EntityLink kind="vendor" name="fake-a" preview={false} />
-            <EntityLink kind="prompt" name="support.reply" preview={false} />
-          </span>
+      <>
+        <div className="kit-row">
+          <It note="a name is plain and underlines on hover and focus">
+            <span className="chips" style={{ gap: 14 }}>
+              <EntityLink kind="operation" name="support.reply" preview={false} />
+              <EntityLink kind="vendor" name="fake-a" preview={false} />
+              <EntityLink kind="prompt" name="support.reply" preview={false} />
+            </span>
+          </It>
+          <It note="an id keeps the code font: a model, a run, a trace, a batch">
+            <span className="chips" style={{ gap: 14 }}>
+              <EntityLink kind="model" name="large-1" preview={false} />
+              <EntityLink kind="run" name="run_8f3a61c2" preview={false} />
+              <EntityLink kind="trace" name="tr_41c09d77" preview={false} />
+            </span>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note={'a tag (variant "tag"): one outlined chip with the icon of its kind, the whole chip the link'}>
+            <span className="chips" style={{ gap: 6 }}>
+              <Chip href="#/kit/rows" outline icon="bot">support-bot</Chip>
+              <EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />
+              <EntityLink kind="model" name="large-1" variant="tag" preview={false} />
+              <EntityLink kind="vendor" name="fake-a" variant="tag" preview={false} />
+            </span>
+          </It>
+          <It note="a name or a tag with a card of the screen's own: rest on it, or reach it with Tab">
+            <span className="chips" style={{ gap: 14 }}>
+              <EntityLink kind="trace" name="tr_8f3a61c2" card={TRACE_CARD} />
+              <EntityLink kind="alert" name="Support errors" variant="tag" card={ALERT_CARD} />
+            </span>
+          </It>
+        </div>
+        <p className="muted" style={{ margin: '22px 0 12px', fontSize: 12.5, maxWidth: 760 }}>
+          HoverCard: what a record's name shows when a pointer rests on it or the keyboard reaches it, never on a touch screen. The
+          seven kinds, each drawn in place.
+        </p>
+        <div className="kit-row">
+        <It note="an agent">
+          <HoverCard title="support-bot" icon="bot" aside={<IdChip value="key_4c1e9a02" label="key id" />}
+            chips={<><Chip>2,927 calls, 7 d</Chip><Chip>$1,018.82</Chip><Chip>2.4% errors</Chip><Chip icon="clock">4.6 s p95</Chip></>}
+            note="Claude Code. Role Call: calls operations and reads its own traces. 81% of its $5,000.00 quota used."
+            links={[{ label: 'Open agent', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
-        <It note="an id keeps the code font: a model, a run, a trace, a batch">
-          <span className="chips" style={{ gap: 14 }}>
-            <EntityLink kind="model" name="large-1" preview={false} />
-            <EntityLink kind="run" name="run_8f3a61c2" preview={false} />
-            <EntityLink kind="trace" name="tr_41c09d77" preview={false} />
-          </span>
+        <It note="an operation">
+          <HoverCard title="support.reply" icon="ops"
+            chips={<><Chip>6,766 calls, 7 d</Chip><Chip>$1,554.63</Chip><Chip>2.9% errors</Chip><Chip icon="clock">4.2 s p95</Chip></>}
+            note={<>Runs on <span className="mono">large-1</span> at fake-a, falls back to <span className="mono">small-1</span>. Served by its fallback since 00:39.</>}
+            links={[{ label: 'Open operation', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
-      </div>
+        <It note="a model">
+          <HoverCard title="large-1" mono icon="model"
+            chips={<><Chip>11,159 calls, 7 d</Chip><Chip>$2,200.38</Chip><Chip>1.9% errors</Chip></>}
+            note="Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens."
+            links={[{ label: 'Open model', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
+        </It>
+        <It note="a vendor">
+          <HoverCard title="fake-a" icon="vendor"
+            chips={<><Chip>12,480 calls, 7 d</Chip><Chip>$2,320.50</Chip><Chip tone="fail">36% errors, 5 min</Chip></>}
+            note="Serves 5 models. Failing since 00:39: its calls fall back to fake-b."
+            links={[{ label: 'Open vendor', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
+        </It>
+        <It note="an alert, with its state at the right">{ALERT_CARD}</It>
+        <It note="a trace">{TRACE_CARD}</It>
+        <It note="a budget, with facts as rows">
+          <HoverCard title="quota.caller.support-bot" mono icon="budget"
+            rows={[['Spent', '81% of $5,000.00'], ['Resets', 'Jan 1'], ['At 100%', 'Blocks']]}
+            note="Caps what the agent support-bot may spend in a month."
+            links={[{ label: 'Open budget', href: '#/kit/rows' }]} />
+        </It>
+        </div>
+      </>
     ),
   },
   {
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {ADDED.map((name) => (
+        {[...ADDED, ...WISHED].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

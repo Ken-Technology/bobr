@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
-import { timeOfDay } from '../../lib/format';
+import { dateShort, timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -310,12 +310,17 @@ describe('alert panel', () => {
     // 25 hours across 240px: 230 is 11:00, where both vendors have a value, the larger first.
     fireEvent.pointerMove(hit, { clientX: 230 });
     const tip = chart.querySelector('.ch-tip.on')!;
-    expect(tip.querySelector('.d')!.textContent).toBe(timeOfDay('2026-11-25T11:00:00Z').slice(0, 5));
+    // The heading carries the date: the first and the last hour of the 24 are the same time of day.
+    expect(tip.querySelector('.d')!.textContent).toBe(`${dateShort('2026-11-25T11:00:00Z')}, ${timeOfDay('2026-11-25T11:00:00Z').slice(0, 5)}`);
     expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['fake-a62%', 'fake-b2.0%']);
     expect(chart.querySelector('line.ch-hair')).toBeTruthy();
     // The running hour says so, and lists only the vendor that has calls in it.
     fireEvent.pointerMove(hit, { clientX: 240 });
-    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${timeOfDay('2026-11-25T12:00:00Z').slice(0, 5)}, so far`);
+    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${dateShort('2026-11-25T12:00:00Z')}, ${timeOfDay('2026-11-25T12:00:00Z').slice(0, 5)}, so far`);
+    // The same hour a day earlier reads as its own day.
+    fireEvent.pointerMove(hit, { clientX: 0 });
+    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${dateShort('2026-11-24T12:00:00Z')}, ${timeOfDay('2026-11-24T12:00:00Z').slice(0, 5)}`);
+    fireEvent.pointerMove(hit, { clientX: 240 });
     expect([...chart.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['fake-a40%']);
     fireEvent.pointerLeave(hit, { pointerType: 'mouse' });
     expect(chart.querySelector('.ch-tip.on')).toBeNull();

@@ -53,27 +53,43 @@
 .tcard.scratch:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .tcard.scratch .tcard-kind{background:transparent}
 
-/* ChartCard: the frame of a chart, on the well. The title and its one-line subtitle, the caller's actions and the
-   expand control at the right; the plot; the legend under it. */
+/* ChartCard: the frame of a chart, on the well. The title and its one-line subtitle, then at the right the chart's
+   total, the caller's actions and the expand control; the chart, with its own legend under its plot. */
 .cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .cgrid > .span2{grid-column:1 / -1}
-.cc{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.cc{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);--ch-ground:var(--well)}
 .cc-h{display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:12px}
 .cc-t{min-width:0}
 .cc-t h3{margin:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cc-t p{margin:1px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cc-sp{flex:1}
+/* the spacer takes no gap of its own: the title has all the room the total leaves */
+.cc-sp{flex:1;margin-left:-8px}
+/* the total: what the chart adds up to, on the title's line; a link when it leads to the calls behind it */
+.cc-v{flex:none;font-size:13px;font-weight:500;line-height:20px;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
+.cc-h > .cc-v + .ibtn{margin-left:4px}
+.cc-h > .cc-v + .cc-a{margin-left:2px}
 .cc-h > .ibtn{width:26px;height:26px;border-radius:6px;margin:-5px -8px 0 0}
 .cc-h > .ibtn svg{width:14px;height:14px}
 /* the caller's actions: a box as tall as the expand control and lifted as far, so both share a center line */
 .cc-a{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;margin-top:-5px;font-size:12.5px;white-space:nowrap}
 .cc-h > .cc-a + .ibtn{margin-left:2px}
 .cc-b{display:flex;flex-direction:column;flex:1;min-width:0}
-.cc-load{flex:1;min-height:150px;border-radius:8px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
+/* the chart's plot takes the height the card has left (it is drawn over its box, which is as high as the chart
+   asks at least), so two cards in a row end their legends on one line */
+.cc-b > .ch{display:flex;flex-direction:column;flex:1}
+.cc-b > .ch > .ch-plot{position:relative;flex:1 0 auto}
+.cc-b > .ch > .ch-plot > svg{position:absolute;top:0;left:0}
+/* loading: the plot's four gridlines and a bar where the legend will be, so the card keeps its size when the chart arrives */
+.cc-load{position:relative;flex:1;min-height:150px;margin:10px 6px 56px 44px;background:linear-gradient(to bottom,var(--line) 1px,transparent 1px) 0 0/100% calc((100% - 1px) / 3)}
+.cc-load::before,.cc-load::after{content:"";position:absolute;left:-44px;height:10px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
+.cc-load::before{top:-5px;width:28px;box-shadow:0 50px 0 var(--track),0 100px 0 var(--track)}
+.cc-load::after{bottom:-44px;width:min(220px,60%)}
 @keyframes cc-wait{to{opacity:.45}}
 /* the state box holds a sentence, the kit's ErrorState or its EmptyState; these outrank kit.css's .empty.sm */
 .cc > .cc-b > .cc-state{flex:1;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:16px;text-align:center;font-size:13px;color:var(--muted)}
 .cc > .cc-b > .cc-state > .empty{padding:6px 0}
+/* the legend slot of a plot with no legend of its own; a LineChart or a BarChart draws its legend itself */
 .cc-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:12px;font-size:12px;color:var(--text-2)}
 
 /* StatTile: one number, with what it changed by under it. A number is never cut silently. The tile is a container,
@@ -99,6 +115,8 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
 .tile-d b.good{color:var(--green)}
 .tile-d b.bad{color:var(--red)}
 .tile.blank .tile-v{color:var(--faint)}
+/* a tile's number and its change tick over: tabular figures, which tokens.css no longer sets on the body */
+.tile-v,.tile-d{font-variant-numeric:tabular-nums}
 .tile-load{display:block;width:72px;height:14px;margin:8px 0 26px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
 
 /* under 1024px four tiles across cut their numbers: two across, down to a phone */
@@ -119,6 +137,9 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
   .snip-h .ibtn{position:absolute;top:6px;right:6px}
   /* a 26px button takes a tap 5px around it (kit.css grows the hit area of every icon button) */
   .snip-h .ibtn::after,.cc-h .ibtn::after{inset:-5px}
+  /* the total takes a tap 7px above and below it */
+  a.cc-v{position:relative}
+  a.cc-v::after{content:"";position:absolute;inset:-7px -4px}
   .rcard-b{padding-left:14px}
   .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
   .tgrid{grid-template-columns:minmax(0,1fr)}

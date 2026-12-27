@@ -1,49 +1,90 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* PeekLayout: a list and the detail beside it. The list scrolls by itself; with a peek open it keeps the room the
-   peek leaves (a 452px peek) or narrows to 304px (a wide peek). Which cells of a table stay beside a peek is
-   datatable.css's: the ones marked data-keep. */
+/* PeekLayout: a toolbar, a list and the detail beside it. The list scrolls by itself; with a peek open it keeps the
+   room the peek leaves (a 452px peek) or narrows to 304px (a wide peek). A toolbar passed to the layout sits above
+   the list (.peek-side holds both) and is as narrow as the list while a wide peek is open, so the peek runs the full
+   height. Which cells of a table stay beside a peek is datatable.css's: the ones marked data-keep. */
 .peek-layout{display:flex;flex:1;min-width:0;min-height:0}
+.peek-side{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.peek-tb{flex:none;min-width:0}
 .peek-list{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto}
 .peek-layout > .panel.peek{position:static;flex:0 0 452px;width:auto;max-width:none;min-width:0;min-height:0;border-radius:0;border-left:1px solid var(--line);background:var(--surface);box-shadow:none;z-index:auto;animation:peek-in 240ms var(--ease) backwards}
 .peek-layout > .panel.peek.wide{flex:1 1 0}
 .peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}
+.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}
 @keyframes peek-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 .peek-layout[data-peek] .pk-hide{display:none !important}
 
-/* the peek's header: previous, next, the position and the keys, then the title; the caller's actions, the link to
-   the full page and close at the right */
-.peek .ph{height:44px;gap:2px;padding:0 8px 0 10px}
-.peek .pk-nav{order:-1;display:inline-flex;align-items:center;gap:2px;flex:none}
-/* The title's place holds the title, the keys and the position, drawn from the right: the title first, so it is at
-   the right and takes the room that is left. It keeps 120px, or its own width when that is less: its box (.pk-t)
-   fills its place (.pk-tw) but is counted as at most 120px wide, which is the least the place gets. What has no
-   room beside that wraps to a second line, which is cut off: the position first, then the keys. So a position is
-   whole or gone, never half a number, and the room it leaves is the title's. */
-.peek .ph-t{display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-content:flex-start;height:28px;min-width:min-content;margin:0 8px;font-size:14px;font-weight:600;line-height:28px}
-.pk-tw{flex:1 1 0;min-width:auto}
-.pk-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list), previous
+   and next with their keys, the position, the status, the title, the id chip and the meta. At the right: the
+   caller's actions, Copy link, the link to the full page and close.
+   What gives way when the bar is narrow, in this order: the meta is whole or gone (its box wraps it to a second
+   line, which is cut off); the keys and then the position go when the title's place is narrower than 520px and
+   440px (it is a size container, so these follow the peek's own width, not the window's); the id chip is cut down
+   to 56px; the labels of text actions are cut; and last the title is cut. The title's place keeps 240px or half the
+   bar, so close and the other icons never leave it. */
+.peek .ph{height:44px;gap:2px;padding:0 8px 0 10px;min-width:0}
+.peek .ph-t{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min(240px,50%);height:28px;margin:0;overflow:visible;container-type:inline-size;font-size:13.5px;font-weight:500;line-height:28px}
+.pk-back{display:none}
+.peek .pk-nav{display:contents}
+.pk-prev svg{transform:rotate(180deg)}
+.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}
+.pk-go::before{content:"";width:0;height:28px}
+.pk-go > *{flex:none}
+.pk-keys{flex:none;font-weight:400}
+.pk-keys > *{margin:0 4px 0 -2px}
+.pk-pos{flex:none}
+.pk-pos > span{margin-left:6px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 8px}
+.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pk-t:focus-visible{border-radius:4px;outline-offset:-2px}
 .pk-t:focus:not(:focus-visible){outline:none}
-.pk-keys{display:inline-flex;align-items:center;gap:2px;height:28px;margin-right:10px;font-weight:400}
-.pk-pos{margin-right:6px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
-/* after those, the label of a text button among the actions gives way, with an ellipsis */
-.peek .ph > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}
+.pk-id{display:contents}
+.pk-id > *{flex:0 1000 auto;min-width:56px;margin-left:8px}
+.pk-meta{flex-shrink:1000000}
+.pk-meta > span{margin-left:8px;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
+.pk-meta > span > * + *{margin-left:8px}
+.pk-brk,.pk-ab{display:none}
+@container (max-width:519px){
+  .pk-keys{display:none}
+}
+@container (max-width:439px){
+  .pk-pos{display:none}
+}
+/* the label of a text button among the actions gives way before the title does, with an ellipsis */
+.peek .ph > .btn{display:block;flex:0 1000 auto;min-width:36px;overflow:hidden;text-overflow:ellipsis;align-content:center}
 .peek .ph > .btn > svg{margin-right:6px;vertical-align:-2px}
 .peek .ph .ibtn:disabled{color:color-mix(in srgb,var(--text) 28%,transparent);cursor:default}
 .peek .ph .ibtn:disabled:hover{background:transparent}
-.pk-prev svg{transform:rotate(180deg)}
 .peek .pbody{padding:16px 20px 32px}
 .peek.flush .pbody{display:flex;padding:0}
 
-/* a phone: the peek covers the list, and its bar has room for a thumb and no position */
-@media (max-width:767px){
-  .peek-layout[data-peek] > .peek-list{display:none}
+/* Below 1150px a peek beside its list leaves the list no usable width, or itself none: it covers the list (and the
+   toolbar above it), takes the whole width, and its bar starts with a back chevron that returns to the list. */
+@media (max-width:1149px){
+  .peek-layout[data-peek] > .peek-list,.peek-layout[data-peek] > .peek-side{display:none}
   .peek-layout > .panel.peek,.peek-layout > .panel.peek.wide{flex:1 1 auto;border-left:0}
-  .peek .ph{height:48px}
+  .peek-layout > .panel.peek .pk-back{display:inline-flex}
+}
+
+/* A phone: the bar has room for a thumb, and two lines. The first holds back, previous and next, the status and
+   the title, then the icon actions; the id chip and the meta sit on a second line under the title, and text actions
+   on a line of their own, 36px tall and never cut to a stub. No keys, no position and no Copy link; in a layout the
+   back chevron is the close. */
+@media (max-width:767px){
+  .peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;padding:4px 4px 4px 6px}
   .peek .ph .ibtn{width:40px;height:40px}
-  .pk-pos,.pk-keys{display:none}
+  .peek .ph-t{flex-wrap:wrap;height:auto;min-width:0;font-size:14px;font-weight:600;line-height:40px}
+  .pk-keys,.pk-pos,.pk-link{display:none}
+  .pk-t{flex:1 1 0}
+  .pk-brk{display:block;flex-basis:100%;height:0}
+  .pk-id > *{order:1;flex:0 1 auto;margin:2px 0 8px 10px}
+  .pk-meta{order:1;margin:2px 0 8px;line-height:22px;height:22px}
+  .pk-meta::before{height:22px}
+  .peek-layout > .panel.peek .ph > .ibtn[aria-label="Close"]{display:none}
+  .pk-ab{display:block;flex-basis:100%;height:0;order:2}
+  .peek .ph > .btn{order:3;flex:0 1 auto;height:36px;min-height:36px;margin:0 0 6px 6px;padding:0 12px}
   .peek .pbody{padding:14px 16px 32px}
   .peek.flush .pbody{flex-direction:column;padding:0}
 }

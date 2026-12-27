@@ -8,6 +8,7 @@ import { type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
 import { callsHref, EntityLink, entityHref } from './EntityLink';
+import { HoverCard } from './HoverCard';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -285,5 +286,114 @@ describe('EntityLink', () => {
       vi.advanceTimersByTime(400);
     });
     expect(await screen.findByText('Not in the registry. Calls can still name it.')).toBeTruthy();
+  });
+});
+
+describe('EntityLink as a tag', () => {
+  it('is one outlined chip, the whole of it the link, with the icon of its kind', () => {
+    render(<EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />);
+    const tag = screen.getByRole('link', { name: 'support.reply' });
+    expect([tag.tagName, tag.className, tag.getAttribute('href')]).toEqual(['A', 'chip ol', '#/operations/support.reply']);
+    expect(tag.querySelector('svg.i.s12')).toBeTruthy();
+    // A name is plain; an id keeps the code font inside the chip.
+    expect(tag.querySelector('.mono')).toBeNull();
+    cleanup();
+    render(<EntityLink kind="model" name="large-1" variant="tag" preview={false} className="mine" />);
+    const model = screen.getByRole('link', { name: 'large-1' });
+    expect(model.className).toBe('chip ol mine');
+    expect(model.querySelector('span.mono')!.textContent).toBe('large-1');
+  });
+
+  it('draws each kind its own icon', () => {
+    const icon = (kind: 'operation' | 'model' | 'vendor' | 'trace' | 'alert') => {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      const html = container.querySelector('svg')!.innerHTML;
+      unmount();
+      return html;
+    };
+    const drawn = (['operation', 'model', 'vendor', 'trace', 'alert'] as const).map(icon);
+    expect(new Set(drawn).size).toBe(5);
+  });
+
+  it('opens the same card as the text link does', async () => {
+    serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="vendor" name="fake-a" variant="tag" />);
+    const tag = screen.getByRole('link', { name: 'fake-a' });
+    fireEvent.mouseEnter(tag);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const card = await screen.findByRole('dialog', { name: 'Vendor fake-a' });
+    expect(tag.getAttribute('aria-describedby')).toBe(card.id);
+    await waitFor(() => expect(within(card).getByText('openai')).toBeTruthy());
+  });
+
+  it('is the mock\'s whole-chip link in the stylesheet', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
+    expect(css).toContain('a.chip:hover,a.chip:focus-visible,a.chip[aria-describedby]{background:var(--hover);color:var(--text)}');
+    expect(css).toContain('a.chip.ol:hover,a.chip.ol[aria-describedby]{box-shadow:inset 0 0 0 1px var(--line-strong)}');
+  });
+});
+
+describe("EntityLink with a screen's own card", () => {
+  const card = (
+    <HoverCard title="invoke_agent support-bot" icon="trace" rows={[['Started', 'Dec 27, 00:40']]}
+      links={[{ label: 'Open trace', href: '#/traces/t/tr_8f3a61c2' }]} />
+  );
+
+  it('opens that card for a kind that has none of its own, and asks the server nothing', async () => {
+    const calls = serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="trace" name="tr_8f3a61c2" card={card} />);
+    const a = screen.getByRole('link', { name: 'tr_8f3a61c2' });
+    fireEvent.mouseEnter(a);
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const open = screen.getByRole('dialog', { name: 'Trace tr_8f3a61c2' });
+    // One card, not a card in a card.
+    expect(open.querySelectorAll('.hc')).toHaveLength(0);
+    expect(open.querySelector('.hc-h b')!.textContent).toBe('invoke_agent support-bot');
+    expect(within(open).getByText('Dec 27, 00:40')).toBeTruthy();
+    expect(within(open).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe('#/traces/t/tr_8f3a61c2');
+    expect(calls).toHaveLength(0);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('replaces the built-in card of a kind that has one, and preview off still means none', async () => {
+    const calls = serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { rerender } = render(<EntityLink kind="operation" name="support.reply" card={<p>Runs on large-1.</p>} />);
+    fireEvent.mouseEnter(screen.getByRole('link'));
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(within(screen.getByRole('dialog', { name: 'Operation support.reply' })).getByText('Runs on large-1.')).toBeTruthy();
+    expect(calls).toHaveLength(0);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    rerender(<EntityLink kind="operation" name="support.reply" card={<p>Runs on large-1.</p>} preview={false} />);
+    fireEvent.mouseEnter(screen.getByRole('link'));
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('never opens on a touch screen', async () => {
+    serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(hover: none)', media: q, addEventListener() {}, removeEventListener() {} }));
+    render(<EntityLink kind="operation" name="support.reply" />);
+    const a = screen.getByRole('link');
+    fireEvent.mouseEnter(a);
+    act(() => a.focus());
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

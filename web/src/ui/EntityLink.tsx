@@ -3,17 +3,20 @@
 
 // EntityLink is how a screen names a thing that has a page of its own: an operation, a model, a prompt,
 // a budget, a tenant, a run and the rest. The name links to that page, in the color of the text around
-// it, and for the kinds people often need a fact or two about (an operation's group and model, a
-// tenant's spend), a hover or a keyboard focus opens a small preview with those facts, the last 7 days of
-// calls and spend, and a link to those calls. The card is a non-modal popover: the down arrow moves focus
-// into it, and Escape or tabbing out of it brings focus back to the name. callsHref is the call list for
-// a set of filters, the link a number takes to the calls behind it. Styled by styles/entity.css.
-import { type AnchorHTMLAttributes, type FocusEvent, Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+// it, or, as a tag beside a row or a step, as one outlined chip with the kind's icon. For the kinds people
+// often need a fact or two about (an operation's group and model, a tenant's spend), a hover or a keyboard
+// focus opens a small card with those facts, the last 7 days of calls and spend, and a link to those
+// calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx): the down
+// arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
+// the call list for a set of filters, the link a number takes to the calls behind it.
+import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
 import type { ApiObject, ObjectKind, SpendReport } from '../api/types';
 import { count, money } from '../lib/format';
 import { useObjects, useSharedGet } from '../lib/objects';
 import { href } from '../shell/route';
+import { HoverCard, type HoverCardRow, useHoverCard } from './HoverCard';
+import { Icon, type IconName } from './Icon';
+import '../styles/chip.css';
 import '../styles/entity.css';
 
 export type EntityKind =
@@ -64,10 +67,14 @@ const CALLS_BY: Partial<Record<EntityKind, keyof CallFilters>> = { operation: 'o
 // The kinds with a preview: those with facts a list often needs, or with calls to count.
 const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant', 'prompt'];
 
+// KIND_ICON is the icon of each kind: in a tag, and in the tile of its card.
+const KIND_ICON: Record<EntityKind, IconName> = {
+  operation: 'ops', group: 'layers', model: 'model', vendor: 'vendor', tenant: 'users', prompt: 'prompt', budget: 'budget',
+  experiment: 'flask', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
+};
+
 const DAY = 86_400_000;
 const PREVIEW_DAYS = 7;
-const OPEN_MS = 350;
-const CLOSE_MS = 150;
 
 // sinceDays is 00:00 UTC n-1 days back, so every preview on a page shares one request per kind.
 function sinceDays(n: number): { iso: string; day: string } {
@@ -122,183 +129,69 @@ function useFacts(kind: EntityKind, name: string): { facts: Fact[]; missing: boo
   return { facts, missing: !o && list.data !== undefined, loading: list.data === undefined && list.error === undefined };
 }
 
-// Usage is the 7-day calls and spend of a kind the spend report sums by.
+// Usage is the 7-day calls and spend of a kind the spend report sums by, as the value of the card's row.
 function Usage({ kind, name }: { kind: EntityKind; name: string }) {
   const since = sinceDays(PREVIEW_DAYS);
   const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since: since.iso, limit: 1000 });
-  if (spend.error !== undefined) return <div className="hc-row"><span>Last 7 days</span><span className="faint">Could not be read</span></div>;
-  if (spend.data === undefined) return <div className="hc-row"><span>Last 7 days</span><span className="faint">Loading</span></div>;
+  if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
+  if (spend.data === undefined) return <span className="faint">Loading</span>;
   const row = spend.data.rows.filter((r) => r.key === name && !r.others);
   const calls = row.reduce((n, r) => n + r.calls, 0);
   const cost = row.reduce((n, r) => n + r.cost_usd, 0);
-  return (
-    <div className="hc-row">
-      <span>Last 7 days</span>
-      <span>{calls ? `${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}` : <span className="faint">No calls</span>}</span>
-    </div>
-  );
+  return calls ? <>{`${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}`}</> : <span className="faint">No calls</span>;
 }
-
-function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
-  const { facts, missing } = useFacts(kind, name);
-  const by = CALLS_BY[kind];
-  return (
-    <>
-      <div className="hc-h">
-        <span className="hc-k">{NOUN[kind]}</span>
-        <span className="hc-n mono">{name}</span>
-      </div>
-      {missing && <p className="hc-note">Not in the registry. Calls can still name it.</p>}
-      {(facts.length > 0 || by) && (
-        <div className="hc-rows">
-          {facts.map(([l, v]) => <div key={l} className="hc-row"><span>{l}</span><span>{v}</span></div>)}
-          {by && <Usage kind={kind} name={name} />}
-        </div>
-      )}
-      <div className="hc-f">
-        {kind !== 'group' && <a href={entityHref(kind, name)}>Open {NOUN[kind].toLowerCase()}</a>}
-        {kind === 'group' && <a href={entityHref(kind, name)}>Its operations</a>}
-        {by && <a href={callsHref({ [by]: name, since: sinceDays(PREVIEW_DAYS).day })}>Calls, last 7 days</a>}
-      </div>
-    </>
-  );
-}
-
-// place puts the card under the link, or over it when there is no room below, inside the window.
-function place(anchor: DOMRect, card: { w: number; h: number }): { left: number; top: number } {
-  const gap = 6;
-  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - card.w - 8));
-  const below = anchor.bottom + gap;
-  const top = below + card.h > window.innerHeight - 8 && anchor.top - gap - card.h > 8 ? anchor.top - gap - card.h : below;
-  return { left, top };
-}
-
-type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 
 // MONO are the kinds whose name is an id: a catalog model id, and the ids of a run, a trace and a batch.
 const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch'];
 
+// PreviewBody is the card of a kind that has one: its facts from the registry and its last 7 days.
+function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
+  const { facts, missing } = useFacts(kind, name);
+  const by = CALLS_BY[kind];
+  const rows: HoverCardRow[] = by ? [...facts, ['Last 7 days', <Usage kind={kind} name={name} />]] : facts;
+  return (
+    <HoverCard
+      title={name} mono={MONO.includes(kind)} icon={KIND_ICON[kind]} rows={rows}
+      note={missing ? 'Not in the registry. Calls can still name it.' : undefined}
+      links={[
+        { label: kind === 'group' ? 'Its operations' : `Open ${NOUN[kind].toLowerCase()}`, href: entityHref(kind, name) },
+        ...(by ? [{ label: 'Calls, last 7 days', href: callsHref({ [by]: name, since: sinceDays(PREVIEW_DAYS).day }) }] : []),
+      ]}
+    />
+  );
+}
+
+type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
+
 // EntityLink names kind's name and links to its page. children replace the name as the text (the name
-// stays the preview's title). mono sets the name in the code font; by default only an id is (a model, a
-// run, a trace, a batch), and the name of anything else is plain. preview (default: the kinds that have
-// one) opens the preview card on hover and on keyboard focus; Escape or leaving closes it. With the card
-// open, the down arrow moves focus to its first link, and Escape, Tab past its last link or Shift+Tab
-// before its first brings focus back to the name and closes it. A link drawn inside another link's
-// preview has none.
-export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, className, ...rest }:
-  { kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean } & LinkProps) {
-  const has = (preview ?? true) && PREVIEW.includes(kind);
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const a = useRef<HTMLAnchorElement>(null);
-  const card = useRef<HTMLDivElement>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const id = useId();
-
-  const later = (fn: () => void, ms: number) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(fn, ms);
-  };
-  // inside is whether el is the link or in the card, where focus keeps the card open.
-  const inside = (el: EventTarget | null) => el instanceof Node && (!!a.current?.contains(el) || !!card.current?.contains(el));
-  // back brings focus from the card to the link and closes the card. Clearing the timer after the focus
-  // keeps that focus from opening the card again.
-  const back = () => {
-    a.current?.focus();
-    window.clearTimeout(timer.current);
-    setOpen(false);
-  };
-  const shut = () => (card.current?.contains(document.activeElement) ? back() : setOpen(false));
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        shut();
-      }
-    };
-    const onScroll = () => shut();
-    document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
-    };
-  }, [open]);
-  // The card is placed when it opens and again whenever its size changes (its rows load after it opens),
-  // so a card flipped over the link stays over it and inside the window.
-  useLayoutEffect(() => {
-    const link = a.current;
-    const c = card.current;
-    if (!open || !link || !c) return setPos(null);
-    const measure = () => setPos(place(link.getBoundingClientRect(), { w: c.offsetWidth, h: c.offsetHeight }));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(c);
-    return () => ro.disconnect();
-  }, [open]);
-
-  // The preview's handlers call the caller's own too.
-  const events = has ? {
-    onMouseEnter: (e: MouseEvent<HTMLAnchorElement>) => {
-      rest.onMouseEnter?.(e);
-      later(() => setOpen(true), OPEN_MS);
-    },
-    onMouseLeave: (e: MouseEvent<HTMLAnchorElement>) => {
-      rest.onMouseLeave?.(e);
-      later(() => setOpen(false), CLOSE_MS);
-    },
-    onFocus: (e: FocusEvent<HTMLAnchorElement>) => {
-      rest.onFocus?.(e);
-      if (e.currentTarget.matches(':focus-visible')) later(() => setOpen(true), OPEN_MS);
-    },
-    onBlur: (e: FocusEvent<HTMLAnchorElement>) => {
-      rest.onBlur?.(e);
-      if (!inside(e.relatedTarget)) later(() => setOpen(false), CLOSE_MS);
-    },
-    onKeyDown: (e: KeyboardEvent<HTMLAnchorElement>) => {
-      rest.onKeyDown?.(e);
-      const first = open && e.key === 'ArrowDown' ? card.current?.querySelector<HTMLElement>('a[href]') : null;
-      if (first) {
-        e.preventDefault();
-        window.clearTimeout(timer.current);
-        first.focus();
-      }
-    },
-  } : {};
-
-  // Tab past the card's last link, or Shift+Tab before its first, goes back to the link: the card sits at
-  // the end of the page, where Tab would go on from.
-  const cardKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return;
-    const links = e.currentTarget.querySelectorAll<HTMLElement>('a[href]');
-    if (e.target === links[e.shiftKey ? 0 : links.length - 1]) {
-      e.preventDefault();
-      back();
-    }
-  };
-
+// stays the card's title). mono sets the name in the code font; by default only an id is (a model, a
+// run, a trace, a batch), and the name of anything else is plain.
+// variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
+// step: one outlined chip, the kind's icon and the name, the whole chip the link.
+// preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or
+// leaving closes it, and it never opens on a touch screen. card is a screen's own card for this record: a
+// <HoverCard title icon rows links /> with no children, or any node; it replaces the built-in one and
+// gives a kind without one (a trace, an alert, a budget) a card. With the card open, the down arrow moves
+// focus to its first link, and Escape, Tab past its last link or Shift+Tab before its first brings focus
+// back to the name and closes it. A link drawn inside another link's card has none.
+export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, className, ...rest }:
+  { kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean; variant?: 'text' | 'tag'; card?: ReactNode } & LinkProps) {
+  const own = card !== undefined && card !== null && card !== false;
+  const has = (preview ?? true) && (own || PREVIEW.includes(kind));
+  const hover = useHoverCard<HTMLAnchorElement>({
+    on: has, label: `${NOUN[kind]} ${name}`, card: own ? card : <PreviewBody kind={kind} name={name} />, own: rest,
+  });
+  const tag = variant === 'tag';
+  const cls = tag ? ['chip', 'ol', className] : ['ent', mono && 'mono', className];
   return (
     <>
-      <a {...rest} {...events} ref={a} href={entityHref(kind, name)}
-        className={['ent', mono && 'mono', className].filter(Boolean).join(' ')}
-        aria-describedby={open ? id : rest['aria-describedby']}>
-        {children ?? name}
+      <a {...rest} {...hover.events} ref={hover.ref} href={entityHref(kind, name)}
+        className={cls.filter(Boolean).join(' ')}
+        aria-describedby={hover.open ? hover.id : rest['aria-describedby']}>
+        {tag && <Icon name={KIND_ICON[kind]} size={12} />}
+        {tag && mono ? <span className="mono">{children ?? name}</span> : children ?? name}
       </a>
-      {open && createPortal(
-        <div ref={card} id={id} role="dialog" aria-label={`${NOUN[kind]} ${name}`} className="hc"
-          style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
-          onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={() => later(() => setOpen(false), CLOSE_MS)}
-          onBlur={(e) => {
-            if (!inside(e.relatedTarget)) later(() => setOpen(false), CLOSE_MS);
-          }}
-          onKeyDown={cardKeyDown}>
-          <PreviewBody kind={kind} name={name} />
-        </div>,
-        document.body,
-      )}
+      {hover.portal}
     </>
   );
 }

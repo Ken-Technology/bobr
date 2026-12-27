@@ -2,27 +2,54 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { HTMLAttributes } from 'react';
+import { type StatusTone, statusOf } from './status';
 import '../styles/chip.css';
 
-type Tone = 'ok' | 'fail' | 'warn' | 'running' | 'none';
+// "running" is the older name of the tone status.ts calls "run": both draw the spinning ring.
+type Tone = StatusTone | 'running';
 
-// GLYPH is each tone's mark on a 16px grid: a check, a cross, a dash. A running or empty icon has none.
+// GLYPH is each tone's mark on a 16px grid: a check, a cross, a dash, a slash. A running or empty icon has none.
 const GLYPH: Partial<Record<Tone, string>> = {
   ok: 'M11.3 5.5 6.8 10.1 4.7 8',
   fail: 'm5.5 5.5 5 5M10.5 5.5l-5 5',
   warn: 'M5.1 8h5.8',
+  off: 'M5.9 10.1 10.1 5.9',
 };
 
-// StatusIcon is the state of a row or an object as an icon: a filled circle with a check (ok), a cross (fail) or a
-// dash (warn), a spinning ring (running) or an empty ring (none). label is the state in a word: its accessible name
-// and its tooltip. The glyph is drawn here and not from ui/icons.ts, which holds stroke icons in the text's color.
-export function StatusIcon({ tone, label, size = 16, className, ...rest }:
-  { tone: Tone; label: string; size?: 14 | 16 } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>) {
-  const glyph = GLYPH[tone];
+type Size = 14 | 16 | 20;
+
+const cls = (size: Size, className?: string) => ['si', size === 14 && 's14', size === 20 && 's20', className].filter(Boolean).join(' ');
+const glyphOf = (tone: Tone) => GLYPH[tone] && <svg viewBox="0 0 16 16" aria-hidden="true"><path d={GLYPH[tone]} /></svg>;
+
+// StatusIcon is the state of a row or an object as an icon: a filled circle with a check (ok), a cross (fail), a
+// dash (warn) or a slash (off: revoked, paused, disabled), a spinning ring (run) or an empty ring (none). label is
+// the state in a word: its accessible name and its tooltip; word is the same, so statusOf's answer spreads in:
+// <StatusIcon {...statusOf(span.status, { ended })} />. size 16 is a row's, 14 a tight line's and 20 a header's.
+// The tone and the word of a status string come from statusOf (ui/status.ts), never from a screen. The glyph is
+// drawn here and not from ui/icons.ts, which holds stroke icons in the text's color.
+export function StatusIcon({ tone, label, word, size = 16, className, ...rest }:
+  { tone: Tone; label?: string; word?: string; size?: Size } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>) {
+  const name = label ?? word ?? '';
   return (
-    <span title={label} {...rest} role="img" aria-label={label} data-tone={tone}
-      className={['si', size === 14 && 's14', className].filter(Boolean).join(' ')}>
-      {glyph && <svg viewBox="0 0 16 16" aria-hidden="true"><path d={glyph} /></svg>}
+    <span title={name} {...rest} role="img" aria-label={name} data-tone={tone} className={cls(size, className)}>
+      {glyphOf(tone)}
+    </span>
+  );
+}
+
+// StatusMark is a status string as its icon, and with word also the word beside it: a step's header says
+// "Success" in words, a row shows the icon alone. value and ended are statusOf's. label replaces the word where a
+// screen knows more than the status says ("Recovered: 1 step failed"); the tone stays the status's own. With the
+// word on the page the icon is decoration, so a screen reader says the status once.
+export function StatusMark({ value, ended, word, label, size = 16, className, ...rest }:
+  { value: string | undefined; ended?: boolean; word?: boolean; label?: string; size?: Size } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>) {
+  const read = statusOf(value, { ended });
+  const text = label ?? read.word;
+  if (!word) return <StatusIcon {...rest} tone={read.tone} label={text} size={size} className={className} />;
+  return (
+    <span {...rest} className={['si-w', className].filter(Boolean).join(' ')} data-tone={read.tone}>
+      <span className={cls(size)} data-tone={read.tone} aria-hidden="true">{glyphOf(read.tone)}</span>
+      {text}
     </span>
   );
 }
