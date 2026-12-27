@@ -7,7 +7,7 @@
 // 2 and 3 wait, greyed: step 2 lists every place that names the old models, step 3 holds Apply, off. Nothing is
 // written before Apply, and the old models stay in the project. The server plans every place; this page shows its
 // answers.
-import { Fragment, type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { historyHref, howMany, undoable } from '../../lib/changeSets';
@@ -27,6 +27,7 @@ import { Button, Card, EmptyState, ErrorState, Field, Icon, PageHeader } from '.
 import { NoteField } from '../../ui/NoteField';
 import { asksBehalf, useBehalf } from '../../ui/ObjectEditor';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { dismissToast, toast } from '../../ui/Toast';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { useReferences } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
@@ -107,17 +108,36 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
   const page = (body: ReactNode) => (
     <div className="rp-page">
       <PageHeader icon="model" crumbs={[{ label: 'Models', href: href('models') }]}
-        title={from.length ? <>Replace <span className="mono">{from.join(', ')}</span></> : 'Replace a model'} />
+        title={from.length ? `Replace ${from.join(', ')}` : 'Replace a model'} />
       {body}
     </div>
   );
-  const toModels = <a className="link" href={href('models')}>Open Models</a>;
-  if (!from.length) return page(<EmptyState title="Pick the model to replace: open it and press Replace everywhere, or tick it on Models." action={toModels} />);
+  // Each empty state's one action: the way to the list, where a model is opened or ticked.
+  const toModels = <Button href={href('models')}>Open Models</Button>;
+  if (!from.length) {
+    return page(
+      <EmptyState icon="model" title="Pick the model to replace." action={toModels}>
+        Open a model and press Replace everywhere, or tick models on the Models list and press Replace with...
+      </EmptyState>,
+    );
+  }
   if (r.error) return page(<ErrorState error={r.error} onRetry={r.reload} />);
   if (r.loading) return page(null);
   const missing = from.filter((f) => !byName(r.models, f));
-  if (missing.length) return page(<EmptyState title={`No model named ${andList(missing)}.`} action={toModels} />);
-  if (!can(session, editRole('model'))) return page(<EmptyState title="Replacing a model needs the change role." />);
+  if (missing.length) {
+    return page(
+      <EmptyState icon="model" title={`No model named ${andList(missing)}.`} action={toModels}>
+        {missing.length === 1 ? 'It may have been renamed or deleted.' : 'They may have been renamed or deleted.'}
+      </EmptyState>,
+    );
+  }
+  if (!can(session, editRole('model'))) {
+    return page(
+      <EmptyState icon="lock" title="Replacing a model needs the change role." action={toModels}>
+        <ChangeLine text={`A person with the change role can replace ${names(from)}.`} />
+      </EmptyState>,
+    );
+  }
 
   const exists = to !== null && byName(r.models, to) !== undefined;
   // The vendors the copy asks for its new name, as the server's Duplicate does: each whose id for from[0] is that
@@ -181,7 +201,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
 const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge']);
 
 function PlaceName({ r }: { r: Place }) {
-  if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
+  if (r.kind === 'settings') return <a className="ent" href={href('settings')}>{r.name}</a>;
   return LINKED.has(r.kind) ? <EntityLink kind={r.kind as EntityKind} name={r.name} /> : <span className="mono">{r.name}</span>;
 }
 
@@ -319,7 +339,7 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
         <a className="btn gh" href={href('models')}>Back to models</a>
       </div>
       <p className="rp-hist">
-        {set ? <a className="link" href={historyHref({ set: set.id })}>One entry in history</a>
+        {set ? <a className="qlink" href={historyHref({ set: set.id })}>One entry in history</a>
           : one ? <ChangeLine text={`One change, in the history of ${one.kind.replace(/_/g, ' ')} ${mono(one.name)}.`} /> : null}
       </p>
     </Card>
@@ -339,6 +359,15 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   const [done, setDone] = useState<{ result: ReplaceResult; places: string }>();
   const [undoing, setUndoing] = useState(false);
   const [undone, setUndone] = useState<string>();
+  // said is the id of the toast the last apply showed. It goes when its set is undone, when the next apply starts,
+  // and when this flow leaves: another Replace address is the same screen to the toast host, so the toast would stay
+  // with an Undo that opens nothing.
+  const said = useRef<string | undefined>(undefined);
+  const unsay = () => {
+    if (said.current) dismissToast(said.current);
+    said.current = undefined;
+  };
+  useEffect(() => unsay, []);
   // A change key names on whose behalf it replaces. The previews send the app's word (they store nothing), so typing
   // the name does not ask them again; the apply sends the name.
   const behalf = useBehalf();
@@ -367,6 +396,7 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
         {undoing && set && (
           <UndoSetDialog id={set.id} title={set.title} onClose={() => setUndoing(false)}
             onUndone={() => {
+              unsay();
               setUndoing(false);
               setUndone(`Undone: ${howMany(done.result.changes.length, 'change')} reverted.`);
               setDone(undefined);
@@ -422,12 +452,20 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     setBusy(true);
     setError(undefined);
     try {
+      unsay();
       // The preview's digest: the server writes only the plan the person saw, and answers 409 when it changed.
       const body = { ...replaceBody({ ...choice, ticked }), ...(result?.digest ? { expect: result.digest } : {}) };
       const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value });
       setUndone(undefined);
       setDone({ result: res, places: placesText(groups, ticked) });
       onWritten();
+      // The toast says it beside the result card, with Undo all when the changes are one set that can be undone:
+      // the card's own condition for its Undo. Both open the one dialog.
+      const set = res.change_set && res.change_set.id > 0 && undoable(res.changes) ? res.change_set : undefined;
+      said.current = toast({
+        message: <ChangeLine text={`Replaced ${names(from)} with ${mono(to)}.`} />,
+        action: set ? { label: `Undo all ${count(set.size)}`, run: () => setUndoing(true) } : undefined,
+      });
     } catch (e) {
       if (!behalf.failed(e)) {
         setError(refusalText(e, true));
@@ -456,9 +494,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   };
   const columns: Column<ReplaceRef>[] = [
     { key: 'name', header: 'Name', width: '22%', cell: (x) => <PlaceName r={x} /> },
-    { key: 'where', header: 'Where', width: '190px', cell: (x) => <ChangeLine text={whereText(x)} /> },
+    { key: 'where', header: 'Where', width: '190px', phone: 'line', phoneLabel: true, cell: (x) => <ChangeLine text={whereText(x)} /> },
     {
-      key: 'change', header: 'Now → after', width: '180px', cell: (x) => (
+      key: 'change', header: 'Now → after', width: '180px', phone: 'line', phoneLabel: false, cell: (x) => (
         <span className="rp-na">
           <span className="was">{x.model}</span>
           <span className="now">{x.action === 'add' ? `${x.model}, ${to}` : to}</span>
@@ -466,8 +504,8 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
         </span>
       ),
     },
-    { key: 'thinking', header: 'Thinking', cell: thinking },
-    { key: 'calls', header: 'Calls, 7 days', align: 'right', width: '110px', cell: calls },
+    { key: 'thinking', header: 'Thinking', phone: 'line', phoneLabel: true, cell: thinking },
+    { key: 'calls', header: 'Calls, 7 days', align: 'right', width: '110px', phone: 'line', phoneLabel: true, cell: calls },
   ];
 
   return (
