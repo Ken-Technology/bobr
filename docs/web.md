@@ -117,7 +117,9 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | Operations | Experiments | `#/experiments...` |
 | Models | Models | `#/models`, `#/models/<name>`; replace a model everywhere at `#/replace?from=<name>` |
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
-| Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
+| Models | Catalog | `#/catalog`, `#/catalog/<lab>/<model>` |
+| Models | Families | `#/families`, sorted `#/families?order=<column>`, `#/families/<name>` |
+| Models | Review | The queue at `#/review` and `#/review?status=all`, the retirement map at `#/review?view=retiring` (its window `&within=30` or `365`, its order `&order=<column>`) |
 | Calls | Calls | `#/calls`, one call beside the list at `#/calls/<id>`; "Send your first call" at `#/quickstart` |
 | Calls | Traces | All at `#/traces`, one trace beside the list at `#/traces?peek=<id>` and on its page at `#/traces/t/<id>`, Sessions at `#/traces/sessions...`, Users at `#/traces/users...` |
 | Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |

@@ -4,9 +4,9 @@
 // The retirement map: each model of the project that retires within the window, soonest first, with
 // what names it, what it cost over 30 days and its family's newest member. An operation that names a
 // model directly never moves by itself, so this is where its owners see what is coming. The whole map arrives in
-// one request, so the browser searches and filters it.
+// one request, so the browser searches, filters and sorts it; the window and the order are kept in the address.
 import { type ReactNode, useMemo } from 'react';
-import { count, money } from '../../lib/format';
+import { count, dateShort, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -15,22 +15,24 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Button, Segmented } from '../../ui/kit';
+import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { RangeChip } from '../../ui/RangeChip';
 import { SearchField, type SearchForm } from '../../ui/SearchField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
-import { cut, daysTone, objectHref, signedMoney, sortRetiring, WITHIN, withinOf } from './review';
+import { useOrder } from '../families/order';
+import { cut, daysTone, objectHref, signedMoney, soonWords, sortRetiring, WITHIN, withinOf } from './review';
 import type { NamedBy, RetiringList, RetiringRow } from './types';
 
 const LABEL: Record<number, string> = { 30: '30 days', 90: '90 days', 365: '1 year' };
-const CHOICES = WITHIN.map((n) => ({ value: String(n), label: LABEL[n] }));
+const CHOICES = WITHIN.map((n) => ({ value: String(n), label: `Within ${LABEL[n]}` }));
 
 // RETIRING_FIELDS are what a person filters the map by: both are numbers, so they take <, <=, > and >= (days:<8).
 export const RETIRING_FIELDS: ListField<RetiringRow>[] = [
   { key: 'days', label: 'Days left', number: true, get: (r) => r.days_left },
-  { key: 'calls', label: 'Calls (30 days)', number: true, get: (r) => r.calls },
+  { key: 'calls', label: 'Calls, 30 days', number: true, get: (r) => r.calls },
 ];
 
 // retiringText is what the plain words of the search look in.
@@ -39,19 +41,19 @@ const retiringText = (r: RetiringRow) => [r.model, r.catalog, r.successor?.ident
 const NOUN = ['model', 'models'] as const;
 
 // KEEP are the page's own parameters, which are no part of the filter and stay through a change of it.
-const KEEP = ['view', 'status', 'within', 'source'];
+const KEEP = ['view', 'status', 'within', 'source', 'order'];
+
+// OWN is the order the map has with nothing in the address: the soonest first. SORTS are the columns that sort.
+const OWN = { key: 'days', dir: 'asc' } as const;
+const SORTS = ['model', 'days', 'calls', 'spend'];
 
 // HELP is the search's typed forms: this list's two fields are numbers, so a prefix has no use here.
 const HELP: SearchForm[] = [{ term: 'days:<8', says: 'Models with fewer than 8 days left' }, { term: 'calls:>=100', says: 'Models with 100 calls or more' }];
 
-// SOON says a row's status mark in words.
-const SOON: Record<ReturnType<typeof daysTone>, string> = {
-  fail: 'Retires within a week', warn: 'Retires within a month', none: 'Retires in more than a month',
-};
-
+// WithinControl is the window, as the kit's range chip: one button in the toolbar, on a phone too.
 export function WithinControl({ query, go }: { query: URLSearchParams; go(changes: Record<string, string | undefined>): void }) {
   return (
-    <Segmented label="Within" value={String(withinOf(query))} options={CHOICES} onChange={(v) => go({ within: v === '90' ? undefined : v })} />
+    <RangeChip label="Retires" value={String(withinOf(query))} options={CHOICES} onChange={(v) => go({ within: v === '90' ? undefined : v })} />
   );
 }
 
@@ -87,13 +89,15 @@ function Successor({ s }: { s: NonNullable<RetiringRow['successor']> }) {
   );
 }
 
-// DaysLeft is the measure of the row: a chip, amber inside a month and red inside a week, then the date.
+// DaysLeft is the measure of the row: a chip, amber inside a month, then the day it retires. The catalog gives the
+// day as a date (2026-12-14); noon keeps it on its day in every zone.
 function DaysLeft({ r }: { r: RetiringRow }) {
   const tone = daysTone(r.days_left);
+  const day = r.retires_at.slice(0, 10);
   return (
     <span className="rv-days">
       <Chip icon="clock" tone={tone === 'none' ? 'neutral' : tone}>{`${count(r.days_left)} ${r.days_left === 1 ? 'day' : 'days'}`}</Chip>
-      <span className="muted rv-date">{r.retires_at.slice(0, 10)}</span>
+      <time className="muted rv-date" dateTime={day}>{dateShort(`${day}T12:00:00`)}</time>
     </span>
   );
 }
@@ -103,23 +107,24 @@ function DaysLeft({ r }: { r: RetiringRow }) {
 const COLUMNS: Column<RetiringRow>[] = [
   {
     key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
-    cell: (r) => {
-      const tone = daysTone(r.days_left);
-      return <StatusIcon tone={tone} label={SOON[tone]} />;
-    },
+    cell: (r) => <StatusIcon tone={daysTone(r.days_left)} label={soonWords(r.days_left)} />,
   },
-  { key: 'model', header: 'Model', hideable: false, cell: (r) => cut(r.model) },
+  { key: 'model', header: 'Model', hideable: false, sort: (a, b) => a.model.localeCompare(b.model), cell: (r) => cut(r.model) },
   { key: 'identity', header: 'Identity', phone: 'hide', cell: (r) => (r.catalog ? <Identity id={r.catalog} /> : null) },
-  { key: 'days', header: 'Days left', phone: 'end', cell: (r) => <DaysLeft r={r} /> },
+  { key: 'days', header: 'Days left', phone: 'end', sort: (a, b) => a.days_left - b.days_left, cell: (r) => <DaysLeft r={r} /> },
   {
     key: 'named', header: 'Named by', phone: 'line', phoneLabel: false,
     cell: (r) => (r.named_by.length
       ? <span className="rv-named">{r.named_by.map((o, i) => <Named key={i} o={o} />)}</span>
       : <span className="faint">Nothing</span>),
   },
-  { key: 'calls', header: 'Calls (30 days)', align: 'right', phone: 'hide', cell: (r) => count(r.calls) },
-  { key: 'spend', header: 'Spend (30 days)', align: 'right', phone: 'line', phoneLabel: true, cell: (r) => money(r.spend_usd) },
-  { key: 'successor', header: 'Successor', phone: 'line', phoneLabel: true, cell: (r) => (r.successor ? <Successor s={r.successor} /> : null) },
+  { key: 'calls', header: 'Calls, 30 days', align: 'right', phone: 'hide', sort: (a, b) => a.calls - b.calls, sortFirst: 'desc', cell: (r) => count(r.calls) },
+  {
+    key: 'spend', header: 'Spend, 30 days', align: 'right', phone: 'line', phoneLabel: true, sort: (a, b) => a.spend_usd - b.spend_usd, sortFirst: 'desc',
+    cell: (r) => money(r.spend_usd),
+  },
+  // A phone row is two lines: what names the model and what it cost. The successor is on the wide table.
+  { key: 'successor', header: 'Successor', phone: 'hide', cell: (r) => (r.successor ? <Successor s={r.successor} /> : null) },
 ];
 
 // Retiring is the map under the page's toolbar. lead is the two switches the page puts first in it.
@@ -130,6 +135,7 @@ export function Retiring({ query, lead, go }: { query: URLSearchParams; lead: Re
   const tools = useListTools({ path: 'review', rows: sorted, fields: RETIRING_FIELDS, text: retiringText, noun: NOUN, keep: KEEP });
   const cols = useColumns('retiring', COLUMNS);
   const [density, setDensity] = useDensity('retiring');
+  const order = useOrder('review', SORTS, OWN);
   return (
     <>
       <Toolbar label="Review" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
@@ -150,7 +156,7 @@ export function Retiring({ query, lead, go }: { query: URLSearchParams; lead: Re
         }}>
         <p className="muted rv-plain rv-hint rv-lead">Operations that name a model directly never move by themselves. Move them, or let them name a family.</p>
         <DataTable label="Retiring models" rows={tools.rows} columns={cols.columns} rowKey={(r) => r.model}
-          rowHref={(r) => href('models', r.model)} stickyHeader density={density} />
+          {...order} rowHref={(r) => href('models', r.model)} stickyHeader density={density} />
       </ListBody>
     </>
   );
