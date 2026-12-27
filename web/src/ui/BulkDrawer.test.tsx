@@ -207,6 +207,24 @@ describe('BulkDrawer', () => {
     expect(panel.querySelector('.sht-foot')).toBeNull();
   });
 
+  it('on a phone keeps Review and Back in the bar, and leaves closing to the chevron', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    try {
+      const { user, onClose } = open();
+      const dialog = screen.getByRole('dialog', { name: 'Move to group · 2 operations' });
+      const inBar = () => [...dialog.querySelectorAll('.ph-acts button')].map((b) => b.textContent);
+      expect(inBar()).toEqual(['Review changes']);
+      await user.click(screen.getByRole('button', { name: 'Review changes' }));
+      await screen.findByRole('list', { name: 'What changes' });
+      // Back does what the chevron does not, so it stays.
+      expect(inBar()).toEqual(['Back', 'Apply 2 changes']);
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('titles one row by its name, and several by their count', () => {
     const send = vi.fn(async () => DRY);
     const none = () => undefined;

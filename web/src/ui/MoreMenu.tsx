@@ -7,8 +7,8 @@
 // button and goes no further, so a drawer around it stays open; Tab and a press outside close it.
 // placement up opens it above the button, for a footer. A row that is disabled is drawn faint and runs nothing,
 // and the menu stays open on a press of it; it still takes the focus, so the arrows stop on it and a screen
-// reader meets it. Its reason says why: as its tooltip, and as its description on the page. Styled by
-// styles/menu.css.
+// reader meets it. Its reason says why: as its tooltip, and as its description on the page. When any row has an
+// icon, a row without one is indented by an icon's width, so the labels line up. Styled by styles/menu.css.
 import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import '../styles/menu.css';
 import { Icon, IconButton, type IconName } from './kit';
@@ -58,6 +58,8 @@ export function MoreMenu({ items, label = 'More', placement = 'down' }: { items:
   };
 
   if (!items.length) return <></>;
+  // With an icon on any row, a row without one starts with a gap as wide: every label starts on one line.
+  const icons = items.some((it) => it.icon);
   return (
     <div className="more" ref={box} onKeyDown={onKeyDown}>
       <IconButton icon="more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
@@ -76,7 +78,7 @@ export function MoreMenu({ items, label = 'More', placement = 'down' }: { items:
                   close();
                   it.run();
                 }}>
-                {it.icon && <Icon name={it.icon} size={14} />}
+                {it.icon ? <Icon name={it.icon} size={14} /> : icons && <span className="more-noi" aria-hidden="true" />}
                 <span className="more-t">
                   <span id={`${uid}-${it.key}`}>{it.label}</span>
                   {more && <small id={`${uid}-${it.key}-hint`}>{more}</small>}

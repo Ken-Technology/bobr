@@ -459,11 +459,7 @@ describe('Sheet', () => {
       const dialog = draw('New experiment');
       expect(dialog.getAttribute('data-bar')).toBe('short');
       expect(dialog.hasAttribute('data-title')).toBe(false);
-      // Cancel keeps its name while only its icon is drawn; the filled button keeps the word that says what it does.
-      const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-      expect(cancel.className).toBe('btn out');
-      expect(cancel.querySelector('svg.sht-ci')).not.toBeNull();
-      expect(cancel.querySelector('.sht-lbl')!.textContent).toBe('Cancel');
+      // The filled button keeps the word that says what it does.
       const go = within(dialog).getByRole('button', { name: 'Review changes' });
       expect(go.querySelector('.sht-x')!.textContent).toBe('changes');
       expect(go.textContent).toBe('Review changes');
@@ -477,15 +473,49 @@ describe('Sheet', () => {
       expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
 
-    it('draws Back with the arrow that goes back, and Cancel with the cross', () => {
+    it('does not draw the outline button that only closes: the chevron in the corner closes, and is the one Close', async () => {
+      onPhone();
+      sizes(96, { full: 120, short: 200 });
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = render(<Sheet title="New alert" onClose={onClose} primary={<Button variant="primary">Create alert</Button>}><input aria-label="Name" /></Sheet>);
+      const dialog = screen.getByRole('dialog', { name: 'New alert' });
+      expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+      expect([...dialog.querySelectorAll('.ph-acts > *')].map((b) => b.textContent)).toEqual(['Create alert']);
+      const chevron = dialog.querySelector<HTMLElement>('.ph-x')!;
+      expect(within(dialog).getByRole('button', { name: 'Close' })).toBe(chevron);
+      await user.click(chevron);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      // An outline button named Close leaves too, and the chevron takes its name back: on a wide screen the bar's
+      // button is the one Close and the chevron is for the pointer only.
+      rerender(<Sheet title="New alert" cancelLabel="Close" onClose={onClose} initialFocus="title"><p>Shown once.</p></Sheet>);
+      expect(within(dialog).getAllByRole('button', { name: 'Close' })).toEqual([chevron]);
+      expect([chevron.getAttribute('aria-hidden'), chevron.tabIndex]).toEqual([null, 0]);
+      expect(dialog.querySelector('.ph-acts')!.children).toHaveLength(0);
+      // A last step's one filled button stays: it is the sheet's button, not an outline one.
+      rerender(<Sheet title="New alert" done="Done" onClose={onClose}>x</Sheet>);
+      expect(within(dialog).getByRole('button', { name: 'Done' }).className).toBe('btn pri');
+    });
+
+    it('keeps an outline button that does something else: Back, drawn as the arrow when the title needs the room', () => {
       onPhone();
       sizes(140, { full: 60, short: 180 });
-      const { rerender } = render(<Sheet title="New experiment" onClose={nothing}>x</Sheet>);
-      const paths = () => screen.getByRole('button', { name: /Cancel|Back/ }).querySelector('svg')!.innerHTML;
-      const cross = paths();
-      rerender(<Sheet title="New experiment" onClose={nothing} cancelLabel="Back" onCancel={nothing}>x</Sheet>);
-      expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
-      expect(paths()).not.toBe(cross);
+      const back = vi.fn();
+      render(<Sheet title="New experiment" onClose={nothing} cancelLabel="Back" onCancel={back}>x</Sheet>);
+      const dialog = screen.getByRole('dialog', { name: 'New experiment' });
+      const button = within(dialog).getByRole('button', { name: 'Back' });
+      expect(button.className).toBe('btn out');
+      expect(button.querySelector('svg.sht-ci')).not.toBeNull();
+      expect(button.querySelector('.sht-lbl')!.textContent).toBe('Back');
+      expect(dialog.getAttribute('data-bar')).toBe('short');
+      button.click();
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the outline button on a wide screen as before', () => {
+      render(<Sheet title="New alert" onClose={nothing} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
+      const dialog = screen.getByRole('dialog', { name: 'New alert' });
+      expect([...dialog.querySelectorAll('.ph-acts > *')].map((b) => b.textContent)).toEqual(['Cancel', 'Create alert']);
     });
 
     it('measures the title again when the title changes: the review\'s short title goes back beside the buttons', () => {

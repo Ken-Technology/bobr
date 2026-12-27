@@ -1,0 +1,35 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Two small parts the screens used to write themselves: a block's heading (ui/BlockHead.tsx) and a flag
+   (ui/Flag.tsx). Each rule starts at a class of this sheet's own. */
+
+/* BlockHead: one row. The title is cut before anything beside it is; the count is faint and in tabular figures,
+   the line beside it muted and cut when the row is short of room. What the caller adds and the link stand at the
+   right: whichever comes first takes the free room before it. */
+.blk-h{display:flex;align-items:center;gap:8px;min-height:28px;min-width:0}
+.blk-h > svg{flex:none;color:var(--muted)}
+.blk-h > :is(h2,h3){margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+.blk-n{flex:none;font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+.blk-sub{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.blk-end{display:inline-flex;align-items:center;gap:8px;flex:none;margin-left:auto}
+.blk-h > .qlink{flex:none;margin-left:auto}
+.blk-end + .qlink{margin-left:4px}
+
+/* Flag: an icon and its word. On a wide screen the word is for a screen reader alone, clipped to nothing; the
+   icon takes the pointer and the focus, and its sentence opens as a Term's does. */
+.flag{display:inline-flex;align-items:center;vertical-align:middle;min-width:0}
+.flag > .term{display:inline-flex;align-items:center;gap:4px;min-width:0;border-radius:4px;color:var(--muted);text-decoration:none;cursor:help}
+.flag.warn > .term{color:var(--amber)}
+.flag.fail > .term{color:var(--red)}
+.flag > .term > svg{flex:none}
+.flag-w{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media (max-width:767px){
+  /* a phone has no hover: the word is drawn beside its icon, small, unless the flag is compact */
+  .flag:not(.flag-c) .flag-w{position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none}
+  .flag-w{font-size:12px;line-height:1.35}
+  /* a finger needs more than 12px: the flag takes a press 8px around it, without moving the line */
+  .flag > .term{position:relative}
+  .flag > .term::after{content:"";position:absolute;inset:-8px}
+}

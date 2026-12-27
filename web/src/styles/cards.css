@@ -43,6 +43,22 @@
 .rcards-row{flex-direction:row;align-items:stretch}
 .rcards-row > .rcard{display:flex;flex:1 1 0;flex-direction:column;min-width:0}
 .rcards-row .rcard-h{flex:1}
+/* RadioCards as pills (pill): each choice is its icon and its label in a pill as high as a field, as wide as its
+   words, and the row wraps. There is no radio dot: the radio is still the pill's control, for the keyboard and a
+   screen reader, clipped to nothing, and the pill shows its focus ring. The chosen pill has the violet ring and a
+   violet icon; a pill that is off fades as a card does. The chosen pill's own fields open under the row. */
+.rcards-pill{flex-direction:row;flex-wrap:wrap;align-items:center}
+.rcards-pill > .rcard{position:relative;display:inline-flex;flex:none;flex-direction:row;min-width:0;max-width:100%;border-radius:8px;color:var(--text-2)}
+.rcards-pill > .rcard:hover{background:var(--hover)}
+.rcards-pill > .rcard.off:hover{background:var(--surface)}
+.rcards-pill > .rcard.on{box-shadow:inset 0 0 0 1.5px var(--violet);color:var(--text)}
+.rcards-pill .rcard-h{flex:0 1 auto;align-items:center;gap:7px;height:32px;min-width:0;padding:0 12px 0 10px}
+.rcards-pill .rcard-h input{position:absolute;width:1px;height:1px;margin:-1px;box-shadow:none;clip-path:inset(50%)}
+.rcards-pill .rcard-h > svg{flex:none;margin-top:0}
+.rcards-pill > .rcard.on .rcard-h > svg{color:var(--violet)}
+.rcards-pill .rcard-t b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcards-pill > .rcard:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.rcards-pill > .rcard-b{flex:1 1 100%;min-width:0;padding:6px 0 0}
 
 /* TemplateGrid: starting points as cards under their heading, two to a row, and "from scratch" as the outlined card
    in a narrower column of its own */
@@ -164,6 +180,9 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
   a.cc-v::after{content:"";position:absolute;inset:-7px -4px}
   .rcard-b{padding-left:14px}
   .rcards-row{flex-direction:column}
+  /* pills stay pills: they wrap in their row, 32px high as on a wide screen, which a finger can press */
+  .rcards-row.rcards-pill{flex-direction:row}
+  .rcards-pill > .rcard-b{padding-left:0}
   .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
   /* in the phone's one column "Start from scratch" leads: after the templates it is a screen or more down */
   .tpl > .tpl-col + .tpl-col{order:-1}

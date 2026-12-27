@@ -7,6 +7,14 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RadioCards } from './RadioCards';
 
+// jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
+async function sheet(name: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 type Kind = 'webhook' | 'slack' | 'email';
 
 function Harness({ onChange, first }: { onChange?(v: Kind): void; first?: Kind }) {
@@ -122,5 +130,75 @@ describe('RadioCards', () => {
     expect(within(group).getAllByRole('radio').map((r) => (r as HTMLInputElement).checked)).toEqual([true, false, false]);
     await user.click(screen.getByText('An SDK'));
     expect(onChange).toHaveBeenCalledWith('sdk');
+  });
+
+  describe('as pills', () => {
+    const WAYS = [
+      { value: 'curl', title: 'curl', icon: 'terminal' as const, hint: 'One command in a terminal.', body: <p>The curl command</p> },
+      { value: 'sdk', title: 'An SDK', icon: 'code' as const, body: <p>The SDK lines</p> },
+      { value: 'agent', title: 'An agent', disabled: 'Connect an agent first.' },
+    ];
+    function Pills({ onChange }: { onChange?(v: string): void }) {
+      const [value, setValue] = useState('curl');
+      return <RadioCards label="How you call" layout="row" pill value={value} options={WAYS} onChange={(v) => { setValue(v); onChange?.(v); }} />;
+    }
+
+    it('draws each choice as a pill of its icon and its label, with no radio dot, and marks the chosen one', async () => {
+      render(<Pills />);
+      const group = screen.getByRole('radiogroup', { name: 'How you call' });
+      expect(group.className).toBe('rcards rcards-row rcards-pill');
+      const pills = [...group.querySelectorAll('.rcard')];
+      expect(pills.map((p) => p.className)).toEqual(['rcard on', 'rcard', 'rcard off']);
+      // The icon and the label are what is drawn; the hint stays the radio's description, for a screen reader only.
+      expect(pills[0].querySelector('svg')).not.toBeNull();
+      expect(pills[0].querySelector('b')!.textContent).toBe('curl');
+      const curl = within(group).getByRole('radio', { name: 'curl' });
+      const hint = document.getElementById(curl.getAttribute('aria-describedby')!)!;
+      expect([hint.textContent, hint.className]).toEqual(['One command in a terminal.', 'sr']);
+      const css = await sheet('cards.css');
+      // The radio is still there for the keyboard and a screen reader, drawn as nothing: no dot.
+      expect(css).toContain('.rcards-pill .rcard-h input{position:absolute;width:1px;height:1px;margin:-1px;box-shadow:none;clip-path:inset(50%)}');
+      // The chosen pill is the mock's pick: a violet ring and a violet icon, on the surface.
+      expect(css).toContain('.rcards-pill > .rcard.on{box-shadow:inset 0 0 0 1.5px var(--violet);color:var(--text)}');
+      expect(css).toContain('.rcards-pill > .rcard.on .rcard-h > svg{color:var(--violet)}');
+      // With the keyboard on it the pill shows the focus ring the hidden radio cannot.
+      expect(css).toContain('.rcards-pill > .rcard:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}');
+    });
+
+    it('is picked by a press and by the arrow keys, past a pill that is off, which says why', async () => {
+      const onChange = vi.fn();
+      const user = userEvent.setup();
+      render(<Pills onChange={onChange} />);
+      await user.click(screen.getByText('An SDK'));
+      expect(onChange).toHaveBeenLastCalledWith('sdk');
+      expect((screen.getByRole('radio', { name: 'An SDK' }) as HTMLInputElement).checked).toBe(true);
+      await user.keyboard('{ArrowRight}');
+      expect(onChange).toHaveBeenLastCalledWith('curl');
+      const off = screen.getByRole('radio', { name: 'An agent' }) as HTMLInputElement;
+      expect(off.disabled).toBe(true);
+      expect(document.getElementById(off.getAttribute('aria-describedby')!)!.textContent).toBe('Connect an agent first.');
+      // A pill has no line for the reason, so a pointer reads it in the tooltip.
+      expect(off.closest('.rcard')!.getAttribute('title')).toBe('Connect an agent first.');
+    });
+
+    it('opens the chosen pill\'s own fields under the row of pills, not inside the pill', async () => {
+      const user = userEvent.setup();
+      render(<Pills />);
+      const group = screen.getByRole('radiogroup', { name: 'How you call' });
+      const body = () => group.querySelector(':scope > .rcard-b');
+      expect(body()!.textContent).toBe('The curl command');
+      expect(group.querySelector('.rcard .rcard-b')).toBeNull();
+      expect(group.lastElementChild).toBe(body());
+      await user.click(screen.getByText('An SDK'));
+      expect(body()!.textContent).toBe('The SDK lines');
+    });
+
+    it('keeps the cards as they were without it', () => {
+      render(<RadioCards label="How you call" layout="row" value="curl" options={WAYS} onChange={() => undefined} />);
+      const group = screen.getByRole('radiogroup', { name: 'How you call' });
+      expect(group.className).toBe('rcards rcards-row');
+      expect(group.querySelector('.rcard .rcard-b')!.textContent).toBe('The curl command');
+      expect(group.querySelector('.rcard small')!.className).toBe('');
+    });
   });
 });
