@@ -12,6 +12,8 @@
 .oe-kind{flex:none;font-size:12px;font-weight:500;color:var(--muted)}
 /* the kind starts the title, so it starts with a capital: drawn, the text stays the noun as the app writes it */
 .oe-kind::first-letter{text-transform:uppercase}
+/* the line that holds a stored object's place while it is read (EditorPlace) */
+.oe-wait{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
 .oe-scroll{display:flex;flex:1;flex-direction:column;gap:16px;min-height:0;padding:12px 18px 24px;overflow:auto}
 /* The body scrolls, so nothing in it shrinks to fit (a box with its own overflow would, to nothing). */
 .oe-scroll > *{flex-shrink:0}

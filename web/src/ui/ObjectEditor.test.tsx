@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ApiRequest, setTransport } from '../api/client';
+import { ApiError, type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, Principal } from '../api/types';
 import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
@@ -18,7 +18,7 @@ import { ChangeLine } from './ChangeLine';
 import { MultiSelect } from './Combobox';
 import { KeyValueRows, NumberField, Section, Select } from './form';
 import { Field } from './kit';
-import { type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
+import { EditorPlace, type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
 import { ToastHost } from './Toast';
 
 interface Spec { limit: number | null; window?: 'day' | 'month'; note?: string; match?: { vendor: string[] }; hosts?: string[]; headers?: Record<string, string> }
@@ -1767,6 +1767,33 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
     await screen.findByRole('button', { name: 'Save group' });
     expect(puts(calls).map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual(['Checked from the app', 'OPS-7']);
     expect(puts(calls).map((c) => c.headers['X-Bobr-Reason'])).toEqual([undefined, undefined]);
+  });
+});
+
+describe('EditorPlace', () => {
+  it("holds a stored object's place while it is read: the editor's sheet and title, a line that says it loads, and Close", async () => {
+    const onClose = vi.fn();
+    render(<EditorPlace noun="budget" name="team-a.support-cap" onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'budget team-a.support-cap' });
+    const panel = dialog.closest('.panel')!;
+    expect(['sht', 'oe', 'oe-sheet'].every((c) => panel.classList.contains(c))).toBe(true);
+    // The title the editor gives the object once it is there, so nothing moves when it arrives.
+    expect(panel.querySelector('.oe-title')!.innerHTML).toBe('<span class="oe-kind">budget</span> <span class="mono">team-<wbr>a.<wbr>support-<wbr>cap</span>');
+    const wait = within(dialog).getByRole('status');
+    expect([wait.className, wait.textContent]).toEqual(['oe-wait', 'Loading the budget']);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what went wrong when the read failed, with Try again when the caller can read again', async () => {
+    const onRetry = vi.fn();
+    render(<EditorPlace noun="judge" name="tone" error={new ApiError(404, 'not_found', 'judge tone was not found')} onRetry={onRetry} onClose={() => undefined} />);
+    const dialog = screen.getByRole('dialog', { name: 'judge tone' });
+    expect(within(dialog).getByText('judge tone was not found')).toBeTruthy();
+    expect(within(dialog).queryByRole('status')).toBeNull();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
