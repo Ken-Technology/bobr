@@ -10,8 +10,9 @@
 //   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, the operation, then chips for one call's measures.
+//   CallPanel      the open call, the layout's peek: beside the list, and over it on a phone.
 // A change of the list adds a step to the history (go); typing in the search replaces the address, so one Back
-// undoes one search. The open call's panel floats over the rows.
+// undoes one search. Opening and closing a call are steps too; previous and next replace the address.
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, CallList, CallRow, SettingsSpec } from '../../api/types';
@@ -28,7 +29,7 @@ import { splitTerms } from '../../ui/filter';
 import { Button, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
-import { RangeChip } from '../../ui/RangeChip';
+import { RangeChip, shortRange } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
@@ -285,6 +286,25 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const options = RANGES.map(({ value, label }) => ({ value, label }));
   const ranges = dates ? [...options, { value: 'dates', label: dates, since: place.since, until: place.until }] : options;
 
+  // The open call beside the list. Its place among the calls the list shows gives the peek its position and
+  // its neighbours. Opening and closing add a step to the history; previous and next replace the address, so
+  // Back leaves the peek and does not replay every call. The peek is not keyed by the call: it is one panel
+  // while the call changes, and the call's own detail starts fresh for each id (CallView keys it).
+  const at = openId ? groups.findIndex((g) => callId(g) === openId) : -1;
+  const close = () => navigate(here(undefined));
+  // A row with no id cannot be opened: a move steps over it to the nearest call that can.
+  const before = at > 0 ? groups.slice(0, at).findLast((g) => callId(g)) : undefined;
+  const after = at >= 0 ? groups.slice(at + 1).find((g) => callId(g)) : undefined;
+  const peek = openId && (
+    <CallPanel id={openId} traceUrl={traceUrl} onClose={close}
+      position={at >= 0 ? `${count(at + 1)} of ${count(groups.length)}` : undefined}
+      onPrev={before ? () => replaceHash(here(callId(before))) : undefined}
+      onNext={after ? () => replaceHash(here(callId(after))) : undefined} />
+  );
+  // What the toolbar says in one line beside the open call: the view and the range.
+  const viewName = place.view === undefined ? ALL : viewWords(place.view);
+  const rangeName = dates ? shortRange(place.since, place.until) || dates : (RANGES.find((r) => r.value === place.range) ?? RANGES[0]).label;
+
   // What the list says with no row. ListBody words a filter that matches nothing; the three below are the page's
   // own: nothing was ever called, nothing failed, or the outcome kept none of the calls loaded so far.
   const narrowed = !!(place.q || place.since || place.until || place.job_id || place.range);
@@ -310,7 +330,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);
 
   const toolbar = (
-    <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+    <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+      summary={`${viewName} · ${rangeName}`} onSummary={close}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
         current={place.view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -354,8 +375,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   return (
     <div className="calls-page">
       <SectionHeader tab="calls" />
-      <PeekLayout toolbar={toolbar}>
-        <ListBody label="Calls" density={density}
+      <PeekLayout toolbar={toolbar} peek={peek || undefined}>
+        <ListBody label="Calls" noun={['call', 'calls']} density={density}
           // The skeleton stands in while a page loads and no call shows: the first page, or a new filter over
           // rows the outcome kept none of. "Load more" from the empty list keeps its place and holds its button.
           loading={list.loading && !groups.length && !list.next}
@@ -370,7 +391,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
             subRows={(g) => (g.rows.length > 1 && attempts.has(callId(g)) ? <CallAttempts g={g} href={here(callId(g))} /> : undefined)} />
         </ListBody>
       </PeekLayout>
-      {openId && <CallPanel key={openId} id={openId} traceUrl={traceUrl} onClose={() => navigate(here(undefined))} />}
     </div>
   );
 }

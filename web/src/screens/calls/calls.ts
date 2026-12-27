@@ -264,13 +264,6 @@ export function errorWords(kind: string): string {
 // keeps no text though its operation may not be sensitive.
 export const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
 
-// statusOf is how a row's status shows: its tone and its words.
-export function statusOf(r: CallRow): { tone: 'ok' | 'fail' | 'warn'; text: string } {
-  if (r.status === 'ok') return { tone: 'ok', text: 'Success' };
-  if (r.status === 'refused') return { tone: 'warn', text: 'Refused' };
-  return { tone: 'fail', text: r.error_kind ? errorWords(r.error_kind) : 'Failed' };
-}
-
 // pickOf says what a row's pick did: undefined for none, stale when the model that ran is not the pick.
 export function pickOf(r: CallRow): { picked: string; stale: boolean } | undefined {
   return r.picked ? { picked: r.picked, stale: r.picked !== r.model } : undefined;

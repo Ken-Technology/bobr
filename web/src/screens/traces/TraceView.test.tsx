@@ -545,8 +545,8 @@ describe('trace view: the picked step', () => {
     expect(within(s6).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${AGENT_CALL.call_id}`);
     expect(within(s6).getByRole('button', { name: `Copy the call id ${AGENT_CALL.call_id}` })).toBeTruthy();
     expect(location.hash).toBe(`${HASH}?span=${AGENT_CALL.call_id}`);
-    // The trace's ledger leads the call, and the call's own attempts are under Attributes.
-    expect(await screen.findAllByText('Attempts')).toHaveLength(2);
+    // The trace's ledger leads the call, and it is the one place the attempts show.
+    expect(await screen.findAllByText('Attempts')).toHaveLength(1);
   });
 
   it("a step through bobr keeps the project's external trace link", async () => {

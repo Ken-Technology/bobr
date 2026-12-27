@@ -19,8 +19,8 @@ function frame(props: Partial<Parameters<typeof StepFrame>[0]> = {}) {
     <StepFrame icon="calls" title="support.reply" idChip="0194a3c0" meta={<span>1.2 s</span>} {...props}>
       <TextSection tab="input" parsed={{ turns: TURNS }} />
       <TextSection tab="output" parsed={{ raw: 'plain answer', cut: true }} />
-      <StepSection tab="attributes" title="Attributes"><p>the facts</p></StepSection>
-      <StepSection tab="feedback" title="Feedback"><p>the scores</p></StepSection>
+      <StepSection tab="attributes" title="Attributes" count={4}><p>the facts</p></StepSection>
+      <StepSection tab="feedback" title="Feedback" count={0}><p>the scores</p></StepSection>
     </StepFrame>
   );
 }
@@ -34,8 +34,9 @@ describe('StepFrame', () => {
     render(frame());
     expect(screen.getByRole('heading', { name: 'support.reply', level: 2 })).toBeTruthy();
     expect(screen.getByText('1.2 s')).toBeTruthy();
-    // Input holds three cards (the thinking is folded away); Output is text the parser could not read.
-    expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes', 'Feedback']);
+    // Every tab says how much its section holds, as its caller counted it. Input holds three cards (the thinking
+    // is folded away); Output is text the parser could not read, so it has no messages to count.
+    expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback 0']);
     expect(['Input', 'Output', 'Attributes', 'Feedback'].map(isOpen)).toEqual([true, true, false, false]);
     expect(tab('Input').getAttribute('aria-selected')).toBe('true');
   });
