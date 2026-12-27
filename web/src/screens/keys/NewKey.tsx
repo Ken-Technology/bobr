@@ -9,7 +9,7 @@
 import { type ReactElement, useId, useState } from 'react';
 import type { Role4Key } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { navigate, replaceHash } from '../../shell/route';
+import { closeSheet, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
 import { Button, Field, Icon } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
@@ -61,14 +61,14 @@ function withNew(hash: string, open: boolean): string {
 
 // useNewKey keeps the New key sheet in the address of the list it opens over, as Connect an agent keeps
 // ?connect=: query is the list's, and the sheet is open while it holds ?new. Opening is a step of the history,
-// so Back closes the sheet; closing puts the list's address in the sheet's place, so Back never reopens it. It is
-// open for an admin only.
+// so Back closes the sheet; closing is the router's closeSheet: back to the list when New key opened the sheet from
+// it, in place of the sheet's entry when the address alone did, so Back never reopens it. It is open for an admin only.
 export function useNewKey(query: URLSearchParams): [open: boolean, setOpen: (open: boolean) => void] {
   // Making a key is an admin's: the address opens the sheet for nobody else.
   const open = can(useSession(), 'admin') && query.has(NEW);
   return [open, (next) => {
     if (next === open) return;
-    (next ? navigate : replaceHash)(withNew(window.location.hash, next));
+    (next ? navigate : closeSheet)(withNew(window.location.hash, next));
   }];
 }
 

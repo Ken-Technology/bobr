@@ -11,7 +11,7 @@ import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } fr
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href, navigate, parseHash, replaceHash } from '../../shell/route';
+import { closeSheet, href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { can, useSession } from '../../session/session';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
@@ -186,11 +186,12 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       {editing && (
         <BudgetEditor
           name={name}
-          // Cancel, Close, Escape and a save leave ?edit, in place: the page's address takes the editor's entry of the
-          // history, so Back never opens the editor again. After a delete the address is the list's already (the
-          // editor calls onDeleted first), so there is nothing left to leave.
+          // Cancel, Close, Escape and a save leave ?edit as the router's closeSheet does: back to the page when Edit
+          // opened the editor from it, so one Back then leaves the page, and in place of the editor's entry when the
+          // address alone opened it. Either way Back never opens the editor again. After a delete the address is the
+          // list's already (the editor calls onDeleted first), so there is nothing left to leave.
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('edit')) replaceHash(pageHref(name, asked));
+            if (parseHash(window.location.hash).query.has('edit')) closeSheet(pageHref(name, asked));
           }}
           onSaved={() => {
             status.reload();

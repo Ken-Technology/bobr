@@ -119,11 +119,21 @@ describe("the project's own dashboards", () => {
     expect(box('Cost by model').querySelector('a.cc-v')).toBeTruthy();
   });
 
-  // Add chart is a step of the history, so Back closes the sheet. Leaving it is none: the dashboard's address takes
-  // the sheet's entry, so Back never opens the form again.
-  it.each(['Cancel', 'Close', 'Escape'])('closes the Add chart sheet in place of its entry of the history on %s', async (leave) => {
-    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
-    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+  // Add chart is a step of the history, so Back closes the sheet. Leaving it undoes that step: the app goes back to
+  // the dashboard Add chart was pressed on, so one Back then leaves the dashboard and never opens the form again.
+  it.each(['Cancel', 'Close', 'Escape'])('closes the Add chart sheet by going back on %s: one Back then leaves the dashboard', async (leave) => {
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
+    // From the overview to the stored dashboard: the history holds both.
+    await act(async () => {
+      location.hash = '#/dashboards/support-costs';
+    });
+    await user.click(await screen.findByRole('button', { name: 'Add chart' }));
     const sheet = await screen.findByRole('dialog', { name: 'Add chart' });
     expect(location.hash).toBe('#/dashboards/support-costs?add');
     const entries = history.length;
@@ -131,6 +141,28 @@ describe("the project's own dashboards", () => {
     else await user.click(within(sheet).getByRole('button', { name: leave }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
     expect([location.hash, history.length - entries]).toEqual(['#/dashboards/support-costs', 0]);
+    await back();
+    expect([location.hash, history.length - entries]).toEqual(['#/dashboards', 0]);
+  });
+
+  it('closes an Add chart sheet the address alone opened in place of its entry: Back skips the sheet', async () => {
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
+    await act(async () => {
+      location.hash = '#/dashboards/support-costs?add';
+    });
+    const sheet = await screen.findByRole('dialog', { name: 'Add chart' });
+    const entries = history.length;
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    expect([location.hash, history.length - entries]).toEqual(['#/dashboards/support-costs', 0]);
+    await back();
+    expect(location.hash).toBe('#/dashboards');
   });
 
   it('add a chart from a metric, a grouping and a type, with the chart drawn before it is saved', async () => {

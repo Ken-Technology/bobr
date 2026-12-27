@@ -5,7 +5,7 @@
 // a form opens in, the small dialog of a pick, the delete confirm, and where a list keeps its open sheet.
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { api } from '../../api/client';
-import { navigate, parseHash, replaceHash } from '../../shell/route';
+import { closeSheet, navigate, parseHash } from '../../shell/route';
 import { ConfirmDialog, Dialog, Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
@@ -45,8 +45,9 @@ export function onPage(path: string): boolean {
   return [now.path, ...now.rest].join('/') === path;
 }
 
-// goTo opens a form, in the address, as a step of the history. Closing one is no step: the list's address takes the
-// form's entry, so Back never opens the form again. It leaves the address alone when it holds no form of this list
+// goTo opens a form, in the address, as a step of the history. Closing one is the router's closeSheet: back to the
+// list when the list opened the form, in place of the form's entry when the address alone did, so Back never opens
+// the form again. It leaves the address alone when it holds no form of this list
 // any more (a save that was answered after the person went elsewhere): no form at all, or another page's, whose
 // address says ?new or ?edit too.
 export function goTo(path: string, query: URLSearchParams | undefined, open: Open): void {
@@ -54,7 +55,7 @@ export function goTo(path: string, query: URLSearchParams | undefined, open: Ope
     const now = parseHash(window.location.hash).query;
     if (!onPage(path) || (!now.has('new') && !now.has('edit'))) return;
   }
-  (open ? navigate : replaceHash)(sheetHref(path, query, open));
+  (open ? navigate : closeSheet)(sheetHref(path, query, open));
 }
 
 // useWrite runs one write through o and keeps what the server said when it refused.

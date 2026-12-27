@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { components } from '../../api/schema';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -567,17 +567,42 @@ describe('the header, the first action and the New key sheet', () => {
   });
 
   it('holds the New key sheet in the address, and closing it leaves no entry to come back to', async () => {
-    const { user } = await renderSettled({ routes: all(), hash: '#/keys?sort=name' });
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
+    // The Keys tab, reached from Agents: the history holds Agents, then the key list.
+    await act(async () => {
+      window.location.hash = '#/keys?sort=name';
+    });
+    await waitFor(() => expect(location.hash).toBe('#/keys?sort=name'));
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
-    await user.click(within(header()).getByRole('button', { name: 'New key' }));
+    await user.click(await within(header()).findByRole('button', { name: 'New key' }));
     expect(location.hash).toBe('#/keys?sort=name&new');
     const sheet = screen.getByRole('dialog', { name: 'New key' });
-    // Closing replaces the sheet's entry: the history is no longer, and the address is the list's.
+    // Closing goes back to the list New key was pressed on: the history is no longer, and holds the list once.
     const entries = history.length;
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull());
     expect(location.hash).toBe('#/keys?sort=name');
     expect(history.length).toBe(entries);
+    // So one Back leaves the list.
+    await back();
+    expect([location.hash, history.length]).toEqual(['#/agents', entries]);
+    // Opened by the address alone (a link from Agents), the list takes the sheet's entry: Back skips the sheet.
+    await act(async () => {
+      window.location.hash = '#/keys?sort=name&new';
+    });
+    const linked = await screen.findByRole('dialog', { name: 'New key' });
+    const held = history.length;
+    await user.click(within(linked).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull());
+    expect([location.hash, history.length]).toEqual(['#/keys?sort=name', held]);
+    await back();
+    expect(location.hash).toBe('#/agents');
     cleanup();
     // A link or a reload opens it; someone who is not an admin gets the list alone.
     await renderSettled({ routes: all(), hash: '#/agents?new' });

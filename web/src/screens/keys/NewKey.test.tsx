@@ -121,7 +121,7 @@ describe('new key', () => {
     expect(location.hash).toBe('#/keys?new');
     await back();
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
-    // Cancel replaces the sheet's entry with the list's.
+    // Cancel goes back to the list the sheet was opened from: no copy of the list is left in the history.
     await open();
     await user.click(within(screen.getByRole('dialog', { name: 'New key' })).getByRole('button', { name: 'Cancel' }));
     expect(location.hash).toBe('#/keys');
