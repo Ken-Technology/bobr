@@ -15,16 +15,25 @@
 
 /* The table has eleven columns with Thinking and Type ticked: 6px at each side of a cell, not the table's 10px,
    so they fit a 1280px window with no sideways scroll, as the trace list's and the call list's do in their own
-   sheets. The kit's table has no tighter cell to ask for, so the rule names this one table. */
+   sheets. The kit's table has no tighter cell to ask for, so the rule names this one table. A number's cell has
+   14px at its left: with the 6px that end the cell before it, two headers ("Calls, 24 hours", "p95, 24 hours")
+   stand 20px apart and never read as one. */
 @media (min-width:768px){
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
+  .rg .dtbl[aria-label="Operations"] :is(th,td).r:not(:first-child){padding-left:14px}
 }
 /* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
 .rg .rg-vendors a{white-space:nowrap}
+/* A p95 that is slow: amber, the warning's color. Red is the row's failed calls alone. */
+.rg .rg-slow{color:var(--amber);font-weight:500}
 
-/* A phone row is two lines: the name and the cost, then the model, the calls, the p95 and the error rate. The
-   headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is followed by its noun. */
+/* A phone row is two lines: the name and the cost, then the model, the vendors after their header's word, the
+   calls, the p95, the error rate and the Sensitive and A/B tags. The headers of the three numbers are too long
+   for that line, so each number is followed by its noun. The tags end the line, so the model's tag starts it on
+   every row, and a row with no tag has no cell for them: the kit's row would keep the gap of an empty one. */
 @media (max-width:767px){
-  .rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
+  .rg :is(.rg-n-calls,.rg-n-p95,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > td:has(.rg-flags){order:5}
+  .rg .dtbl[aria-label="Operations"] .dtbl-row > td:has(.rg-flags:empty){display:none}
 }

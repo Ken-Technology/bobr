@@ -25,10 +25,106 @@ const running: FixtureRoute = {
     },
   }),
 };
+// day answers the page's query of the operation's last 24 hours, with the 24 hours before: calls, error rate, p95
+// and cost. asked keeps what was asked.
+const asked: { measures: string[]; where?: string; compare?: string; since: string }[] = [];
+const dayOf = (values: (number | null)[], previous?: (number | null)[]): FixtureRoute => ({
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    asked.push(JSON.parse(req.body!));
+    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [], totals: { keys: [], values, ...(previous ? { previous } : {}) } } };
+  },
+});
+const day = dayOf([1204, 0.048, 4100, 12.5], [1000, 0.02, 4500, 10]);
+// tiles is the Overview's four numbers: each tile's label, number and the line under it.
+const tiles = () => [...document.querySelectorAll('.op-day .tile')].map((t) => [
+  t.querySelector('.tile-l')?.textContent, t.querySelector('.tile-v')?.textContent, t.querySelector('.tile-d')?.textContent ?? '',
+]);
 // facts is the header's line of facts, a chip each; prop is the value a fact says after its label.
 const facts = () => document.querySelector('header.hdr .hdr-facts') as HTMLElement;
 const prop = (label: string) => within(facts()).getByText(label, { selector: '.op-fl' }).nextElementSibling as HTMLElement;
 const card = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('.card') as HTMLElement;
+
+describe("an operation's last 24 hours", () => {
+  it('says the status after the title and the version, the list row\'s mark with its first word', async () => {
+    asked.length = 0;
+    await renderSettled({ routes: [day, ...all], hash: '#/operations/support.reply' });
+    const bar = document.querySelector('header.hdr .hdr-bar') as HTMLElement;
+    const mark = await waitFor(() => {
+      const m = bar.querySelector('.si-w') as HTMLElement | null;
+      if (!m) throw new Error('The status is not drawn yet.');
+      return m;
+    });
+    expect([mark.textContent, mark.getAttribute('data-tone'), mark.getAttribute('title')]).toEqual(['Serving', 'ok', 'Serving: 1,204 calls in the last 24 hours']);
+    // The header's order: the icon, the title, the version as an outlined chip, the status, the tabs, the actions.
+    const version = within(bar).getByRole('link', { name: /^Version \d+, open its changes$/ });
+    expect(version.className).toBe('chip ol mono');
+    const order = [bar.querySelector('h1')!, version, mark, bar.querySelector('.tabs')!, bar.querySelector('.acts')!].map((el) => [...bar.querySelectorAll('*')].indexOf(el));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // The actions: More, then the page's one filled button last.
+    expect([...bar.querySelectorAll('.acts button')].map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(['More for operation support.reply', 'Edit']);
+    expect([...bar.querySelectorAll('.acts button')].at(-1)?.className).toContain('pri');
+    // One query, of this operation alone, with the 24 hours before.
+    expect(asked).toHaveLength(1);
+    expect([asked[0].measures, asked[0].where, asked[0].compare]).toEqual([['calls', 'error_rate', 'call_latency_p95_ms', 'cost_usd'], 'operation:support.reply', 'previous']);
+  });
+
+  it('says Failing in red when 5% or more of its calls failed, and nothing while the numbers load', async () => {
+    await renderSettled({ routes: [dayOf([24, 0.083, 420, 1]), ...all], hash: '#/operations/support.reply' });
+    const mark = await waitFor(() => {
+      const m = document.querySelector('header.hdr .hdr-bar .si-w') as HTMLElement | null;
+      if (!m) throw new Error('The status is not drawn yet.');
+      return m;
+    });
+    expect([mark.textContent, mark.getAttribute('data-tone')]).toEqual(['Failing', 'fail']);
+  });
+
+  it("opens the Overview on the list row's four numbers as stat tiles, each against the 24 hours before and a link to its calls", async () => {
+    asked.length = 0;
+    await renderSettled({ routes: [day, ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(tiles()).toEqual([
+      ['Calls', '1,204', '+20.4%vs 1,000'], ['p95', '4.1 s', '\u22120.4 svs 4.5 s'], ['Error rate', '4.8%', '+2.8 ptsvs 2.0%'], ['Cost', '$12.50', '+25.0%vs $10.00'],
+    ]));
+    // The block names the range once and is the page's first: the cards come after it.
+    const block = document.querySelector('.op-day') as HTMLElement;
+    expect(within(block).getByRole('heading', { level: 2, name: 'Last 24 hours' })).toBeTruthy();
+    expect(block.nextElementSibling?.querySelector('.card-h h2')?.textContent).toBe('Model');
+    // Every tile is a link to the calls it counts, from the moment the query counts from; the error rate's to the failed ones.
+    const since = encodeURIComponent(asked[0].since);
+    const links = [...block.querySelectorAll('a.tile')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual([
+      `#/calls?operation=support.reply&since=${since}`, `#/calls?operation=support.reply&since=${since}`,
+      `#/calls?operation=support.reply&since=${since}&q=-status%3Aok`, `#/calls?operation=support.reply&since=${since}`,
+    ]);
+    // The quiet link at the block's right opens all of them.
+    const see = within(block).getByRole('link', { name: 'See its calls' });
+    expect([see.className, see.getAttribute('href')]).toEqual(['qlink', `#/calls?operation=support.reply&since=${since}`]);
+    // A good change is green and a bad one red: fewer seconds, more errors. Calls and cost have no color.
+    expect([...block.querySelectorAll('.tile-d b')].map((b) => b.className)).toEqual(['', 'good', 'bad', '']);
+  });
+
+  it('keeps the tiles on the Overview: the Route and Changes tabs have none', async () => {
+    await renderSettled({ routes: [day, ...all], hash: '#/operations/support.reply/route' });
+    await screen.findByRole('heading', { level: 2, name: 'Route' });
+    expect(document.querySelector('.op-day')).toBeNull();
+    // The header's status is the page's, on every tab.
+    await waitFor(() => expect(document.querySelector('header.hdr .hdr-bar .si-w')?.textContent).toBe('Serving'));
+  });
+
+  it('says so in the block, with Try again, when the 24 hours cannot be read, and the rest of the page stays', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The query failed.' } } }) };
+    await renderSettled({ routes: [broken, ...all], hash: '#/operations/support.reply' });
+    const block = await waitFor(() => {
+      const b = document.querySelector('.op-day') as HTMLElement;
+      if (!within(b).queryByText('The query failed.')) throw new Error('The error is not drawn yet.');
+      return b;
+    });
+    expect(within(block).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(block.querySelector('.tile')).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Model' })).toBeTruthy();
+    expect(document.querySelector('header.hdr .hdr-bar .si-w')?.getAttribute('title')).toBe('The calls of the last 24 hours could not be read');
+  });
+});
 
 describe("an operation's overview", () => {
   it('puts the Model and Thinking cards first, then the A/B test', async () => {
@@ -128,7 +224,8 @@ describe("an operation's header", () => {
     const chip = within(header()).getByRole('link', { name: /^Version \d+, open its changes$/ });
     expect(chip.textContent).toMatch(/^v\d+$/);
     expect(chip.getAttribute('aria-label')).toBe(`Version ${chip.textContent!.slice(1)}, open its changes`);
-    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip mono', '#/operations/support.reply/changes']);
+    // Outlined, as every record page draws its id or version: a filled chip is a measure or a tag.
+    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip ol mono', '#/operations/support.reply/changes']);
   });
 
   it('has one row of tabs, in the header, a More menu that holds Rename, and Edit as the one filled button of the page, last', async () => {
