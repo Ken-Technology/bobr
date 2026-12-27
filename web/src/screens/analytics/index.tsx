@@ -6,4 +6,4 @@ import type { ScreenDef } from '../../shell/screens';
 import { Analytics } from './Analytics';
 import './analytics.css';
 
-export const screens: ScreenDef[] = [{ path: 'analytics', render: (_rest, query) => <Analytics query={query} /> }];
+export const screens: ScreenDef[] = [{ path: 'analytics', nav: 'dashboards', render: (_rest, query) => <Analytics query={query} /> }];

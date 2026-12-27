@@ -16,7 +16,7 @@ import { navigate, useRoute } from '../shell/route';
 import { expectFormFirst } from '../test/formFirst';
 import { ChangeLine } from './ChangeLine';
 import { MultiSelect } from './Combobox';
-import { KeyValueRows, NumberField, Select } from './form';
+import { KeyValueRows, NumberField, Section, Select } from './form';
 import { Field } from './kit';
 import { type FormContext, ObjectEditor, type ObjectEditorProps, type Problem, ProblemScope, scrollBox, useFormProblem } from './ObjectEditor';
 import { ToastHost } from './Toast';
@@ -1843,7 +1843,8 @@ describe('the editor on a sheet', () => {
     await review(user);
     await user.click(await screen.findByRole('button', { name: 'Save budget' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect((await screen.findByText(/^Saved budget/)).textContent).toBe('Saved budget support-cap.');
+    // With the article, as every other toast in the app: "Saved the view failed-traces."
+    expect((await screen.findByText(/^Saved the budget/)).textContent).toBe('Saved the budget support-cap.');
   });
 
   it('says in a toast that it created', async () => {
@@ -1852,7 +1853,8 @@ describe('the editor on a sheet', () => {
     await review(user);
     await user.click(await screen.findByRole('button', { name: 'Create budget' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect((await screen.findByText(/^Created budget/)).textContent).toBe('Created budget team-a.');
+    // The review under the toast says "Created the budget.": the toast is the one that names it.
+    expect((await screen.findByText(/^Created the budget \S/)).textContent).toBe('Created the budget team-a.');
   });
 
   it('says in a toast that it saved the settings, named for what they set', async () => {
@@ -1873,7 +1875,7 @@ describe('the editor on a sheet', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Delete budget support-cap?' });
     await user.click(within(confirm).getByRole('button', { name: 'Delete budget' }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
-    expect((await screen.findByText(/^Deleted budget/)).textContent).toBe('Deleted budget support-cap.');
+    expect((await screen.findByText(/^Deleted the budget/)).textContent).toBe('Deleted the budget support-cap.');
   });
 
   it('shows no toast when the save is refused', async () => {
@@ -1884,7 +1886,7 @@ describe('the editor on a sheet', () => {
     await user.click(await screen.findByRole('button', { name: 'Save budget' }));
     expect(await within(footer()).findByRole('alert')).toBeTruthy();
     expect(onSaved).not.toHaveBeenCalled();
-    expect(screen.queryByText(/^Saved budget/)).toBeNull();
+    expect(screen.queryByText(/^Saved (the )?budget/)).toBeNull();
   });
 });
 
@@ -2041,6 +2043,74 @@ describe('the editor\'s bar and its filled button', () => {
       .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
     // The dividing line under the Name row is the row's own: the form's first section draws none above it.
     expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
+  });
+
+  it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {
+    const { user } = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2', sub: 'From the template Support reply' } });
+    const sub = sheet().querySelector('.ph-t > .sht-sub')!;
+    expect(sub.textContent).toBe('From the template Support reply');
+    // Outside the dialog's name, as the version line is.
+    expect(screen.getByRole('dialog', { name: 'New budget' })).toBe(sheet());
+    // The review has its own short title: the line is the form's.
+    await review(user);
+    await screen.findByRole('dialog', { name: 'Review changes' });
+    expect(sheet().querySelector('.sht-sub')).toBeNull();
+  });
+
+  it('draws its caller\'s line after a stored object\'s version, and no line when there is neither', async () => {
+    const first = await setup({ props: { sub: <>In the group <b>search</b></> } });
+    expect([...sheet().querySelectorAll('.ph-t > .sht-sub > span')].map((el) => [el.className, el.textContent])).toEqual([
+      ['oe-meta', expect.stringMatching(/^Version 3, changed .* by ana@example\.com$/)], ['oe-sub', 'In the group search'],
+    ]);
+    first.unmount();
+    await setup({ props: { object: undefined, initial: { limit: 50 }, sub: '' } });
+    expect(sheet().querySelector('.sht-sub')).toBeNull();
+  });
+
+  it('lets a reader who may not edit open a closed fold of the form', async () => {
+    await setup({
+      me: { ...ADMIN, role: 'change' },
+      form: (draft, set, ctx) => (
+        <Section fold defaultOpen={false} title="Limits" foldNote="2 set"><BudgetForm draft={draft} set={set} ctx={ctx} /></Section>
+      ),
+    });
+    expect(screen.getByText(/needs the admin role/)).toBeTruthy();
+    const toggle = await waitFor(() => {
+      const t = screen.getByRole('button', { name: 'Limits' });
+      expect(t.matches(':disabled')).toBe(false);
+      return t;
+    });
+    expect(screen.getByText('2 set')).toBeTruthy();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // A browser sends this click: only form controls are disabled by the fieldset.
+    act(() => {
+      fireEvent.click(toggle);
+    });
+    expect(screen.getByRole('button', { name: 'Limits' }).getAttribute('aria-expanded')).toBe('true');
+    // What it holds can be read, and still not changed.
+    expect(limit().value).toBe('100');
+    expect(limit().matches(':disabled')).toBe(true);
+  });
+
+  it('keeps the Name field as it looks while a check runs: it takes no key then, and does not turn into a read-only field', async () => {
+    const h = held();
+    const { user } = await setup({
+      props: { object: undefined, initial: { limit: 50 } },
+      put: async (req, m) => {
+        await h.gate;
+        return echo(req, m);
+      },
+    });
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    await user.type(name, 'team-a');
+    await review(user);
+    await within(sheet()).findByRole('button', { name: 'Checking' });
+    // readonly is the look of a field that only shows a value (form.css): not this one, for half a second.
+    expect(name.readOnly).toBe(false);
+    await user.type(name, 'x');
+    expect(name.value).toBe('team-a');
+    h.release();
+    await screen.findByRole('dialog', { name: 'Review changes' });
   });
 
   it('says the stored version beside the title, not on a line across the form', async () => {

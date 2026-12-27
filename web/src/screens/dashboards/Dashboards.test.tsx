@@ -1,0 +1,232 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import type { QuerySpec } from '../analytics/analytics';
+import { analyticsFixtures } from '../analytics/fixtures';
+import { keyFixtures } from '../keys/fixtures';
+
+const routes = (): FixtureRoute[] => [...analyticsFixtures(), ...keyFixtures()];
+const reader: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rui@example.com', kind: 'user', role: 'read' } }),
+};
+const queries = (calls: ApiRequest[]): QuerySpec[] => calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
+const strip = () => within(screen.getByRole('navigation', { name: 'Dashboards' }));
+const cards = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+const box = (title: string) => screen.getByRole('heading', { level: 3, name: title }).closest('section')!;
+const card = (title: string) => within(box(title));
+// A card's total is the kit's header value: a.cc-v, a link to the calls behind the chart.
+const total = (title: string) => box(title).querySelector<HTMLAnchorElement>('a.cc-v')!;
+// The items of a card's legend. An item is a name, and a value after a comma when the series has one.
+const legend = (title: string) => within(card(title).getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+const names = (title: string) => legend(title).map((li) => li.textContent!.split(',')[0]);
+
+describe('dashboards', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-24T10:20:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('opens Overview: the strip, four tiles and six cards from two queries', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards' });
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Dashboards' }).getAttribute('aria-current')).toBe('page');
+    expect(strip().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Overview', '#/dashboards'], ['Cost and tokens', '#/dashboards/cost-and-tokens'], ['Latency', '#/dashboards/latency'],
+      ['Errors', '#/dashboards/errors'], ['Vendors', '#/dashboards/vendors'], ['Cache', '#/dashboards/cache'], ['Agents', '#/dashboards/agents'],
+    ]);
+    expect(strip().getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(cards()).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95', 'Fallback rate', 'Tokens']);
+    // One query per grain, both for the window before too: the tiles compare.
+    expect(queries(calls).map((q) => [q.grain, q.measures, q.by, q.interval, q.compare, q.limit])).toEqual([
+      ['calls', ['calls', 'cost_usd', 'error_rate', 'call_latency_p95_ms', 'fallback_rate'], undefined, 'day', 'previous', 8],
+      [undefined, ['calls', 'input_tokens', 'output_tokens'], undefined, 'day', 'previous', 8],
+    ]);
+    const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
+    expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
+    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+-]?\d+\.\d%, vs the 7 days before$/);
+    expect(tiles[1].getAttribute('href')).toBe(`#/calls?q=&since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    expect(card('Cost').getByText('Per day')).toBeTruthy();
+    // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
+    expect(names('Cost')).toEqual(['Last 7 days', 'Previous 7 days']);
+    expect(legend('Cost')[1].textContent).toMatch(/^Previous 7 days, \$[\d,.]+$/);
+    expect(box('Cost').querySelector('path[data-series="_before"]')).toBeTruthy();
+    expect(names('Error rate')).toEqual(['Last 7 days', 'Previous 7 days']);
+    // The two measures of Tokens add up: stacked bars, each part named in the legend with its sum over the range.
+    expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
+    expect(names('Tokens')).toEqual(['Input tokens', 'Output tokens']);
+    expect(legend('Tokens')[0].textContent).toMatch(/^Input tokens, [\d.,]+[kM]?$/);
+    // Every chart in a card has the hidden table of its values, named by the card.
+    expect(card('Cost').getByRole('table', { name: 'Cost' })).toBeTruthy();
+  });
+
+  it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the measure', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens' });
+    expect(cards()).toEqual(['Cost', 'Cost per call', 'Input tokens', 'Output tokens', 'Reasoning tokens', 'Wasted cost']);
+    expect(queries(calls).map((q) => [q.grain, q.by, q.order, q.compare])).toEqual([['calls', ['operation'], '-cost_usd', undefined], [undefined, ['operation'], '-cost_usd', undefined]]);
+    expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
+    expect(legend('Cost')).toHaveLength(9);
+    // A split chart has no comparison line, and its legend names carry no value.
+    expect(box('Cost').querySelector('path[data-series="_before"]')).toBeNull();
+    // The total is the card's header value, a link to the calls behind the chart.
+    expect(total('Cost').textContent).toMatch(/^\$[\d,.]+$/);
+    expect(total('Cost').getAttribute('href')).toBe(`#/calls?q=&since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    expect(total('Wasted cost').getAttribute('href')).toContain(`q=${encodeURIComponent('-status:ok')}`);
+    // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
+    const links = legend('Cost').map((li) => within(li).getByRole('link'));
+    expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
+    expect(links[0].getAttribute('href')).toContain(`until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    expect(links[8].textContent).toBe('Others');
+    expect(links[8].getAttribute('href')).toContain(encodeURIComponent('-operation:'));
+    // The reading of a bucket (opened here by keyboard: the plot is one stop, the arrows move the reading) leads to
+    // that bucket's calls, and each of its rows to its key's calls in that bucket.
+    fireEvent.keyDown(card('Cost').getByRole('img', { name: 'Cost' }), { key: 'ArrowRight' });
+    const day = `since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-19T00:00:00Z')}`;
+    const tip = box('Cost').querySelector('.ch-tip.on')!;
+    expect(tip.querySelector('a.ch-tip-a')!.textContent).toBe('View calls');
+    expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe(`#/calls?q=&${day}`);
+    const rows = [...tip.querySelectorAll('a.r')].map((a) => a.getAttribute('href')!);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.every((h) => h.includes('operation') && h.endsWith(day))).toBe(true);
+    expect(card('Cost per call').getByRole('link', { name: 'Expand Cost per call' }).getAttribute('href')).toBe('#/analytics?measure=cost_per_call_usd&by=operation&range=7d');
+    expect(screen.queryAllByRole('link').filter((a) => a.classList.contains('tile'))).toEqual([]);
+  });
+
+  it('regroups every chart from the bar, and keeps the grouping out of the address at its default', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens' });
+    await user.click(screen.getByRole('button', { name: 'Group by: Operation' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => [r.textContent, r.getAttribute('aria-checked')])).toEqual([
+      ['Nothing', 'false'], ['Operation', 'true'], ['Model', 'false'], ['Vendor', 'false'], ['Caller', 'false'],
+    ]);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Vendor' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');
+    expect(await screen.findByRole('button', { name: 'Group by: Vendor' })).toBeTruthy();
+    expect(queries(calls).slice(-2).map((q) => q.by)).toEqual([['vendor'], ['vendor']]);
+    expect(card('Cost').getByText('By vendor, per day')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Group by: Vendor' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Nothing' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=none');
+    await user.click(await screen.findByRole('button', { name: 'Group by: Nothing' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Operation' }));
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens');
+  });
+
+  it('changes the range for every chart, and another dashboard keeps the range and the filter', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/vendors?group=model&where=operation%3Asupport.*' });
+    expect(queries(calls).map((q) => [q.by, q.where, q.interval])).toEqual([[['model'], 'operation:support.*', 'day'], [['model'], 'operation:support.*', 'day']]);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Last 24 hours' }));
+    expect(location.hash).toBe('#/dashboards/vendors?range=24h&group=model&where=operation%3Asupport.*');
+    expect(await screen.findByRole('button', { name: 'Time range: Last 24 hours' })).toBeTruthy();
+    expect(queries(calls).slice(-2).map((q) => [q.interval, q.since, q.until])).toEqual([
+      ['hour', '2026-11-23T11:00:00Z', '2026-11-24T11:00:00Z'], ['hour', '2026-11-23T11:00:00Z', '2026-11-24T11:00:00Z'],
+    ]);
+    expect(card('Calls').getByText('By model, per hour')).toBeTruthy();
+    // The strip carries the range and the filter, and leaves each dashboard its own grouping.
+    expect(strip().getByRole('link', { name: 'Errors' }).getAttribute('href')).toBe('#/dashboards/errors?range=24h&where=operation%3Asupport.*');
+    expect(strip().getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('#/dashboards?range=24h&where=operation%3Asupport.*');
+  });
+
+  it('shows a fixed window of the address as the chosen range', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards?since=2026-11-10T00:00:00Z&until=2026-11-12T00:00:00Z' });
+    expect(screen.getByRole('button', { name: 'Time range: Nov 10, 00:00 - Nov 12, 00:00' })).toBeTruthy();
+    expect(queries(calls).map((q) => [q.since, q.until, q.interval])).toEqual([
+      ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'], ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'],
+    ]);
+    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before$/);
+  });
+
+  it('draws a request that fails in its own cards, and asks every request again from one of them', async () => {
+    const query = analyticsFixtures().find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
+    let down = true;
+    // The calls request fails until told otherwise; the other is answered as the demo answers it.
+    const flaky: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req, match) => (down && (JSON.parse(req.body ?? '{}') as QuerySpec).grain === 'calls'
+        ? { status: 500, body: { error: { code: 'internal', message: 'the ledger is not answering' } } } : query.reply(req, match)),
+    };
+    const { calls, user } = await renderSettled({ routes: [flaky, ...routes()], hash: '#/dashboards' });
+    expect(card('Calls').getByText('the ledger is not answering')).toBeTruthy();
+    expect(box('Calls').querySelector('.cc-v')).toBeNull();
+    // The card of the request that was answered draws, and a tile with no value says no "vs".
+    expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
+    const tiles = () => screen.getAllByRole('link').filter((a) => a.classList.contains('tile')).map((t) => t.getAttribute('aria-label'));
+    expect(tiles()).toEqual(['Calls, –', 'Cost, –', 'Error rate, –', 'Latency p95, –']);
+    down = false;
+    const asked = queries(calls).length;
+    await user.click(card('Calls').getByRole('button', { name: 'Try again' }));
+    expect(await card('Calls').findByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(queries(calls).length).toBe(asked + 2);
+    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+-]?\d+\.\d%, vs the 7 days before$/);
+  });
+
+  it('says once when the server refuses the filter, and clears it', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?where=nope%3Ax' });
+    expect(screen.getByText('This filter cannot run')).toBeTruthy();
+    expect(screen.getByText(/^unknown key nope; the keys are /)).toBeTruthy();
+    expect(screen.queryAllByRole('heading', { level: 3 })).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(location.hash).toBe('#/dashboards/errors');
+    expect(await screen.findByRole('heading', { level: 3, name: 'Error rate' })).toBeTruthy();
+  });
+
+  it('says when a filter matches no call, and when the range has none', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/latency?where=operation%3Anothing.here' });
+    expect(screen.getByText('No calls match this filter')).toBeTruthy();
+    expect(screen.getByText('Clear the filter to see every call in the range.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(location.hash).toBe('#/dashboards/latency');
+  });
+
+  it('is empty on the empty demo, with a way to ask again', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/dashboards', search: '?fixture=empty' });
+    expect(screen.getByText('No calls in this range')).toBeTruthy();
+    expect(screen.getByText('Calls made through bobr show up here within a minute.')).toBeTruthy();
+    expect(strip().getAllByRole('link')).toHaveLength(7);
+    const asked = queries(calls).length;
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(queries(calls).length).toBe(asked + 2);
+  });
+
+  it('narrows Agents to the agents for who may list the keys', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/agents' });
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/keys')).toBe(true);
+    const sent = queries(calls);
+    expect(sent).toHaveLength(2);
+    expect(sent.map((q) => [q.by, q.where])).toEqual([
+      [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'], [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'],
+    ]);
+    expect(card('Cost').getByText('By agent, per day')).toBeTruthy();
+    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support-bot']);
+    // The page's own filter comes after the agents' names.
+    expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,ci-deploy'));
+  });
+
+  it('shows every caller on Agents to who may not list the keys', async () => {
+    const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/dashboards/agents' });
+    expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+    expect(queries(calls).map((q) => [q.by, q.where])).toEqual([[['caller'], undefined], [['caller'], undefined]]);
+    expect(card('Cost').getByText('By caller, per day')).toBeTruthy();
+    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('says when no dashboard has the name', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/nope' });
+    expect(screen.getByText('No dashboard named nope')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Overview' }).getAttribute('href')).toBe('#/dashboards');
+    expect(queries(calls)).toEqual([]);
+    expect(strip().queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('still opens the Analytics page under the Dashboards tab', async () => {
+    await renderSettled({ routes: routes(), hash: '#/analytics?measure=errors&by=vendor' });
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
+    const tab = within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Dashboards' });
+    expect([tab.getAttribute('href'), tab.getAttribute('aria-current')]).toEqual(['#/dashboards', 'page']);
+  });
+});
