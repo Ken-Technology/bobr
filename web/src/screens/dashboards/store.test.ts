@@ -3,12 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { type ApiRequest, setTransport } from '../../api/client';
-import { fixtureTransport } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { SavedView } from '../analytics/analytics';
 import { viewFixtures } from '../analytics/fixtures';
 import type { DashboardChart } from './presets';
 import {
-  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced,
+  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, Gone, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced,
   saveDashboard, shifted, type Stored, storedOf, Taken, takenElsewhere,
 } from './store';
 
@@ -116,12 +116,44 @@ describe("the project's own dashboards", () => {
     expect(stored).toEqual([]);
   });
 
-  it('say the server\'s own sentence when the person\'s dashboard is gone and the project has one of its name', async () => {
-    setTransport(fixtureTransport(viewFixtures([view('team', '', 'dashboard', [chart])])));
-    const refused = await deleteDashboard({ name: 'team', shared: false, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
-    // An Outdated, so the page reads its list again.
-    expect(refused).toBeInstanceOf(Outdated);
-    expect((refused as Error).message).toBe("view team is the project's shared view, not your own: send the delete with shared=true");
+  // The person's own Team is gone while the project has a Team. A server answers that delete 409 with a sentence
+  // that names shared=true, or 404: either way the delete is done, and nothing sends the person on to the project's.
+  const answers: [string, FixtureRoute[]][] = [
+    ['as the demo answers', []],
+    ['409', [{ method: 'DELETE', path: '/admin/v1/views/team', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: "view team is the project's shared view, not your own: send the delete with shared=true" } } }) }]],
+    ['404', [{ method: 'DELETE', path: '/admin/v1/views/team', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'view team not found' } } }) }]],
+  ];
+  it.each(answers)("say the person's own dashboard was already deleted when it is gone and the project has one of its name: %s", async (_, routes) => {
+    const stored = [view('team', '', 'dashboard', [chart])];
+    const sent: ApiRequest[] = [];
+    const send = fixtureTransport([...routes, ...viewFixtures(stored)]);
+    setTransport((req) => {
+      sent.push(req);
+      return send(req);
+    });
+    const refused = await deleteDashboard({ name: 'team', shared: false, updatedAt: '2026-11-23T00:00:00Z' }).catch((e: unknown) => e);
+    // A Gone, not an Outdated: there is nothing to look at and delete again.
+    expect(refused).toBeInstanceOf(Gone);
+    expect((refused as Error).message).toBe("Your dashboard Team was already deleted. The project's dashboard of that name is still there.");
+    // The list was read again to know it, and the project's dashboard was never asked for.
+    expect(sent.map((r) => [r.method, r.path, r.query.get('shared')])).toEqual([['DELETE', '/admin/v1/views/team', null], ['GET', '/admin/v1/views', null]]);
+    expect(stored).toHaveLength(1);
+  });
+
+  it('say a dashboard was already deleted when the server has none of the name (404), the project\'s or the person\'s own', async () => {
+    const stored = [view('mine', ME, 'traces')];
+    setTransport(fixtureTransport(viewFixtures(stored)));
+    const projects = await deleteDashboard({ name: 'team', shared: true, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
+    expect(projects).toBeInstanceOf(Gone);
+    expect((projects as Error).message).toBe('The dashboard Team was already deleted.');
+    const own = await deleteDashboard({ name: 'ops', shared: false, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
+    expect(own).toBeInstanceOf(Gone);
+    expect((own as Error).message).toBe('Your dashboard Ops was already deleted.');
+    // A view of another page that took the name since is no dashboard: the server refuses the delete (409), and
+    // the dashboard is gone all the same. Their view stays.
+    const other = await deleteDashboard({ name: 'mine', shared: false, updatedAt: '2026-11-23T00:00:00Z' }).catch((e: unknown) => e);
+    expect(other).toBeInstanceOf(Gone);
+    expect(stored).toHaveLength(1);
   });
 
   it('move a chart to another place', () => {

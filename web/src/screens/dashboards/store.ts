@@ -186,22 +186,37 @@ export async function changeDashboard(s: Stored, change: Change): Promise<Stored
 // Deleted is what a delete answers: the view as it was stored when it went, which is what an Undo puts back.
 export type Deleted = components['schemas']['ViewDeleted'];
 
+// Gone is a delete that found nothing to delete: the dashboard was deleted since the page read it, which is what
+// the person asked for. The message says so, and that the project's dashboard of the name stays when it has one.
+export class Gone extends Error {}
+
 // deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
 // dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
-// Outdated, so a delete never takes a chart with it that the page did not show. A dashboard of the person's own that
-// is gone while the project has one of its name is refused too (409): the server's sentence says so.
+// Outdated, so a delete never takes a chart with it that the page did not show.
+// A delete the server refuses (409) or has nothing for (404) reads the list again, and what the list holds decides,
+// not the server's sentence. When the person has no dashboard of the name any more, the delete is done, with a
+// Gone. That holds for the person's own dashboard that is gone while the project has one of its name too, which a
+// server answers 409, with a sentence that names shared=true, or 404: the project's dashboard is another one, and
+// nothing here asks for it.
 export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { updatedAt?: string }): Promise<Deleted> {
+  let status: number;
   try {
     return await api.send<Deleted>('DELETE', pathOf({ name: s.name, shared: false }), undefined, {
       query: { shared: s.shared ? 'true' : undefined, expected_updated_at: s.updatedAt },
     });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 409) {
-      if (e.message.includes("is the project's shared view")) throw new Outdated(e.message);
-      throw new Outdated(`Someone changed the dashboard ${viewWords(s.name)} since this page read it. Look at what it holds now, then delete it again.`);
-    }
-    throw e;
+    if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 404)) throw e;
+    status = e.status;
   }
+  const label = viewWords(s.name);
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  // The list holds the project's views and the person's own, so a view with an owner is theirs.
+  const named = views.filter((v) => v.page === 'dashboard' && v.name === s.name);
+  if (status === 409 && named.some((v) => (v.owner === '') === s.shared)) {
+    throw new Outdated(`Someone changed the dashboard ${label} since this page read it. Look at what it holds now, then delete it again.`);
+  }
+  if (s.shared) throw new Gone(`The dashboard ${label} was already deleted.`);
+  throw new Gone(`Your dashboard ${label} was already deleted.${named.some((v) => v.owner === '') ? " The project's dashboard of that name is still there." : ''}`);
 }
 
 // moved is the list with the item at from put at to; a place outside the list leaves it as it is.
