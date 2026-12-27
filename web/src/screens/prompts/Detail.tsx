@@ -26,7 +26,7 @@ import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
 import { reasonProblem } from './shared/reason';
-import { declaredOrInferred } from './shared/template';
+import { declaredOrInferred, needWord } from './shared/template';
 import type {
   LabelRemove, PromptExample, PromptStats, PromptVariable, PromptVersion, PromptVersionEntry, PromptVersions, PromptVersionStats, Summaries,
 } from './shared/types';
@@ -113,12 +113,14 @@ function VersionList({ name, selected }: { name: string; selected?: number }) {
 }
 
 // A version's variables and examples are the kit's table: on a phone each row is its name, then the other cells
-// under it with their headers, so nothing is squeezed to a word a line.
+// under it with their headers, so nothing is squeezed to a word a line. The variables' columns are the editor's, in
+// its order (the name, Required, Default, Description), and the word is the one the editor's switch says
+// (needWord): Optional is the quieter of the two.
 const VARIABLE_COLUMNS: Column<PromptVariable>[] = [
   { key: 'name', header: 'Variable', mono: true, cell: (x) => x.name },
   {
-    key: 'optional', header: 'Optional', phone: 'end', phoneLabel: false,
-    cell: (x) => (x.required === false ? <span className="muted">Optional</span> : null),
+    key: 'required', header: 'Required', phone: 'end', phoneLabel: false,
+    cell: (x) => (x.required === false ? <span className="muted">{needWord(x)}</span> : <span>{needWord(x)}</span>),
   },
   { key: 'default', header: 'Default', phoneLabel: true, cell: (x) => x.default || null },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (x) => x.description ?? null },

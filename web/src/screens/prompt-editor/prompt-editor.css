@@ -5,11 +5,6 @@
    screens. The editor hosts (.pr-code) and the save dialog (.pr-dialog) are styled by prompts.css. */
 .pe{display:flex;flex:1;min-height:0;flex-direction:column}
 .pe .pe-fs{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:0;border:0}
-.pe .pe-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px}
-/* the template's card is as tall as the variables' beside it, and a text template's editor takes the rest of it */
-.pe .pe-tpl{display:flex;flex-direction:column}
-.pe .pe-tpl > .pe-body{flex:1}
-.pe .pe-tpl > .pe-body > .pr-code{display:flex;flex:1;flex-direction:column}
 .pe .pe-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px}
 .pe .pe-form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
 .pe .pe-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -50,22 +45,27 @@
 .pe .pe-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
 .pe .pe-table .input{min-width:90px}
 /* The variables: the column headers name the fields, so a field's own label is for a screen reader, and for a phone,
-   which has no headers. The description takes the room the others leave, and its box grows with it. */
+   which has no headers. Name, Required and Default are as wide as what they hold (a name of 24 letters, the switch
+   with its word, a short value) and the description takes the room they leave, on one line: every row is one height. */
 .pe .pe-vtable{table-layout:fixed;border-top:1px solid var(--line)}
-.pe .pe-vtable th:nth-child(1){width:26%}
-.pe .pe-vtable th:nth-child(2){width:19%}
-.pe .pe-vtable th:nth-child(4){width:74px}
+.pe .pe-vtable th:nth-child(1){width:232px}
+.pe .pe-vtable th:nth-child(2){width:128px}
+.pe .pe-vtable th:nth-child(3){width:200px}
 .pe .pe-vtable .input{min-width:0}
-.pe .pe-vtable textarea.input{min-height:32px;padding-top:5px;padding-bottom:5px;line-height:20px;resize:none}
 .pe .pe-vtable td{position:relative}
-.pe .pe-vtable :is(.field > label,.swt-t){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.pe .pe-vtable .swt-row{align-items:center;min-height:32px}
+.pe .pe-vtable .field > label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* the switch with the word it says, Required or Optional, on the line of the row's fields */
+.pe .pe-vtable .swt-row{align-items:center;gap:8px;min-height:32px}
+.pe .pe-vtable .swt{margin-top:0}
+.pe .pe-vtable .swt-t label{font-weight:400;color:var(--text);white-space:nowrap}
+.pe .pe-vtable .swt[aria-checked="false"] + .swt-t label{color:var(--muted)}
 .pe .pe-undeclared td{padding-top:10px;padding-bottom:10px;overflow-wrap:anywhere}
 .pe .pe-undeclared td:last-child{width:auto}
 
-/* a narrow window: the variables' columns keep their room under the template */
+/* a narrow window: the name and the default give the description their room */
 @media (max-width:1099px){
-  .pe .pe-split{grid-template-columns:minmax(0,1fr)}
+  .pe .pe-vtable th:nth-child(1){width:26%}
+  .pe .pe-vtable th:nth-child(3){width:19%}
 }
 @media (max-width:767px){
   /* a declared variable on a phone: its name and Remove, then one field a line, each under its label */
@@ -76,7 +76,7 @@
   .pe .pe-vtable :is(td,td:first-child,td:last-child){grid-column:1 / -1;width:auto;padding:0;border-top:0;text-align:left}
   .pe .pe-vtable :is(td:first-child){grid-column:1}
   .pe .pe-vtable td:last-child{grid-column:2;grid-row:1}
-  .pe .pe-vtable :is(.field > label,.swt-t){position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
+  .pe .pe-vtable .field > label{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
   /* the examples on a phone: a column per variable does not fit, so each example wraps, its name
      and Remove on the first line, then one line per variable, named on the left (data-name) */
   .pe .pe-etable,.pe .pe-etable thead,.pe .pe-etable tbody{display:block}

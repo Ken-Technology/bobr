@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompt-variables: every template variable across the project's prompts, with the prompts that use it,
-// whether they leave it optional, its default and its description, from GET /admin/v1/prompt-variables. It is
+// #/prompt-variables: every template variable across the project's prompts, with whether the prompts that use
+// it require it, its default, those prompts and its description, from GET /admin/v1/prompt-variables. It is
 // built like the trace list: the section header, one toolbar (the All prompts / Variables switch, the search, the
 // filters as chips, the columns menu and the row height), then the table in the box it scrolls in, with the
 // count at its foot. Label and Tag go to the route, because a row does not say them: the label picks the version
@@ -39,7 +39,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { KeyValues } from '../../ui/ValueRows';
 import { PromptParts } from '../prompts/PromptParts';
 import {
-  defaultOf, descriptionOf, many, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
+  defaultOf, descriptionOf, many, needWords, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
   variablesCsv,
 } from './variables';
 
@@ -63,17 +63,15 @@ function PromptRef({ p }: { p: { prompt: string; version: number } }) {
   return <Chip icon="prompt" outline href={promptHref(p)}>{p.prompt} <span className="mono pv-ver">v{p.version}</span></Chip>;
 }
 
-// A variable's name keeps the code font: it is an identifier a template writes. On a phone the Optional word sits
-// at the right of the name, and the other cells follow with their labels.
+// A variable's name keeps the code font: it is an identifier a template writes. The columns start as the prompt's
+// page's and the editor's do: the name, Required, Default. On a phone Required or Optional sits at the right of the
+// name, on every card, and the other cells follow with their labels.
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
   {
-    key: 'required', header: 'Optional', phone: 'end', phoneLabel: false, keep: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
-    // A variable every prompt requires has the faint dash, which a phone card leaves out.
-    cell: (v) => {
-      const words = optionalWords(v);
-      return words ? <span className="muted">{words}</span> : <span className="none pv-req">{NONE}</span>;
-    },
+    key: 'required', header: 'Required', phone: 'end', phoneLabel: false, keep: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
+    // Plain words, Optional the quieter: a variable every prompt requires says Required, as the prompt's page does.
+    cell: (v) => (requiredIn(v) === v.prompts.length ? <span>{needWords(v)}</span> : <span className="muted">{needWords(v)}</span>),
   },
   {
     key: 'default',
@@ -91,7 +89,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     key: 'prompts',
     header: 'Used by',
     phoneLabel: true,
-    keep: true, // beside an open peek the list keeps the name, the Optional word and the prompts
+    keep: true, // beside an open peek the list keeps the name, Required or Optional and the prompts
     cell: (v) => <span className="pr-used">{v.prompts.map((p) => <PromptRef key={p.prompt} p={p} />)}</span>,
   },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },

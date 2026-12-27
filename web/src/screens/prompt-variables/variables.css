@@ -16,10 +16,9 @@
 .pv .pv-uses{display:flex;flex-direction:column;gap:16px;margin:0;padding:0;list-style:none;font-size:13.5px}
 .pv .pv-uses li{display:flex;flex-direction:column;gap:6px;min-width:0}
 
-/* a phone: the Optional word sits beside the name with no label; a variable every prompt requires, or with no description, has no line for it */
+/* a phone: Required or Optional sits beside the name with no label; a variable with no description has no line for it */
 @media (max-width:767px){
   .pv .pv-top{padding:12px 14px}
   .pv .dtbl-aside .dtbl-lbl{display:none}
   .pv .dtbl-row > td:has(.pv-nodesc){display:none}
-  .pv .dtbl-row > td:has(.pv-req){display:none}
 }

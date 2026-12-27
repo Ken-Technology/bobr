@@ -103,7 +103,7 @@ describe('prompt detail', () => {
     // The kit's table: a value there is none of is its dash, in every cell.
     expect(vars.classList.contains('dtbl')).toBe(true);
     expect([...vars.querySelectorAll('tbody tr')].map(cellsOf)).toEqual([
-      ['product', NONE, NONE, 'The product the customer uses'], ['customer_name', NONE, NONE, NONE],
+      ['product', 'Required', NONE, 'The product the customer uses'], ['customer_name', 'Required', NONE, NONE],
     ]);
     expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
 
@@ -268,20 +268,22 @@ describe('prompt detail', () => {
   });
 
   // Four columns squeeze a description to a word a line on a phone. The kit's table lays each row out there as its
-  // name with the Optional pill at its end, then the other cells under it, each after its header.
+  // name with Required or Optional at its end, then the other cells under it, each after its header. The columns
+  // are the editor's, in its order, and the word is the editor's (needWord): Required, then Default, then Description.
   it("lists a version's variables in the kit's table, which a phone reads as a name and its lines", async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
     const vars = await screen.findByRole('table', { name: 'Variables' });
     expect(vars.classList.contains('dtbl')).toBe(true);
+    expect(within(vars).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Variable', 'Required', 'Default', 'Description']);
     const rows = [...vars.querySelectorAll('tbody tr')];
     expect(rows.map(cellsOf)).toEqual([
-      ['invoice_id', NONE, NONE, 'The invoice number'],
+      ['invoice_id', 'Required', NONE, 'The invoice number'],
       ['tone', 'Optional', 'plain', NONE],
     ]);
-    // The pill is the row's end cell on a phone with no header before it; Default and Description carry theirs there.
+    // The word is the row's end cell on a phone with no header before it; Default and Description carry theirs there.
     const cells = [...rows[1].querySelectorAll('td')];
     expect(cells[0].classList.contains('dtbl-aside')).toBe(true);
-    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')!.textContent, c.classList.contains('dtbl-named')])).toEqual([['Optional', false], ['Default', true], ['Description', true]]);
+    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')!.textContent, c.classList.contains('dtbl-named')])).toEqual([['Required', false], ['Default', true], ['Description', true]]);
     expect(screen.queryByRole('list', { name: 'Variables' })).toBeNull();
   });
 

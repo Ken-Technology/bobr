@@ -10,6 +10,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { recent } from '../../shell/recent';
 import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
+import { needWord } from '../prompts/shared/template';
 import { TemplateEditor } from './ChatRows';
 import { editorFixtures } from './fixtures';
 
@@ -42,6 +43,15 @@ async function editorOf(label: string): Promise<EditorView> {
 // write replaces the text from..to of view, as typing does.
 function write(view: EditorView, insert: string, from = view.state.doc.length, to = from) {
   act(() => view.dispatch({ changes: { from, to, insert } }));
+}
+
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 const input = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
@@ -266,7 +276,8 @@ describe('prompt editor', () => {
     renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
     const table = screen.getByRole('table', { name: 'Variables' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Default', 'Description', 'Required', 'Remove']);
+    // The columns are the prompt's page's, in its order: the name, Required, Default, Description.
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Required', 'Default', 'Description', 'Remove']);
     const first = within(table).getAllByRole('row')[1];
     expect([...first.querySelectorAll('.field > label')].map((l) => l.textContent)).toEqual(['Name', 'Default', 'Description']);
     expect(first.querySelector('.swt-t label')?.textContent).toBe('Required');
@@ -277,13 +288,38 @@ describe('prompt editor', () => {
     }
   });
 
-  it('shows a whole description: its field wraps and grows, and a line break typed there is a space', async () => {
+  it('says Required or Optional beside the switch, the word the prompt\'s page says for the variable', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    const row = within(screen.getByRole('table', { name: 'Variables' })).getAllByRole('row')[2];
+    const word = () => row.querySelector('.swt-t label')?.textContent;
+    expect(word()).toBe(needWord({ name: 'customer_name' }));
+    expect(word()).toBe('Required');
+    await user.click(screen.getByRole('switch', { name: 'Variable 2 required' }));
+    expect(word()).toBe('Optional');
+    // The switch keeps one name whatever the word beside it says.
+    expect(screen.getByRole('switch', { name: 'Variable 2 required' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps a description on one line, so every row is one height: its field is as wide as the row leaves, and holds the whole text in its tooltip', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
     const field = input('Variable 2 description');
-    expect([field.tagName, field.classList.contains('ta-grow')]).toEqual(['TEXTAREA', true]);
-    await user.type(field, 'Who writes{Enter}in');
+    expect([field.tagName, field.type]).toEqual(['INPUT', 'text']);
+    expect(field.hasAttribute('title')).toBe(false);
+    await user.type(field, 'Who writes in');
     expect(field.value).toBe('Who writes in');
+    expect(field.title).toBe('Who writes in');
+    // The table runs the page's width, under the template: Name, Required and Default keep the widths their
+    // content needs and Description takes the rest.
+    const css = await cssOf('prompt-editor.css');
+    expect(css).not.toContain('pe-split');
+    expect(css).toContain('.pe .pe-vtable th:nth-child(1){width:232px}');
+    expect(css).toContain('.pe .pe-vtable th:nth-child(2){width:128px}');
+    expect(css).toContain('.pe .pe-vtable th:nth-child(3){width:200px}');
+    expect(css).not.toContain('.pe .pe-vtable th:nth-child(4)');
+    const table = screen.getByRole('table', { name: 'Variables' });
+    expect(table.closest('.card')!.parentElement!.classList.contains('pe-fs')).toBe(true);
   });
 
   // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
@@ -303,14 +339,15 @@ describe('prompt editor', () => {
     // The inferred variables are a kit table.
     const table = screen.getByRole('table', { name: 'Variables' });
     expect(table.classList.contains('dtbl')).toBe(true);
-    expect(cellsOf(table)).toEqual([['Name', 'Declared as'], ['message', 'Inferred, required']]);
-    expect(screen.getByText('Declare them to make one optional, give it a default or describe it.')).toBeTruthy();
+    // An inferred variable is required: the table says so in the word and under the header the declared ones have.
+    expect(cellsOf(table)).toEqual([['Name', 'Required'], ['message', 'Required']]);
+    expect(screen.getByText('Inferred from the template. Declare them to make one optional, give it a default or describe it.')).toBeTruthy();
     await user.click(button('Declare variables'));
     expect(variableNames()).toEqual(['message']);
     // The pressed button is gone: the focus is in the new variable's name, and after Remove back on Declare variables.
     expect(document.activeElement).toBe(input('Variable 1 name'));
     await user.click(button('Remove variable message'));
-    expect(cellsOf(screen.getByRole('table', { name: 'Variables' }))).toEqual([['Name', 'Declared as'], ['message', 'Inferred, required']]);
+    expect(cellsOf(screen.getByRole('table', { name: 'Variables' }))).toEqual([['Name', 'Required'], ['message', 'Required']]);
     expect(document.activeElement).toBe(button('Declare variables'));
   });
 
