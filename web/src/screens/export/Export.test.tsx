@@ -105,7 +105,7 @@ describe('Settings > Export', () => {
     // filled button.
     expect(none.querySelector('.empty-i svg')).toBeTruthy();
     expect(none.textContent).toContain('The file holds every vendor, model, operation and budget once the project has one.');
-    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Operations', '#/operations', 'btn pri']]);
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Open Operations', '#/operations', 'btn pri']]);
     expect(document.querySelectorAll('.view .btn.pri')).toHaveLength(1);
   });
 
