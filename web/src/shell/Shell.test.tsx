@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ReactNode, useContext } from 'react';
+import { type ReactNode, useContext, useEffect } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api } from '../api/client';
 import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
 import { HeaderRoot } from '../ui/kit';
+import { recent } from './recent';
 import { initials } from './Shell';
 import { phoneBar, SECTIONS } from './sections';
 
@@ -20,12 +21,37 @@ const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByR
 const onBar = phoneBar(SECTIONS);
 const barLabels = onBar.map((x) => x.label);
 const moreLabels = SECTIONS.filter((x) => !onBar.includes(x)).map((x) => x.label);
-const PAGES = 'Search pages';
+const PAGES = 'Search pages, operations, models, agents...';
 
 // Root prints what the shell gives a page's header as its first breadcrumb.
 function Root() {
   const h = useContext(HeaderRoot);
   return <p data-testid="root">{h?.root ? `${h.root.label} ${h.root.href}` : 'none'}</p>;
+}
+
+// objects answers a kind's list with objects of these names.
+const objects = (kind: string, names: string[]): FixtureRoute => ({
+  method: 'GET', path: `/admin/v1/objects/${kind}`, reply: () => ({ body: names.map((name) => ({ kind, name, version: 1, spec: {} })) }),
+});
+// keys answers the key list: one agent, one plain key, one revoked agent.
+const keys: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/keys',
+  reply: () => ({ body: [{ name: 'support-bot', role: 'read' }, { name: 'ci-deploy', role: 'call' }, { name: 'old-bot', role: 'read', revoked_at: '2026-11-01T00:00:00Z' }] }),
+};
+const LISTS = [objects('operation', ['support.reply', 'support.classify']), objects('model', ['large-1']), objects('vendor', ['fake-a']), objects('prompt', ['support/reply']), objects('budget', ['support']), keys];
+const asReader: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+};
+
+// groups are the open palette's groups, and labels their names in order.
+const groups = () => within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('group');
+const labels = () => groups().map((g) => g.firstElementChild!.textContent);
+
+// Viewed is a page that reports itself as a header with breadcrumbs does.
+function Viewed() {
+  const h = useContext(HeaderRoot);
+  useEffect(() => h?.viewed?.({ href: '#/operations/support.reply', label: 'support.reply' }), [h]);
+  return null;
 }
 
 describe('shell', () => {
@@ -88,6 +114,79 @@ describe('shell', () => {
     expect(await screen.findByPlaceholderText(PAGES)).toBeTruthy();
     await user.keyboard('{Control>}k{/Control}');
     await waitFor(() => expect(screen.queryByPlaceholderText(PAGES)).toBeNull());
+  });
+
+  it('reads the lists only once the palette is open, and opens an operation by its name', async () => {
+    const { calls, user } = renderWithApp({ routes: LISTS });
+    const side = await screen.findByRole('complementary');
+    const lists = () => calls.map((c) => c.path).filter((p) => p.startsWith('/admin/v1/objects/') || p === '/admin/v1/keys').sort();
+    expect(lists()).toEqual([]);
+    await user.click(within(side).getByRole('button', { name: 'Search' }));
+    const box = await screen.findByPlaceholderText(PAGES);
+    await waitFor(() => expect(lists()).toEqual([
+      '/admin/v1/keys', '/admin/v1/objects/budget', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/objects/prompt', '/admin/v1/objects/vendor',
+    ]));
+    // An agent is a key that is not a plain call key and is not revoked.
+    expect(await screen.findByText('support-bot')).toBeTruthy();
+    expect(screen.getByText('Calls this month')).toBeTruthy();
+    // A prompt and a budget are listed by name too.
+    expect(await screen.findByText('support/reply')).toBeTruthy();
+    expect(await screen.findByText('support')).toBeTruthy(); // the budget; "Budgets" alone would also be the Spend tab's line
+    expect(screen.queryByText('ci-deploy')).toBeNull();
+    expect(screen.queryByText('old-bot')).toBeNull();
+    // The groups stand in their order, and nothing was viewed yet.
+    expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Vendors', 'Agents', 'Prompts', 'Budgets']);
+    await user.type(box, 'support.cl');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.classify'));
+    expect(recent('demo')[0]).toMatchObject({ href: '#/operations/support.classify', label: 'support.classify' });
+    // The next time it opens, the picked operation is first under Recently viewed.
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByPlaceholderText(PAGES);
+    expect(labels()[0]).toBe('Recently viewed');
+    expect(within(groups()[0]).getAllByRole('option')[0].getAttribute('href')).toBe('#/operations/support.classify');
+  });
+
+  it('reads the lists again the next time the palette opens', async () => {
+    const { calls, user } = renderWithApp({ routes: LISTS });
+    const side = await screen.findByRole('complementary');
+    const reads = () => calls.filter((c) => c.path === '/admin/v1/objects/operation').length;
+    await user.click(within(side).getByRole('button', { name: 'Search' }));
+    await screen.findByPlaceholderText(PAGES);
+    await waitFor(() => expect(reads()).toBe(1));
+    await user.keyboard('{Control>}k{/Control}');
+    await waitFor(() => expect(screen.queryByPlaceholderText(PAGES)).toBeNull());
+    await user.keyboard('{Control>}k{/Control}');
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('leaves the agents out for a role that cannot list keys', async () => {
+    const { calls, user } = renderWithApp({ routes: [asReader, ...LISTS] });
+    const side = await screen.findByRole('complementary');
+    await user.click(within(side).getByRole('button', { name: 'Search' }));
+    await screen.findByPlaceholderText('Search pages, operations, models...');
+    expect(await screen.findByText('support.reply')).toBeTruthy();
+    expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+    expect(screen.queryByText('support-bot')).toBeNull();
+  });
+
+  it('shows no group for a list that cannot be read', async () => {
+    const refused: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'no' } } }) };
+    const { user } = renderWithApp({ routes: [refused, ...LISTS] });
+    await user.click(within(await screen.findByRole('complementary')).getByRole('button', { name: 'Search' }));
+    await screen.findByPlaceholderText(PAGES);
+    expect(await screen.findByText('support')).toBeTruthy();
+    await waitFor(() => expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Agents', 'Prompts', 'Budgets']));
+  });
+
+  it('keeps what a page reports as viewed, and the palette lists it under Recently viewed', async () => {
+    found.screen = { path: 'operations', render: () => <Viewed /> };
+    const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    await waitFor(() => expect(recent('demo')[0]).toMatchObject({ href: '#/operations/support.reply', label: 'support.reply' }));
+    await user.click(within(await screen.findByRole('complementary')).getByRole('button', { name: 'Search' }));
+    await screen.findByPlaceholderText(PAGES);
+    expect(await screen.findByText('Recently viewed')).toBeTruthy();
+    expect(screen.getByText('support.reply')).toBeTruthy();
   });
 
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {
