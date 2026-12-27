@@ -235,6 +235,9 @@ const PATHS: Path[] = [
 
   // The quickstart: web/src/screens/quickstart (QuickstartSheet), which its own address opens over Calls.
   { screen: 'quickstart', name: 'send your first call', route: '#/quickstart', open: () => dialog('Send your first call') },
+
+  // New key: web/src/screens/keys.
+  { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },
 ];
 
 describe('every create and edit path opens on a form', () => {

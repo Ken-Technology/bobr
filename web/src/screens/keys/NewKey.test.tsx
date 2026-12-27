@@ -18,13 +18,21 @@ const me = (role: string): FixtureRoute => ({
 });
 
 const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/keys');
-const table = () => screen.getByRole('table', { name: 'Keys and agents' });
+// A tab's table is named as the tab. New key opens over API keys here.
+const table = (tab = 'API keys') => screen.getByRole('table', { name: tab });
+// openTab opens another tab of the section from its header; a tab's count follows its name.
+const openTab = (user: { click(e: Element): Promise<void> }, name: string) =>
+  user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: new RegExp(`^${name}`) }));
 
 describe('new key', () => {
   it('makes a key of the chosen role, with no note, and shows it once', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
+    // A sheet of two sections, with one filled button.
+    expect(dialog.classList.contains('sht')).toBe(true);
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role']);
+    expect([...dialog.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create key']);
     // Four roles, least to most, each with its line; call is the default.
     const roles = within(dialog).getByRole('group', { name: 'Role' });
     expect(within(roles).getAllByRole('radio').map((r) => [(r as HTMLInputElement).value, (r as HTMLInputElement).checked])).toEqual([
@@ -47,12 +55,31 @@ describe('new key', () => {
     expect(within(dialog).getByText(DEMO_KEY)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Copy the new key' })).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Create key' })).toBeNull();
+    // Nothing is left to cancel: the outline button reads Close, as the chevron does, and the filled one Done.
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: 'Close' }).map((b) => b.classList.contains('out'))).toContain(true);
+    expect([...dialog.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Done']);
 
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
-    await waitFor(() => expect(within(table()).getByText('ci-runner')).toBeTruthy());
+    // A key that may read the project is an agent's: it lists under Agents.
+    await openTab(user, 'Agents');
+    await waitFor(() => expect(within(table('Agents')).getByText('ci-runner')).toBeTruthy());
     // The table shows the key's first 12 characters, never the whole key.
     expect(document.body.textContent).not.toContain(DEMO_KEY);
+  });
+
+  it('waits for a name before it can create', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await user.click(screen.getByRole('button', { name: 'New key' }));
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    const create = within(dialog).getByRole('button', { name: 'Create key' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText('Name'), '  ');
+    expect(create.disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText('Name'), 'first-key');
+    expect(create.disabled).toBe(false);
+    expect(posts(calls)).toHaveLength(0);
   });
 
   it('binds a call key to a tenant and sends the note', async () => {
@@ -209,8 +236,8 @@ describe('new key', () => {
 describe('connect an agent', () => {
   it('opens over the table from its button, and Escape goes back to #/keys', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    // The sub-tabs are gone: the header holds the two actions.
-    expect(screen.queryByRole('navigation', { name: 'Keys and agents' })).toBeNull();
+    // One row of tabs, the section's: the header holds the two actions.
+    expect(screen.getAllByRole('navigation').filter((n) => n.getAttribute('aria-label') === 'Agents')).toHaveLength(1);
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
     expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
@@ -250,12 +277,19 @@ describe('connect an agent', () => {
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
     answer!();
-    await waitFor(() => expect(within(table()).getByText('late-agent')).toBeTruthy());
+    // A change key is an agent's: Agents lists it once the server has made it.
+    await openTab(user, 'Agents');
+    await waitFor(() => expect(within(table('Agents')).getByText('late-agent')).toBeTruthy());
     expect(document.body.textContent).not.toContain(DEMO_KEY);
   });
 
-  it('opens from #/agents', async () => {
-    await renderSettled({ routes: routes(), hash: '#/agents' });
+  it('opens from the filled button of #/agents, which is the list of agents now and no move to the panel', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    expect(table('Agents')).toBeTruthy();
+    expect(window.location.hash).toBe('#/agents');
+    expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    await user.click(within(header).getByRole('link', { name: 'Connect an agent' }));
     expect(await screen.findByRole('complementary', { name: 'Connect an agent' })).toBeTruthy();
     expect(window.location.hash).toBe('#/keys/connect');
   });

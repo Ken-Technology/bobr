@@ -9,11 +9,6 @@ import { guardNavigation, parseHash, replaceHash, useRoute } from './route';
 const to = (hash: string) => redirectFor(parseHash(hash));
 
 describe('redirects', () => {
-  it('send Agents to Keys and agents, keeping the query', () => {
-    expect(to('#/agents')).toBe('#/keys/connect');
-    expect(to('#/agents?from=mail')).toBe('#/keys/connect?from=mail');
-  });
-
   it('send channels to Notifications, and leave the rest of Observability where it is', () => {
     expect(to('#/observability/channels')).toBe('#/channels');
     expect(to('#/observability')).toBeUndefined();
