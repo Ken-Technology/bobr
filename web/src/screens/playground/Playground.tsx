@@ -117,7 +117,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<string>();
   const [runError, setRunError] = useState<string>();
-  // The required variables a press on Run found empty: each says so under its field until it has a value.
+  // The required variables a press on Run found without a value: each says so under its field until it has one.
   const [missing, setMissing] = useState<string[]>([]);
   const [asked, setAsked] = useState(0);
   const inputs = useRef<HTMLDivElement>(null);
@@ -143,9 +143,11 @@ export function Playground({ query }: { query: URLSearchParams }) {
     return e.col.source === 'draft' && !specs[i] ? [`Column ${i + 1}: its draft has not loaded`] : [];
   })[0];
   const ready = held === undefined;
-  const empty = variables.filter((v) => v.required !== false && !(lookup(values, v.name) ?? '')).map((v) => v.name);
-  const errors = Object.fromEntries(missing.filter((name) => empty.includes(name)).map((name) => [name, NEEDED]));
-  // After a press on Run that found a required variable empty, the focus is in the first such field.
+  // The required variables the server would refuse the run for: the ones never given. A value typed and cleared,
+  // or one a call sent as "", is given: the gateway counts a key that holds "" as a value, and so does Run.
+  const ungiven = variables.filter((v) => v.required !== false && lookup(values, v.name) === undefined).map((v) => v.name);
+  const errors = Object.fromEntries(missing.filter((name) => ungiven.includes(name)).map((name) => [name, NEEDED]));
+  // After a press on Run that found a required variable not given, the focus is in the first such field.
   useEffect(() => {
     if (asked) inputs.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [asked]);
@@ -175,15 +177,19 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const setMessage = (i: number, m: MessageRow) => setMessages(messages.map((x, j) => (j === i ? m : x)));
 
   async function runAll() {
-    // A required variable with no value would fail every column that needs it: the form asks for it first.
-    if (empty.length) {
-      setMissing(empty);
+    // A required variable that was never given would fail every column that needs it: the form asks for it first.
+    if (ungiven.length) {
+      setMissing(ungiven);
       setAsked((n) => n + 1);
       return;
     }
     const keys = entries.map((e) => e.key);
-    // Only the values of the variables the form lists are sent.
-    const sent = Object.fromEntries(variables.flatMap((v) => (lookup(values, v.name) === undefined ? [] : [[v.name, values[v.name]]])));
+    // Only the values of the variables the form lists are sent. A required one has no default, so "" is its
+    // value; the empty box of an optional one is left out, and its default fills it as the box's placeholder says.
+    const sent = Object.fromEntries(variables.flatMap((v) => {
+      const value = lookup(values, v.name);
+      return value === undefined || (value === '' && v.required === false) ? [] : [[v.name, value]];
+    }));
     const body = runBody(entries.map((e, i) => (e.col.source === 'draft' ? { ...e.col, draft: specs[i] } : e.col)), sent, messages);
     setBusy(true);
     setRunError(undefined);

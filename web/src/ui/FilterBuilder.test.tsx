@@ -219,6 +219,52 @@ describe('FilterBuilder', () => {
     expect(within(dialog).getByRole('alert').textContent).toBe('Cost takes a number.');
   });
 
+  it('offers the values of a field that also takes a typed one as suggestions under its text box', async () => {
+    const user = userEvent.setup();
+    const suggested: FilterField[] = [
+      { key: 'suite', label: 'Suite', values: ['support-quality', 'support-smoke'], free: true, check: (v) => (/\s/.test(v) ? `"${v}" is not a suite name.` : undefined) },
+      { key: 'tier', label: 'Tier', values: ['0', '1'], words: { 0: 'Tier 0', 1: 'Tier 1' }, free: true, first: '1' },
+      { key: 'status', label: 'Status', values: ['ok', 'error'] },
+    ];
+    function Free() {
+      const [value, setValue] = useState('');
+      return <><FilterBuilder fields={suggested} value={value} onChange={setValue} /><p data-testid="text">{value}</p></>;
+    }
+    render(<Free />);
+    const box = (dialog: HTMLElement) => within(dialog).getByLabelText('Value') as HTMLInputElement;
+    const offered = (input: HTMLInputElement) => [...document.getElementById(input.getAttribute('list') ?? '')!.querySelectorAll('option')]
+      .map((o) => [o.value, o.getAttribute('label') ?? '']);
+    let dialog = await open(user);
+    // A text box, empty, with the field's values as the list it suggests: none is picked for the person.
+    expect([box(dialog).tagName, box(dialog).value]).toEqual(['INPUT', '']);
+    expect(document.getElementById(box(dialog).getAttribute('list')!)!.tagName).toBe('DATALIST');
+    // Nothing turns the box's own list off: a plain box keeps autocomplete off, as before.
+    expect(box(dialog).getAttribute('autocomplete')).toBeNull();
+    expect(offered(box(dialog))).toEqual([['support-quality', ''], ['support-smoke', '']]);
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true);
+    // A name the list does not hold is taken as typed.
+    await user.type(box(dialog), 'old-suite{Enter}');
+    expect(text()).toBe('suite:old-suite');
+    expect(chips()).toEqual(['Suite is old-suite']);
+    // One of the list is taken the same way, and the field's own check still refuses what is no value of it.
+    dialog = await open(user);
+    await user.type(box(dialog), 'no such suite');
+    expect(within(dialog).getByRole('alert').textContent).toBe('"no such suite" is not a suite name.');
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true);
+    await user.clear(box(dialog));
+    await user.type(box(dialog), 'support-smoke{Enter}');
+    expect(text()).toBe('suite:support-smoke');
+    // A suggestion says its word beside its value, and the box starts on the field's first value.
+    dialog = await open(user);
+    await user.selectOptions(pick(dialog, 'Field'), 'tier');
+    expect(box(dialog).value).toBe('1');
+    expect(offered(box(dialog))).toEqual([['0', 'Tier 0'], ['1', 'Tier 1']]);
+    // A field with values and no free text is still a pick from its list, with no suggestions beside it.
+    await user.selectOptions(pick(dialog, 'Field'), 'status');
+    expect(box(dialog).tagName).toBe('SELECT');
+    expect(dialog.querySelector('datalist')).toBeNull();
+  });
+
   it("opens on a field's first value: the failed ones, not the first of the list", async () => {
     const user = userEvent.setup();
     render(<Shown />);
