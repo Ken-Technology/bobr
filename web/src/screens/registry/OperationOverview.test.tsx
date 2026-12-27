@@ -32,14 +32,20 @@ const prop = (label: string) => within(facts()).getByText(label, { selector: '.o
 const card = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('.card') as HTMLElement;
 
 // today answers the query of the operation's last 24 hours: its calls, error rate, p95 and cost; null for no call.
-const today = (values: number[] | null): FixtureRoute => ({
+// withFailed answers the other question the page asks when the rate is not 0: how many calls have an attempt that
+// failed, the calls the rate's link lists.
+const today = (values: number[] | null, withFailed = 0): FixtureRoute => ({
   method: 'POST', path: '/admin/v1/query',
-  reply: () => ({
-    body: {
-      columns: [], filters: [], source: 'rollup', approximate: false,
-      rows: values ? [{ keys: ['support.reply'], values }] : [], totals: { keys: [], values: values ?? [0, 0, 0, 0] },
-    },
-  }),
+  reply: (req) => {
+    const asked = JSON.parse(req.body ?? '{}') as { grain?: string };
+    const answer = asked.grain === 'attempts' ? [withFailed] : values;
+    return {
+      body: {
+        columns: [], filters: [], source: 'rollup', approximate: false,
+        rows: asked.grain !== 'attempts' && values ? [{ keys: ['support.reply'], values }] : [], totals: { keys: [], values: answer ?? [0, 0, 0, 0] },
+      },
+    };
+  },
 });
 
 describe("an operation's last 24 hours", () => {
@@ -53,19 +59,44 @@ describe("an operation's last 24 hours", () => {
   const status = () => document.querySelector('header.hdr .si-w') as HTMLElement | null;
 
   it('opens on the numbers of its row in the list, each a link to the calls it counts', async () => {
-    const { calls } = await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33]), ...all], hash: '#/operations/support.reply' });
+    const { calls } = await renderSettled({ routes: [today([1204, 0, 4100, 142.33]), ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(said()).toEqual([
-      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1 s', 'Last 24 hours'], ['Error rate', '4.8%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
+      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1 s', 'Last 24 hours'], ['Error rate', '0%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
     ]));
     // One question, of this operation alone: one past the 50 with the most calls has its numbers here too.
     const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where: string; since: string });
     expect(asked.map((a) => a.where)).toEqual(['operation:support.reply']);
+    // No call failed: the rate has no list to open.
     expect(tiles().map(where)).toEqual([
       ['operation:support.reply', null, asked[0].since], ['operation:support.reply', '-duration', asked[0].since],
-      ['operation:support.reply -status:ok', null, asked[0].since], ['operation:support.reply', '-cost', asked[0].since],
+      [null, null, null], ['operation:support.reply', '-cost', asked[0].since],
     ]);
     // The tiles come first on the page, over the cards.
     expect(document.querySelector('.content')?.firstElementChild).toBe(document.querySelector('.op-tiles'));
+  });
+
+  it('says under the error rate what its link lists: the calls with a failed attempt, which the rate does not all count', async () => {
+    // 58 of 1,204 calls ended failed or refused (4.8%); 131 had an attempt that failed, and the next vendor answered 73.
+    const { calls } = await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33], 131), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()[2]).toEqual(['Error rate', '4.8%', '131 calls with a failed attempt']));
+    const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { grain: string; measures: string[]; where: string; since: string });
+    // The count is of the list's own filter and start.
+    expect(asked[1]).toEqual({ grain: 'attempts', measures: ['calls'], where: 'operation:support.reply -status:ok', since: asked[0].since });
+    expect(where(tiles()[2])).toEqual(['operation:support.reply -status:ok', null, asked[0].since]);
+    expect(tiles()[2].getAttribute('aria-label')).toBe('Error rate, 4.8%, 131 calls with a failed attempt');
+    // The other tiles keep the time they are of.
+    expect(said().filter((_, i) => i !== 2).map((t) => t[2])).toEqual(Array(3).fill('Last 24 hours'));
+  });
+
+  it('keeps the time under the error rate when the count of its list could not be read', async () => {
+    const day = today([1204, 0.048, 4100, 142.33]);
+    const half: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req, m) => ((JSON.parse(req.body ?? '{}') as { grain?: string }).grain === 'attempts' ? { status: 500, body: { error: { code: 'internal', message: 'no' } } } : day.reply(req, m)),
+    };
+    await renderSettled({ routes: [half, ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()[2]).toEqual(['Error rate', '4.8%', 'Last 24 hours']));
+    expect(where(tiles()[2])[0]).toBe('operation:support.reply -status:ok');
   });
 
   it('says its status in a word after its version, and the numbers behind it in the title', async () => {

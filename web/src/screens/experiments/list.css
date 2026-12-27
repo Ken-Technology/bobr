@@ -18,6 +18,15 @@
 /* the verdicts of several arms stand on the lines of their changes, under the line of the metric's name */
 .exl .exl-res.many{padding-top:23px}
 
+/* A folded row (List.tsx, FOLDED), from 768px to 1279px: the operation's tag is under the name, in the name's cell,
+   each on its own line as the other cells have theirs. Under 1024px a change and its interval, or an arm and its
+   verdict, go to a second line where the cell is too narrow for both. */
+.exl .exl-fold .dtbl-name{flex-direction:column;align-items:flex-start;gap:4px;padding:8px 0}
+.exl .exl-fold .dtbl-name > .dtbl-n{max-width:100%}
+@media (max-width:1023px){
+  .exl .exl-fold .exl-line{flex-wrap:wrap;gap:0 8px}
+}
+
 /* the state in words, on a phone row's second line */
 .exl .exl-word{color:var(--text-2)}
 

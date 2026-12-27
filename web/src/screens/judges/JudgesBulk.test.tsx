@@ -40,6 +40,15 @@ const toastWith = (text: string) => waitFor(() => {
   return t;
 });
 
+// judgeLinks are the links of the judges list that are a judge's own name: its row's link. A rubric is often named as
+// its judge, and its tag in the row, the kit's link to the rubric, then has that name too.
+const judgeLinks = (name: string) => screen.queryAllByRole('link', { name }).filter((a) => a.classList.contains('dtbl-link'));
+const judgeLink = (name: string) => waitFor(() => {
+  const [a] = judgeLinks(name);
+  expect(a, name).toBeTruthy();
+  return a;
+});
+
 describe('judges bulk edits', () => {
   it('sets max tokens and temperature on two judges in one change set, each a new uncalibrated version', async () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
@@ -70,7 +79,7 @@ describe('judges bulk edits', () => {
     expect(judge('tone')).toMatchObject({ version: 2, spec: { max_tokens: 400, temperature: 0 } });
     expect([...sets.values()].at(-1)!.set.title).toBe('Set max tokens to 400 and temperature to 0 on 2 judges');
     // The list reads the new versions: uncalibrated until calibrated again.
-    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByRole('img', { name: /^Not calibrated/ })).toBeTruthy();
+    expect(await within((await judgeLink('tone')).closest('tr')!).findByRole('img', { name: /^Not calibrated/ })).toBeTruthy();
   });
 
   it('sets a model only on a judge that runs one model', async () => {
@@ -134,7 +143,7 @@ describe('judges bulk edits', () => {
     expect(status.textContent).toContain('Renamed judge helpful to helpful-v2.');
     expect(status.textContent).toContain('One entry in history.');
     expect(await screen.findByRole('link', { name: 'helpful-v2' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'helpful' })).toBeNull();
+    expect(judgeLinks('helpful')).toEqual([]);
   });
 
   it('deletes judges as one change set', async () => {
@@ -192,7 +201,7 @@ describe('judges bulk edits', () => {
     await waitFor(() => expect(judge('helpful')).toMatchObject({ version: 4, spec: { model: 'small-2', max_tokens: 300 } }));
     expect(judge('tone')).toMatchObject({ version: 3 });
     expect(judge('tone')!.spec).not.toHaveProperty('max_tokens');
-    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByText('v3')).toBeTruthy();
+    expect(await within((await judgeLink('tone')).closest('tr')!).findByText('v3')).toBeTruthy();
   });
 
   it("names one judge's scores as its own in the delete drawer", async () => {
@@ -228,7 +237,7 @@ describe('judges bulk edits', () => {
 
   it('shows no checkboxes to a read person', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes], hash: '#/judges' });
-    expect(await screen.findByRole('link', { name: 'tone' })).toBeTruthy();
+    expect(await judgeLink('tone')).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 });

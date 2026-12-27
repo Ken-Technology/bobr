@@ -124,10 +124,12 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
           ? { key: '\u0000others', label: 'Others', value: b.calls }
           : { key: b.key, label: b.key, value: b.calls, href: entityHref('operation', b.key) }))} />
       </ChartCard>
-      <ChartCard title="Errors by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
+      {/* Named for what it counts: the attempts that failed, more than the calls the Error rate tile counts, since a
+          call the next vendor answered still had one. Its total opens those attempts in the call list. */}
+      <ChartCard title="Failed attempts by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         totalHref={callsHref(name, former, now, { week: true, failed: true })} expandHref={chartHref(name, former, now, 'errors')}
-        loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed calls in the last 7 days'}>
-        <BarList label="Errors by vendor" format={count} rows={failed.map((r) => ({ key: r.key, label: r.key, value: r.value, tone: 'fail' as const, href: entityHref('vendor', r.key) }))} />
+        loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed attempts in the last 7 days'}>
+        <BarList label="Failed attempts by vendor" format={count} rows={failed.map((r) => ({ key: r.key, label: r.key, value: r.value, tone: 'fail' as const, href: entityHref('vendor', r.key) }))} />
       </ChartCard>
     </div>
   );

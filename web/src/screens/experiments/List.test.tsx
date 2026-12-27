@@ -233,6 +233,107 @@ describe('experiment list', () => {
     expect(screen.queryByText(/bobr |json/i)).toBeNull();
   });
 
+  // The table's box is the window less the sidebar: 1,044px in a 1280px window, 788px at 1024px and 532px at 768px,
+  // and the eight columns need 1,057px with the demo's rows: they scrolled sideways inside the box. So the table gives
+  // up columns in steps. Under 1340px the split is said with the result when it is not as planned; under 1280px the
+  // operation's tag goes under the name and the days into the phase's line; under 1024px the phase goes too.
+  const at = (width: number) => (q: string) => {
+    const max = Number(/max-width: (\d+)px/.exec(q)?.[1] ?? 0);
+    return { matches: width <= max, media: q, addEventListener() {}, removeEventListener() {} };
+  };
+  const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+
+  it('folds to five columns from 1024px to 1279px: the operation under the name, the days in the phase, the split with the result', async () => {
+    vi.stubGlobal('matchMedia', at(1024));
+    try {
+      renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'draft-concise' });
+      expect(headers()).toEqual(['State', 'Experiment', 'Phase', 'Primary metric', 'Result']);
+      // The operation is still the kit's tag and a link, after the name in its cell, outside the row's own link.
+      const title = rowOf('reply-thinking').querySelector('th.dtbl-title')!;
+      const tag = within(title as HTMLElement).getByRole('link', { name: /support\.reply/ });
+      expect(tag.getAttribute('href')).toBe('#/operations/support.reply');
+      expect(tag.closest('.dtbl-after')).not.toBeNull();
+      expect(within(title as HTMLElement).getByRole('link', { name: 'reply-thinking' }).contains(tag)).toBe(false);
+      // The row says it folds, so the stylesheet puts the tag under the name.
+      expect(rowOf('reply-thinking').classList.contains('exl-fold')).toBe(true);
+      // How long it runs is on the phase's line, the weights under it as before.
+      expect(cellOf('reply-thinking', 'Phase').querySelector('.exl-phase > :first-child')!.textContent).toBe('Phase 1, 35 days');
+      expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
+      expect(cellOf('classify-small', 'Phase').textContent).toContain('Not started');
+      // A split as planned needs no line of its own.
+      expect(within(rowOf('reply-thinking')).queryByText('Split as planned')).toBeNull();
+      // The change, its interval and the verdict are all still there.
+      for (const text of ['latency_ms', '\u22122.7%', '[\u22128.1%, +2.7%]', 'Undecided']) expect(within(rowOf('reply-thinking')).getByText(text), text).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a split that is not as planned under the verdict of a folded row, with what it means', async () => {
+    vi.stubGlobal('matchMedia', at(900));
+    try {
+      const leak = summary({ name: 'reply-leak', split: 'leak', verdict: { status: 'untrustworthy', decided: false } });
+      renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), leak, summary({ name: 'reply-fine' })] })], hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'reply-short' });
+      const few = within(cellOf('reply-short', 'Result')).getByText('Too few units yet');
+      expect([markOf(few), few.getAttribute('title')]).toEqual(['none', 'Too few units to check the split yet']);
+      expect(within(cellOf('reply-short', 'Result')).getByText('Undecided')).toBeTruthy();
+      const leaked = within(cellOf('reply-leak', 'Result')).getByText('Units leaked');
+      expect([markOf(leaked), leaked.getAttribute('title')]).toEqual(['fail', 'Some units reached more than one arm']);
+      expect(within(cellOf('reply-leak', 'Result')).getByText('Untrustworthy')).toBeTruthy();
+      expect(cellOf('reply-fine', 'Result').textContent).toBe('ResultUndecided');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('folds to four columns from 768px to 1023px, which wrap before the table would scroll sideways', async () => {
+    vi.stubGlobal('matchMedia', at(768));
+    try {
+      renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'draft-concise' });
+      expect(headers()).toEqual(['State', 'Experiment', 'Primary metric', 'Result']);
+      const row = within(rowOf('draft-concise'));
+      for (const text of ['support.draft', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'Guardrail broken']) expect(row.getByText(text), text).toBeTruthy();
+      // No cell holds its line by force here: a long metric name or verdict wraps inside its cell.
+      for (const h of ['Primary metric', 'Result']) expect(cellOf('draft-concise', h).classList.contains('dtbl-nw'), h).toBe(false);
+      // It is the wide table still, not a phone's rows: no state in words.
+      expect(within(table()).queryByText('State in words')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leaves out the Split column alone from 1280px to 1339px, and says a split that is not as planned with the result', async () => {
+    vi.stubGlobal('matchMedia', at(1280));
+    try {
+      renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), summary({ name: 'reply-fine' })] })], hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'reply-short' });
+      expect(headers()).toEqual(['State', 'Experiment', 'Operation', 'Phase', 'Running', 'Primary metric', 'Result']);
+      expect(rowOf('reply-short').classList.contains('exl-fold')).toBe(false);
+      expect(within(cellOf('reply-short', 'Result')).getByText('Too few units yet')).toBeTruthy();
+      expect(within(cellOf('reply-short', 'Result')).getByText('Undecided')).toBeTruthy();
+      expect(cellOf('reply-fine', 'Result').textContent).toBe('ResultUndecided');
+      // Every cell still holds its line, as in the widest table.
+      for (const h of ['Phase', 'Running', 'Primary metric', 'Result']) expect(cellOf('reply-fine', h).classList.contains('dtbl-nw'), h).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps all eight columns from 1340px', async () => {
+    vi.stubGlobal('matchMedia', at(1340));
+    try {
+      renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+      await screen.findByRole('link', { name: 'draft-concise' });
+      expect(headers()).toEqual(['State', 'Experiment', 'Operation', 'Phase', 'Running', 'Split', 'Primary metric', 'Result']);
+      expect(rowOf('reply-thinking').classList.contains('exl-fold')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('says the state in words on a phone row, which has no tooltip to read the mark with, and leaves the weights to the page', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {

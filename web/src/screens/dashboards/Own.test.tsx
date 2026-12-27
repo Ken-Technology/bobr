@@ -135,12 +135,12 @@ describe("the project's own dashboards", () => {
       location.hash = '#/dashboards/support-costs';
     });
     await user.click(await screen.findByRole('button', { name: 'Add chart' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Add chart' });
+    const sheet = await screen.findByRole('dialog', { name: 'Add a chart to Support costs' });
     expect(location.hash).toBe('#/dashboards/support-costs?add');
     const entries = history.length;
     if (leave === 'Escape') await user.keyboard('{Escape}');
     else await user.click(within(sheet).getByRole('button', { name: leave }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a chart to Support costs' })).toBeNull());
     expect([location.hash, history.length - entries]).toEqual(['#/dashboards/support-costs', 0]);
     await back();
     expect([location.hash, history.length - entries]).toEqual(['#/dashboards', 0]);
@@ -157,10 +157,10 @@ describe("the project's own dashboards", () => {
     await act(async () => {
       location.hash = '#/dashboards/support-costs?add';
     });
-    const sheet = await screen.findByRole('dialog', { name: 'Add chart' });
+    const sheet = await screen.findByRole('dialog', { name: 'Add a chart to Support costs' });
     const entries = history.length;
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a chart to Support costs' })).toBeNull());
     expect([location.hash, history.length - entries]).toEqual(['#/dashboards/support-costs', 0]);
     await back();
     expect(location.hash).toBe('#/dashboards');
@@ -169,7 +169,7 @@ describe("the project's own dashboards", () => {
   it('add a chart from a metric, a grouping and a type, with the chart drawn before it is saved', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Support costs' }));
     // The sheet is in the address.
     expect(location.hash).toBe('#/dashboards/support-costs?add');
     const entries = history.length;
@@ -193,7 +193,7 @@ describe("the project's own dashboards", () => {
     expect(preview.queryAllByRole('link')).toEqual([]);
     expect(preview.getByRole('heading', { level: 3, name: 'Error rate by operation' }).closest('[inert]')).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a chart to Support costs' })).toBeNull());
     // Saved, the dashboard's address takes the sheet's place in the history: Back does not open the form again.
     expect(location.hash).toBe('#/dashboards/support-costs');
     expect(history.length).toBe(entries);
@@ -209,7 +209,7 @@ describe("the project's own dashboards", () => {
   it('copy a saved view into the form, and store a number without a grouping', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Support costs' }));
     await pick(user, sheet, 'From a saved view', 'Support spend week');
     expect(shown(sheet, 'Metric')).toBe('Cost');
     expect(shown(sheet, 'Group by')).toBe('Model');
@@ -231,7 +231,7 @@ describe("the project's own dashboards", () => {
     };
     const { user } = await renderSettled({ routes: [refuse, ...analyticsFixtures()], hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Support costs' }));
     await pick(user, sheet, 'Metric', 'Calls');
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
     expect((await sheet.findByRole('alert')).textContent).toBe('charts[4].query: unknown measure');
@@ -309,12 +309,12 @@ describe("the project's own dashboards", () => {
 
   it('keep the Add chart sheet over a reload, and close it to the dashboard\'s own address', async () => {
     const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&add' });
-    const sheet = within(screen.getByRole('dialog', { name: 'Add chart' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Add a chart to Support costs' }));
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
     // The dashboard is drawn under it, over the address's range.
     expect(cards().slice(0, 4)).toEqual(SAVED);
     await user.click(sheet.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a chart to Support costs' })).toBeNull());
     expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
   });
 
@@ -377,7 +377,7 @@ describe("the project's own dashboards", () => {
     vi.setSystemTime(new Date(AGENT_START + 3_600_000));
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    let sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    let sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Support costs' }));
     await pick(user, sheet, 'Metric', 'Traces');
     await pick(user, sheet, 'Group by', 'Trace name');
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
@@ -395,7 +395,7 @@ describe("the project's own dashboards", () => {
 
     // A measure of steps, as a bar list by tool: the refund the failed traces tried is the one tool that fails.
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Support costs' }));
     await pick(user, sheet, 'Metric', 'Failed tool calls');
     await pick(user, sheet, 'Group by', 'Tool');
     await user.click(type(sheet, 'Bar list'));
@@ -566,7 +566,7 @@ describe("the project's own dashboards", () => {
     };
     theirs([calls1, x], '2026-11-24T10:00:00Z');
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
-    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Team' }));
     await pick(user, sheet, 'Metric', 'Cost');
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
     // The save with what the page read is refused, the list read again, and the chart added to what it holds now.

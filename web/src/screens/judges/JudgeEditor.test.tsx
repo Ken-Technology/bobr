@@ -98,6 +98,15 @@ async function problemOf(user: UserEvent, drawer: HTMLElement): Promise<{ text: 
   return { text: alert.textContent ?? '', fields, focus };
 }
 
+// judgeLinks are the links of the judges list that are a judge's own name: its row's link. A rubric is often named as
+// its judge, and its tag in the row, the kit's link to the rubric, then has that name too.
+const judgeLinks = (name: string) => screen.queryAllByRole('link', { name }).filter((a) => a.classList.contains('dtbl-link'));
+const judgeLink = (name: string) => waitFor(() => {
+  const [a] = judgeLinks(name);
+  expect(a, name).toBeTruthy();
+  return a;
+});
+
 describe('new judge', () => {
   it('creates a judge with one model and opens its page', async () => {
     const { user, calls } = renderWithApp({ hash: '#/judges', routes: routes() });
@@ -203,7 +212,7 @@ describe('new judge', () => {
 
   it('is not drawn for the read role', async () => {
     renderWithApp({ hash: '#/judges', routes: routes([asPerson('read')]) });
-    expect(await screen.findByRole('link', { name: 'helpful' })).toBeTruthy();
+    expect(await judgeLink('helpful')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New judge' })).toBeNull();
   });
 });

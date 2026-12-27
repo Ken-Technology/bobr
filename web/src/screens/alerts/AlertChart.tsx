@@ -84,7 +84,8 @@ function Body({ spec, answer, errorText, links }: { spec: AlertSpec; answer: Cha
 // window of 30 minutes an hour's sum says nothing, and a note says so. While the last hour
 // still runs (open), each line's step into it is drawn dashed: that hour holds only part of its calls. The
 // legend is this screen's, under the plot in the kit's own list: a swatch and a name per line (the kit's swatches:
-// a dot each, or a stroke for a single line), then the threshold with its value, dashed red as its line is. The
+// a dot each, or a stroke for a single line), then the threshold with its value, dashed as its line is, in the tone
+// of the alert's severity: red for critical, amber for a warning. The
 // plot's own threshold label is left empty, as the kit draws it on the line. The legend shows when the alert splits
 // by a key or has a threshold; a single line with no threshold is named by the card's title. A point's value in the tooltip is the measure's own, also
 // with compare: a point on the line is not a percent change. The tooltip's heading carries the date: the chart
@@ -100,6 +101,8 @@ function Plot({ spec, hours, open, lines, additive, links }: {
 }) {
   const minutes = minutesOf(spec.window);
   const threshold = thresholdOf(spec, additive);
+  // The threshold has the tone of the alert's severity: red for a critical alert, amber for a warning.
+  const tone = spec.severity === 'critical' ? 'fail' : 'warn';
   const unit = unitOf(spec.measure);
   const series = lines.map((l) => ({ key: l.key, label: l.key || (spec.by ? '(none)' : measureWords(spec.measure)), points: l.values }));
   // One line is told by its stroke, several by their dots: as the kit's own legend draws them.
@@ -117,7 +120,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         when={dateTime}
         table
         // No words on the line, where a series crosses them: the legend under the plot names the threshold.
-        threshold={threshold === undefined ? undefined : { value: threshold, label: '' }}
+        threshold={threshold === undefined ? undefined : { value: threshold, label: '', tone }}
         height={168}
         open={open}
         legend={false}
@@ -131,7 +134,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
               <span>{s.key || (spec.by ? s.label : measureTitle(spec.measure))}</span>
             </li>
           ))}
-          {threshold !== undefined && <li><i className="al-thr-k" /><span>Threshold {valueText(threshold, spec)}</span></li>}
+          {threshold !== undefined && <li><i className={tone === 'warn' ? 'al-thr-k al-thr-warn' : 'al-thr-k'} /><span>Threshold {valueText(threshold, spec)}</span></li>}
         </ul>
       )}
       {spec.compare && (
