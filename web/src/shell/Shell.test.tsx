@@ -49,7 +49,16 @@ const keys: FixtureRoute = {
   method: 'GET', path: '/admin/v1/keys',
   reply: () => ({ body: [{ name: 'support-bot', role: 'read' }, { name: 'ci-deploy', role: 'call' }, { name: 'old-bot', role: 'read', revoked_at: '2026-11-01T00:00:00Z' }] }),
 };
-const LISTS = [objects('operation', ['support.reply', 'support.classify']), objects('model', ['large-1']), objects('vendor', ['fake-a']), objects('prompt', ['support/reply']), objects('budget', ['support']), keys];
+// views answers the saved views: one dashboard of the project's, and a view of another page.
+const views: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/views',
+  reply: () => ({ body: { views: [{ name: 'support-costs', owner: '', page: 'dashboard', query: {} }, { name: 'slow-calls', owner: '', page: 'calls', query: {} }] } }),
+};
+const alerts: FixtureRoute = { method: 'GET', path: '/admin/v1/alerts', reply: () => ({ body: { alerts: [{ name: 'support-errors' }] } }) };
+const LISTS = [
+  objects('operation', ['support.reply', 'support.classify']), objects('model', ['large-1']), objects('vendor', ['fake-a']), objects('prompt', ['support/reply']),
+  objects('budget', ['support']), keys, views, alerts,
+];
 const asReader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
 };
@@ -60,6 +69,10 @@ const row = (name: string, hint: string) => screen.getAllByRole('option').find((
 // groups are the open palette's groups, and labels their names in order.
 const groups = () => within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('group');
 const labels = () => groups().map((g) => g.firstElementChild!.textContent);
+// listed is the row with this name under this group's heading, and wordOf the word at a row's right end, if any.
+const listed = (group: string, name: string) => groups().filter((g) => g.firstElementChild!.textContent === group)
+  .flatMap((g) => within(g).getAllByRole('option')).find((o) => o.querySelector('span')?.textContent === name);
+const wordOf = (option: HTMLElement | undefined) => option?.querySelector('small')?.textContent;
 
 // onPhone makes the window a phone's width for the test: the shell asks matchMedia, which jsdom has none of.
 function onPhone() {
@@ -169,28 +182,33 @@ describe('shell', () => {
   it('reads the lists only once the palette is open, and opens an operation by its name', async () => {
     const { calls, user } = renderWithApp({ routes: LISTS });
     const side = await screen.findByRole('complementary');
-    const lists = () => calls.map((c) => c.path).filter((p) => p.startsWith('/admin/v1/objects/') || p === '/admin/v1/keys').sort();
+    const lists = () => calls.map((c) => c.path).filter((p) => p.startsWith('/admin/v1/objects/') || ['/admin/v1/keys', '/admin/v1/views', '/admin/v1/alerts'].includes(p)).sort();
     expect(lists()).toEqual([]);
     await user.click(within(side).getByRole('button', { name: 'Search' }));
     const box = await screen.findByPlaceholderText(PAGES);
     await waitFor(() => expect(lists()).toEqual([
-      '/admin/v1/keys', '/admin/v1/objects/budget', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/objects/prompt', '/admin/v1/objects/vendor',
+      '/admin/v1/alerts', '/admin/v1/keys', '/admin/v1/objects/budget', '/admin/v1/objects/model', '/admin/v1/objects/operation', '/admin/v1/objects/prompt',
+      '/admin/v1/objects/vendor', '/admin/v1/views',
     ]));
     // An agent is a key that is not a plain call key and is not revoked.
     expect(await screen.findByText('support-bot')).toBeTruthy();
     // A row says what it is, never a label that wants a number.
     expect(screen.queryByText('Calls this month')).toBeNull();
     // An agent's line opens its page.
-    expect(row('support-bot', 'Agent')!.getAttribute('href')).toBe('#/agents/support-bot');
-    expect(row('support.reply', 'Operation')).toBeTruthy();
-    expect(row('large-1', 'Model')).toBeTruthy();
+    expect(listed('Agents', 'support-bot')!.getAttribute('href')).toBe('#/agents/support-bot');
+    // Its group's heading says what a row is: the row does not say it again at its right end.
+    expect(['Agents', 'Operations', 'Models'].map((g, i) => wordOf(listed(g, ['support-bot', 'support.reply', 'large-1'][i])))).toEqual([undefined, undefined, undefined]);
+    expect(listed('Operations', 'support.reply')).toBeTruthy();
+    expect(listed('Models', 'large-1')).toBeTruthy();
     // A prompt and a budget are listed by name too.
     expect(await screen.findByText('support/reply')).toBeTruthy();
     expect(await screen.findByText('support')).toBeTruthy(); // the budget; "Budgets" alone would also be the Spend tab's line
     expect(screen.queryByText('ci-deploy')).toBeNull();
     expect(screen.queryByText('old-bot')).toBeNull();
     // The groups stand in their order, and nothing was viewed yet.
-    expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Vendors', 'Agents', 'Prompts', 'Budgets']);
+    expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Vendors', 'Agents', 'Prompts', 'Dashboards', 'Alerts', 'Budgets']);
+    // A page's row still names the section it is in, which its heading, Pages, does not.
+    expect(wordOf(listed('Pages', 'Alerts'))).toBe('Monitoring');
     await user.type(box, 'support.cl');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(location.hash).toBe('#/operations/support.classify'));
@@ -201,6 +219,31 @@ describe('shell', () => {
     await screen.findByPlaceholderText(PAGES);
     expect(labels()[0]).toBe('Recently viewed');
     expect(within(groups()[0]).getAllByRole('option')[0].getAttribute('href')).toBe('#/operations/support.classify');
+  });
+
+  it('finds a dashboard and an alert by name, and keeps the kind of the one picked', async () => {
+    const { user } = renderWithApp({ routes: LISTS });
+    await user.click(within(await screen.findByRole('complementary')).getByRole('button', { name: 'Search' }));
+    const box = await screen.findByPlaceholderText(PAGES);
+    await user.type(box, 'support');
+    // "support" finds the project's dashboard Support costs, and the alert, beside the operations and the agent.
+    await waitFor(() => expect(listed('Dashboards', 'Support costs')!.getAttribute('href')).toBe('#/dashboards/support-costs'));
+    await waitFor(() => expect(listed('Alerts', 'support-errors')!.getAttribute('href')).toBe('#/alerts/support-errors'));
+    expect(listed('Budgets', 'support')).toBeTruthy();
+    expect([wordOf(listed('Dashboards', 'Support costs')), wordOf(listed('Alerts', 'support-errors')), wordOf(listed('Budgets', 'support'))]).toEqual([undefined, undefined, undefined]);
+    // bobr's own dashboards are found by their names too.
+    await user.clear(box);
+    await user.type(box, 'latency');
+    expect(listed('Dashboards', 'Latency')!.getAttribute('href')).toBe('#/dashboards/latency');
+    await user.clear(box);
+    await user.type(box, 'support costs');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/dashboards/support-costs'));
+    // Under Recently viewed, where the heading does not say it, the row says what it is.
+    expect(recent('demo', ANA)[0]).toMatchObject({ href: '#/dashboards/support-costs', label: 'Support costs', kind: 'Dashboard' });
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByPlaceholderText(PAGES);
+    expect(wordOf(listed('Recently viewed', 'Support costs'))).toBe('Dashboard');
   });
 
   it('reads the lists again the next time the palette opens', async () => {
@@ -232,7 +275,7 @@ describe('shell', () => {
     await user.click(within(await screen.findByRole('complementary')).getByRole('button', { name: 'Search' }));
     await screen.findByPlaceholderText(PAGES);
     expect(await screen.findByText('support')).toBeTruthy();
-    await waitFor(() => expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Agents', 'Prompts', 'Budgets']));
+    await waitFor(() => expect(labels()).toEqual(['Pages', 'Operations', 'Models', 'Agents', 'Prompts', 'Dashboards', 'Alerts', 'Budgets']));
   });
 
   it('keeps what a page reports as viewed, and the palette lists it under Recently viewed', async () => {
@@ -487,6 +530,20 @@ describe('shell', () => {
     expect(names(sheet, 'link')).toEqual([...moreLabels, 'Settings']);
     expect(within(sheet).getByRole('group', { name: 'Theme' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Sign out' })).toBeTruthy();
+  });
+
+  it('marks the open section in the More sheet, and none while a section of the bar is open', async () => {
+    const { user } = renderWithApp({ hash: '#/alerts' });
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    const current = () => within(screen.getByRole('dialog', { name: 'More' })).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page');
+    // Alerts is a tab of Monitoring, which is in the sheet: its row says where the person is.
+    expect(current().map((a) => a.textContent)).toEqual(['Monitoring']);
+    expect(current()[0].className).toBe('on');
+    // A section on the bar is marked there, and no row of the sheet is.
+    act(() => navigate('#/calls'));
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    expect(current()).toEqual([]);
   });
 
   it('puts Search first in the More sheet, and it opens the palette', async () => {

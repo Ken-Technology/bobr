@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Session } from '../session/session';
-import { groupsOf, pageItems, type PaletteGroup, recentItems } from './palette';
+import { dashboardItems, groupsOf, pageItems, type PaletteGroup, recentItems } from './palette';
 
 const admin: Session = { status: 'signed-in', mode: 'oidc', principal: { project: 'demo', name: 'ana@example.com', kind: 'user', role: 'admin' } };
 
@@ -39,13 +39,14 @@ describe('the palette groups', () => {
     key, label: key, loading, items: names.map((n) => ({ key: `${key}:${n}`, label: n, href: `#/${key}/${n}` })),
   });
 
-  it('stand in order: recently viewed, pages, operations, models, vendors, agents, prompts, budgets', () => {
+  it('stand in order: recently viewed, pages, operations, models, vendors, agents, prompts, dashboards, alerts, budgets', () => {
     const found = {
       budget: group('budget', ['support']), agent: group('agent', ['support-bot']), prompt: group('prompt', ['support/reply']),
       vendor: group('vendor', ['fake-a']), model: group('model', ['large-1']), operation: group('operation', ['support.reply']),
+      alert: group('alert', ['support-errors']), dashboard: group('dashboard', ['support-costs']),
     };
     const recent = recentItems([{ href: '#/vendors/fake-a', label: 'fake-a', at: 2 }]);
-    expect(groupsOf(recent, pages, found).map((g) => g.key)).toEqual(['recent', 'pages', 'operation', 'model', 'vendor', 'agent', 'prompt', 'budget']);
+    expect(groupsOf(recent, pages, found).map((g) => g.key)).toEqual(['recent', 'pages', 'operation', 'model', 'vendor', 'agent', 'prompt', 'dashboard', 'alert', 'budget']);
     expect(groupsOf(recent, pages, found)[0].label).toBe('Recently viewed');
   });
 
@@ -65,6 +66,10 @@ describe('the palette groups', () => {
       { href: '#/calls?q=caller%3Asupport-bot', label: 'support-bot', at: 1, kind: 'Agent' },
       { href: '#/traces/t/abc', label: 'invoke_agent support-bot', at: 1 },
       { href: '#/alerts', label: 'Alerts', at: 1, kind: 'Monitoring' },
+      // A dashboard and an alert picked by name were kept with their kind; a dashboard's address says it too.
+      { href: '#/dashboards/support-costs', label: 'Support costs', at: 1, kind: 'Dashboard' },
+      { href: '#/dashboards/latency', label: 'Latency', at: 1 },
+      { href: '#/alerts/support-errors', label: 'support-errors', at: 1, kind: 'Alert' },
       { href: '#/nowhere/x', label: 'x', at: 0 },
       { href: '#/inbox', label: 'Inbox', at: 0 },
     ]);
@@ -75,10 +80,38 @@ describe('the palette groups', () => {
       ['support-bot', 'Agent', 'bot', '#/calls?q=caller%3Asupport-bot'],
       ['invoke_agent support-bot', 'Trace', 'calls', '#/traces/t/abc'],
       ['Alerts', 'Monitoring', 'bell', '#/alerts'],
+      ['Support costs', 'Dashboard', 'chart', '#/dashboards/support-costs'],
+      ['Latency', 'Dashboard', 'chart', '#/dashboards/latency'],
+      ['support-errors', 'Alert', 'bell', '#/alerts/support-errors'],
       ['x', undefined, undefined, '#/nowhere/x'],
       // A section picked by its own name says it once.
       ['Inbox', undefined, 'inbox', '#/inbox'],
     ]);
-    expect(new Set(items.map((i) => i.key)).size).toBe(8);
+    expect(new Set(items.map((i) => i.key)).size).toBe(11);
+  });
+});
+
+describe('the palette dashboards', () => {
+  const view = (name: string, owner: string, page = 'dashboard') => ({ name, owner, page, query: {} });
+
+  it("are bobr's own by their names, then the project's and the person's, each at its address and with no word beside it", () => {
+    const items = dashboardItems([view('support-costs', ''), view('my-latency', 'ana@example.com'), view('theirs', 'bo@example.com'), view('errors-only', '', 'calls')] as never, 'ana@example.com');
+    expect(items.map((i) => [i.label, i.href, i.hint, i.kind, i.icon])).toEqual([
+      ['Overview', '#/dashboards', undefined, 'Dashboard', 'chart'],
+      ['Cost and tokens', '#/dashboards/cost-and-tokens', undefined, 'Dashboard', 'chart'],
+      ['Latency', '#/dashboards/latency', undefined, 'Dashboard', 'chart'],
+      ['Errors', '#/dashboards/errors', undefined, 'Dashboard', 'chart'],
+      ['Vendors', '#/dashboards/vendors', undefined, 'Dashboard', 'chart'],
+      ['Cache', '#/dashboards/cache', undefined, 'Dashboard', 'chart'],
+      ['Agents', '#/dashboards/agents', undefined, 'Dashboard', 'chart'],
+      // A stored dashboard is named in words, as its tab is. Another person's own, and a view of another page, are not listed.
+      ['Support costs', '#/dashboards/support-costs', undefined, 'Dashboard', 'chart'],
+      ['My latency', '#/dashboards/my-latency', undefined, 'Dashboard', 'chart'],
+    ]);
+    expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+  });
+
+  it("are bobr's own alone while the stored ones are not read", () => {
+    expect(dashboardItems(undefined, 'ana@example.com').map((i) => i.label)).toEqual(['Overview', 'Cost and tokens', 'Latency', 'Errors', 'Vendors', 'Cache', 'Agents']);
   });
 });

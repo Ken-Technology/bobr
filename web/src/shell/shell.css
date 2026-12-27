@@ -28,3 +28,11 @@
 :is(.sec-tabs,.subnav) .tab{gap:6px}
 :is(.sec-tabs,.subnav) .tab .n{font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
 :is(.sec-tabs,.subnav) .tab.on .n{color:inherit;opacity:.75}
+
+/* The More sheet's row for the section the open page is in, marked as the sidebar marks its link: the name in the
+   text's color and a step heavier, the icon violet, on the tint a picked row has. The bar under the sheet lights
+   More for the same page. */
+@media (max-width:767px){
+  .sheet a.on{background:var(--sel);color:var(--text);font-weight:500}
+  .sheet a.on > svg{color:var(--violet)}
+}
