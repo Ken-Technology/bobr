@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { count, money } from '../../lib/format';
 import { href, navigate } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
@@ -50,21 +50,6 @@ const EMPTY: ListEmpty = {
   body: <>Jobs are created with <span className="mono">bobr batch submit</span>, the API or an SDK.</>,
   action: <Button href={GUIDE} newTab icon="ext">Read how to send a batch</Button>,
 };
-
-// BatchTabs are the two parts of Calls > Batch, the row under its header: the jobs here and the
-// targets screen.
-export function BatchTabs({ on }: { on: 'jobs' | 'targets' }) {
-  return (
-    <SubTabs
-      label="Batch"
-      value={on}
-      tabs={[
-        { value: 'jobs', label: 'Jobs', href: href('batch') },
-        { value: 'targets', label: 'Targets', href: href('batch-targets') },
-      ]}
-    />
-  );
-}
 
 const SCOPES = [
   { value: 'jobs', label: 'Jobs', href: href('batch') },
