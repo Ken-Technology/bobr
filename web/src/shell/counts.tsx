@@ -3,8 +3,9 @@
 
 // The count on a section's tabs, one rule for every section. A tab whose page lists things people set up
 // (operations, budgets, judges) says how many there are; a tab over a stream (calls, runs, a dashboard, an
-// overview) says none, and neither does Tenants, whose number no one bounded request holds. TAB_COUNTS names every tab of the sidebar's sections with one or the other, and
-// counts.test.tsx fails for a tab it leaves out, so a new section cannot skip the rule.
+// overview) says none, and neither does Tenants, whose number no one bounded request holds. TAB_COUNTS names every
+// tab of the sidebar's sections with one or the other, and counts.test.tsx fails for a tab it leaves out, so a new
+// section cannot skip the rule.
 //
 // Every tab of a section shows its count on every tab of that section. A page that reads a tab's list tells the
 // header that tab's number (SectionHeader counts): its own list's, and any other it reads anyway. The numbers no
