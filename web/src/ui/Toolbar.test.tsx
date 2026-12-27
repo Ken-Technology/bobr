@@ -1,11 +1,19 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { Profiler, useState } from 'react';
+import { LayoutMenu } from './ColumnsMenu';
+import { type Column, DataTable } from './DataTable';
+import { FilterBuilder, type FilterField } from './FilterBuilder';
+import { Button, Segmented } from './kit';
+import { Popover } from './Popover';
+import { RangeChip } from './RangeChip';
+import { SearchField } from './SearchField';
 import { Toolbar } from './Toolbar';
+import { ViewPicker } from './ViewPicker';
 
 // FOLD is the selector that hides a marked part beside an open peek, and LINE the one that shows the summary
 // line there: under an ancestor marked data-peek, and never inside a panel: the peek's own, a peek that floats
@@ -31,7 +39,9 @@ describe('Toolbar', () => {
     const tb = screen.getByRole('toolbar', { name: 'Traces' });
     expect(tb.className).toBe('tb');
     expect(tb.id).toBe('t1');
-    expect(within(tb).getByRole('button', { name: 'Scope' }).parentElement).toBe(tb);
+    // Each part is in a box of its own, which takes no room and which the toolbar moves into the one order.
+    const part = within(tb).getByRole('button', { name: 'Scope' }).parentElement!;
+    expect([part.className, part.parentElement]).toEqual(['tb-p', tb]);
     const end = within(tb).getByRole('button', { name: 'Columns' }).parentElement!;
     expect(end.className).toBe('tb-r pk-hide');
     expect(tb.lastElementChild).toBe(end);
@@ -43,41 +53,296 @@ describe('Toolbar', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     // A button is 30px, the search 30px, the switch 26px in its 2px rim. A field is 32px in a form and a small
     // button 28px: beside the others in a toolbar each is 30px. The element name outweighs kit.css's .btn.sm and
-    // a form's field, whichever sheet loads last.
-    const ONE = 'div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-wrap,.fbld-wrap) > .btn';
+    // a form's field, whichever sheet loads last. A part's own box is between the row and the control.
+    const ONE = 'div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div.tb .tb-p > :is(.pop-wrap,.fbld-wrap) > .btn';
     expect(wide).toContain(`${ONE}{height:30px}`);
     expect(wide).toMatch(/\.srch\{[^}]*height:30px/);
     expect(wide).toContain('.tb .seg button{height:26px}');
+    expect(wide).toContain('.tb-p{display:contents}');
     // On a phone each is 36px, as the search is there: the wide rule would hold a button at 30px under a thumb.
     expect(phone).toContain(`${ONE}{height:36px}`);
-    expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
+    expect(phone).toContain('.tb > .tb-p > .srch{flex:1 1 0;min-width:0;max-width:none;height:36px}');
+    expect(phone).toContain('.tb .seg button{height:32px}');
     // Not the chips' line (Clear all is small on purpose) and nothing inside a panel the row opens.
     expect(ONE).not.toMatch(/tb-chips|\.pop |\.tb \.input/);
-  });
-
-  it('has one order on a phone for every list: the scope, the search alone, then the view, the range and Add filter', async () => {
-    const css = await look();
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // The scope switch is the first line, whatever the page's own order; one wider than the line scrolls inside itself.
-    expect(phone).toContain('.tb > .seg{order:-3;max-width:100%;overflow-x:auto;scrollbar-width:none}');
-    // The search and its error are the next, alone on their line.
-    expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
-    expect(phone).toContain('.tb > .srch-err{order:-1}');
-    // The scope switch is as high as the buttons beside it: 32px segments in its 2px rim.
-    expect(phone).toContain('.tb .seg button{height:32px}');
-    // Then the view and the range, in the page's order, and Add filter after them wherever the page wrote it
-    // (Operations writes it first); what a page keeps in its end box is last. Nothing else is moved.
-    expect(phone).toContain('.tb > .fbld-wrap{order:1}');
-    expect(phone).toContain('.tb > .tb-r{order:2}');
-    expect(phone.match(/\.tb[^{}]*\{[^}]*order:/g)).toHaveLength(5);
-    // The chips' line stays under every control.
+    // The chips' line stays under every control, and a search error under the search.
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    expect(fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/filterbuilder.css`, 'utf8')).toContain('.tb > .tb-chips{flex:1 1 100%;order:9;margin-top:2px}');
-    // A wide screen is as it was: no order there.
-    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
-    expect(wide).toContain('.tb .seg button{height:26px}');
-    expect(wide).not.toMatch(/\.tb > \.(seg|srch|fbld-wrap|tb-r)\{[^}]*order:/);
+    expect(fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/filterbuilder.css`, 'utf8')).toContain('.tb > .tb-p > .tb-chips{flex:1 1 100%;order:9;margin-top:2px}');
+    expect(wide).toContain('.tb > .tb-p > .srch-err{flex:1 1 100%;order:8}');
+    // No control is moved by the sheet, on a phone or a wide screen: the order is the order of the page (below).
+    expect(css).not.toMatch(/\.(seg|srch|fbld-wrap|tb-r|tb-p)\{[^}]*order:/);
+  });
+
+  describe('the order of its parts', () => {
+    const FIELDS: FilterField[] = [{ key: 'status', label: 'Status', values: ['ok', 'failed'] }];
+    const RANGES = [{ value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }];
+    const nothing = () => undefined;
+    // The parts as the kit draws them, each under the name of what it is.
+    const PARTS = {
+      scope: <Segmented label="Scope" value="all" options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={nothing} />,
+      view: <ViewPicker views={[]} me="ana" canChange defaultLabel="All traces" onPick={nothing} />,
+      range: <RangeChip value="24h" options={RANGES} onChange={nothing} />,
+      quick: <Popover label="Retires" button={(b) => <Button className="pick" {...b}>Within 90 days</Button>}>{() => null}</Popover>,
+      act: <Button size="sm">Compare</Button>,
+      search: <SearchField value="" onChange={nothing} placeholder="Search traces" />,
+      filter: <FilterBuilder fields={FIELDS} value="status:failed" onChange={nothing} />,
+      group: <Popover label="Groups" button={(b) => <Button className="pick" {...b}>Group by: Prefix</Button>}>{() => null}</Popover>,
+    };
+    const drawn = (tb: HTMLElement) => [...tb.querySelectorAll<HTMLElement>('.tb-p')].map((p) => p.dataset.slot);
+
+    it('is one on every list, whatever order the page wrote: scope, view, range, quick filters, search, Add filter, a button of the page, then the group menu at the right', () => {
+      const { rerender } = render(
+        <Toolbar label="Traces" end={<button type="button">Columns</button>}>
+          {PARTS.group}{PARTS.act}{PARTS.filter}{PARTS.search}{PARTS.quick}{PARTS.range}{PARTS.view}{PARTS.scope}
+        </Toolbar>,
+      );
+      const tb = screen.getByRole('toolbar', { name: 'Traces' });
+      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'act', 'group']);
+      // The order seen is the order of the page: Tab and a screen reader go the same way.
+      expect(within(tb).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+        'All', 'Errors', 'View: All traces', 'Time range: Last 24 hours', 'Within 90 days', 'Add filter', 'Remove filter: Status is failed', 'Compare', 'Group by: Prefix', 'Columns',
+      ]);
+      // The group menu is in the end box, before the columns and the row height.
+      const end = tb.querySelector('.tb-r')!;
+      expect([...end.children].map((c) => c.className || c.textContent)).toEqual(['tb-p', 'Columns']);
+      expect(end.firstElementChild!.getAttribute('data-slot')).toBe('group');
+      // A page that wrote them in the kit's order gets the same row.
+      rerender(
+        <Toolbar label="Traces" end={<button type="button">Columns</button>}>
+          {PARTS.scope}{PARTS.view}{PARTS.range}{PARTS.quick}{PARTS.search}{PARTS.filter}{PARTS.act}{PARTS.group}
+        </Toolbar>,
+      );
+      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'act', 'group']);
+    });
+
+    it('keeps the page\'s order among parts of one kind, takes a fragment as its parts, and draws a group menu with no end', () => {
+      render(
+        <Toolbar label="Runs">
+          <Button size="sm">Compare</Button>
+          {PARTS.search}
+          <>{PARTS.group}<Button size="sm">Start a run</Button></>
+          {false}
+          {PARTS.scope}
+        </Toolbar>,
+      );
+      const tb = screen.getByRole('toolbar', { name: 'Runs' });
+      // a button of the page's is no filter: it stays after the search, in the order written
+      expect(drawn(tb)).toEqual(['scope', 'search', 'act', 'act', 'group']);
+      expect(within(tb).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Errors', 'Compare', 'Start a run', 'Group by: Prefix']);
+      expect(tb.querySelector('.tb-r > .tb-p[data-slot="group"]')).not.toBeNull();
+    });
+
+    it('draws once for a page that wrote its parts in this order, and a second time only to move one', () => {
+      // A second draw straight after the first makes React run the page's first effects early: a page in the
+      // toolbar's order, which is nearly every page, keeps the timing it had.
+      let draws = 0;
+      const said = () => {
+        draws += 1;
+      };
+      const first = render(
+        <Profiler id="toolbar" onRender={said}>
+          <Toolbar label="Traces" end={<button type="button">Columns</button>}>{PARTS.scope}{PARTS.view}{PARTS.range}{PARTS.search}{PARTS.filter}</Toolbar>
+        </Profiler>,
+      );
+      expect(draws).toBe(1);
+      // Each box still says what it holds.
+      expect(drawn(screen.getByRole('toolbar', { name: 'Traces' }))).toEqual(['scope', 'view', 'range', 'search', 'filter']);
+      first.unmount();
+      draws = 0;
+      render(
+        <Profiler id="toolbar" onRender={said}>
+          <Toolbar label="Traces">{PARTS.search}{PARTS.scope}</Toolbar>
+        </Profiler>,
+      );
+      expect(draws).toBe(2);
+      expect(drawn(screen.getByRole('toolbar', { name: 'Traces' }))).toEqual(['scope', 'search']);
+    });
+
+    it('does not draw a part again when the page draws: a field keeps the focus and what was typed', async () => {
+      const user = userEvent.setup();
+      function Page() {
+        const [q, setQ] = useState('');
+        return (
+          <Toolbar label="Traces">
+            <SearchField value={q} onChange={setQ} placeholder="Search traces" />
+            {q !== '' && PARTS.quick}
+            {PARTS.scope}
+          </Toolbar>
+        );
+      }
+      render(<Page />);
+      const field = screen.getByPlaceholderText('Search traces');
+      await user.type(field, 'reply');
+      expect(document.activeElement).toBe(field);
+      expect((field as HTMLInputElement).value).toBe('reply');
+      expect(drawn(screen.getByRole('toolbar', { name: 'Traces' }))).toEqual(['scope', 'quick', 'search']);
+    });
+  });
+
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const FIELDS: FilterField[] = [{ key: 'status', label: 'Status', values: ['ok', 'failed'] }, { key: 'model', label: 'Model' }];
+    const RANGES = [{ value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }];
+    interface Op { name: string; calls: number }
+    const OPS: Op[] = [{ name: 'support.reply', calls: 120 }, { name: 'docs.summarize', calls: 40 }, { name: 'search.rerank', calls: 900 }];
+    const COLUMNS: Column<Op>[] = [
+      { key: 'name', header: 'Name', cell: (r) => r.name, sort: (a, b) => a.name.localeCompare(b.name) },
+      { key: 'calls', header: 'Calls', cell: (r) => r.calls, sort: (a, b) => a.calls - b.calls, sortFirst: 'desc', align: 'right' },
+      { key: 'note', header: 'Note', cell: () => 'x' },
+    ];
+    // List is a list page as a screen builds it: the toolbar, then its table, both named Operations.
+    function List({ start = '', onClear, filters }: { start?: string; onClear?(): void; filters?: number }) {
+      const [scope, setScope] = useState('all');
+      const [range, setRange] = useState('24h');
+      const [q, setQ] = useState('');
+      const [filter, setFilter] = useState(start);
+      const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+      return (
+        <div className="view">
+          <Toolbar label="Operations" onClear={onClear} filters={filters} end={<LayoutMenu density={density} onDensity={setDensity} />}>
+            <RangeChip value={range} options={RANGES} onChange={setRange} />
+            <Segmented label="Scope" value={scope} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={setScope} />
+            <SearchField value={q} onChange={setQ} placeholder="Search operations" />
+            <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+          </Toolbar>
+          <DataTable label="Operations" rows={OPS} columns={COLUMNS} rowKey={(r) => r.name} density={density} />
+        </div>
+      );
+    }
+    const names = () => screen.getAllByRole('rowheader').map((c) => c.textContent);
+
+    it('is one row: the search and a Filters button with the count of what is set', async () => {
+      onPhone();
+      render(<List start="status:failed model:large-1" />);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.className).toBe('tb fold');
+      // The search, then Filters; the other parts follow in the page, drawn by nothing until the sheet opens.
+      expect([...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f', 'scope', 'range', 'filter']);
+      const button = within(tb).getByRole('button', { name: 'Filters, 2 set' });
+      expect(button.textContent).toBe('Filters2');
+      expect([button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded')]).toEqual(['dialog', 'false']);
+      const phone = (await look()).split('@media (max-width:767px)')[1];
+      expect(phone).toContain('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
+      expect(phone).toContain('.tb.fold > .tb-f{display:inline-flex;flex:none}');
+      // On a wide screen the button is never drawn.
+      expect((await look()).split('@media (max-width:767px)')[0]).toContain('.tb-f,.tb-fn{display:none}');
+    });
+
+    it('counts what a page says it counts itself, and nothing when nothing is set', () => {
+      onPhone();
+      const { rerender } = render(<List />);
+      expect(screen.getByRole('button', { name: 'Filters' }).textContent).toBe('Filters');
+      rerender(<List filters={1} />);
+      expect(screen.getByRole('button', { name: 'Filters, 1 set' }).textContent).toBe('Filters1');
+    });
+
+    it('opens a sheet with every other part under its name, each applied as it changes, with Clear filters and Done', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      render(<List start="status:failed model:large-1" />);
+      await user.click(screen.getByRole('button', { name: 'Filters, 2 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      // The parts in the toolbar's order, then the table's sort and the row height.
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Show', 'Time range', 'Filters', 'Sort', 'Row height']);
+      expect(within(sheet).getByRole('group', { name: 'Scope' })).not.toBeNull();
+      expect(within(sheet).getByRole('button', { name: 'Time range: Last 24 hours' })).not.toBeNull();
+      expect(within(sheet).getByRole('button', { name: 'Add filter' })).not.toBeNull();
+      // The search stays in the row, and is not in the sheet.
+      expect(within(sheet).queryByPlaceholderText('Search operations')).toBeNull();
+      expect(screen.getByRole('toolbar', { name: 'Operations', hidden: true }).querySelectorAll('.tb-p')).toHaveLength(1);
+      // A change is applied at once: the chip goes, and the count with it.
+      await user.click(within(sheet).getByRole('button', { name: 'Remove filter: Model is large-1' }));
+      expect(within(sheet).queryByRole('button', { name: 'Remove filter: Model is large-1' })).toBeNull();
+      // Clear filters takes the rest, and is off with nothing to clear.
+      const clear = within(sheet).getByRole('button', { name: 'Clear filters' });
+      await user.click(clear);
+      expect(sheet.querySelectorAll('.fchip')).toHaveLength(0);
+      expect((clear as HTMLButtonElement).disabled).toBe(true);
+      // Done closes the sheet; the row says nothing is set, and the focus is back on Filters.
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('dialog', { name: 'Filters' })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filters' }));
+    });
+
+    it('clears with the page\'s own clear when it gives one, and with the filter\'s Clear all when it does not', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      const { unmount } = render(<List start="status:failed model:large-1" onClear={onClear} />);
+      await user.click(screen.getByRole('button', { name: 'Filters, 2 set' }));
+      await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(onClear).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('dialog', { name: 'Filters' }).querySelectorAll('.fchip')).toHaveLength(2);
+      unmount();
+      render(<List start="status:failed model:large-1" />);
+      await user.click(screen.getByRole('button', { name: 'Filters, 2 set' }));
+      await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(screen.getByRole('dialog', { name: 'Filters' }).querySelectorAll('.fchip')).toHaveLength(0);
+    });
+
+    it('sorts the list from the sheet, and the table draws no sort buttons of its own', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      render(<List />);
+      const table = screen.getByRole('table', { name: 'Operations' });
+      expect(table.getAttribute('data-sort-in')).toBe('filters');
+      await user.click(screen.getByRole('button', { name: 'Filters' }));
+      const sort = within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('group', { name: 'Sort' });
+      // The columns that sort, as the table's bar had them; none is on yet.
+      expect(within(sort).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Name', 'false'], ['Calls', 'false']]);
+      await user.click(within(sort).getByRole('button', { name: 'Calls' }));
+      expect(names()).toEqual(['search.rerank', 'support.reply', 'docs.summarize']);
+      expect(within(sort).getByRole('button', { name: 'Calls' }).getAttribute('aria-pressed')).toBe('true');
+      // A second press turns the order, as a press on the header does.
+      await user.click(within(sort).getByRole('button', { name: 'Calls' }));
+      expect(names()).toEqual(['docs.summarize', 'support.reply', 'search.rerank']);
+      // The row height is there too, as a switch.
+      await user.click(within(screen.getByRole('group', { name: 'Row height' })).getByRole('button', { name: 'Compact' }));
+      expect(table.className).toContain('compact');
+      const css = (await import(/* @vite-ignore */ 'node:fs' as string) as { readFileSync(path: string, encoding: 'utf8'): string })
+        .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/datatable.css`, 'utf8');
+      const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+      expect(phone).toContain('.dtbl[data-sort-in] .dtbl-hd > .can-sort{display:none}');
+      expect(phone).toContain('.dtbl.has-sort[data-sort-in] .dtbl-hd::before{content:none}');
+      expect(phone).toContain('.dtbl[data-sort-in]:not(.can-sel) thead{display:none}');
+    });
+
+    it('leaves a table that is not its list\'s alone: two tables beside it, neither with its label', () => {
+      onPhone();
+      render(
+        <div className="view">
+          <Toolbar label="Runs"><SearchField value="" onChange={() => undefined} placeholder="Search runs" /></Toolbar>
+          <DataTable label="Passed" rows={OPS} columns={COLUMNS} rowKey={(r) => r.name} />
+          <DataTable label="Failed" rows={OPS} columns={COLUMNS} rowKey={(r) => r.name} />
+        </div>,
+      );
+      expect(screen.getAllByRole('table').map((t) => t.getAttribute('data-sort-in'))).toEqual([null, null]);
+    });
+
+    it('wraps as a wide toolbar does when it has no search to fold around', () => {
+      onPhone();
+      render(
+        <Toolbar label="Spend" end={<button type="button">Export</button>}>
+          <RangeChip value="24h" options={RANGES} onChange={() => undefined} />
+        </Toolbar>,
+      );
+      const tb = screen.getByRole('toolbar', { name: 'Spend' });
+      expect(tb.className).toBe('tb');
+      expect(within(tb).queryByRole('button', { name: 'Filters' })).toBeNull();
+      expect(within(tb).getByRole('button', { name: 'Export' }).parentElement!.className).toBe('tb-r pk-hide');
+    });
+
+    it('is a wide toolbar on a wide screen: no Filters button, every part in the row', () => {
+      render(<List start="status:failed" />);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.className).toBe('tb');
+      expect(within(tb).queryByRole('button', { name: /^Filters/ })).toBeNull();
+      expect(screen.getByRole('table', { name: 'Operations' }).hasAttribute('data-sort-in')).toBe(false);
+    });
   });
 
   it('draws no end box on a phone once the columns menu and the row height are not drawn there', async () => {

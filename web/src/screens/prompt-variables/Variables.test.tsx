@@ -340,7 +340,7 @@ describe('Prompts > Variables', () => {
   it('has one toolbar: the switch, the search, the filters, the columns menu and the row height', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?label=production&q=name' });
     const bar = await screen.findByRole('toolbar', { name: 'Variables' });
-    expect(bar.firstElementChild).toBe(within(bar).getByRole('group', { name: 'Prompts' }));
+    expect(bar.firstElementChild?.firstElementChild).toBe(within(bar).getByRole('group', { name: 'Prompts' }));
     expect((within(bar).getByLabelText('Search variables') as HTMLInputElement).value).toBe('name');
     expect(within(bar).getByRole('button', { name: 'Search help' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();

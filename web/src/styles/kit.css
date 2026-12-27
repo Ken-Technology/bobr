@@ -76,6 +76,9 @@
 .qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sp{flex:1}
 .hdr .acts{display:flex;align-items:center;gap:8px;flex:none}
+/* the More button a phone's bar folds its plain buttons into (PageHeader): in the page on a phone for the bar to
+   measure, and drawn only in a folded bar (below) */
+.hdr-more{display:none}
 .only-phone{display:none !important}
 .scroll{flex:1;min-height:0;overflow:auto}
 /* the page column: 1064px with 20px gutters. A page may be narrower by its own class; wide takes all the room,
@@ -202,6 +205,16 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
   /* tabs take a row of their own under the title and the actions, from the bar's left edge, down to the header's line */
   .hdr .tabs{order:3;flex-basis:100%;align-self:stretch;height:36px;margin:0 0 -9px}
+  /* The row runs from one edge of the header to the other: its tabs start at the title's 16px and scroll under
+     both edges, so a tab the screen cuts is cut where the header ends, not 16px short of it in the middle of
+     nothing. They are 16px apart here, which keeps a section's five tabs in 390px. The element name outweighs
+     shell/sections.css's rule for a section's tabs, whichever sheet loads last. */
+  header.hdr .hdr-bar > .tabs{flex-basis:calc(100% + 24px);max-width:none;margin:0 -8px -9px -16px;padding:0 16px;gap:16px}
+  /* and a cut edge fades over 32px to nothing at the header's edge, with no clear band after it: 32px is the
+     room useSideScroll keeps between the tab that is on and an edge, so the fade never covers that tab */
+  header.hdr .hdr-bar > .tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent)}
+  header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
   /* The title gives way before the actions leave its line. When the bar decides what fits on a line the title
      counts as its own width, or as half the bar when it is longer: its width is guessed from the length of its
@@ -211,6 +224,17 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
      a bar of title (an id chip, a row of buttons) goes to the next line, as above. */
   .hdr-bar > .title{flex:999 1 min(calc(var(--title-ch,12) * .55em),50%);min-width:2.5em;max-width:max-content}
   .hdr-bar > svg{flex:none}
+  /* Actions that would leave the title's line, or cut the title, fold (PageHeader measures and marks the bar).
+     data-acts="more": the plain buttons, an outline or ghost button the page put straight in the actions, are
+     not drawn, and the More button that lists them is, before the filled one. Its menu opens from the bar's
+     right edge, not the button's, so it is never cut at the screen's left. data-acts="icons" also draws the
+     filled button as its icon, a square as high as the button: its words are still in the page, as its name. */
+  .hdr-bar[data-acts] > .acts > .hdr-more{display:inline-flex}
+  .hdr-bar[data-acts] > .acts > :is(button,a).btn:not(.pri):not([aria-haspopup]){display:none}
+  .hdr-bar[data-acts] > .acts{position:relative}
+  .hdr-more > .more{position:static}
+  .hdr-bar[data-acts="icons"] > .acts > .btn.pri:has(> svg:first-child){width:36px;padding:0;gap:0;font-size:0}
+  .hdr-bar[data-acts="icons"] > .acts > .btn.pri.sm:has(> svg:first-child){width:32px}
   /* a finger needs more than a 19px line: a crumb and a quiet link take a tap 7px above and below and 4px beside,
      without moving the layout. A crumb cuts its text, which would cut a pseudo-element too, so its own box grows. */
   .hdr-crumbs a{margin:-7px -4px;padding:7px 4px}

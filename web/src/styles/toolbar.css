@@ -8,13 +8,18 @@
    the list side only: nothing inside a panel folds, the peek's own or a sheet, a drawer or a floating peek drawn
    inside the marked part. */
 .tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 14px 10px 20px;min-width:0}
+/* Each part is in a box of its own, which the toolbar moves into the one order every list has. The box takes no
+   room: what the part drew is laid out as the row's own. */
+.tb-p{display:contents}
 .tb .seg button{height:26px}
 /* Every control of the row has one height, the button's 30px: a field, a number field or a picker a page puts
    there is 32px in a form, and a small button 28px. The row's own controls only, and a button in its popover's
    wrapper: not the chips' line, and nothing in a panel the row opens. The element name outweighs kit.css's
    .btn.sm and a form's field, whichever sheet loads last. */
-div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-wrap,.fbld-wrap) > .btn{height:30px}
+div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div.tb .tb-p > :is(.pop-wrap,.fbld-wrap) > .btn{height:30px}
 .tb-r{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
+/* the group menu stands first in the end box, a button's gap before the two icon buttons */
+.tb-r > .tb-p > *{margin-right:6px}
 .peek-layout[data-peek] .peek-list .tb{padding-right:10px}
 /* beside an open peek: the marked parts go, wherever the mark is (the peek's layout, or the screen around it),
    and never inside a panel (the peek's own, a sheet, a drawer, a peek that floats), where a range chip, a view
@@ -37,8 +42,8 @@ div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-w
 .srch.err{box-shadow:inset 0 0 0 1.5px var(--red)}
 /* An error keeps its red ring while the field has the focus, with the violet focus ring outside it. */
 .srch.err:has(.srch-in :focus){box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
-.tb > .srch{flex:1 1 220px}
-.tb > .srch-err{flex:1 1 100%;order:8}
+.tb > .tb-p > .srch{flex:1 1 220px}
+.tb > .tb-p > .srch-err{flex:1 1 100%;order:8}
 /* the picker reads as its pick and a chevron, as wide as the word; the select lies over it, unseen */
 .srch-field{position:relative;display:inline-flex;align-items:center;gap:2px;height:22px;margin-left:4px;padding:0 4px 0 6px;border-radius:6px;color:var(--text-2);font-size:12.5px;font-weight:500;white-space:nowrap;flex:none}
 .srch-field:hover{background:var(--hover)}
@@ -71,24 +76,42 @@ div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-w
 .srch-keys{padding:0 10px 6px;font-size:12.5px;line-height:1.9;color:var(--muted)}
 .srch-more{margin:2px 0 0;padding:8px 10px 2px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--muted)}
 
-/* A phone has one order for every list, whatever the page's own: the scope switch is the first line; the search
-   the second, alone; then the saved view and the range, and Add filter with its label, in the toolbar's order,
-   folding onto as few lines as they need. Each is 36px high: the scope switch too, with 32px segments in its 2px
-   rim, and one wider than the line scrolls sideways inside itself. The columns menu and the row height are not
-   drawn here (ui/ColumnsMenu.tsx), where every row is the phone row, so an end box that held only them is gone. */
+/* The Filters sheet of a phone's toolbar (below): each part under its name, the parts 18px apart. A part's box
+   is a row here, which wraps; the filter's chips take a line of their own under Add filter. The table's sort is
+   a row of pills, the one in use filled, with the arrow of its direction. */
+.tb-f,.tb-fn{display:none}
+.tbs-in{display:flex;flex-direction:column;gap:18px;padding:16px 0 8px}
+.tbs-row{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tbs-row:has(> .tb-p:empty){display:none}
+.tbs-l{font-size:12.5px;font-weight:500;color:var(--muted)}
+.tbs-row > .tb-p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.tbs-row > .tb-p > .tb-chips{flex:1 1 100%}
+/* Add filter is an outline button here, as the pickers above it are: a ghost button's words would start 12px in */
+.tbs-row > .tb-p > .fbld-wrap > .btn{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
+.tbs-row > .seg{align-self:flex-start}
+.tbs-sort{display:flex;flex-wrap:wrap;gap:6px}
+.tbs-by{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 12px;border:0;border-radius:999px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);font-size:13px;font-weight:500;white-space:nowrap}
+.tbs-by.on{background:var(--sel);box-shadow:none;color:var(--text)}
+.tbs-by:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.tbs-by .tbs-up{transform:rotate(180deg)}
+
+/* A phone's toolbar with a search is one row: the search, which takes the room, and the Filters button with the
+   count of what is set. Every other part is in the sheet the button opens, and is drawn by nothing until then
+   (the filter's chips are still counted from it). Each control is 36px high: a scope switch too, with 32px
+   segments in its 2px rim, and one wider than its line scrolls sideways inside itself. A toolbar with no search
+   wraps as a wide one does, in the same order. */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
-  .tb > .seg{order:-3;max-width:100%;overflow-x:auto;scrollbar-width:none}
-  .tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}
-  .tb > .srch-err{order:-1}
-  /* Add filter follows the view and the range wherever the page wrote it, and what a page keeps in its end box
-     comes last; the chips' line (order 9) is under them all */
-  .tb > .fbld-wrap{order:1}
-  .tb > .tb-r{order:2}
+  .tb > .tb-p > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tb > .tb-p > .srch{flex:1 1 0;min-width:0;max-width:none;height:36px}
+  .tb.fold{flex-wrap:wrap}
+  .tb.fold > .tb-p:not([data-slot="search"]){display:none}
+  .tb.fold > .tb-f{display:inline-flex;flex:none}
+  .tb-fn{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-right:-4px;padding:0 5px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
   .tb-r:empty{display:none}
   .tb .seg button{height:32px}
   /* the one height is 36px here, the search's: the wide screen's rule would hold a button at 30px */
-  div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-wrap,.fbld-wrap) > .btn{height:36px}
+  div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div.tb .tb-p > :is(.pop-wrap,.fbld-wrap) > .btn{height:36px}
   /* a finger needs more than 22px: the picker and the help take presses around them */
   .srch-field select{inset:-8px -4px;width:calc(100% + 8px);height:calc(100% + 16px)}
   .srch-q,.srch-key{position:relative}

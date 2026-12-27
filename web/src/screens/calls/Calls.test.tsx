@@ -617,13 +617,13 @@ describe('calls: the toolbar', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('holds the view, the range, the scope, the search, Add filter, the columns and the row height, in that order', async () => {
+  it('holds the scope, the view, the range, the search, Add filter, the columns and the row height, in that order', async () => {
     renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls' });
     await rowOf(/support\.reply/);
-    const order = ['View: All calls', 'Time range: Last 24 hours', 'All', 'Errors', 'Search help', 'Add filter', 'Columns, 2 hidden', 'Row height: Comfortable']
+    const order = ['All', 'Errors', 'View: All calls', 'Time range: Last 24 hours', 'Search help', 'Add filter', 'Columns, 2 hidden', 'Row height: Comfortable']
       .map((name) => within(bar()).getByRole('button', { name }));
     order.slice(1).forEach((b, i) => expect(order[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, b.textContent ?? '').toBeTruthy());
-    expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the scope
+    expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the range
     // The search field holds one small control, the kit's key menu: no picker of what the text searches.
     expect(screen.queryByRole('combobox', { name: 'Search in' })).toBeNull();
     expect(bar().querySelector('.srch-field')).toBeNull();

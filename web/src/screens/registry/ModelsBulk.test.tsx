@@ -338,7 +338,7 @@ describe('models list: built as every list is', () => {
     expect(body.contains(table())).toBe(true);
     expect(table().closest('.card, .content')).toBeNull();
     expect(table().classList.contains('sticky')).toBe(true);
-    expect(tb.firstElementChild).toBe(screen.getByRole('group', { name: 'Types' }));
+    expect(tb.firstElementChild?.firstElementChild).toBe(screen.getByRole('group', { name: 'Types' }));
     expect(within(tb).getByRole('textbox', { name: 'Search models' })).toBeTruthy();
     expect(within(tb).getByRole('button', { name: 'Add filter' })).toBeTruthy();
     expect(within(tb).getByRole('button', { name: 'Columns' })).toBeTruthy();
