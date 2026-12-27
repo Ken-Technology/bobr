@@ -4903,16 +4903,28 @@ export interface paths {
          *     `updated_at` the client read, the write fails with `conflict` (409)
          *     unless the stored view still has it: a view written or deleted since
          *     is not replaced. Read the view again and send the change again.
-         *     Without it the write replaces whatever is stored. A dashboard never
-         *     replaces a view of one query of the same owner and name, nor the
-         *     reverse: that answers `conflict` too, with a message that says which
-         *     the stored one is.
+         *     With `expected_absent` true, the write only creates: it fails with
+         *     `conflict` when a view of this owner and name is stored, so a client
+         *     that makes a new view, or puts a deleted one back, never replaces
+         *     one that someone else stored meanwhile. A write takes one of the two,
+         *     not both. Without either the write replaces whatever is stored. A
+         *     dashboard never replaces a view of one query of the same owner and
+         *     name, nor the reverse: that answers `conflict` too, with a message
+         *     that says which the stored one is. A view read at the address
+         *     without `shared` can be the project's shared one (GET falls back to
+         *     it): a write there with its `expected_updated_at` answers `conflict`
+         *     with a message that says the view is the project's, and is sent
+         *     again with `shared=true`.
          */
         put: operations["putView"];
         post?: never;
         /**
          * Delete a saved view
-         * @description A shared view (`shared=true`) needs `change`.
+         * @description A shared view (`shared=true`) needs `change`. The answer holds the
+         *     view as it was stored, so a client can put back exactly what it
+         *     deleted. With `expected_updated_at`, the `updated_at` the client
+         *     read, the delete fails with `conflict` (409) when the view was
+         *     written since: read it again before deleting it.
          */
         delete: operations["deleteView"];
         options?: never;
@@ -16346,10 +16358,14 @@ export interface components {
              * @description Write only if the stored view's `updated_at` is this, as the client read it. A view written or deleted since answers 409.
              */
             expected_updated_at?: string;
+            /** @description `true`: write only if no view of this owner and name is stored. One that is answers 409. Not beside `expected_updated_at`. */
+            expected_absent?: boolean;
         };
         ViewDeleted: {
             name: string;
             deleted: boolean;
+            /** @description The view as it was stored when it was deleted. */
+            view?: components["schemas"]["View"];
         };
         AlertList: {
             alerts: components["schemas"]["AlertStatus"][];
@@ -26487,6 +26503,8 @@ export interface operations {
                  *     the preset.
                  */
                 shared?: boolean;
+                /** @description Delete only when the stored view's `updated_at` is this, as the client read it. */
+                expected_updated_at?: string;
             };
             header?: never;
             path: {
@@ -26497,7 +26515,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted. */
+            /** @description Deleted, with the view as it was stored. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26510,6 +26528,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listAlerts: {
