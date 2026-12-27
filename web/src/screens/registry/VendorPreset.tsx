@@ -175,7 +175,7 @@ export function VendorPresetPanel({ onClose, onContinue, onScratch }: {
       <div className="vb-presets">
         <p className="vf-about">Pick the provider, and bobr fills in its address, its auth and its call types. Nothing is saved until you review it.</p>
         <TemplateGrid label="Start from a preset" templates={presets.data.map(presetCard)} onPick={setPicked}
-          scratch={{ label: 'Empty vendor', onPick: onScratch }} />
+          scratch={{ label: 'Empty vendor', hint: 'Set the adapter, the address and the auth yourself.', onPick: onScratch }} />
       </div>
     ) : <PresetFields presets={presets.data} adapters={adapters.data} start={picked} go={go} onContinue={onContinue} />;
   }
@@ -240,7 +240,7 @@ function PresetFields({ presets, adapters, start, go: leave, onContinue }: {
           setForm(formOf(presets.find((p) => p.name === v)!));
         })}
         <p className="vf-about">
-          Types: {preset.types.join(', ') || 'none'}. Docs: <a href={preset.docs_url} target="_blank" rel="noreferrer">{preset.docs_url}</a>
+          Types: {preset.types.join(', ') || 'none'}. Docs: <a className="link" href={preset.docs_url} target="_blank" rel="noreferrer">{preset.docs_url}</a>
         </p>
       </div>
       <Field label="Name" hint="The vendor's name, also the name of the secret that holds its key">

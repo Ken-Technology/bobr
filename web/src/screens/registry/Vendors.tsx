@@ -86,7 +86,7 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
   const sel = useSelection(tools.scope, tools.rows.map((o) => o.name));
   // No action here is open to a read person. vendorActions gives the admin-only ones to an admin.
   const actions = can(session, 'change') ? vendorActions(r, admin) : [];
-  const bulk = useBulk({ noun: 'vendors', actions, picked: tools.rows.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: r.reload });
+  const bulk = useBulk({ noun: 'vendors', actions, picked: tools.rows.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: r.reload, dock: 'foot' });
   const project = projectPriceRule(r);
   // Each vendor's last upstream change: while it loads, or when it fails, the column shows the empty dash.
   const upstream = useUpstreamVendors();
@@ -98,7 +98,7 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
   const columns: Column<ApiObject>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     {
-      key: 'status', header: <span className="vb-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (o) => {
         const st = vendorStatus(checks.of(o.name), checks.loaded, now);
         return <StatusMark value={st.value} label={st.label} />;
@@ -227,8 +227,8 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
           sort={{ key: 'name', dir: 'asc' }} rowHref={(o) => href('vendors', o.name)}
           selected={actions.length ? sel.selected : undefined} onSelect={actions.length ? sel.onSelect : undefined} />
       </ListBody>
-      {/* The bar of the ticked rows is docked under the list. */}
-      <div className="vb-dock">{bulk.bar}</div>
+      {/* The bar of the ticked rows is docked under the list (dock: 'foot'). */}
+      {bulk.bar}
       {bulk.banner}
       {bulk.drawer}
       {edit && (

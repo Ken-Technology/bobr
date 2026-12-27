@@ -300,7 +300,8 @@ describe('vendors: add from a preset', () => {
     // The hint says the adapter only when the name does not, then the call types.
     expect(within(dialog).getByRole('button', { name: 'groq' }).querySelector('small')?.textContent).toBe('openai adapter · chat, transcription');
     expect(within(dialog).getByRole('button', { name: 'anthropic' }).querySelector('small')?.textContent).toBe('chat');
-    expect(within(within(dialog).getByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Empty vendor' })).toBeTruthy();
+    const scratch = within(within(dialog).getByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Empty vendor' });
+    expect(scratch.querySelector('small')?.textContent).toBe('Set the adapter, the address and the auth yourself.');
     // Nothing of the form shows before a pick, and the bar holds Cancel alone.
     expect(within(dialog).queryByLabelText('Preset')).toBeNull();
     expect(within(dialog).queryByLabelText('Name')).toBeNull();

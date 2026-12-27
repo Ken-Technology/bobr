@@ -321,7 +321,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     <>
       {header}
       <div className="scroll">
-        <div className="content vb-col">
+        <div className="content">
           <VendorProps o={o} name={name} models={models} />
           {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
           <div className="two rg-top">

@@ -5,8 +5,7 @@
 
 /* The list: it runs edge to edge under its toolbar, in the kit's list body. Short values stay on one line, the extra
    headers sit under the key, and the host under the adapter (cut where it does not fit; its title holds the whole
-   URL). "Needs you" is an amber pill that opens the inbox: it waits on a person. The status column's header is for a
-   screen reader and the columns menu. The bar of the ticked rows is docked under the list, a hairline over it. */
+   URL). "Needs you" is an amber pill that opens the inbox: it waits on a person. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
 .rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
@@ -14,9 +13,6 @@
 .rg a.vb-needs{margin-top:3px;text-decoration:none}
 .rg a.vb-needs:hover{box-shadow:inset 0 0 0 1px var(--amber)}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
-.rg .vb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.rg .vb-dock{flex:none}
-.rg .vb-dock > .bulk-bar{border-bottom:0;border-top:1px solid var(--line)}
 /* A phone row is two lines: the host and where the adapter runs are on the vendor's page, and "Needs you" follows the change it is about. */
 @media (max-width:767px){
   .rg .vb-list .vb-sub{display:inline;margin-left:6px}
@@ -27,15 +23,9 @@
 .rg .vb-presets{display:flex;flex-direction:column;gap:16px;padding-top:20px}
 .rg .vb-pform{max-width:560px;padding-top:20px}
 
-/* A vendor's page (VendorPage.tsx) sits in the wide column of a detail page; a phone keeps the kit's padding. Its
-   More menu is wrapped, so it opens from the button's right edge on a phone too, where Edit vendor sits beside it. */
-@media (min-width:768px){
-  .rg .vb-col{max-width:1064px;padding:24px 20px 56px}
-}
+/* A vendor's page (VendorPage.tsx): its More menu is wrapped, so it opens from the button's right edge on a phone
+   too, where Edit vendor sits beside it. */
 .rg .vb-more{display:inline-flex}
-
-/* A link in a sentence of the vendor pages reads as its sentence, underlined: violet is for selection and focus. */
-.rg a.vb-inl{color:inherit;font-weight:inherit;font-size:inherit;text-decoration:underline;text-underline-offset:3px}
 
 /* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
 .rg .vb-block{display:flex;flex-direction:column;gap:6px}

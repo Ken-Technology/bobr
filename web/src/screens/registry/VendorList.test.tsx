@@ -164,8 +164,8 @@ describe('vendor list: search, filter, columns and row height', () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     await user.click(within(rowOf('fake-a')).getByRole('checkbox'));
     const bar = screen.getByRole('group', { name: 'Selected vendors' });
-    expect(bar.parentElement?.className).toBe('vb-dock');
-    expect(bar.parentElement?.previousElementSibling?.classList.contains('lbody')).toBe(true);
+    expect(bar.className).toBe('bulk-bar foot');
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
   });
 });
 

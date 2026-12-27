@@ -28,7 +28,7 @@ export function VendorListFailing({ vendor }: { vendor: string }) {
   if (!text) return null;
   return (
     <p className="rg-warn rg-listfail">
-      {text} <a className="link vb-inl" href={href('upstream')}>Where bobr looks</a>
+      {text} <a className="link" href={href('upstream')}>Where bobr looks</a>
     </p>
   );
 }

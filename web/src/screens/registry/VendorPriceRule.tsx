@@ -53,11 +53,11 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
       </div>
       <div className="muted">
         {none ? `${none.why}${admin ? ` ${spec.catalog ? BACK : BIND}` : ''} ` : 'A price set by hand is never changed without asking. '}
-        <a className="link vb-inl" href={href('upstream')}>All rules</a>
+        <a className="link" href={href('upstream')}>All rules</a>
       </div>
       {waiting > 0 && (
         <div>
-          <a className="link vb-inl" href={inboxHref({ group: 'models', kind: 'price_change' })}>
+          <a className="link" href={inboxHref({ group: 'models', kind: 'price_change' })}>
             {waiting === 1 ? '1 price change waits' : `${count(waiting)} price changes wait`} in the inbox
           </a>
         </div>

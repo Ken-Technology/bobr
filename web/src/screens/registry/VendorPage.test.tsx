@@ -466,9 +466,10 @@ describe("a vendor's header, its column and its empty states", () => {
     expect(header().querySelector('.si-w')).toBeNull();
   });
 
-  it('sits in the wide column of a detail page', async () => {
+  it("sits in the kit's page column, with no width of its own, and underlines its sentence links with the kit's link", async () => {
     await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
-    expect(card('Limits and load').closest('.content')?.className).toBe('content vb-col');
+    expect(card('Limits and load').closest('.content')?.className).toBe('content');
+    expect(within(card('Prices')).getByRole('link', { name: 'All rules' }).className).toBe('link');
   });
 
   it('says a name no vendor has with an icon, one sentence and the way back', async () => {
