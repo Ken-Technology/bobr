@@ -226,7 +226,10 @@ describe('the demo data', () => {
   });
 
   it('names the caller of every gateway call, one of the two keys of the demo, and of no ingested call', async () => {
-    const all = (await list('')) as CallRow[];
+    // The newest two hours, which the hand-written calls fill: a longer list goes on into the project's history,
+    // where a person calls too until her quota stops her.
+    const recent = (r: CallRow) => Date.parse(r.started_at!) >= Date.now() - 2 * 3_600_000;
+    const all = ((await list('')) as CallRow[]).filter(recent);
     const gateway = all.filter((r) => r.source === 'gateway');
     const ingested = all.filter((r) => r.source !== 'gateway');
     expect(gateway.length).toBeGreaterThan(40);
@@ -237,7 +240,7 @@ describe('the demo data', () => {
     expect(ingested.filter((r) => r.caller !== undefined)).toEqual([]);
     // The caller is a key of the filter: it lists that key's calls and no other.
     const web = (await list('caller:checkout-web')) as CallRow[];
-    expect(web.length).toBe(gateway.filter((r) => r.caller === 'checkout-web').length);
+    expect(web.filter(recent).length).toBe(gateway.filter((r) => r.caller === 'checkout-web').length);
     expect(web.every((r) => r.caller === 'checkout-web')).toBe(true);
   });
 });

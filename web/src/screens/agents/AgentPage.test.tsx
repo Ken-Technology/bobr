@@ -210,10 +210,12 @@ describe("an agent's page", () => {
     expect(number(tile('Calls, 7 days'))).toBeGreaterThan(0);
     expect(total('Calls by operation')).toBe(tile('Calls, 7 days'));
     expect(total('Spend by day')).toBe(tile('Spend, 7 days'));
-    // The rate is the failed attempts the errors card counts, of the calls the tile counts.
+    // The errors card counts failed attempts. The rate is of the calls no attempt answered, so it is no more than
+    // the attempts' share of the calls the tile counts.
     const failed = number(total('Errors by vendor'));
     expect(failed).toBeGreaterThan(0);
-    expect(number(tile('Error rate, 7 days'))).toBeCloseTo((failed / number(tile('Calls, 7 days'))) * 100, 1);
+    expect(number(tile('Error rate, 7 days'))).toBeGreaterThan(0);
+    expect(number(tile('Error rate, 7 days'))).toBeLessThanOrEqual((failed / number(tile('Calls, 7 days'))) * 100 + 0.05);
   });
 
   it('counts every call in Calls by operation: the busiest ten by calls, the rest as Others', async () => {

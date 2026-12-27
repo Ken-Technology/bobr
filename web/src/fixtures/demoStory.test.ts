@@ -119,7 +119,8 @@ describe('the demo is one project on every page', () => {
       const all = await listed({ q: callerTerm(k.name), since: new Date(now.getTime() - 60 * DAY).toISOString() });
       expect(Math.min(...all.map((r) => Date.parse(r.started_at!))), k.name).toBeGreaterThanOrEqual(Date.parse(k.created_at));
     }
-    expect(withCalls).toBeGreaterThanOrEqual(3);
+    // The two keys that call: the web checkout and the support bot.
+    expect(withCalls).toBeGreaterThanOrEqual(2);
   });
 
   it('counts a quota from the spend report, and has at most one agent over its quota, as Budgets shows it', async () => {

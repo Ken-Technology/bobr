@@ -152,7 +152,7 @@ export function keyFixtures(ledger = false): FixtureRoute[] {
   }
 
   return [
-    ...quotaRoutes(quotas),
+    ...quotaRoutes(quotas, ledger),
     { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map(listed) }) },
     {
       method: 'POST',

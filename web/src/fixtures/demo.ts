@@ -65,16 +65,16 @@ export interface DemoOp {
 
 const LARGE: RouteEntry[] = [['fake-a', 'fake-a/large-1', 0], ['fake-b', 'large-1-b', 0]];
 export const DEMO_OPS: DemoOp[] = [
-  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE, stream: true, weight: 0.34,
+  { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE, stream: true, weight: 0.38,
     callers: [['checkout-web', 1]] },
-  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90, route: [['fake-a', 'fake-a/embed-1', 0]], cached: true, weight: 0.14,
+  { op: 'search.embed', group: 'search', type: 'embedding', model: 'embed-1', ms: 90, route: [['fake-a', 'fake-a/embed-1', 0]], cached: true, weight: 0.16,
     callers: [['support-bot', 1]] },
   { op: 'support.classify', group: 'support', type: 'chat', model: 'small-1', ms: 380, route: [['fake-b', 'small-1-b', 0], ['fake-a', 'fake-a/small-1', 1]],
-    cached: true, weight: 0.17, callers: [['checkout-web', 1]] },
+    cached: true, weight: 0.21, callers: [['checkout-web', 1]] },
   { op: 'search.rerank', group: 'search', type: 'rerank', model: 'small-2', ms: 210, route: [['fake-a', 'fake-a/small-2', 0], ['fake-b', 'small-2-b', 0]],
-    weight: 0.15, callers: [['support-bot', 1]] },
+    weight: 0.16, callers: [['support-bot', 1]] },
   { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, route: [['fake-c', 'c-large-1', 0], ['fake-a', 'fake-a/large-1', 1]],
-    sensitive: true, stream: true, weight: 0.2, callers: [['support-bot', 0.7], ['triage-agent', 0.2], [PERSON, 0.1]] },
+    sensitive: true, stream: true, weight: 0.09, callers: [['support-bot', 0.6], [PERSON, 0.4]] },
 ];
 
 // opNamed is an operation of the table by its name.

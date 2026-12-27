@@ -325,8 +325,8 @@ function planOf(k: number, now: number): Plan | undefined {
 }
 
 // otelOf is the rows ingested in minute k: mostly none. shop-api's chat calls, one in ten of them on a model the
-// registry has no price for, a few of them refused, and docs-bot's embedding and answer of one question, which
-// share a trace, the embedding a second first.
+// registry has no price for, a few of them refused, its searches' embeddings, and docs-bot's titles and its
+// embedding and answer of one question, which share a trace, the embedding a second first.
 function otelOf(k: number): CallRow[] {
   const t = k * SLOT + Math.floor(rnd(k, 22) * 50_000);
   if (rnd(k, 20) >= busy(t) * 0.22) return [];
@@ -335,7 +335,9 @@ function otelOf(k: number): CallRow[] {
     ingestedRow({ id: `${OTEL_ID}${hex12(k * 16 + n)}`, op, type, model, t: at, traceId: `${OTEL_TRACE}${hex12(FAR + k)}`, n: k % 6, failure });
   if (kind < 0.3) return [row(0, 'docs-bot.embeddings', 'embedding', 'embed-1', t), row(1, 'docs-bot.answer', 'chat', 'large-1', t + 1000)];
   if (kind < 0.35) return [row(0, 'shop-api.chat', 'chat', 'large-1', t, RATE_LIMIT)];
-  return [row(0, 'shop-api.chat', 'chat', kind < 0.45 ? 'edge-1' : 'large-1', t)];
+  if (kind < 0.47) return [row(0, 'shop-api.search', 'embedding', 'embed-1', t)];
+  if (kind < 0.57) return [row(0, 'docs-bot.titles', 'chat', 'small-1', t)];
+  return [row(0, 'shop-api.chat', 'chat', kind < 0.67 ? 'edge-1' : 'large-1', t)];
 }
 
 // blockedAt is when a caller's calls stopped in the month that starts at month: the start of the call that took
