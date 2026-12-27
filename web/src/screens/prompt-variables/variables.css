@@ -15,7 +15,6 @@
 /* a variable's peek: one block per prompt that uses it, the prompt as a link over what it says of the variable */
 .pv .pv-uses{display:flex;flex-direction:column;gap:16px;margin:0;padding:0;list-style:none;font-size:13.5px}
 .pv .pv-uses li{display:flex;flex-direction:column;gap:6px;min-width:0}
-.pv .pv-uses .chip{align-self:flex-start}
 
 /* a phone: the Optional word sits beside the name with no label; a variable every prompt requires, or with no description, has no line for it */
 @media (max-width:767px){

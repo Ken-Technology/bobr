@@ -444,6 +444,22 @@ describe('playground', () => {
     }
   });
 
+  it('brings the reason into view when a run fails: it stands over the columns the run scrolled to', async () => {
+    const shown: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.getAttribute('aria-label') ?? this.textContent ?? ''); };
+    try {
+      const refused: FixtureRoute = { method: 'POST', path: '/admin/v1/playground/runs', reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'the gateway did not answer' } } }) };
+      const { user } = await opened([refused, ...playgroundFixtures()]);
+      await fillVariables(user);
+      await user.click(button('Run'));
+      const said = await screen.findByText('the gateway did not answer');
+      await waitFor(() => expect(shown).toEqual(['Output of column 1', said.textContent]));
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it('puts the version beside its prompt, and the sent messages in the text face', async () => {
     const { user } = await opened(playgroundFixtures());
     const row = field('Version', column(1)).closest('.pg-row')!;

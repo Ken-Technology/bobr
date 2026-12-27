@@ -153,11 +153,16 @@ export function Playground({ query }: { query: URLSearchParams }) {
     if (asked) inputs.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [asked]);
   // The outputs of a run come into view as it starts and as its answers arrive: under the settings of three columns,
-  // or on a phone, they are below the fold. Nothing moves when they show already.
+  // or on a phone, they are below the fold. A run that failed says so over the columns, so that line comes into view
+  // instead. Nothing moves when what counts shows already.
   const answered = entries.some((e) => e.result);
   useEffect(() => {
     if (busy || answered) columns.current?.querySelector('.pg-out')?.scrollIntoView?.({ block: 'nearest' });
   }, [busy, answered]);
+  const failure = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (runError) failure.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [runError]);
   // A removed message takes its Remove with it: the focus goes to the Remove in its place, or to Add message.
   useEffect(() => {
     const to = afterRemove.current;
@@ -300,7 +305,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
                   Run <a className="ent mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}`, range: 'all' }).toString()}>{run}</a>, counted as test spend
                 </p>
               )}
-              {runError && <p className="pg-err" role="alert">{runError}</p>}
+              {runError && <p className="pg-err" role="alert" ref={failure}>{runError}</p>}
             </div>
           )}
 

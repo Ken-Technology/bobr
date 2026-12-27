@@ -5,10 +5,10 @@
 // the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
 // row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
 // of its newest stored report: the split check, the primary metric's change and the verdict, a column each. A cell
-// holds one line per fact, two at most, so the rows share a height. The list asks once, for every experiment, and filters in the browser (useListTools):
-// the state and the operation sit in the address under their keys, the plain words of the search under q. New
-// experiment, for the change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation
-// the address names; a created draft opens its page.
+// holds one line per fact, two at most, so the rows share a height. The list asks once, for every experiment, and
+// filters in the browser (useListTools): the state and the operation sit in the address under their keys, the plain
+// words of the search under q. New experiment, for the change role, opens the experiment form (ExperimentForm.tsx)
+// over the list, on the operation the address names; a created draft opens its page.
 import { useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta } from '../../lib/format';
@@ -172,7 +172,7 @@ const COLUMNS: Column<Summary>[] = [
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
-        {/* The arms and their weights, in the text face, on one line, a long one cut with the whole of it on the tooltip. A phone row
+        {/* The arms and their weights on one line, a long one cut with the whole of it on the tooltip. A phone row
             has no room for them beside the phase: they are on the experiment's page. */}
         <span className="exl-sub exl-w hide-phone" title={weights(e.phase)}>{weights(e.phase)}</span>
       </span>

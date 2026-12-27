@@ -139,7 +139,7 @@ function VariablePeek({ name, v, loaded, position, onPrev, onNext, onClose }: {
         <ul className="pv-uses" aria-label={`Prompts that use ${name}`}>
           {v.prompts.map((p) => (
             <li key={p.prompt}>
-              <PromptRef p={p} />
+              <div><PromptRef p={p} /></div>
               <KeyValues plain rows={[
                 ['Required', p.required ? 'Yes' : 'No, optional'],
                 ['Default', p.default || <span className="none">{NONE}</span>],

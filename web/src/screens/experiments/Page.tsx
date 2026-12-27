@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One experiment: its header (the name, the state as a status mark with its word, the Results and History tabs,
-// the actions, Conclude the filled one, and a line of facts), its result in one sentence and what each variant ran (Result.tsx), and a phase picker. Results
-// reads the report of one phase (the split check, the metrics with their intervals, the guardrails and the newest
-// replay), each a card that holds the kit's table; History is History.tsx. A person with the change role can edit
-// a draft or a running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx) and replay
-// a phase on an eval suite (Replay.tsx), each on a sheet, and ramp, stop or conclude it in a small dialog, each time
-// with a reason. Each write ends in a toast.
+// the actions with Conclude the filled one, and a line of facts), its result in one sentence and what each variant
+// ran (Result.tsx), and a phase picker. Results reads the report of one phase (the split check, the metrics with
+// their intervals, the guardrails and the newest replay), each a card that holds the kit's table; History is
+// History.tsx. A person with the change role can edit a draft or a running experiment in the experiment form
+// (ExperimentForm.tsx), start a draft (Start.tsx) and replay a phase on an eval suite (Replay.tsx), each on a sheet,
+// and ramp, stop or conclude it in a small dialog, each time with a reason. Each write ends in a toast.
 import './page.css';
 import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
