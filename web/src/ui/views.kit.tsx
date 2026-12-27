@@ -79,12 +79,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Auto id="views-read" note="a role that cannot change: no delete on shared views, no Shared box when saving">
             <Picker canChange={false} start="my-costs" />
           </Auto>
-          <Auto id="views-long" note="a long name is cut with an ellipsis">
+          <Auto id="views-long" note="a long name is cut with an ellipsis; the button's tooltip, the row's and its delete button say the same words whole">
             <Picker canChange start="slow-support-replies-over-two-seconds" />
           </Auto>
         </div>
         <div className="kit-row">
-          <Auto id="views-delete" then="Delete weekly-errors" note="delete asks in the row first">
+          <Auto id="views-delete" then="Delete Weekly errors" note="delete asks in the row first, in the words the row shows">
             <Picker canChange />
           </Auto>
           <Auto id="views-save" then="Save current as a view" note="the save form: a plain name (try Failed traces, or Cost by vendor, which a dashboard has), Shared, Cancel and Save">
@@ -92,6 +92,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </Auto>
           <Auto id="views-none" note="no view open, none saved, and the list did not load">
             <ViewPicker views={[]} me="ana" canChange={false} defaultLabel="All traces" error={new Error('offline')} onPick={() => undefined} onSave={async () => undefined} />
+          </Auto>
+          <Auto id="views-bare" note="a screen that names no default view keeps the word Views, and still says the page was changed">
+            <ViewPicker views={VIEWS} me="ana" canChange={false} dirty onPick={() => undefined} onSave={async () => undefined} />
           </Auto>
         </div>
       </>

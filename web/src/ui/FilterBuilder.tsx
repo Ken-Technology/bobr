@@ -14,7 +14,8 @@ import '../styles/filterbuilder.css';
 // the first as key:a,b; a field without it replaces the value it has. Its label is shown as given, in the
 // field list, on a chip and in a refusal: a screen passes it in sentence case ("Duration"). format writes a
 // value for a person, in the chips and in the list of values, as the list's column writes it: "3.0 s" for
-// 3000, "$0.01" for 0.01; the filter text keeps the value itself. first is the value the panel starts on: the
+// 3000, "$0.01" for 0.01; the filter text keeps the value itself, and a value format cannot read ("abc" typed
+// by hand for a duration) is shown as typed. first is the value the panel starts on: the
 // pick of a list of values (the failed ones, not the first of the list), or the text in the value box. typed
 // marks a key that is only typed, or written by the page's search field: it names its chips and is not in the
 // field list.
@@ -53,9 +54,20 @@ function wordsOf(term: string, fields: FilterField[]): { key: string; op: string
   };
 }
 
-// shownValue is a value as a person reads it: the field's own writing of it, else its word, else itself.
+// shownValue is a value as a person reads it: the field's own writing of it, else its word, else itself. A
+// value the field's format cannot read (a word typed by hand where a number goes) is shown as typed, never as
+// "NaN s": a number field's format is not asked about what is no number, and an answer that is empty, holds NaN
+// or "Invalid Date", or a format that throws, is dropped.
 function shownValue(field: FilterField, v: string): string {
-  return v === '' ? '(empty)' : field.format?.(v) ?? field.words?.[v] ?? v;
+  if (v === '') return '(empty)';
+  const typed = field.words?.[v] ?? v;
+  if (!field.format || (field.number && !isFilterNumber(v))) return typed;
+  try {
+    const out = field.format(v);
+    return typeof out !== 'string' || out === '' || /\bNaN\b|Invalid Date/.test(out) ? typed : out;
+  } catch {
+    return typed;
+  }
 }
 
 // startOf is the text the value box of a field starts with: its first value, for a field without a list.

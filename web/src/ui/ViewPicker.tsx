@@ -11,11 +11,13 @@
 // With no view open the button reads the default view's name, which the screen passes as defaultLabel ("All
 // traces"); with onDefault the menu lists that view first, and picking it calls onDefault. A person types a
 // plain name, "Failed traces": the picker writes it as the name the store keeps (viewSlug, "failed-traces")
-// and shows it back as words (viewWords). taken is asked with that name before a save and refuses it with the
-// sentence it answers: a name another page's view has. dirty says the page was changed since its view was
-// opened: the view stays lit, with the word "changed" on the button and on its row, and the menu offers Save
-// changes, which writes over the open view without asking its name again (the person's own, or a shared one
-// with canChange, never a preset), and Save as new. Beside an open peek the button is hidden (class pk-hide).
+// and shows it back as words (viewWords), on the button, the rows, their tooltips and the delete buttons alike.
+// taken is asked with that name before a save and refuses it with the sentence it answers: a name another
+// page's view has. dirty says the page was changed since its view was opened: the view stays lit, with the
+// word "changed" on the button (also on the bare "Views" of a screen with no defaultLabel) and on its row, and
+// the menu offers Save changes, which writes over the open view without asking its name again (the person's
+// own, or a shared one with canChange, never a preset), and Save as new. Beside an open peek the button is
+// hidden (class pk-hide).
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
@@ -39,7 +41,8 @@ interface Props {
   onDelete?(name: string, shared: boolean): Promise<void>;
 }
 
-const NO_NAME = 'Give the view a name with a letter or a digit in it.';
+// The stored name holds a to z and digits only, so "Ошибки" has nothing to keep: the sentence says which letters.
+const NO_NAME = 'A view name needs at least one letter a to z or a digit: it is stored as a short name.';
 
 const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -130,7 +133,7 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
       )}
       {message && <p className="views-err" role="alert">{message}</p>}
       <div className="views-foot">
-        {replace && <span title={name}>Replace {words}?</span>}
+        {replace && <span title={words}>Replace {words}?</span>}
         <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
       </div>
@@ -201,25 +204,27 @@ function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, t
       {items.map((v) => {
         const id = `${isShared ? 'shared' : 'mine'}:${v.name}`;
         const on = v.name === current && isShared === currentShared;
+        // The words the row shows are the ones its tooltip and its delete button say.
+        const words = viewWords(v.name);
         return ask === id ? (
           <div key={id} className="views-confirm">
-            <span title={v.name}>Delete {viewWords(v.name)}?</span>
+            <span title={words}>Delete {words}?</span>
             <Button size="xs" variant="primary" disabled={busy} onClick={() => remove(v, isShared)}>Delete</Button>
             <Button size="xs" variant="ghost" autoFocus onClick={() => setAsk(undefined)}>Cancel</Button>
           </div>
         ) : (
           <div key={id} className="views-row">
             <button type="button" className={on ? 'menu-row on' : 'menu-row'} aria-current={on || undefined} data-autofocus={on ? '' : undefined}
-              aria-label={on && dirty ? `${viewWords(v.name)}, changed` : undefined} title={v.name} onClick={() => {
+              aria-label={on && dirty ? `${words}, changed` : undefined} title={words} onClick={() => {
                 close();
                 onPick(v.name, isShared);
               }}>
-              <span className="views-name">{viewWords(v.name)}</span>
+              <span className="views-name">{words}</span>
               {on && dirty && <small className="views-chg">changed</small>}
               {on && <Icon name="check" size={14} className="tick" />}
             </button>
             {onDelete && deletable && !v.preset && (
-              <IconButton icon="trash" label={`Delete ${v.name}`} data-back={id} onClick={() => {
+              <IconButton icon="trash" label={`Delete ${words}`} data-back={id} onClick={() => {
                 back.current = id;
                 setMessage(undefined);
                 setAsk(id);
@@ -277,12 +282,14 @@ function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, t
 export function ViewPicker(p: Props): ReactElement {
   // The open view's words, else the default view's name. A screen that passes neither keeps the word Views.
   const text = p.current !== undefined ? viewWords(p.current) : p.defaultLabel;
+  const changed = p.dirty ? ', changed' : '';
+  // The tooltip holds the name the button may cut.
   return (
     <Popover label="Saved views" role="dialog" className="pk-hide" button={(b) => (
-      <button type="button" className="btn out pick" {...b} aria-label={text === undefined ? 'Views' : `View: ${text}${p.dirty ? ', changed' : ''}`}>
+      <button type="button" className="btn out pick" {...b} aria-label={text === undefined ? `Views${changed}` : `View: ${text}${changed}`} title={text}>
         <Icon name="layers" size={14} />
         <span className="pick-v">{text ?? 'Views'}</span>
-        {p.dirty && text !== undefined && <span className="pick-dirty">changed</span>}
+        {p.dirty && <span className="pick-dirty">changed</span>}
         <Icon name="chev" size={14} className="pick-chev" />
       </button>
     )}>
