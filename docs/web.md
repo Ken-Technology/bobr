@@ -183,3 +183,5 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 ### Empty states and hints name the button
 
 An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
+
+A list with nothing in it says so with the kit's `EmptyState` (or `ListBody`'s `empty`): an icon, a title, one sentence, and exactly one filled or outline button, with at most one quiet link beside it. No table is left to its own fallback ("No vendors"), and no list to a plain line of text. `web/src/test/everyEmptyList.test.tsx` opens every tab and every part of a tab on the emptied demo (`?fixture=empty`) and fails on a list that says less; a new part of a tab adds its address there.

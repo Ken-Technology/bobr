@@ -52,7 +52,8 @@ export function Home(): ReactElement {
           )}
           {steps.length > 0 && !allDone && <Checklist title="Get started" steps={steps} onDismiss={dismiss} folded={folded} />}
           <Today q={sum.tiles} />
-          <Summary admin={admin} now={now} keys={start.keys} budgets={start.budgets} callers={sum.callers} operations={sum.operations} traces={sum.traces} />
+          <Summary admin={admin} now={now} keys={start.keys} budgets={start.budgets} callers={sum.callers} operations={sum.operations} traces={sum.traces}
+            started={!hidden && !allDone} />
         </div>
       </div>
     </div>

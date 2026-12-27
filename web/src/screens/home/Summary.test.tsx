@@ -204,12 +204,30 @@ describe("Home's summary on a project with less", () => {
       ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –, No calls in 24 hours`));
     expect(within(block).queryByText('against the 24 hours before')).toBeNull();
     expect(screen.getByText('Nothing to list yet')).toBeTruthy();
+    // The row above holds the next step, so the block's one way on is quiet: the written quickstart.
     const empty = screen.getByText('Agents, operations, traces and budgets show here after the first call.').closest('.empty')!;
-    expect(empty.querySelector('a,button')).toBeNull();
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.querySelector('.btn')).toBeNull();
+    const links = [...empty.querySelectorAll('a')];
+    expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual(
+      [['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
     expect(screen.getByRole('region', { name: 'Get started' }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The page's one filled thing is the next step: no filled button in the summary.
     expect(document.querySelector('main .btn.pri')).toBeNull();
+  });
+
+  it('offers the first call itself in the block once the steps are dismissed: the page has no other filled button', async () => {
+    const { user } = await renderSettled({ hash: '#/home', routes: nothing });
+    await user.click(within(screen.getByRole('region', { name: 'Get started' })).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull());
+    const empty = screen.getByText('Nothing to list yet').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Agents, operations, traces and budgets show here after the first call.');
+    const action = within(empty as HTMLElement).getByRole('link', { name: 'Send your first call' });
+    expect(action.getAttribute('href')).toBe('#/quickstart');
+    expect(action.classList.contains('pri')).toBe(true);
+    expect(empty.querySelectorAll('a,button')).toHaveLength(1);
+    expect(document.querySelectorAll('main .btn.pri')).toHaveLength(1);
   });
 
   it('gives an empty table its own empty state with one action, when another table has rows', async () => {
