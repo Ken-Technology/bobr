@@ -9,6 +9,7 @@ import { api, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { utcStamp, utcWhen } from '../../lib/format';
 import { href } from '../../shell/route';
+import type { Sort } from '../../ui/DataTable';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
 
 type S = components['schemas'];
@@ -35,6 +36,12 @@ export const RANGES = [
   { value: '1h', label: '1 hour', hours: 1 }, { value: '24h', label: '24 hours', hours: 24 },
   { value: '7d', label: '7 days', hours: 168 }, { value: '30d', label: '30 days', hours: 720 },
 ];
+// RANGE_OPTIONS are the ranges as the toolbar's chip names them.
+export const RANGE_OPTIONS = [
+  { value: '1h', label: 'Last hour' }, { value: '24h', label: 'Last 24 hours' },
+  { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' },
+];
+export const NEWEST = '-started_at';
 export const ORDERS = [
   { value: '-started_at', label: 'Newest' }, { value: 'started_at', label: 'Oldest' }, { value: '-cost_usd', label: 'Cost' },
   { value: '-duration_ms', label: 'Duration' }, { value: '-errors', label: 'Errors' },
@@ -55,18 +62,68 @@ export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string |
 // since; the order (newest first by default) and the filter as q.
 export function listQuery(query: URLSearchParams, now: Date): Query {
   const [since, until] = [timeOf(query, 'since'), timeOf(query, 'until')];
-  const order = ORDERS.find((o) => o.value === query.get('order'))?.value ?? '-started_at';
+  const order = ORDERS.find((o) => o.value === query.get('order'))?.value ?? NEWEST;
   const window = since || until ? { since, until } : { since: rangeSince(query.get('range'), now) };
   return { q: query.get('q') || undefined, ...window, order, limit: PAGE };
 }
 
-export interface ListParams { q?: string; since?: string; until?: string; order?: string; range?: string; view?: string }
+// The list's address: its filter, its dates or range, its order and the open saved view, then the trace
+// open beside the list (peek), that trace's step (span) and the step's tab.
+export interface ListParams { q?: string; since?: string; until?: string; order?: string; range?: string; view?: string; peek?: string; span?: string; tab?: string }
+const LIST_KEYS = ['q', 'since', 'until', 'order', 'range', 'view', 'peek', 'span', 'tab'] as const;
+
+// listParams reads the address. A since or until Date.parse cannot read is left out, as the request leaves it out.
+export function listParams(query: URLSearchParams): ListParams {
+  const p: ListParams = {};
+  for (const k of LIST_KEYS) p[k] = query.get(k) || undefined;
+  return { ...p, since: timeOf(query, 'since'), until: timeOf(query, 'until') };
+}
 
 // listHref is the trace list's address, each value encoded and only when set.
 export function listHref(p: ListParams): string {
-  const keys = ['q', 'since', 'until', 'order', 'range', 'view'] as const;
-  const q = keys.filter((k) => p[k]).map((k) => `${k}=${encodeURIComponent(p[k]!)}`).join('&');
+  const q = LIST_KEYS.filter((k) => p[k]).map((k) => `${k}=${encodeURIComponent(p[k]!)}`).join('&');
   return '#/traces' + (q ? '?' + q : '');
+}
+
+// The table's sort for each order the server has. Cost, duration and errors have one direction.
+const SORTS: Record<string, Sort> = {
+  '-started_at': { key: 'started', dir: 'desc' }, started_at: { key: 'started', dir: 'asc' },
+  '-cost_usd': { key: 'cost', dir: 'desc' }, '-duration_ms': { key: 'duration', dir: 'desc' }, '-errors': { key: 'errors', dir: 'desc' },
+};
+const ORDER_OF: Record<string, string> = { cost: '-cost_usd', duration: '-duration_ms', errors: '-errors' };
+
+// sortOf is the sort the table shows for an order: newest first for none or one it does not know.
+export function sortOf(order: string | undefined): Sort {
+  return order !== undefined && Object.hasOwn(SORTS, order) ? SORTS[order] : SORTS[NEWEST];
+}
+
+// orderOf is the order a header press asks for; undefined is newest first, the address's default.
+export function orderOf(s: Sort): string | undefined {
+  if (s.key === 'started') return s.dir === 'asc' ? 'started_at' : undefined;
+  return Object.hasOwn(ORDER_OF, s.key) ? ORDER_OF[s.key] : undefined;
+}
+
+// viewQuery is what a saved view keeps of the address. measures holds traces because the view check needs
+// one known measure; the list reads the rest. A view takes window or since and until, never both.
+export function viewQuery(p: ListParams): QuerySpec {
+  const time = p.since || p.until ? { ...(p.since ? { since: p.since } : {}), ...(p.until ? { until: p.until } : {}) } : { window: p.range ?? '24h' };
+  return { measures: ['traces'], ...(p.q ? { where: p.q } : {}), order: p.order ?? NEWEST, ...time };
+}
+
+// viewParams is the address a saved view opens. The defaults (newest first, 24 hours) are written as
+// nothing; a window that is not one of the ranges opens the default range.
+export function viewParams(v: { name: string; query: QuerySpec }): ListParams {
+  const q = v.query;
+  return {
+    q: q.where || undefined, order: q.order && q.order !== NEWEST ? q.order : undefined,
+    range: q.window && q.window !== '24h' && RANGES.some((r) => r.value === q.window) ? q.window : undefined,
+    since: q.since || undefined, until: q.until || undefined, view: v.name,
+  };
+}
+
+// viewPath is a view's address: /admin/v1/views/{name}, with ?shared=true for a shared one.
+export function viewPath(name: string, shared: boolean): string {
+  return `/admin/v1/views/${encodeURIComponent(name)}${shared ? '?shared=true' : ''}`;
 }
 
 // matchHref opens a trace at the step a text match names: its span id, else its call id.
