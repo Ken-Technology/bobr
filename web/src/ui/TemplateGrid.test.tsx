@@ -108,4 +108,25 @@ describe('TemplateGrid', () => {
     expect(scratch).toHaveBeenCalledTimes(1);
     expect(onPick).not.toHaveBeenCalled();
   });
+
+  it('rings the card that is picked: the one whose sheet is open over the grid', async () => {
+    const { rerender } = render(<TemplateGrid label="Start from a client" onPick={() => undefined}
+      templates={[{ ...TEMPLATES[0], on: true }, TEMPLATES[1]]} scratch={{ label: 'Just a key', onPick: () => undefined }} />);
+    const picked = screen.getByRole('button', { name: 'Chat reply' });
+    expect([picked.className, picked.getAttribute('aria-current')]).toEqual(['tcard on', 'true']);
+    const other = screen.getByRole('button', { name: 'Classifier' });
+    expect([other.className, other.hasAttribute('aria-current')]).toEqual(['tcard', false]);
+    expect(screen.getByRole('button', { name: 'Just a key' }).className).toBe('tcard scratch');
+    // The card for an empty form is picked the same way.
+    rerender(<TemplateGrid label="Start from a client" onPick={() => undefined} templates={TEMPLATES} scratch={{ label: 'Just a key', onPick: () => undefined, on: true }} />);
+    const scratch = screen.getByRole('button', { name: 'Just a key' });
+    expect([scratch.className, scratch.getAttribute('aria-current')]).toEqual(['tcard scratch on', 'true']);
+    expect(screen.getByRole('button', { name: 'Chat reply' }).className).toBe('tcard');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Violet says picked. The ring stays under the pointer, on a template and on the outlined card alike.
+    expect(css).toContain('.tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}');
+    expect(css.indexOf('.tcard.on,')).toBeGreaterThan(css.indexOf('.tcard.scratch:hover{'));
+  });
 });

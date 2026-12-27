@@ -167,7 +167,7 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 ### The parts
 
 - `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
-  `Section` takes `number` (a step, numbered by the stylesheet) and `foldNote` (what a closed fold holds, as a chip after its title), and a fold opens in a read-only form too. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
+  `Section` takes `number` (a step, numbered by the stylesheet), `foldNote` (what a closed fold holds, as a chip after its title) and `problem` (true, or the problem's text: a fold with one opens and stays open while it stands), and a fold opens in a read-only form too. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
 - `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. The open list draws 50 matches at first and the next 50 each time it is scrolled to its end, so every option can be reached. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
 - `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
 - `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
