@@ -185,3 +185,7 @@ export const fixtures: FixtureRoute[] = [
     },
   },
 ];
+
+// The demo's routes of this screen. The keys fixture owns GET /admin/v1/changes there: it answers a key's changes
+// and calls this file's route for the rest.
+export const demo: FixtureRoute[] = fixtures.filter((r) => r.path !== '/admin/v1/changes');
