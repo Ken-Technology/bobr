@@ -55,9 +55,10 @@ export function WithinControl({ query, go }: { query: URLSearchParams; go(change
   );
 }
 
-// Identity is a catalog identity, in the code font, as the link to its catalog page.
+// Identity is a catalog identity, in the code font, as the link to its catalog page. It stays on one line: a long
+// one is cut, with all of it in its tooltip.
 function Identity({ id }: { id: string }) {
-  return <EntityLink kind="catalog" name={id}>{cut(id)}</EntityLink>;
+  return <EntityLink kind="catalog" name={id} className="rv-idn" title={id}>{cut(id)}</EntityLink>;
 }
 
 // Named is one thing that names the model. An operation, and a variant under its operation, is an entity tag
@@ -81,7 +82,7 @@ function Successor({ s }: { s: NonNullable<RetiringRow['successor']> }) {
   return (
     <span className="rv-succ">
       <Identity id={s.identity} />{' '}
-      <span className="muted">{typeof d === 'number' ? `${signedMoney(d)} a month` : 'unknown'}</span>
+      <span className="muted rv-delta">{typeof d === 'number' ? `${signedMoney(d)} a month` : 'unknown'}</span>
     </span>
   );
 }

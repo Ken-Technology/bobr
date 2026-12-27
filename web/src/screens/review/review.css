@@ -44,6 +44,9 @@
 .rv .rv-days .muted{font-size:12px}
 .rv .rv-named{display:flex;flex-wrap:wrap;gap:2px 12px;min-width:0}
 .rv .rv-obj,.rv .rv-succ{min-width:0;overflow-wrap:anywhere}
+/* an identity is one line, and so is the monthly change after it: a narrow Successor cell breaks between the two */
+.rv .rv-idn{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.rv .rv-delta{white-space:nowrap}
 
 /* the page's frame: a line between the toolbar and a list, and the queue edge to edge under the toolbar, its rows
    starting at the tables' left edge */
