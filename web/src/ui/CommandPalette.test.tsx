@@ -171,6 +171,26 @@ describe('CommandPalette', () => {
     expect(document.activeElement).toBe(field());
   });
 
+  it('brings the lit row into sight after a move and after a change of the text', async () => {
+    const seen: (string | null)[] = [];
+    const proto = Element.prototype as { scrollIntoView?: () => void };
+    proto.scrollIntoView = function (this: Element) {
+      seen.push(this.getAttribute('href'));
+    };
+    try {
+      const user = userEvent.setup();
+      render(<Harness start />);
+      await user.keyboard('{ArrowDown}');
+      expect(seen.at(-1)).toBe('#/models');
+      seen.length = 0;
+      // The first row stays the lit one from "s" to "su": the list is still brought to it.
+      await user.type(field(), 'su');
+      expect(seen).toEqual(['#/operations/support.reply', '#/operations/support.reply']);
+    } finally {
+      delete proto.scrollIntoView;
+    }
+  });
+
   it('keeps the rows that load while it is open under the lit one, and says the keys', () => {
     const { rerender } = render(<Harness start groups={[GROUPS[1], { key: 'operations', label: 'Operations', loading: true, items: [] }]} />);
     fireEvent.keyDown(field(), { key: 'ArrowDown' });

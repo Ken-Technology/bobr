@@ -1,11 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Toast is the confirmation after a create, a save or a delete: a dark line at the bottom right that says
-// what happened, with Undo where bobr has one. toast() shows one from anywhere, in or out of a component;
-// ToastHost, mounted once in app.tsx, draws them. A plain toast leaves after 4 seconds. One with an action,
-// or one that says something failed, waits for the person: it stays until it is dismissed or the page
-// changes.
+// Toast is the confirmation after a create, a save or a delete: a dark line at the bottom right that says what
+// happened, with Undo where bobr has one. toast() shows one from anywhere, in or out of a component; ToastHost,
+// mounted once in app.tsx, draws them. A plain toast leaves after 4 seconds. One with an action, or one that
+// says something failed, waits for the person: it stays until it is dismissed or the page changes.
 import { type HTMLAttributes, type ReactElement, type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { parseHash, type Route, useRoute } from '../shell/route';
 import { ICONS } from './icons';

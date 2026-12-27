@@ -55,9 +55,10 @@ function Open({ onClose, groups, onPick, placeholder = 'Search' }: Props): React
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opener]);
+  // The lit row stays in sight: after a move, and after a change of the text under a list scrolled by hand.
   useEffect(() => {
     list.current?.querySelector('.cmdk-row.on')?.scrollIntoView?.({ block: 'nearest' });
-  }, [on]);
+  }, [on, query]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing) return;
