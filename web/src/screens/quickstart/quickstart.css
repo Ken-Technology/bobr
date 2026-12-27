@@ -1,0 +1,49 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The quickstart's own parts: the wait for the first call, the arrived call's card and the key step. Every class
+   starts with qs-, and no rule names a class of the kit's newer sheets (src/styles/classClash.test.ts). */
+
+/* the wait: a pulse, the words, the hint; arrived, it turns green */
+.qs-first{display:flex;flex-direction:column;gap:10px;min-width:0}
+.qs-wait{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.qs-wait-t{display:flex;flex-direction:column;gap:1px;flex:1 1 0;min-width:0;line-height:1.4}
+.qs-wait-t b{font-size:13.5px;font-weight:500}
+.qs-wait-t small{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.qs-pulse{position:relative;flex:none;width:8px;height:8px;margin:0 6px;border-radius:99px;background:var(--muted)}
+.qs-pulse::after{content:"";position:absolute;inset:-5px;border-radius:99px;border:1.5px solid var(--faint);animation:qs-pulse 1.6s var(--ease) infinite}
+@keyframes qs-pulse{from{transform:scale(.5);opacity:.9}to{transform:scale(1.25);opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .qs-pulse::after{animation:none;transform:scale(1);opacity:.7}
+}
+.qs-wait.qs-done{background:var(--green-bg);box-shadow:none}
+.qs-wait.qs-done .qs-wait-t b{color:var(--green)}
+
+/* the call that arrived: a head row (its status, the operation, its id, when it started), then its tags and
+   measures and the link to it. The operation is a name: the text font, never bold. */
+.qs-call{display:flex;flex-direction:column;min-width:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card)}
+.qs-call-h{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 12px 12px 14px}
+.qs-call-op{min-width:0;font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
+.qs-call-h small{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.qs-call-m{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 14px 14px 40px}
+.qs-sp{flex:1}
+
+/* the key step: the name and the button, or the name, "Created" and the key shown once. The step is as wide as
+   what holds it. A row holds a field and what stands beside its input, both on the input's line. The fields'
+   rings are the kit's (styles/form.css): no rule here draws one. */
+.qs-key{display:flex;flex-direction:column;gap:14px;min-width:0}
+.qs-key > button{align-self:flex-start}
+.qs-key-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.qs-key-f{min-width:0}
+.qs-key-row .qs-key-f{flex:1 1 0}
+.qs-key-line{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.qs-key-ok{display:inline-flex;align-items:center;gap:6px;height:32px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.qs-key-row > button{margin-bottom:1px}
+/* a field a person cannot type in sits on the well, as the design's does; the kit has no such rule yet */
+.qs-key .input:read-only{background:var(--well);color:var(--text-2)}
+.qs-note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;line-height:1.45;color:var(--amber)}
+.qs-note > svg{flex:none;margin-top:2px}
+
+@media (max-width:767px){
+  .qs-call-m{padding-left:14px}
+}
