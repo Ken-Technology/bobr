@@ -259,7 +259,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.vendors, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
-    if (arrived && movedTo) replaceHash(href('vendors', movedTo));
+    if (arrived && movedTo) replaceHash(href('vendors', movedTo), { renamed: true });
   }, [arrived, movedTo]);
   // follow opens the vendor under to once the list holds it, with message over it.
   const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
@@ -278,7 +278,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   useEffect(() => {
     if (!nowNamed) return;
     leaveNotice('vendor', nowNamed, { message: formerWords('vendor', name, nowNamed), result: NO_RESULT });
-    replaceHash(href('vendors', nowNamed));
+    replaceHash(href('vendors', nowNamed), { renamed: true });
   }, [nowNamed, name]);
   // The vendor's status in the header, the same read as its row on the list (vendorStatus.ts): a key the vendor
   // refuses, its failing list check, a change that waits for a person, else how the last check went. So the header

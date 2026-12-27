@@ -18,7 +18,7 @@
 import { createContext, type FormEvent, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, sig4 } from '../../lib/format';
+import { ago, count, decimal } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { Section } from '../../ui/form';
@@ -90,6 +90,13 @@ function useCount(n: number | undefined, failed: boolean, onCount: (n: number) =
   }, [told, onCount]);
 }
 
+// scoreValue is a score as it was sent, to four decimals at most: every whole digit stays (12345 is "12345", not
+// a number rounded to four digits), a long fraction is cut ("0.8235"), and what rounds to nothing is "0". A score
+// is a value a caller chose, an id as much as an amount, so it has no thousands separators and never an exponent.
+export function scoreValue(v: number): string {
+  return decimal(Number(v.toFixed(4)) || 0);
+}
+
 function Scores({ onCount, ...t }: Target & { onCount(n: number): void }) {
   const { trace, span, root } = t;
   const session = useSession();
@@ -105,7 +112,7 @@ function Scores({ onCount, ...t }: Target & { onCount(n: number): void }) {
         <div key={s.id} className="tv-fb-item">
           <div className="tv-fb-h">
             <b>{s.name}</b>
-            {typeof s.value === 'number' && <span className="mono">{sig4(s.value)}</span>}
+            {typeof s.value === 'number' && <span className="mono">{scoreValue(s.value)}</span>}
             {s.choice && <span>{s.choice}</span>}
             <Pill tone="neutral">{s.source}</Pill>
             <span className="muted">{ago(s.created_at)}</span>

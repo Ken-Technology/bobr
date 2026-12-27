@@ -41,7 +41,9 @@
 // shows the list as it was before the search; a commit that changes nothing is no step. A key:value typed in the
 // field is not read while it is typed ("group:s" would empty the list before "group:support" is written): on a
 // commit it joins the filter, where the builder shows it as a chip, and leaves the field; a term its field
-// refuses is said under the field and nothing changes. A chip added, changed or removed in the builder, and
+// refuses is said under the field and nothing changes. A key left with its colon and no value, which is what the
+// search field's key menu writes before the person types the value, is refused so: "Group needs a value."
+// (needsValue, for a list that reads its own text). A chip added, changed or removed in the builder, and
 // Clear filters, are each a step of the history.
 // A value in the address that its field does not list (a link to rows since deleted) still filters: the list is
 // empty and filtered, with the value's chip to remove.
@@ -97,6 +99,29 @@ function valueOf(field: FilterField, typed: string): string {
   return field.values.find((v) => norm(v) === want || norm(lookup(field.words, v) ?? v) === want) ?? typed;
 }
 
+// needs is what a field says of a key written with no value.
+const needs = (label: string) => `${label} needs a value.`;
+
+// BARE is a key and its colon with nothing after them, with an optional minus before: "status:", "-status:".
+const BARE = /^-?([^\s:"]+):$/;
+
+// needsValue reads typed text for a key left with its colon and no value: what the search field's key menu
+// writes before the person types the value, and what a person leaves the field with when they stop there.
+// label says a key in words for a key the list's filter has, and nothing for any other word: "tools:" is then
+// text to search for. The answer is the sentence the field says under itself, "Status needs a value.", for the
+// first such word, and undefined when the text has none. readListText says the same of such a word, so a list on
+// useListTools refuses it on a commit already. A list that reads its own filter text (calls, traces) asks here
+// on a commit, and on a sentence applies nothing and writes nothing to its address: the word is half a term,
+// not a value to search for.
+export function needsValue(text: string, label: (key: string) => string | undefined): string | undefined {
+  for (const token of splitTerms(text)) {
+    const key = BARE.exec(token)?.[1];
+    const name = key === undefined ? undefined : label(key);
+    if (name !== undefined) return needs(name);
+  }
+  return undefined;
+}
+
 // oneOf writes a list of choices: "a", "a or b", "a, b or c".
 function oneOf(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
@@ -109,7 +134,7 @@ function termFor(token: string, field: FilterField, listed: boolean): Filter | s
   const f = parseTerm(token);
   if (!f) {
     const value = token.slice(token.indexOf(':') + 1);
-    if (value === '') return `${field.label} needs a value.`;
+    if (value === '') return needs(field.label);
     if (/^[<>]/.test(value)) return `${field.label} takes a number.`;
     return `${token} is not a filter this list can read.`;
   }

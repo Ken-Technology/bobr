@@ -347,7 +347,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.models, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
-    if (arrived && movedTo) replaceHash(href('models', movedTo));
+    if (arrived && movedTo) replaceHash(href('models', movedTo), { renamed: true });
   }, [arrived, movedTo]);
   // notice is the line a page left for this one: what a rename did, with Undo all for its set.
   const [notice, setNotice] = usePageNotice('model', name);
@@ -368,7 +368,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   useEffect(() => {
     if (!nowNamed) return;
     leaveNotice('model', nowNamed, { message: formerWords('model', name, nowNamed), result: NO_RESULT });
-    replaceHash(href('models', nowNamed));
+    replaceHash(href('models', nowNamed), { renamed: true });
   }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');

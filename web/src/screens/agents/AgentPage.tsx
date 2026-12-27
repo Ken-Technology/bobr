@@ -320,7 +320,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   useEffect(() => {
     if (!byId) return;
     onMove(name, byId.name);
-    replaceHash(href('agents', byId.name));
+    replaceHash(href('agents', byId.name), { renamed: true });
     // name is the address this effect leaves.
   }, [byId, onMove]);
   const key = named ?? (renamed?.to === name ? list?.find((k) => k.id === renamed.id) : undefined);
@@ -335,7 +335,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   useEffect(() => {
     if (movedTo === undefined) return;
     onMove(name, movedTo);
-    replaceHash(href('agents', movedTo));
+    replaceHash(href('agents', movedTo), { renamed: true });
     toast({ message: <ChangeLine text={`Opened ${code(movedTo)}, the new name of the key ${code(name)}.`} /> });
     // name is the address this effect leaves: it runs once per move.
   }, [movedTo, onMove]);
@@ -363,7 +363,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
       onRenamed: (to) => {
         setRenamed({ id: row.id, to });
         onMove(row.name, to);
-        replaceHash(href('agents', to));
+        replaceHash(href('agents', to), { renamed: true });
       },
     });
     return keyActions({ admin: true, quotas: quotas.data }).map((a) => (a.key === 'rename' ? rename : a)).filter((a) => !a.why?.([row]));
