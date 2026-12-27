@@ -179,10 +179,10 @@ export function Spend({ query }: { query: URLSearchParams }) {
       <SectionHeader tab="spend" />
       <Toolbar label="Spend">
         <span className="sp-month" role="group" aria-label="Month">
-          <IconButton icon="chevr" label="Previous month" className="sp-back" onClick={() => toMonth(prevMonth)} />
+          <IconButton icon="chevr" label="Previous month" className="sp-step sp-back" onClick={() => toMonth(prevMonth)} />
           <RangeChip label="Month" value={month.key} options={months.map((m) => ({ value: m.key, label: m.long }))}
             onChange={(k) => toMonth(monthOf(k, now))} />
-          <IconButton icon="chevr" label="Next month" disabled={isCurrent} onClick={() => toMonth(nextMonth(month))} />
+          <IconButton icon="chevr" label="Next month" className="sp-step" disabled={isCurrent} onClick={() => toMonth(nextMonth(month))} />
         </span>
         <FilterBuilder fields={FIELDS} value={fromAddress(filters, '', FIELDS)} onChange={onFilter} />
       </Toolbar>
@@ -328,7 +328,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         onClear={onClear}
         picker={phone ? (
           // Seven options do not fit a phone's width as a pill: there the picker is a select.
-          <select className="input" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
+          <select className="input sp-by" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
             {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
           </select>
         ) : (
@@ -365,6 +365,7 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
   const [density, setDensity] = useDensity('spend');
   const page = PAGE[by];
   const before = new Map(prev.filter((t) => !t.others).map((t) => [t.key, t.cost]));
+  // The four totals keep a width of their own, so they stand together at the right and the name has the rest.
   const columns: Column<KeyTotal>[] = [
     { key: 'name', header: dim.label, hideable: false,
       cell: (t) => (plain(t) ? <span className="muted">{t.others ? 'Others' : `No ${by}`}</span> : (
@@ -375,15 +376,15 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
           <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="sp-pick" aria-pressed={t.key === selected} onClick={() => onKey(t.key)} />
         </span>
       )) },
-    { key: 'calls', header: 'Calls', align: 'right', phone: 'line', phoneLabel: true,
+    { key: 'calls', header: 'Calls', align: 'right', width: '112px', phone: 'line', phoneLabel: true,
       cell: (t) => (plain(t) || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>) },
-    { key: 'spend', header: 'Spend', align: 'right', phone: 'end', phoneLabel: false, cell: (t) => money(t.cost) },
-    { key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: true,
+    { key: 'spend', header: 'Spend', align: 'right', width: '132px', phone: 'end', phoneLabel: false, cell: (t) => money(t.cost) },
+    { key: 'share', header: 'Share', align: 'right', width: '132px', phone: 'line', phoneLabel: true,
       cell: (t) => {
         const share = total > 0 ? t.cost / total : 0;
         return <span className="sp-share"><span className="sp-bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>;
       } },
-    { key: 'change', header: `vs ${prevShort}`, align: 'right', phone: 'line', phoneLabel: true,
+    { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '104px', phone: 'line', phoneLabel: true,
       cell: (t) => (t.others ? null : change(t.cost, before.get(t.key) ?? 0)) },
   ];
   const cols = useColumns('spend', columns);

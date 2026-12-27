@@ -67,6 +67,8 @@
    the name cuts itself the same way: one line, an ellipsis, 320px at most. The row of the key on the chart (sp-on,
    through the table's rowClass) is a selection: the violet tint and the violet edge, as the kit's open row has. */
 .spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
+/* the list body ends the card: its footer and its last row keep inside the card's corners */
+.spend .sp-bd{border-radius:0 0 10px 10px}
 .spend .sp-nm{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;vertical-align:middle}
 .spend .sp-key{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spend .sp-pick{flex:none;width:26px;height:26px}
@@ -78,6 +80,8 @@
 .spend .sp-bar i{display:block;height:100%;background:var(--text-2);border-radius:4px}
 
 @media (max-width:767px){
+  /* the month's arrows are as tall as the toolbar's other controls here, 36px */
+  .spend .sp-step{width:36px;height:36px}
   .spend .spend-stats{gap:20px 28px}
   .spend .stat .big{font-size:28px}
   /* a phone row is two lines: the name has the first line's room, the edge is the row's own, and the share is its
@@ -86,7 +90,10 @@
   .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
   .spend .sp-bd .sp-on > :first-child{box-shadow:none}
   .spend .sp-bar{display:none}
-  .spend .card-h{flex-wrap:wrap;padding:12px 14px 4px}
-  .spend .sp-near-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:10px 14px}
+  /* a card's header wraps, and it and a budget's row start where a table row does here, at 16px. In the Breakdown's
+     header the two menus end the title's line and the select takes the next one whole. */
+  .spend .card-h{flex-wrap:wrap;padding:12px 16px 4px}
+  .spend .sp-by{order:1}
+  .spend .sp-near-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:10px 16px}
   .spend .sp-near-used{grid-column:1 / -1}
 }
