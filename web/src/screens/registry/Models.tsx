@@ -3,22 +3,30 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, navigate, replaceHash } from '../../shell/route';
+import { href, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money, NONE } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
+import { EntityLink } from '../../ui/EntityLink';
+import { type Filter, parseTerm, splitTerms, termOf } from '../../ui/filter';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes, RouteNames } from '../../ui/RouteView';
+import { RouteLanes } from '../../ui/RouteView';
+import { SearchField } from '../../ui/SearchField';
+import { Toolbar } from '../../ui/Toolbar';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
@@ -34,7 +42,7 @@ import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { UpstreamNotice, UpstreamState, useUpstreamStates } from './upstream';
+import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
 import './models-bulk.css';
 
@@ -45,14 +53,31 @@ const typeWord = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 // vendorsOf is every vendor a model's route names, in route order, once.
 const vendorsOf = (m: ModelSpec) => [...new Set((m.route ?? []).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
 
-// matches reports whether the filter shows a model: its type, a vendor of its route, and free text found in its
-// name, its catalog id or one of its aliases.
-function matches(o: ApiObject, f: Filters, q: string): boolean {
+// modelText is what the search field's plain words look in: a model's name, its catalog id and its aliases.
+const modelText = (o: ApiObject) => {
   const m = specOf<ModelSpec>(o);
-  if (f.type && !typesOf(m).includes(f.type)) return false;
-  if (f.vendor && !vendorsOf(m).includes(f.vendor)) return false;
-  const text = q.trim().toLowerCase();
-  return !text || [o.name, m.catalog ?? '', ...(m.aliases ?? [])].some((s) => s.toLowerCase().includes(text));
+  return [o.name, m.catalog, ...(m.aliases ?? [])];
+};
+
+// isType is the one term the Types switch shows: "type is chat". Another term of the type (a typed -type:embedding)
+// is a chip, as every term the switch cannot show is.
+const isType = (f: Filter) => f.key === 'type' && f.op === 'eq' && !f.negate && f.values.length === 1;
+
+// RouteTags is a model's route on the list: each vendor a tag that opens its page, tier by tier, with an arrow
+// between the tiers.
+function RouteTags({ route }: { route: ModelSpec['route'] }) {
+  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!tiers.length) return <span className="faint">No route</span>;
+  return (
+    <span className="mb-route">
+      {tiers.map((t, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span className="mb-then">→</span>}
+          <span className="mb-tier">{t.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 const IN = (p: Price) => [p.input];
@@ -83,85 +108,119 @@ function PriceCell({ m }: { m: ModelSpec }) {
   );
 }
 
+// The columns between the status mark and the upstream state. phone says where a cell goes in a phone row: the types
+// end the first line, the rest make the second; a price shows its header before it there ("In, per 1M $3.00"), a row
+// of tags needs none.
 const COLUMNS: Column<ApiObject>[] = [
-  { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
-  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
-  { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  { key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name) },
   {
-    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right',
+    key: 'types', header: 'Types', width: '120px', phone: 'end', phoneLabel: false,
+    cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span>,
+  },
+  { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', phone: 'line', phoneLabel: true, cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  {
+    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right', phone: 'line', phoneLabel: true,
     cell: (o) => {
       const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', cell: (o) => <RouteNames route={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', phone: 'line', phoneLabel: false, cell: (o) => <RouteTags route={specOf<ModelSpec>(o).route} /> },
 ];
 
-// ModelList is every model in the shared table, with type chips and a filter kept in the hash query. Someone who
-// may write models ticks rows, and the bar above the table acts on them; a new filter starts from nothing ticked.
-export function ModelList({ r, query }: { r: Registry; query: URLSearchParams }) {
+// ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
+// the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
+// list body with its states and its count, and the table edge to edge. The filter is kept in the address, which
+// useListTools reads and writes. Someone who may write models ticks rows, and the bar docked under the list (the
+// kit's dock "foot") acts on them; a new filter starts from nothing ticked.
+export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canEdit = can(session, editRole('model'));
-  // A model is added from its catalog page (Add to project), so the list links there.
-  const toCatalog = (text: string, className: string) => <a className={className} href={href('catalog')}>{text}</a>;
   const states = useUpstreamStates();
-  const columns = useMemo<Column<ApiObject>[]>(
-    // A model the upstream pass has no state for (or a read that failed) shows the empty cell.
-    () => [...COLUMNS, { key: 'upstream', header: 'Upstream', width: '140px', cell: (o) => (states?.has(o.name) ? <UpstreamState s={states.get(o.name)} /> : undefined) }],
-    [states],
+  const columns = useMemo<Column<ApiObject>[]>(() => [
+    // The row's status is its upstream state. While the states load, and when their read failed, the cell is empty.
+    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+    {
+      key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      cell: (o) => (states ? <UpstreamStatus s={states.get(o.name)} /> : null),
+    },
+    ...COLUMNS,
+    // The state in words. A model with no state, and a read that failed, leave the cell empty.
+    {
+      key: 'upstream', header: 'Upstream', width: '140px', phone: 'line', phoneLabel: false,
+      cell: (o) => {
+        const s = states?.get(o.name);
+        return s ? <UpstreamState s={s} /> : undefined;
+      },
+    },
+  ], [states]);
+  const cols = useColumns('models', columns);
+  const [density, setDensity] = useDensity('models');
+  const types = useMemo(() => [...new Set(r.models.flatMap((o) => typesOf(specOf<ModelSpec>(o))))].sort(byText), [r.models]);
+  const vendors = useMemo(
+    () => [...new Set([...r.vendors.map((v) => v.name), ...r.models.flatMap((o) => vendorsOf(specOf<ModelSpec>(o)))])].sort(byText),
+    [r.models, r.vendors],
   );
-  const types = [...new Set(r.models.flatMap((o) => typesOf(specOf<ModelSpec>(o))))].sort(byText);
-  const vendors = [...new Set([...r.vendors.map((v) => v.name), ...r.models.flatMap((o) => vendorsOf(specOf<ModelSpec>(o)))])].sort(byText);
-  const facets: Facet[] = [{ key: 'type', label: 'type', values: types }, { key: 'vendor', label: 'vendor', values: vendors }];
-  const filters = filtersFrom(query, facets);
-  const q = query.get('q') ?? '';
-  const rows = r.models.filter((o) => matches(o, filters, q)).sort((a, b) => byText(a.name, b.name));
-  const sel = useSelection(formatFilter(filters, q), rows.map((o) => o.name));
+  // What a person can filter by. The Types switch writes the type, so the builder does not offer it (typed): it only
+  // names the chip of a term the switch cannot show. A key is also the address parameter: ?type=chat&vendor=fake-c.
+  const fields = useMemo<ListField<ApiObject>[]>(() => [
+    {
+      key: 'type', label: 'Type', values: types, words: Object.fromEntries(types.map((t) => [t, typeWord(t)])), typed: true, negatable: true,
+      get: (o) => typesOf(specOf<ModelSpec>(o)),
+    },
+    { key: 'vendor', label: 'Vendor', ...(vendors.length ? { values: vendors } : {}), negatable: true, get: (o) => vendorsOf(specOf<ModelSpec>(o)) },
+  ], [types, vendors]);
+  // The rows are read when every list has answered; until then, and when a read failed, the list body says so.
+  const read = !r.loading && r.error === undefined;
+  const tools = useListTools({ path: 'models', rows: read ? r.models : undefined, fields, text: modelText, noun: ['model', 'models'] });
+  // In name order, as the table starts: the bar's actions list the ticked models in that order, as today.
+  const rows = useMemo(() => [...tools.rows].sort((a, b) => byText(a.name, b.name)), [tools.rows]);
+  const sel = useSelection(tools.scope, rows.map((o) => o.name));
   const picked = rows.filter((o) => sel.selected.has(o.name));
-  const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload });
-
-  let body;
-  if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
-  else if (r.loading) body = null;
-  else if (!r.models.length) {
-    body = (
-      <EmptyState title="No models yet." action={canEdit ? toCatalog('Add one from the Catalog', 'link') : undefined}>
-        {canEdit ? 'Open a model in the Catalog and pick Add to project.' : undefined}
-      </EmptyState>
-    );
-  } else {
-    body = (
-      <div className="scroll">
-        <div className="content rg-stack">
-          <div className="mb-tb">
-            <FilterBar facets={facets} value={filters} free={q} placeholder="Filter models"
-              onChange={(f, free) => navigate(filterHref('models', { ...f, q: free }))} />
-            <Segmented label="Types" className="mb-types" value={filters.type ?? ''}
-              onChange={(t) => navigate(filterHref('models', { ...filters, type: t, q }))}
-              options={[
-                { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
-                ...types.map((t) => ({
-                  value: t,
-                  label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
-                })),
-              ]} />
-          </div>
-          {bulk.banner}
-          {bulk.bar}
-          <Card>
-            <DataTable label="Models" rows={rows} columns={columns} rowKey={(o) => o.name} sort={{ key: 'name', dir: 'asc' }}
-              selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined}
-              onRowClick={(o) => navigate(href('models', o.name))}
-              empty={<EmptyState title="No models match." action={<a className="link" href={href('models')}>Clear the filter</a>} />} />
-          </Card>
-        </div>
-      </div>
-    );
-  }
+  const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload, dock: 'foot' });
+  // none: the project has no model. The empty state then holds the page's filled button, so the header leaves its
+  // own out, and there is nothing for a toolbar to search.
+  const none = read && r.models.length === 0;
+  // The scope switch reads the type off the filter's terms and writes it back first, so the address reads
+  // ?type=chat&vendor=fake-c; picking a type takes any other term of the type away.
+  const terms = splitTerms(tools.builder.value);
+  const type = terms.map((t) => parseTerm(t)).find((f) => f !== undefined && isType(f))?.values[0] ?? '';
+  const setType = (t: string) => tools.builder.onChange(
+    [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
+  );
+  // A model is added from its catalog page (Add to project), so the page's filled button goes there.
+  const add = (size: 'md' | 'sm') => <Button variant="primary" size={size} href={href('catalog')}>Add a model</Button>;
   return (
     <>
-      <SectionHeader tab="models" actions={canEdit ? toCatalog('Add from the Catalog', 'btn out sm') : undefined} />
-      {body}
+      <SectionHeader tab="models" actions={canEdit && !none ? add('sm') : undefined} />
+      {bulk.banner}
+      {!none && (
+        <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+          <Segmented label="Types" className="mb-types" value={type} onChange={setType}
+            options={[
+              { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
+              ...types.map((t) => ({
+                value: t,
+                label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
+              })),
+            ]} />
+          <SearchField {...tools.search} placeholder="Search models" help />
+          <FilterBuilder {...tools.builder} inSearch={isType} />
+        </Toolbar>
+      )}
+      {/* A project with no model says so whatever filter the address holds: nothing is there to match. */}
+      <ListBody label="Models" density={density} loading={r.loading} error={r.error} onRetry={r.reload} {...tools.body}
+        filtered={tools.body.filtered && !none}
+        empty={{
+          icon: 'model', title: 'No models yet',
+          body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
+          action: canEdit ? add('md') : undefined,
+        }}>
+        <DataTable label="Models" rows={rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
+          sort={{ key: 'name', dir: 'asc' }} rowHref={(o) => href('models', o.name)}
+          selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
+      </ListBody>
+      {bulk.bar}
       {bulk.drawer}
     </>
   );
@@ -263,7 +322,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       <PageHeader
         icon="model"
         crumbs={crumbs}
-        title={<span className="mono">{name}</span>}
+        title={name}
+        status={o && <UpstreamHeader name={name} />}
         actions={o && can(session, editRole('model')) && (
           <>
             {/* Edit and Replace everywhere are buttons at every width; the rarer actions are one menu beside them. */}
@@ -292,7 +352,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     return (
       <>
         {header}
-        <EmptyState title={`No model named ${name}.`} action={<a className="link" href={href('models')}>All models</a>} />
+        <EmptyState icon="model" title={`No model named ${name}.`} action={<Button href={href('models')}>All models</Button>}>
+          It may have been renamed or deleted.
+        </EmptyState>
       </>
     );
   }
@@ -316,7 +378,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
           <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
           <div className="rg-kvr"><dt>Prompt cache</dt><dd>{yes(caps.prompt_cache)}</dd></div>
-          <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : 'Not set'}</dd></div>
+          <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : NOT_SET}</dd></div>
         </dl>
       </div>
     </Card>

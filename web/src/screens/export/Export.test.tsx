@@ -57,9 +57,12 @@ describe('Settings > Export', () => {
     expect(screen.getByText(/Every object of this project as one YAML file/)).toBeTruthy();
     expect(screen.getByText('API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
-    const tabs = within(header).getAllByRole('link').map((a) => a.textContent);
-    expect(tabs.slice(-2)).toEqual(['Export', 'History']);
-    expect(within(header).getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
+    expect(within(header).getByRole('heading', { level: 1, name: 'Export' })).toBeTruthy();
+    const project = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('group', { name: 'Project' });
+    expect(within(project).getAllByRole('link').map((a) => a.textContent).slice(-2)).toEqual(['Export', 'History']);
+    expect(within(project).getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
+    // Download registry is the page's one filled button, in the header.
+    expect([...document.querySelectorAll('.view .btn.pri')].map((b) => [b.textContent, header.contains(b)])).toEqual([['Download registry', true]]);
   });
 
   it('downloads the YAML file', async () => {
@@ -89,8 +92,12 @@ describe('Settings > Export', () => {
 
   it('says when a project has nothing to export', async () => {
     renderWithApp({ routes: [exportRoute([])], hash: '#/export' });
-    expect(await screen.findByText('This project has no objects yet.')).toBeTruthy();
+    const none = (await screen.findByText('This project has no objects yet.')).closest('.empty') as HTMLElement;
     expect(screen.queryByRole('button', { name: 'Download registry' })).toBeNull();
+    // The empty page says what to do: an icon, one sentence and one action.
+    expect(none.querySelector('.empty-i svg')).toBeTruthy();
+    expect(none.textContent).toContain('The file holds every vendor, model, operation and budget once the project has one.');
+    expect(within(none).getByRole('link', { name: 'Go to Operations' }).getAttribute('href')).toBe('#/operations');
   });
 
   it('downloads every prompt variable as CSV from its own card', async () => {

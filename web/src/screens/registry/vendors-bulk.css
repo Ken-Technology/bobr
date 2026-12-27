@@ -3,10 +3,9 @@
 
 /* The vendor list (Vendors.tsx) and its bulk drawers (VendorsBulk.tsx). Under .rg like registry.css. */
 
-/* The list: short values stay on one line, the extra headers sit under the key, and the host under the adapter
-   (cut where it does not fit; its title holds the whole URL). The table fits the shared 1000px page. "Needs you"
-   is an amber pill that opens the inbox: it waits on a person. A row's More menu drops below the table, so the table's sideways scroll lets it
-   out while it is open. */
+/* The list: it runs edge to edge under its toolbar, in the kit's list body. Short values stay on one line, the extra
+   headers sit under the key, and the host under the adapter (cut where it does not fit; its title holds the whole
+   URL). "Needs you" is an amber pill that opens the inbox: it waits on a person. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
 .rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
@@ -14,6 +13,19 @@
 .rg a.vb-needs{margin-top:3px;text-decoration:none}
 .rg a.vb-needs:hover{box-shadow:inset 0 0 0 1px var(--amber)}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
+/* A phone row is two lines: the host and where the adapter runs are on the vendor's page, and "Needs you" follows the change it is about. */
+@media (max-width:767px){
+  .rg .vb-list .vb-sub{display:inline;margin-left:6px}
+  .rg .vb-list .vb-host,.rg .vb-list .vf-sub{display:none}
+}
+
+/* The New vendor sheet (VendorPreset.tsx): a sentence over the cards, then the picked preset's fields in the width of a form. */
+.rg .vb-presets{display:flex;flex-direction:column;gap:16px;padding-top:20px}
+.rg .vb-pform{max-width:560px;padding-top:20px}
+
+/* A vendor's page (VendorPage.tsx): its More menu is wrapped, so it opens from the button's right edge on a phone
+   too, where Edit vendor sits beside it. */
+.rg .vb-more{display:inline-flex}
 
 /* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
 .rg .vb-block{display:flex;flex-direction:column;gap:6px}

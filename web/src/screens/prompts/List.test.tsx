@@ -3,6 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { promptFixtures } from './fixtures';
@@ -13,7 +14,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
-const names = () => within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('link').map((l) => l.textContent);
+const names = () => within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('rowheader').map((h) => h.textContent);
 const listCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/prompts').length;
 
 // FakeObserver stands in for IntersectionObserver, which jsdom lacks: a test says which rows came
@@ -79,32 +80,41 @@ describe('prompts list', () => {
     expect(calls('support/tone')).toBe('0');
   });
 
-  it('shows - for a prompt whose stats did not load', async () => {
+  it('shows a dash for a prompt whose stats did not load', async () => {
     const failing: FixtureRoute = {
       method: 'GET', path: '/admin/v1/prompts/support%2Ftone/stats', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'stats are down' } } }),
     };
     renderWithApp({ routes: [failing, ...promptFixtures()], hash: '#/prompts' });
     await screen.findByRole('link', { name: 'tone' });
-    await waitFor(() => expect(screen.getByTitle('Calls of support/tone in the last 7 days').textContent).toBe('-'));
+    await waitFor(() => expect(rowOf('tone').querySelector('td.r .dtbl-v')!.textContent).toBe(NONE));
     await waitFor(() => expect(screen.getByTitle('Calls of support/reply-system in the last 7 days').textContent).toBe('1,500'));
   });
 
-  it('sends label: to the route, and filters type: on the screen with no new request', async () => {
+  it('filters label:, type: and the words in the browser, with no new request', async () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'welcome' });
-    const search = screen.getByLabelText('Search prompts');
+    const before = listCalls(calls);
+    const search = screen.getByLabelText('Search prompts') as HTMLInputElement;
     await user.type(search, 'label:production{Enter}');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'welcome' })).toBeNull()); // staging only
-    expect(calls.some((c) => c.path === '/admin/v1/prompts' && c.query.get('label') === 'production')).toBe(true);
     expect(window.location.hash).toBe('#/prompts?label=production');
+    // The word became a chip and left the field.
+    expect(search.value).toBe('');
+    expect(screen.getByRole('button', { name: 'Remove filter: Label is production' })).toBeTruthy();
 
-    const before = listCalls(calls);
-    await user.clear(search);
-    await user.type(search, 'label:production type:chat{Enter}');
+    await user.type(search, 'type:chat{Enter}');
     await waitFor(() => expect(screen.queryByRole('link', { name: 'reply-system' })).toBeNull());
+    expect(window.location.hash).toBe('#/prompts?label=production&type=chat');
     expect(screen.getByRole('link', { name: 'triage' })).toBeTruthy();
     expect(within(rowOf('triage')).getByText('support')).toBeTruthy();
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toMatch(/^\d of 5 prompts$/);
+
+    // Plain words narrow the rows as they are typed, in the name and the description.
+    await user.type(search, 'tria');
+    expect(names()).toEqual(['triage']);
+    // One answer holds every prompt: no filter goes to the route.
     expect(listCalls(calls)).toBe(before);
+    expect(calls.filter((c) => c.path === '/admin/v1/prompts').every((c) => [...c.query.keys()].length === 0)).toBe(true);
   });
 
   it('opens a prompt from its row', async () => {
@@ -173,7 +183,7 @@ describe('prompts list', () => {
       await screen.findByRole('link', { name: 'p39' });
       await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(40));
       const io = FakeObserver.last!;
-      expect(io.options?.root).toBe(document.querySelector('.pr-list')!.closest('.scroll'));
+      expect(io.options?.root).toBe(screen.getByRole('table', { name: 'Prompts' }).closest('.lbody'));
       expect(asked).toEqual([]);
 
       io.show(10);
@@ -191,31 +201,136 @@ describe('prompts list', () => {
     }
   });
 
-  it('says when there are no prompts yet, and when none match', async () => {
+  it('says when there are no prompts yet, with the one filled button in the empty state', async () => {
     const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [] } }) };
     renderWithApp({ routes: [empty], hash: '#/prompts' });
-    const none = await screen.findByText('No prompts yet.');
-    const box = none.closest('.empty') as HTMLElement;
-    expect(box.textContent).toContain("A prompt is a versioned template an operation's calls start from. Write one with New prompt.");
+    const box = (await screen.findByText('No prompts yet')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain("A prompt is a versioned template an operation's calls start from.");
+    expect(box.textContent).not.toContain('A person with the change role');
     expect(box.textContent).not.toContain('bobr prompt');
-    expect(within(box).getByRole('link', { name: 'New prompt' }).getAttribute('href')).toBe('#/prompt-edit');
-    expect(screen.getAllByRole('link', { name: 'New prompt' })).toHaveLength(2);
+    const own = within(box).getByRole('link', { name: 'New prompt' });
+    // The empty state's button is the page's one filled button, with the plus; the header draws none.
+    expect([own.getAttribute('href'), own.classList.contains('pri'), own.querySelector('svg') !== null]).toEqual(['#/prompt-edit', true, true]);
+    expect(screen.getAllByRole('link', { name: 'New prompt' })).toHaveLength(1);
+    // The switch is still there over an empty list.
+    expect(within(screen.getByRole('toolbar', { name: 'Prompts' })).getByRole('button', { name: 'Variables' })).toBeTruthy();
     cleanup();
     renderWithApp({ routes: [signedInAs('read'), empty], hash: '#/prompts' });
-    const read = (await screen.findByText('No prompts yet.')).closest('.empty') as HTMLElement;
-    expect(read.textContent).toContain("A prompt is a versioned template an operation's calls start from. A person with the change role writes one with New prompt.");
+    const read = (await screen.findByText('No prompts yet')).closest('.empty') as HTMLElement;
+    expect(read.textContent).toMatch(/A prompt is a versioned template an operation's calls start from\. A person with the change role writes one\.$/);
     expect(screen.queryByRole('link', { name: 'New prompt' })).toBeNull();
   });
 
-  it('says when no prompt matches the search', async () => {
-    renderWithApp({ routes: promptFixtures(), hash: '#/prompts?tag=nothing-has-this' });
-    expect(await screen.findByText('No prompts match this search.')).toBeTruthy();
+  it('draws New prompt in the header, filled and with the plus, once the project has a prompt', async () => {
+    renderWithApp({ routes: [signedInAs('change'), ...promptFixtures()], hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'reply-system' });
+    const links = screen.getAllByRole('link', { name: 'New prompt' });
+    expect(links).toHaveLength(1);
+    expect([links[0].getAttribute('href'), links[0].className, links[0].querySelector('svg') !== null, links[0].closest('.hdr') !== null])
+      .toEqual(['#/prompt-edit', 'btn pri sm', true, true]);
+    expect(document.querySelectorAll('.pr .btn.pri')).toHaveLength(1);
   });
 
-  it('lights All prompts in the grey switch under the header', async () => {
+  it('says when no prompt matches the filter, with a way back', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts?tag=nothing-has-this' });
+    const box = (await screen.findByText('No prompts match')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Nothing matches these filters.');
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/prompts'));
+    expect(await screen.findByRole('link', { name: 'reply-system' })).toBeTruthy();
+  });
+
+  it('lights All prompts in the scope switch, the first control of the toolbar', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    const bar = await screen.findByRole('toolbar', { name: 'Prompts' });
+    const sw = within(bar).getByRole('group', { name: 'Prompts' });
+    expect(bar.firstElementChild).toBe(sw);
+    expect(within(sw).getByRole('button', { name: 'All prompts' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(within(sw).getByRole('button', { name: 'Variables' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/prompt-variables'));
+  });
+
+  it('has one toolbar: the switch, the search, the filters, the columns menu and the row height', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts?label=production&q=support' });
+    const bar = await screen.findByRole('toolbar', { name: 'Prompts' });
+    expect((within(bar).getByLabelText('Search prompts') as HTMLInputElement).value).toBe('support');
+    expect(within(bar).getByRole('button', { name: 'Search help' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Remove filter: Label is production' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/prompts?q=support'));
+  });
+
+  it('hides a column from the columns menu', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    const table = await screen.findByRole('table', { name: 'Prompts' });
+    expect(within(table).getByRole('columnheader', { name: 'Folder' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Folder' }));
+    expect(within(screen.getByRole('table', { name: 'Prompts' })).queryByRole('columnheader', { name: 'Folder' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:prompts')).toContain('folder');
+  });
+
+  it('draws a name as plain text with the row its link, what binds it as a tag, and counts the list', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    const sub = await screen.findByRole('navigation', { name: 'Prompts' });
-    expect(within(sub).getByRole('link', { name: 'All prompts' }).className).toBe('on');
-    expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('aria-current')).toBeNull();
+    const table = await screen.findByRole('table', { name: 'Prompts' });
+    expect(table.closest('.card')).toBeNull();
+    const first = within(table).getAllByRole('rowheader')[0];
+    expect(first.querySelector('.mono')).toBeNull();
+    expect(first.querySelector('svg')).toBeNull();
+    expect(first.querySelector('a')!.getAttribute('href')).toMatch(/^#\/prompts\//);
+    const tag = within(rowOf('reply-system')).getByRole('link', { name: 'support.reply' });
+    expect([tag.getAttribute('href'), tag.classList.contains('chip')]).toEqual(['#/operations/support.reply', true]);
+    // Folder is plain text, the newest version keeps the code font, and a prompt nothing binds has the table's dash.
+    const cell = (row: HTMLElement, header: string) => [...row.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === header)!;
+    expect([cell(rowOf('reply-system'), 'Folder').classList.contains('mono'), cell(rowOf('reply-system'), 'Newest').classList.contains('mono')]).toEqual([false, true]);
+    expect(cell(rowOf('welcome'), 'Used by').querySelector('.dtbl-v')!.textContent).toBe(NONE);
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('5 prompts');
+  });
+
+  it('names what binds a prompt as two tags at most, then how many more', async () => {
+    const bound: PromptSummary = {
+      name: 'team/shared', type: 'text', newest_version: 1, labels: {}, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+      bindings: [
+        { kind: 'operation', name: 'support.reply', label: 'production' }, { kind: 'operation', name: 'support.reply', label: 'staging' },
+        { kind: 'operation', name: 'support.classify', variant: 'b' }, { kind: 'group', name: 'support' }, { kind: 'operation', name: 'billing.note' },
+      ],
+    };
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [bound] } }) };
+    renderWithApp({ routes: [list, ...promptFixtures()], hash: '#/prompts' });
+    const used = (await screen.findByRole('link', { name: 'shared' })).closest('tr')!.querySelector('.pr-used')!;
+    expect([...used.children].map((c) => c.textContent)).toEqual(['support.reply', 'support.classify (b)', '+2']);
+    expect(used.lastElementChild!.getAttribute('title')).toBe('group support, billing.note');
+  });
+
+  it('puts the calls at the right of the name on a phone, and leaves Last change and Used by out', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    const table = await screen.findByRole('table', { name: 'Prompts' });
+    const hidden = (name: string) => within(table).getByRole('columnheader', { name }).classList.contains('hide-phone');
+    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'].map(hidden)).toEqual([false, false, false, true, true, false]);
+    expect(rowOf('reply-system').querySelector('td.r')!.classList.contains('dtbl-aside')).toBe(true);
+  });
+
+  it('docks the bulk bar under the list, as the last thing of the page', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select tone' }));
+    const bar = screen.getByRole('group', { name: 'Selected prompts' });
+    expect(bar.classList.contains('foot')).toBe(true);
+    // It follows the box the list scrolls in, and nothing of the page follows it.
+    expect(bar.previousElementSibling!.querySelector('.lbody')).toBeTruthy();
+    expect(bar.nextElementSibling).toBeNull();
+    // A new filter starts the ticks over.
+    await user.type(screen.getByLabelText('Search prompts'), 'to');
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected prompts' })).toBeNull());
+  });
+
+  it('says so, with a way to try again, when the prompts did not load', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }) };
+    renderWithApp({ routes: [down], hash: '#/prompts' });
+    expect(await screen.findByText('Prompts did not load')).toBeTruthy();
+    expect(screen.getByText('the store is down')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // The toolbar, and its switch, stay over the error.
+    expect(within(screen.getByRole('toolbar', { name: 'Prompts' })).getByRole('button', { name: 'Variables' })).toBeTruthy();
   });
 });

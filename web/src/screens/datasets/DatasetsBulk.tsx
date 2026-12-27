@@ -92,7 +92,7 @@ export function DeleteDatasetDrawer({ picked, onClose, onApplied }: ActionProps<
       send={one ? sendDatasetDelete(one.name) : sendDatasets('delete', { names })}
       applyLabel={(n) => (one ? 'Delete dataset' : `Delete ${howMany(n, 'dataset')}`)}
       onClose={onClose}
-      onApplied={(res) => onApplied(res, one ? `Deleted dataset \`${one.name}\`.` : `Deleted ${howMany(res.changes.length, 'dataset')}.`)}>
+      onApplied={(res) => onApplied(res, one ? `Deleted the dataset \`${one.name}\`.` : `Deleted ${howMany(res.changes.length, 'dataset')}.`)}>
       {one ? (
         <p className="dsb-p">Deletes <span className="mono">{one.name}</span> and its {casesText(one)}.</p>
       ) : (

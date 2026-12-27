@@ -7,8 +7,10 @@
 import { useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { can, useSession } from '../../session/session';
-import { Button, Field, Panel, Status } from '../../ui/kit';
+import { Button, Field, Panel } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { StatusIcon } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { reasonProblem } from './shared/reason';
 import { validLabel } from './shared/template';
 import type { CheckRequest, CheckResult, LabelMove, LabelRequest, PromptCheck } from './shared/types';
@@ -16,12 +18,14 @@ import type { CheckRequest, CheckResult, LabelMove, LabelRequest, PromptCheck } 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const BAD_LABEL = 'A label is 1 to 64 characters of a-z, 0-9, _ and -, and is not "latest" or "v" and a number.';
 
+// CheckLine is one check of a label move: the kit's status mark, the check's name and what it found. The tone comes
+// from the check's own two facts (ok, advisory), which are not a status string, so there is nothing for statusOf to read.
 function CheckLine({ c }: { c: CheckResult }) {
   const [tone, text] = c.ok ? (['ok', 'Passed'] as const) : c.advisory ? (['warn', 'Warning'] as const) : (['fail', 'Failed'] as const);
   return (
     <li className="pr-check">
+      <StatusIcon className="pr-check-i" tone={tone} label={text} size={14} />
       <span className="mono">{c.name}</span>
-      <Status tone={tone}>{text}</Status>
       <span className="muted">{c.message}</span>
     </li>
   );
@@ -82,7 +86,10 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
     try {
       const res = await api.send<LabelMove>('PUT', `${path}/labels/${encodeURIComponent(label)}`, { version, force } satisfies LabelRequest, { reason: reason.trim() || undefined });
       if ('changed' in res && res.changed === false) setAnswer(`${label} already names v${version}.`);
-      else onMoved();
+      else {
+        onMoved();
+        toast(`Moved the label ${label} to v${version}.`);
+      }
     } catch (e) {
       setAnswer(messageOf(e));
       if (e instanceof ApiError && e.code === 'check_failed') {

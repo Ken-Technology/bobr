@@ -1,15 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header and EditSuiteButton
-// in each suite's row; both need the role a suite write needs and draw nothing without it. SuiteEditor is the
-// suite's form in ObjectEditor's wide drawer: what it tests (calls, agent traces or sessions; the operation,
-// the dataset, the trace filter, the cases the gate counts and how many times each case runs), then its checks
-// as cards (SuiteChecks.tsx), where a case passes, the gate, what it guards and live scoring (SuiteBar.tsx).
-// Every change goes through patch, so a field the form does not show (a key it does not know, or what it guards
-// on a stored trace or session suite) is written back as it was. A trace filter is checked as the Traces page
-// checks its own: the server's trace list reads it, and a filter it refuses shows its message under the field
-// and holds the review. Styled by suite-editor.css.
+// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header and EditSuiteButton in
+// each suite's row; both need the role a suite write needs and draw nothing without it. A new suite starts on a
+// step of templates (suiteTemplates.ts). SuiteEditor is the suite's form in ObjectEditor's wide drawer: what it
+// tests (calls, agent traces or sessions; the operation, the dataset, the trace filter, the cases the gate counts
+// and how many times each case runs), then its checks as cards (SuiteChecks.tsx), where a case passes, the gate,
+// what it guards and live scoring (SuiteBar.tsx). Every change goes through patch, so a field the form does not
+// show (a key it does not know, or what it guards on a stored trace or session suite) is written back as it was. A
+// trace filter is checked as the Traces page checks its own: the server's trace list reads it, and a filter it
+// refuses shows its message under the field and holds the review. Styled by suite-editor.css.
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -24,11 +24,13 @@ import { type FormContext, useFormProblem } from '../../ui/formContext';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { OperationPicker } from '../../ui/pickers';
+import { TemplateStart } from '../registry/TemplateStart';
 import type { SuiteSpec } from './evals';
 import { OptionalField } from './OptionalField';
 import { type EvalSplit, type EvalSubject, type GateSpec, scorersChanged, SPLITS, SUBJECTS, subjectOf, suiteProblems } from './suite';
 import { GateSection, GuardSection, LiveSection, PassingSection } from './SuiteBar';
 import { Checks } from './SuiteChecks';
+import { SUITE_TEMPLATES, type SuiteTemplate } from './suiteTemplates';
 import './suite-editor.css';
 
 type Dataset = components['schemas']['Dataset'];
@@ -97,17 +99,36 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
   );
 }
 
-// SuiteEditor creates a suite (object absent) or edits a stored one. onSaved gets the saved suite; Delete is
-// offered when onDeleted is given.
+// suiteReady says a new suite's required fields are filled: a suite of calls names its operation and its dataset.
+// Its checks are a list, not a field: the review says when there is none.
+const suiteReady = (draft: SuiteSpec) => subjectOf(draft) !== 'call' || (!!draft.operation && !!draft.dataset);
+
+// SuiteEditor creates a suite (object absent) or edits a stored one. A new suite starts on the template step: a
+// card picks the template the form opens filled from (it says which beside its title), and Empty suite opens it
+// empty; Review and create waits for what the suite tests. onSaved gets the saved suite; Delete is offered when
+// onDeleted is given.
 export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   onClose(): void;
   onSaved(o: ApiObject): void;
   onDeleted?(): void;
 }): ReactElement {
+  // start is what a new suite starts from: undefined while the template step is open, then the template picked, or
+  // 'scratch'.
+  const [start, setStart] = useState<SuiteTemplate | 'scratch' | undefined>(object ? 'scratch' : undefined);
+  if (start === undefined) {
+    return (
+      <TemplateStart title="New suite" question="What should it check?"
+        lede="A template fills the checks and the gate. You pick what it tests, and everything stays editable before you create it."
+        templates={SUITE_TEMPLATES} onPick={(key) => setStart(SUITE_TEMPLATES.find((t) => t.key === key))}
+        scratch="Empty suite" onScratch={() => setStart('scratch')} onClose={onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
   return (
-    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={INITIAL} nameHint={NAME_HINT}
-      problem={suiteProblems} notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
+    <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={suiteReady} nameHint={NAME_HINT} problem={suiteProblems}
+      notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
       {(draft, set, ctx) => <SuiteForm draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );

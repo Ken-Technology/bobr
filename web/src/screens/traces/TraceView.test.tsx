@@ -34,8 +34,11 @@ describe('trace view', () => {
     expect(within(rows[1]).getByRole('img', { name: 'Model call' })).toBeTruthy(); // the kind's tile
     expect(within(rows[1]).getByText('800 ms')).toBeTruthy();
     const header = screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 }).closest('header')!;
-    // The header says the trace's status in the list's word and icon.
-    expect(within(header).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    // The header says the trace's one status, its root step's: the same mark, the word, and the sentence as its tooltip.
+    const status = within(header).getByText('Recovered');
+    expect(status.getAttribute('data-tone')).toBe('warn');
+    expect(status.getAttribute('title')).toBe(marks[0].getAttribute('aria-label'));
+    expect(within(header).queryByText('Error')).toBeNull();
     const meta = screen.getByRole('group', { name: 'Trace totals' });
     expect(within(meta).getByText('6 steps')).toBeTruthy();
     expect(within(meta).getByText('3.7 s')).toBeTruthy();
@@ -114,7 +117,9 @@ describe('trace view: header and tree', () => {
 
   it('a trace with no name shows its id as the title and no id chip; a passing one says Success', async () => {
     const t = { ...AGENT_DETAIL.trace, name: '', status: 'ok' as const, stale: false };
-    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: t }), ...fixtures], hash: HASH });
+    // A passing trace has no failed step: with one under its root, the header would say Recovered, as the root does.
+    const spans = AGENT_SPANS.filter((s) => s.status !== 'error');
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: t, spans, failing: [] }), ...fixtures], hash: HASH });
     await tree();
     const header = screen.getByRole('heading', { name: AGENT_TRACE, level: 1 }).closest('header')!;
     expect(within(header).queryByRole('button', { name: /^Copy the id/ })).toBeNull();

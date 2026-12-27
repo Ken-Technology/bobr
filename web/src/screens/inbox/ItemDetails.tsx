@@ -7,8 +7,9 @@
 // for a price change, what the new price changes in a week.
 import { Fragment, type ReactNode } from 'react';
 import { count, money } from '../../lib/format';
+import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
-import { Pill } from '../../ui/kit';
+import { type StatusRead, statusOf } from '../../ui/status';
 import { LINKS, Sentence, sentenceParts } from './Sentence';
 import type { InboxItem } from './types';
 
@@ -77,7 +78,7 @@ export function touchGroups(t: InboxItem['touches']): { kind: string; noun: stri
   });
 }
 
-// Names are a group's names as a sentence, each a link when its kind has a page.
+// Names are a group's names as a sentence, each a link when its kind has a page and plain words when it has none.
 function Names({ kind, names, more }: { kind: string; names: string[]; more: number }) {
   const to = LINKS[kind];
   return (
@@ -85,7 +86,7 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
       {names.map((n, i) => (
         <Fragment key={n}>
           {i > 0 && (i === names.length - 1 && !more ? ' and ' : ', ')}
-          {to ? <EntityLink kind={to} name={n} preview={false} /> : <span className="mono">{n}</span>}
+          {to ? <EntityLink kind={to} name={n} preview={false} /> : n}
         </Fragment>
       ))}
       {more > 0 && ` and ${count(more)} more`}
@@ -93,10 +94,18 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
   );
 }
 
-// FAILING is the pill of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
-// alert can watch cost or latency too, so its pill says it is firing, not that calls fail. The kit has no red pill:
-// it is the screen's own red on a neutral one.
+// FAILING is the chip of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
+// alert can watch cost or latency too, so its chip says it is firing, not that calls fail.
 const FAILING: Partial<Record<string, string>> = { vendor_key: 'Calls failing', alert: 'Firing' };
+
+// itemStatus is an item's mark, first in its row here and on Home. An item that is no longer open reads as
+// ui/status.ts reads its state: green once applied ("Applied", or "Applied automatically" by bobr), grey once
+// dismissed or undone. status.ts reads "open" as an empty ring, and an open item here waits for a decision: amber
+// (status.ts's "Waiting"), or red while its calls fail now ("Failing", the one read this screen adds).
+export function itemStatus(it: InboxItem): StatusRead {
+  if (it.state !== 'open') return statusOf(it.state);
+  return FAILING[it.kind] ? { tone: 'fail', word: 'Failing' } : statusOf('waiting');
+}
 
 // saysMore: an item's Touches line shows only when it names an object its sentence does not name already. Project
 // settings are never a name in a sentence, so they always count.
@@ -108,13 +117,13 @@ function saysMore(item: InboxItem): boolean {
 export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const due = item.due ? dueText(item.due, new Date()) : undefined;
   const marks = [
-    item.state === 'open' && FAILING[item.kind] && <Pill key="fail" tone="neutral" className="ib-red">{FAILING[item.kind]}</Pill>,
-    due && <Pill key="due" tone={due.soon ? 'amber' : 'neutral'}>{due.text}</Pill>,
-    item.guess && <Pill key="guess" title={GUESS_TIP}>A guess from its name</Pill>,
+    item.state === 'open' && FAILING[item.kind] && <Chip key="fail" size="sm" tone="fail">{FAILING[item.kind]}</Chip>,
+    due && <Chip key="due" size="sm" tone={due.soon ? 'warn' : 'neutral'}>{due.text}</Chip>,
+    item.guess && <Chip key="guess" size="sm" outline title={GUESS_TIP}>A guess from its name</Chip>,
     item.price_confirmed === false && (item.kind === 'new_model'
-      ? <Pill key="price" tone="amber" title={NO_PRICE_TIP}>No price yet</Pill>
-      : <Pill key="price" tone="amber" title={PRICE_TIP}>Price not confirmed</Pill>),
-    item.set_by_hand && <Pill key="hand">Price set by hand</Pill>,
+      ? <Chip key="price" size="sm" tone="warn" title={NO_PRICE_TIP}>No price yet</Chip>
+      : <Chip key="price" size="sm" tone="warn" title={PRICE_TIP}>Price not confirmed</Chip>),
+    item.set_by_hand && <Chip key="hand" size="sm" outline>Price set by hand</Chip>,
   ].filter(Boolean);
   const groups = saysMore(item) ? touchGroups(item.touches) : [];
   return (

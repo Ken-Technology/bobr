@@ -16,7 +16,7 @@ describe('inbox stylesheet', () => {
     expect(css).toMatch(/\.ib \.ib-title,\.ib \.ib-meta,\.ib \.ib-cost,\.ib \.ib-unrouted\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
   });
 
-  it('keeps tabular figures in the When column, which lines its times up', () => {
+  it("keeps tabular figures in a row's time, as the kit sets them", () => {
     const rules = css.match(/[^{}]+\{[^}]*\}/g) ?? [];
     expect(rules.filter((r) => r.includes('ib-when') && /font-(variant-numeric|feature-settings)/.test(r))).toEqual([]);
   });
@@ -28,45 +28,49 @@ describe('inbox stylesheet', () => {
     expect(css).not.toMatch(/\.ent\s*[,{]/); // no rule styles a link itself
   });
 
-  it('draws a failing pill in the red of an error, on the kit\'s neutral pill', () => {
-    expect(css).toMatch(/\.ib \.pill\.ib-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
-  });
-
   it('sets the cost of a price change in the text color, under the sentence', () => {
     expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
   });
 
-  it("puts a row's buttons on one line under its sentence on a phone, with no Action label, and leaves \"Select all\" to the table", () => {
+  it("wraps a row's buttons under its sentence on a phone, from the sentence's left edge, and leaves \"Select all\" to the table", () => {
     const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child\{display:block;margin-top:6px\}/);
-    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child > \.dtbl-lbl\{display:none\}/);
-    expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px\}/);
-    expect(phone).toMatch(/\.ib \.ib-acts \.btn\.gh\{padding-left:0;padding-right:0\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start\}/);
+    expect(phone).toMatch(/\.ib \.ib-list \.dtbl-ck ~ td:last-child\{padding-left:24px\}/);
     // The table names its header box itself (styles/datatable.css): a second "Select all" from this sheet stood beside it.
     expect(css).not.toContain('Select all');
   });
 
-  it("lines a row's When, buttons and tick box up with its first line on a wide screen", () => {
-    const wide = css.slice(css.indexOf('@media (min-width:768px)'));
-    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row > th,\.ib \.ib-card \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);
-    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row \.ib-acts\{margin-top:-4px\}/);
-    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row > \.dtbl-ck input\{margin-top:3px\}/);
+  it("lines a row's mark, buttons and tick box up with its first line on a wide screen", () => {
+    const wide = css.slice(css.indexOf('@media (min-width:768px)'), css.lastIndexOf('@media (max-width:767px)'));
+    expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > th,\.ib \.ib-list \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);
+    expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > \.dtbl-ic\{padding-top:12px\}/);
+    expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row \.ib-acts\{margin-top:-4px\}/);
+    expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > \.dtbl-ck input\{margin-top:3px\}/);
   });
 
-  it('puts the kind menu at the end of the chip row, under it on a phone', () => {
-    expect(css).toMatch(/\.ib \.ib-kf\{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12\.5px;color:var\(--muted\)\}/);
-    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.ib \.ib-kf\{margin-left:0;width:100%\}/);
+  it("draws the actions of a box that asks for outlines as outline buttons, on any page: the kit's outline, at rest, on hover and held", () => {
+    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri\{background:var\(--surface\);box-shadow:inset 0 0 0 1px var\(--line\);color:var\(--text\)\}/);
+    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:hover\{background:var\(--hover\)\}/);
+    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:disabled:hover,\.ib-outline > \.btn\.pri\[aria-disabled="true"\]:hover\{background:var\(--surface\)\}/);
   });
 
-  it('floats the time to the top right of a row on a phone, and pushes Dismiss to the end of the buttons', () => {
-    expect(css).toMatch(/\.ib \.ib-at\{float:right;margin-left:12px;line-height:21px\}/);
-    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.ib \.ib-acts > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
+  it("sets a count on the switch faint, and leaves a tab's count to the shell", () => {
+    expect(css).toMatch(/\.ib \.ib-n\{margin-left:6px;font-size:12\.5px;font-weight:400;color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
+    expect(css).not.toMatch(/\.tab\b/);
   });
 
-  it('leaves inline links to the kit', () => {
-    expect(css).not.toMatch(/\.ib-unrouted a\{/);
-    expect(css).toMatch(/\.ib \.ib-unrouted \.link\{font-size:inherit\}/);
+  it("sets a row's last line, its group and time, muted under its details", () => {
+    expect(css).toMatch(/\.ib \.ib-sub\{margin-top:2px;font-size:12\.5px;line-height:1\.5;color:var\(--muted\)\}/);
+  });
+
+  it('leaves inline links and hidden text to the kit', () => {
+    expect(css).not.toMatch(/\.ib-unrouted (a|\.link|\.qlink)/);
+    expect(css).not.toMatch(/clip-path|\.sr\b/);
+  });
+
+  it('starts every rule with a class of its own, or the dialog and the drawer its parts are drawn in', () => {
+    const selectors = (css.match(/[^{}]+(?=\{)/g) ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter((s) => s && !s.startsWith('@'));
+    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.ib-outline > |\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
+    expect(css).not.toMatch(/\.(chip|si|tb|srch|fbld|fchip|lbody|toast|pop|hc)\b/);
   });
 });

@@ -42,12 +42,11 @@ describe('registry stylesheets', () => {
 
   it("keeps a model's types on one line on the Models list", async () => expect(await sheet('models-bulk.css')).toContain('.rg .rg-types{white-space:nowrap}'));
 
-  it("keeps a ticked row's tint inside its card's round corners, and tints a fully ticked group's header", async () => {
+  it("keeps a ticked row's tint inside its card's round corners", async () => {
     const css = await sheet('registry.css');
     expect(css).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child > *{background:var(--violet-row)}');
     expect(css).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}');
     expect(phone(css)).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child{border-radius:0 0 10px 10px}');
-    expect(css).toContain('.rg .rg-ops.rg-ticked .rg-gh{border-radius:10px 10px 0 0;background:var(--violet-row)}');
   });
 
   it("moves a ticked foot row's tint onto its cells only where a row is a table row: a phone row is one block", async () => {
@@ -91,15 +90,16 @@ describe('registry stylesheets', () => {
     expect(await sheet('registry.css')).toContain('.rg .rg-think{white-space:nowrap}');
   });
 
-  it("draws no table header box on an Operations card, whose box is in the card's header", async () => {
+  it('lays the operations list out flush: a line for the one group it shows, and no card rule of its own', async () => {
     const css = await sheet('registry.css');
-    expect(css).toContain('.rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}');
-    expect(phone(css)).toContain('.rg .rg-ops .dtbl thead{display:none}');
-    expect(css).toContain('.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}');
+    expect(css).toContain('.rg .rg-gline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:none;min-height:44px;padding:6px 14px 6px 20px;border-top:1px solid var(--line);background:var(--well)}');
+    expect(css).toContain('.rg .rg-flags{display:inline-flex;align-items:center;gap:6px}');
+    // The kit docks the bulk bar under the list and hides the status header's word: the sheet has no rule for either.
+    for (const gone of ['.rg-ops', '.rg-gh', '.rg-gbox', '.rg-gcount', '.rg-ticked', '.rg > .bulk-bar', '.rg-sr{']) expect(css).not.toContain(gone);
   });
 
-  it("keeps a group card's menu on its header's first line on a phone, with what the group sets under it", async () => {
-    expect(phone(await sheet('registry.css'))).toContain('.rg .rg-gh .rg-gset{order:1;flex-basis:100%}');
+  it("puts what a group sets on a line of its own under its name and tools on a phone", async () => {
+    expect(phone(await sheet('registry.css'))).toContain('.rg .rg-gline .rg-gset{order:1;flex-basis:100%}');
   });
 
   it('lays a settings row out as label, then value with its source; on a phone, one column', async () => {
@@ -136,11 +136,14 @@ describe('registry stylesheets', () => {
     expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
   });
 
-  it("keeps the Models list's toolbar inside a phone's page, with the type chips in the kit's scrolling row", async () => {
+  it("leaves the Models list's toolbar, its docked bar of ticked rows and its hidden status header to the kit", async () => {
     const css = await sheet('models-bulk.css');
-    expect(phone(css)).toContain('.rg .mb-tb > *{min-width:0;max-width:100%}');
-    expect(phone(css)).toContain('.rg .mb-tb .filter{flex:none;width:100%}');
+    expect(css).not.toContain('.mb-tb');
     expect(css).not.toContain('.mb-chip');
+    // The bar is the kit's dock "foot" and the header the kit's class sr: the sheet has no rule for either.
+    expect(css).not.toContain('.bulk-bar');
+    expect(css).not.toContain('.mb-dock');
+    expect(css).not.toContain('.mb-sr');
   });
 
   it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {

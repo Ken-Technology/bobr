@@ -70,6 +70,14 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
 
 // said is what the review and the history say for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
+// showColumns ticks columns of the operations list that start hidden (Thinking, Type) in its columns menu.
+async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^Columns/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Columns' });
+  for (const c of columns) await user.click(within(menu).getByRole('checkbox', { name: c }));
+  await user.keyboard('{Escape}');
+}
+
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
   describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
 
@@ -150,21 +158,24 @@ describe('registry', () => {
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 
-  it('labels the columns of each group, so a thinking level reads as one', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
-    const table = await screen.findByRole('table', { name: 'Operations in support' });
-    const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads.slice(-6)).toEqual(['Operation', 'Type', 'Model', 'Vendors', 'Thinking', '']);
-    expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
-    // Operation and Vendors take the room the others leave; Thinking keeps "Max sent as High" on one line.
-    expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
-      .toEqual(['', '100px', '170px', '', '160px', '110px']);
+  it('labels the columns of the list, so a thinking level reads as one', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const table = await screen.findByRole('table', { name: 'Operations' });
+    const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
+    await showColumns(user, 'Thinking', 'Type');
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // A muted row heads each group, then its operations by name.
+    expect(table.querySelector('tr.dtbl-band .dtbl-band-l')?.textContent).toBe('support');
+    expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking', 'Type');
     expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
@@ -177,7 +188,7 @@ describe('registry', () => {
     const reply = (await screen.findByRole('link', { name: 'support.reply' })).closest('tr') as HTMLElement;
     const model = within(reply).getByRole('link', { name: 'large-1' });
     expect(model.getAttribute('href')).toBe('#/models/large-1');
-    expect(model.className).toBe('ent mono');
+    expect(model.className).toBe('chip ol');
     const classify = screen.getByRole('link', { name: 'support.classify' }).closest('tr') as HTMLElement;
     expect(within(classify).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(classify.querySelector('.rg-src a')).toBeNull();
@@ -193,8 +204,9 @@ describe('registry', () => {
       ],
       group: [obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } })],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     // small-1 has no thinking control: the group's low is not sent, nor support.own's own high.
@@ -225,8 +237,9 @@ describe('registry', () => {
         obj('group', 'unsorted', { settings: { model: 'small-1' } }),
       ],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.solo' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     expect(row('support.solo').getByText('Low')).toBeTruthy();
@@ -241,11 +254,13 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations?model=small-1' });
     expect(await screen.findByRole('link', { name: 'support.classify' })).toBeTruthy(); // small-1 from its group
     expect(screen.queryByRole('link', { name: 'support.reply' })).toBeNull();
-    await user.clear(screen.getByLabelText('Filter operations'));
-    await user.type(screen.getByLabelText('Filter operations'), 'reply{Enter}');
+    // The model is a chip of the toolbar's filter: a search keeps it, its own button takes it away.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Model is small-1' }));
     expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull();
-    expect(window.location.hash).toContain('q=reply');
+    await user.type(screen.getByRole('textbox', { name: 'Search operations' }), 'reply{Enter}');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/operations?q=reply');
   });
 });
 
@@ -395,12 +410,17 @@ describe('registry: screens', () => {
     expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
     expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
+    // A role is a neutral chip, outlined for one that only reads: never a violet pill.
+    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['read', 'chip ol'], ['admin', 'chip'], ['read', 'chip ol']]);
+    expect(document.querySelector('.rg-member .pill')).toBeNull();
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    // The section's tabs; the breadcrumb line above them has its own links.
-    expect(within(within(header).getByRole('navigation', { name: 'Settings' })).getAllByRole('link').map((a) => a.textContent))
-      .toEqual(['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']);
+    expect(within(header).getByRole('heading', { level: 1, name: 'Members and roles' })).toBeTruthy();
+    // Settings is a page of its own: its menu, beside the page, lists the section's pages.
+    const menu = screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(menu).getByRole('link', { name: 'Members and roles' }).getAttribute('aria-current')).toBe('page');
+    expect(within(menu).getAllByRole('link').map((a) => a.textContent))
+      .toEqual(['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
@@ -480,8 +500,13 @@ describe('registry: screens', () => {
 
   it('says no one can sign in to a project without members', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    const none = (await screen.findByText('No one can sign in to this project yet.')).closest('.empty') as HTMLElement;
     expect(screen.queryByText('No members yet.')).toBeNull();
+    // The empty list says what to do: an icon, a sentence and one action, which opens the same editor as Edit.
+    expect(none.querySelector('.empty-i svg')).toBeTruthy();
+    expect(none.textContent).toContain('Add an email, or a whole domain, with a role.');
+    await user.click(within(none).getByRole('button', { name: 'Add members' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Project settings' })).getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
@@ -503,19 +528,23 @@ describe('registry: screens', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ spec: { capture_days: 14 }, expected_version: 0 });
   });
 
-  // cellsOf is what a models list row says in each column, the checkbox and the labels a phone shows left out;
-  // listPrice is the price it shows.
+  // cellsOf is what a models list row says in each column, the checkbox, the status mark and the labels a phone
+  // shows left out; listPrice is the price it shows; routeOf is its route, the vendor tags of each tier.
   const cellsOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('th, td')]
-    .filter((c) => !c.classList.contains('dtbl-ck')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
+    .filter((c) => !c.classList.contains('dtbl-ck') && !c.classList.contains('dtbl-ic')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
   const listPrice = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price > span')!;
+  const routeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('.mb-tier')]
+    .map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent));
 
   it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[4]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1]]).toEqual(['large-1', 'chat']);
+    expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(listPrice('large-1').textContent).toBe('$3.00');
     expect(cellsOf('large-1')[3]).toBe('$15.00');
-    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[4]]).toEqual(['small-1', 'chat', 'fake-b']);
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1]]).toEqual(['small-1', 'chat']);
+    expect(routeOf('small-1')).toEqual([['fake-b']]);
     expect(listPrice('small-1').textContent).toBe('$0.20');
     expect(cellsOf('small-1')[3]).toBe('$0.80');
     expect(screen.getByRole('columnheader', { name: 'In, per 1M' })).toBeTruthy();
@@ -525,10 +554,10 @@ describe('registry: screens', () => {
   it("links each vendor of a model's route on the Models list, by tier", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
-    expect([...row.querySelectorAll('.rg-route a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
+    expect([...row.querySelectorAll('.mb-route a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'], ['fake-c', '#/vendors/fake-c', 'chip ol'],
     ]);
-    expect(row.querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+    expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(row.querySelector('td .rg-types')).not.toBeNull();
   });
 
@@ -766,7 +795,7 @@ describe('registry: screens', () => {
     expect(listPrice('mix-1').textContent).toBe('$1.00');
     expect(cellsOf('mix-1')[3]).toBe('$2.00');
     expect(listPrice('mix-1').parentElement!.querySelector('small')?.textContent).toBe('Included at some vendors');
-    expect(cellsOf('mix-1')[4]).toBe('fake-a → fake-b');
+    expect(routeOf('mix-1')).toEqual([['fake-a'], ['fake-b']]);
   });
 
   it('keeps a unit price the In and Out columns leave out in the title of In', async () => {
@@ -856,25 +885,26 @@ describe('registry: screens', () => {
     expect(screen.queryByText('No overrides.')).toBeNull();
   });
 
-  it('shows a card for a group that has no group object, and a way to clear a filter that matches nothing', async () => {
+  it('shows the line of a group that has no group object, and a way to clear a filter that matches nothing', async () => {
     const searchOps: Objects = {
       ...OBJECTS,
       operation: [...OBJECTS.operation, obj('operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'small-1' } })],
     };
-    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
-    const card = (await screen.findByRole('link', { name: 'search.embed' })).closest('.card') as HTMLElement;
-    expect(within(card).getByText('No group object')).toBeTruthy();
-    const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
-    expect(within(support).queryByText('No group object')).toBeNull();
-    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
-    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
+    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations?group=search' });
+    await screen.findByRole('link', { name: 'search.embed' });
+    const line = screen.getByRole('group', { name: 'Group search' });
+    expect(within(line).getByText('No group object')).toBeTruthy();
+    await user.click(within(line).getByRole('button', { name: 'Edit group' }));
     expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
+    window.location.hash = '#/operations?group=support';
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Group support' })).queryByText('No group object')).toBeNull());
 
     window.location.hash = '#/operations?q=nothing';
-    expect(await screen.findByText('No operations match.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/operations');
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
   });
 
   it('moves operations only to a group that has a group object, as the server refuses any other', async () => {
@@ -1052,7 +1082,7 @@ describe('registry: changes', () => {
       method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }),
     };
     renderWithApp({ routes: [failing, ...routes([])], hash: '#/models' });
-    expect(await screen.findByText('the store is down')).toBeTruthy();
+    expect(await screen.findByText(/the store is down/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
@@ -1187,9 +1217,15 @@ describe('registry: editing', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
+    // New operation opens on its templates: the scratch card opens the form.
+    const scratch = within(await screen.findByRole('dialog', { name: 'New operation' })).queryByRole('button', { name: 'Empty operation' });
+    if (scratch) await user.click(scratch);
     const drawer = await screen.findByRole('dialog', { name: 'New operation' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
+    // Review and create waits for the group, so it is picked first: the name's problem is then the first thing said.
+    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     // The name's problem shows under the field and in the footer.
@@ -1197,8 +1233,6 @@ describe('registry: editing', () => {
     expect(writes).toHaveLength(0);
     await user.clear(within(drawer).getByLabelText('Name'));
     await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
-    await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
-    await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');

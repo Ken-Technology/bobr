@@ -3,72 +3,23 @@
 
 /* The prompt cache screen. Every rule sits under .pc, the screen's root, so nothing reaches another screen. */
 .pc{display:flex;flex-direction:column;flex:1;min-height:0}
-.pc .pc-empty{min-height:240px}
-.pc .pc-side{margin-bottom:16px;padding:12px}
+.pc .pc-empty{flex:1;min-height:240px}
+.pc .pc-side{flex:none;margin:12px 20px 0;padding:12px}
 
-/* tier groups */
-.pc .pc-group{margin-bottom:28px}
-.pc .pc-gh{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13.5px;font-weight:500}
-.pc .pc-tier{width:8px;height:8px;border-radius:50%;background:var(--faint)}
-.pc .pc-tier.pc-tier-hot{background:var(--violet)}
-.pc .pc-tier.pc-tier-warm{background:var(--violet-2)}
-.pc .pc-tier.pc-tier-cold{background:var(--amber-dot)}
-.pc .pc-tier.pc-tier-none{background:var(--track);box-shadow:inset 0 0 0 1px var(--faint)}
-.pc .pc-n{font-weight:400;color:var(--muted)}
-.pc .pc-hint{font-weight:400;font-size:12.5px;color:var(--faint)}
-.pc .pc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+/* the variant, when the operation runs several, then the vendor's tag */
+.pc .pc-who{display:inline-flex;align-items:center;gap:6px}
+/* a plan's levers, in a row of the list and in the peek's history */
+.pc .pc-chips{display:flex;flex-wrap:wrap;gap:4px 6px}
 
-/* cards */
-.pc .pc-card{padding:12px 16px 10px;cursor:pointer;min-width:0}
-.pc .pc-card:hover{background:var(--hover)}
-.pc .pc-ch{display:flex;align-items:center;gap:8px;min-height:24px;margin-bottom:6px}
-.pc .pc-open{flex:1;min-width:0;border:0;padding:0;background:transparent;color:var(--text);font-size:13.5px;font-weight:500;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pc .pc-line{display:grid;grid-template-columns:minmax(0,1fr) 52px 92px 92px 74px;gap:10px;align-items:center;min-height:28px;font-size:13px}
-.pc .pc-line > :nth-child(n+2){text-align:right}
-.pc .pc-lh{min-height:20px;font-size:11.5px;color:var(--faint)}
-.pc .pc-variant + .pc-variant{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
-.pc .pc-who{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pc .pc-var{padding:0 6px;border-radius:4px;background:var(--sel);color:var(--text-2);font-size:12px}
-.pc .pc-calls,.pc .pc-err{color:var(--muted)}
-.pc .pc-share{display:flex;align-items:center;justify-content:flex-end;gap:6px}
-.pc .pc-bar{width:44px;height:4px;border-radius:4px;background:var(--track);overflow:hidden;flex:none}
-.pc .pc-bar i{display:block;width:0;height:100%;border-radius:4px}
-.pc .pc-pred .pc-bar i{background:var(--violet-2)}
-.pc .pc-ach .pc-bar i{background:var(--violet)}
-.pc .pc-pct{min-width:34px}
-.pc .pc-chips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 6px}
-
-/* the drawer */
-.pc .pc-panel .pbody{padding-top:4px}
-.pc .pc-sec{padding:14px 0 6px;border-bottom:1px solid var(--line)}
-.pc .pc-sec:last-child{border-bottom:0}
-.pc .pc-sec h3{margin:0 0 10px;font-size:13px;font-weight:500}
-.pc .pc-none{margin:0 0 8px;font-size:13px;color:var(--muted)}
+/* the peek */
+.pc .pc-none{margin:0;font-size:13px;color:var(--muted)}
 .pc .pc-fail{padding:12px}
 .pc .pc-sub{display:block;font-size:11.5px;color:var(--faint)}
-
-/* daily marks */
-.pc .pc-legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-bottom:8px}
-.pc .pc-legend span{display:inline-flex;align-items:center;gap:6px}
-.pc .pc-chart{display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:6px}
-.pc .pc-axis{display:flex;flex-direction:column;justify-content:space-between;height:134px;margin:-7px 0;font-size:10.5px;line-height:14px;color:var(--faint);text-align:right}
-.pc .pc-days{position:relative;display:flex;gap:2px;height:120px;margin:0;padding:0;list-style:none;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.pc .pc-days::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dashed var(--line)}
-.pc .pc-day{position:relative;flex:1;min-width:0}
-.pc .pc-day:hover{background:var(--hover)}
-.pc .pc-ticks{grid-column:2;display:flex;justify-content:space-between;margin-top:4px;font-size:10.5px;color:var(--faint)}
-.pc .pc-mark,.pc .pc-key{position:absolute;left:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,50%)}
-.pc .pc-key{position:static;display:inline-block;transform:none}
-.pc .pc-predicted{box-shadow:inset 0 0 0 1.5px var(--violet);background:var(--surface)}
-.pc .pc-modeled{width:10px;height:2px;border-radius:2px;background:var(--amber-dot)}
-.pc .pc-achieved{background:var(--violet)}
-.pc .pc-mark.pc-achieved{width:6px;height:6px}
-/* side by side in the day, so equal shares do not hide each other */
-.pc .pc-mark.pc-predicted{left:30%}
-.pc .pc-mark.pc-achieved{left:70%}
+/* the chart card stands before the titled parts: the part under it needs no rule above it */
+.pc .pc-after{border-top:0}
 
 /* tables */
-.pc .pc-table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px}
+.pc .pc-table{width:100%;border-collapse:collapse;font-size:12.5px}
 .pc .pc-table caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:4px}
 .pc .pc-table th{font-weight:400;font-size:11.5px;color:var(--faint);text-align:right;padding:4px 6px}
 .pc .pc-table td{text-align:right;padding:6px;border-top:1px solid var(--line)}
@@ -81,8 +32,8 @@
 .pc .pc-plan:first-child{border-top:0;padding-top:0}
 .pc .pc-ph{display:flex;align-items:center;gap:8px}
 .pc .pc-ph .pc-sp{flex:1}
+.pc .pc-plan .pc-chips{padding:4px 0}
 .pc .pc-ended{display:inline-flex;gap:6px;color:var(--muted)}
-.pc .pc-end{color:var(--text-2);font-weight:500}
 .pc .pc-pm{color:var(--muted)}
 
 /* recent misses */
@@ -94,12 +45,5 @@
 .pc .pc-tok{grid-column:3;color:var(--muted)}
 
 @media (max-width:767px){
-  .pc .pc-grid{grid-template-columns:minmax(0,1fr)}
-  .pc .pc-hint{display:none}
-  .pc .pc-card{padding:12px 14px 10px}
-  .pc .pc-line{grid-template-columns:minmax(0,1fr) 64px 64px 60px;gap:8px}
-  .pc .pc-line > :nth-child(2){display:none}
-  .pc .pc-bar{width:22px}
-  .pc .pc-pct{min-width:30px}
-  .pc .pc-win button{padding:0 8px}
+  .pc .pc-side{margin:12px 16px 0}
 }
