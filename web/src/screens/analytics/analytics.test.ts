@@ -36,6 +36,8 @@ import {
   words,
 } from './analytics';
 import { answer, viewFixtures } from './fixtures';
+import { AGENT_START, TRACES } from '../traces/fixtures_list';
+import { TRACE_BYS, TRACE_MEASURES } from '../traces/list';
 
 function result(rows: QueryRow[], total?: number): QueryResult {
   return {
@@ -530,7 +532,7 @@ describe('the demo fixture of task 20', () => {
     const seeded = await named('support-costs');
     expect(seeded).toMatchObject({ page: 'dashboard', owner: 'ana@example.com', query: {} });
     expect(seeded!.charts!.map((c) => [c.title, c.type, c.span])).toEqual([
-      ['Cost by model', 'line', 2], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1],
+      ['Cost by model', 'line', 2], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1], ['TTFT p95 by operation', 'bar', 1],
     ]);
 
     const cost = { title: 'Cost', type: 'line', query: { measures: ['cost_usd'], by: ['model'] }, span: 2 };
@@ -755,6 +757,122 @@ describe('the demo fixture of task 20', () => {
     expect(answer({ saved: 'board' }, Date.now(), [board])).toEqual({
       status: 400, body: { error: { code: 'invalid', message: 'view board is a dashboard: it holds charts, not one query' } },
     });
+  });
+});
+
+describe("the demo fixture's traces", () => {
+  // The demo's thirty traces start 45 minutes apart, the newest at AGENT_START: a window that holds them all.
+  const now = AGENT_START + 3_600_000;
+  const window = { since: new Date(AGENT_START - 24 * 3_600_000).toISOString(), until: new Date(now).toISOString() };
+  const ask = (spec: Parameters<typeof answer>[0], empty = false) => answer({ ...window, ...spec }, now, [], empty);
+  const body = (spec: Parameters<typeof answer>[0]) => ask(spec).body as QueryResult;
+  const refusal = (spec: Parameters<typeof answer>[0]) => {
+    const r = ask(spec);
+    return [r.status, (r.body as { error: { message: string } }).error.message];
+  };
+  const failed = TRACES.filter((t) => t.status === 'error');
+
+  it('answers every trace and span measure the Add chart form offers, by every dimension of its grain', () => {
+    expect(TRACE_MEASURES).toHaveLength(24);
+    for (const m of TRACE_MEASURES) {
+      const first = TRACE_BYS.find((b) => b.grain === m.grain)!.name;
+      const r = ask({ measures: [m.name], by: [first], interval: 'hour' });
+      expect(r.status, m.name).toBeUndefined();
+      const got = r.body as QueryResult;
+      expect(got.rows.length, m.name).toBeGreaterThan(0);
+      expect(got.rows.some((x) => (x.values[0] ?? 0) > 0), m.name).toBe(true);
+      expect(got.columns.map((c) => [c.name, c.kind]), m.name).toEqual([[first, 'key'], ['hour', 'time'], [m.name, 'measure']]);
+      expect(got.columns[2].unit, m.name).toBe(m.unit);
+      expect(typeof (ask({ measures: [m.name] }).body as QueryResult).totals.values[0], m.name).toBe('number');
+    }
+    for (const b of TRACE_BYS) {
+      const got = body({ measures: [b.grain], by: [b.name] });
+      expect(got.rows.length, b.name).toBeGreaterThan(0);
+      // Every key adds up to the grain's count: no trace or step is lost or counted twice.
+      expect(got.rows.reduce((n, r) => n + r.values[0]!, 0), b.name).toBe(body({ measures: [b.grain] }).totals.values[0]);
+    }
+    // A count adds up across keys, a rate or a percentile does not.
+    expect(body({ measures: ['traces', 'trace_error_rate', 'trace_duration_p95_ms'] }).columns.map((c) => c.additive)).toEqual([true, false, false]);
+  });
+
+  it('counts what the Traces list lists, and the steps their pages show', () => {
+    const totals = (...measures: string[]) => body({ measures }).totals.values;
+    expect(totals('traces', 'failed_traces', 'trace_error_rate')).toEqual([30, failed.length, failed.length / 30]);
+    expect(totals('trace_cost_usd')[0]).toBeCloseTo(TRACES.reduce((n, t) => n + t.cost_usd, 0), 6);
+    expect(totals('sessions', 'users')).toEqual([new Set(TRACES.map((t) => t.session_id).filter(Boolean)).size, 2]);
+    // A trace's row says how many steps it has: five, and the failed refund in a trace that failed.
+    expect(totals('spans')[0]).toBe(TRACES.reduce((n, t) => n + t.spans, 0));
+    expect(totals('tool_calls', 'failed_tool_calls', 'failed_spans', 'retrievals')).toEqual([30 + failed.length, failed.length, failed.length + 1, 30]);
+    const names = body({ measures: ['traces'], by: ['trace_name'] });
+    expect(Object.fromEntries(names.rows.map((r) => [r.keys[0], r.values[0]]))).toEqual({
+      'invoke_agent support-bot': 20, 'invoke_agent shop-search': 9, 'shop.search': 1,
+    });
+    // The highest first.
+    expect(names.rows.map((r) => r.values[0])).toEqual([20, 9, 1]);
+    expect(body({ measures: ['spans'], by: ['span_type'] }).rows.map((r) => r.keys[0]).sort()).toEqual(['agent', 'generation', 'retriever', 'tool']);
+    expect(Object.fromEntries(body({ measures: ['tool_calls', 'tool_error_rate'], by: ['tool'], where: 'status:error' }).rows.map((r) => [r.keys[0], r.values])))
+      .toEqual({ lookup_order: [failed.length, 0], refund: [failed.length, 1], '': [0, 0] });
+  });
+
+  it("filters with the trace list's keys, buckets, compares and folds as the ledger's answer does", () => {
+    expect(body({ measures: ['traces'], where: 'status:error' }).totals.values).toEqual([failed.length]);
+    expect(body({ measures: ['traces'], where: 'agent:shop-search -status:error' }).totals.values)
+      .toEqual([TRACES.filter((t) => t.agents[0] === 'shop-search' && t.status !== 'error').length]);
+    const hourly = body({ measures: ['traces'], by: ['trace_name'], interval: 'hour' });
+    expect(hourly.rows.every((r) => r.keys.length === 2 && /:00:00Z$/.test(r.keys[1]))).toBe(true);
+    expect(hourly.rows.reduce((n, r) => n + r.values[0]!, 0)).toBe(30);
+    const folded = body({ measures: ['traces'], by: ['trace_name'], limit: 1 });
+    expect(folded.rows.map((r) => [r.keys[0], r.values[0]])).toEqual([['invoke_agent support-bot', 20], ['_other', 10]]);
+    // The day before holds no trace: every key had none then, and the change is the whole value.
+    const cmp = body({ measures: ['traces', 'trace_duration_p95_ms'], by: ['trace_name'], compare: 'previous' });
+    expect(cmp.rows.map((r) => [r.previous, r.delta![0]])).toEqual([[[0, null], 20], [[0, null], 9], [[0, null], 1]]);
+    // A percentile of no trace is no value, and so is its change.
+    expect(cmp.rows.every((r) => r.delta![1] === null)).toBe(true);
+    // A window with no trace in it: the counts are 0, and a percentile has no value.
+    const before = { since: new Date(AGENT_START - 72 * 3_600_000).toISOString(), until: new Date(AGENT_START - 48 * 3_600_000).toISOString() };
+    expect((answer({ ...before, measures: ['traces', 'trace_cost_usd', 'trace_duration_p50_ms'], by: ['user'] }, now).body as QueryResult))
+      .toMatchObject({ rows: [], totals: { keys: [], values: [0, 0, null] } });
+    // The project with nothing in it has no trace either.
+    expect((ask({ measures: ['spans', 'step_latency_p95_ms'], by: ['tool'] }, true).body as QueryResult)).toMatchObject({ rows: [], totals: { values: [0, null] } });
+  });
+
+  it('refuses what the server refuses of a query of traces, in its words', () => {
+    expect(refusal({ measures: ['traces'], by: ['operation'] }))
+      .toEqual([400, 'dimension operation is not in the traces grain; its dimensions are: environment, release, session, tenant, trace_name, user']);
+    expect(refusal({ measures: ['spans'], by: ['trace_name'] })[1])
+      .toBe('dimension trace_name is not in the spans grain; its dimensions are: agent, environment, level, model, operation, service, span_name, span_type, status, tool');
+    expect(refusal({ measures: ['traces', 'calls'] })).toEqual([400, 'traces reads traces and calls reads attempts; one query reads one grain']);
+    expect(refusal({ measures: ['traces', 'spans'] })).toEqual([400, 'traces reads traces and spans reads spans; one query reads one grain']);
+    expect(refusal({ measures: ['traces'], grain: 'spans' })).toEqual([400, 'traces reads traces, not spans']);
+    expect(refusal({ measures: ['failed_calls'], grain: 'traces' })).toEqual([400, 'failed_calls reads calls, not traces']);
+    expect(refusal({ measures: ['traces'], where: 'vendor:fake-a' })[1]).toMatch(/^unknown key "vendor": the keys are name, user, /);
+    expect(refusal({ measures: ['traces', 'nope'] })).toEqual([400, 'unknown measure "nope"']);
+    expect(refusal({ measures: ['traces'], by: ['trace_name', 'user', 'session'] })).toEqual([400, 'by takes at most two dimensions']);
+    // A ledger query is refused as before.
+    expect(refusal({ measures: ['calls'], grain: 'steps' as never })).toEqual([400, 'grain must be attempts, calls, traces or spans, got "steps"']);
+  });
+});
+
+describe("the demo fixture's values that are missing", () => {
+  const now = NOW.getTime();
+  const ask = (spec: Parameters<typeof answer>[0]) => answer({ since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', ...spec }, now).body as QueryResult;
+
+  it('answers no time to first token for a model that streams nothing, ranked as the server ranks it', () => {
+    const rows = ask({ measures: ['ttft_p95_ms', 'calls'], by: ['model'], compare: 'previous' }).rows;
+    const of = Object.fromEntries(rows.map((r) => [r.keys[0], r]));
+    // Only large-1 streams: the other models made calls, and have no time to first token to say.
+    expect(Object.keys(of).sort()).toEqual(['embed-1', 'large-1', 'small-1', 'small-2']);
+    expect(of['large-1'].values[0]).toBeGreaterThan(0);
+    for (const model of ['embed-1', 'small-1', 'small-2']) {
+      expect([of[model].values[0], of[model].previous![0], of[model].delta![0]], model).toEqual([null, null, null]);
+      expect(of[model].values[1], model).toBeGreaterThan(0);
+    }
+    // The highest first puts the keys with no value first, as Postgres does; the lowest first puts them last.
+    expect(rows.map((r) => r.keys[0])).toEqual(['embed-1', 'small-1', 'small-2', 'large-1']);
+    expect(ask({ measures: ['ttft_p95_ms'], by: ['model'], order: 'ttft_p95_ms' }).rows.map((r) => r.keys[0])).toEqual(['large-1', 'embed-1', 'small-1', 'small-2']);
+    // The total is over what streamed, so it has a value.
+    expect(ask({ measures: ['ttft_p50_ms'] }).totals.values[0]).toBeGreaterThan(0);
+    expect(ask({ measures: ['ttft_p50_ms'], where: 'model:embed-1' }).totals.values).toEqual([null]);
   });
 });
 

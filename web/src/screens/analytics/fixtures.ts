@@ -9,10 +9,15 @@
 // same totals. Under ?fixture=empty the query is answered over no calls: the transport empties GET
 // lists, and this read is a POST. Fixtures are for the demo only: the parser here is a small copy of
 // the grammar, and the server's (internal/analytics/where.go) is the one the app trusts.
+// A trace or span measure is answered over the demo's own traces (../traces/fixtures_list.ts), each with the
+// steps its page shows, so a chart of traces counts what the Traces list lists.
 import type { components } from '../../api/schema';
 import { emptyDemo } from '../../fixtures/empty';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { TRACE_BYS, TRACE_MEASURES } from '../traces/list';
+import { AGENT_SPANS } from '../traces/fixtures';
+import { matcher, TRACES } from '../traces/fixtures_list';
+import { TRACE_BYS, TRACE_MEASURES, type TraceSummary } from '../traces/list';
+import type { TraceSpan } from '../traces/traces';
 import { BYS, MEASURES } from './analytics';
 
 type QuerySpec = components['schemas']['QuerySpec'];
@@ -82,7 +87,9 @@ type Sums = Record<(typeof SUMS)[number], number>;
 const zero = (): Sums => Object.fromEntries(SUMS.map((k) => [k, 0])) as Sums;
 const div = (a: number, b: number) => (b ? a / b : 0);
 
-const VALUE: Record<string, (s: Sums) => number> = {
+// A measure of the sums. Time to first token is null over attempts that streamed nothing, as the server answers
+// a percentile of no rows: such a model or operation has no value, not a value of 0.
+const VALUE: Record<string, (s: Sums) => number | null> = {
   calls: (s) => s.calls,
   attempts: (s) => s.attempts,
   errors: (s) => s.errors,
@@ -106,8 +113,8 @@ const VALUE: Record<string, (s: Sums) => number> = {
   latency_p95_ms: (s) => div(s.lat, s.ok) * 1.9,
   latency_p99_ms: (s) => div(s.lat, s.ok) * 2.8,
   call_latency_p95_ms: (s) => div(s.callLat, s.calls) * 1.9,
-  ttft_p50_ms: (s) => div(s.ttft, s.streamOk) * 0.8,
-  ttft_p95_ms: (s) => div(s.ttft, s.streamOk) * 1.7,
+  ttft_p50_ms: (s) => (s.streamOk ? (s.ttft / s.streamOk) * 0.8 : null),
+  ttft_p95_ms: (s) => (s.streamOk ? (s.ttft / s.streamOk) * 1.7 : null),
   truncated_share: (s) => div(s.truncated, s.ok),
   unpriced_calls: (s) => s.unpriced,
   price_drift: (s) => div(s.driftNum, s.driftDen),
@@ -237,8 +244,8 @@ function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-function round(v: number): number {
-  return Math.round(v * 1e6) / 1e6;
+function round(v: number | null): number | null {
+  return v === null ? null : Math.round(v * 1e6) / 1e6;
 }
 
 // splitItems splits a value on the commas outside quotes, taking the quotes and \" and \\ off.
@@ -355,49 +362,161 @@ function bucketOf(t: number, interval: string): number {
   return interval === 'day' ? day : day - ((new Date(day).getUTCDay() + 6) % 7) * DAY;
 }
 
-interface Group { keys: string[]; total: Sums; buckets: Map<number, Sums> }
+// A Group is the sums of one key: over the window, and per bucket when the query has an interval. S is what a
+// grain adds up: the ledger's Sums, or the list of traces or steps a trace measure is made from.
+interface Group<S> { keys: string[]; total: S; buckets: Map<number, S> }
+interface Summed<S> { groups: Map<string, Group<S>>; total: S }
+// Tally is how a grain adds up: nothing, one group's sums put into another, and a measure of the sums, null when
+// there is nothing to make it from.
+interface Tally<S> { zero(): S; add(into: S, from: S): void; value(measure: string, s: S): number | null }
+
+const LEDGER: Tally<Sums> = { zero, add, value: (m, s) => VALUE[m](s) };
+
+// put adds sums to the group of keys, and to its bucket of the hour at t when the query has an interval.
+function put<S>(into: Summed<S>, tally: Tally<S>, keys: string[], sums: S, t: number, interval?: string): void {
+  const id = keys.join('\u0000');
+  let g = into.groups.get(id);
+  if (!g) into.groups.set(id, (g = { keys, total: tally.zero(), buckets: new Map() }));
+  tally.add(g.total, sums);
+  tally.add(into.total, sums);
+  if (!interval) return;
+  const b = bucketOf(t, interval);
+  let cell = g.buckets.get(b);
+  if (!cell) g.buckets.set(b, (cell = tally.zero()));
+  tally.add(cell, sums);
+}
 
 // sumUp adds every slice of every hour of [since, until) that has started by now and passes the
 // filters into one group per key.
-function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string) {
-  const groups = new Map<string, Group>();
-  const total = zero();
+function sumUp(since: number, until: number, now: number, by: string[], filters: Filter[], interval?: string): Summed<Sums> {
+  const out: Summed<Sums> = { groups: new Map(), total: zero() };
   for (let t = Math.ceil(since / HOUR) * HOUR; t < Math.min(until, now); t += HOUR) {
     OPS.forEach((op, i) => {
       for (const s of slicesOf(op, i, t)) {
-        if (!matches(filters, s)) continue;
-        const keys = by.map((b) => s.dims[b]);
-        const id = keys.join('\u0000');
-        let g = groups.get(id);
-        if (!g) groups.set(id, (g = { keys, total: zero(), buckets: new Map() }));
-        add(g.total, s.sums);
-        add(total, s.sums);
-        if (interval) {
-          const b = bucketOf(t, interval);
-          let cell = g.buckets.get(b);
-          if (!cell) g.buckets.set(b, (cell = zero()));
-          add(cell, s.sums);
-        }
+        if (matches(filters, s)) put(out, LEDGER, by.map((b) => s.dims[b]), s.sums, t, interval);
       }
     });
   }
-  return { groups, total };
+  return out;
 }
 
 // merge folds groups into one, keyed keys.
-function merge(keys: string[], parts: (Group | undefined)[]): Group {
-  const g: Group = { keys, total: zero(), buckets: new Map() };
+function merge<S>(tally: Tally<S>, keys: string[], parts: (Group<S> | undefined)[]): Group<S> {
+  const g: Group<S> = { keys, total: tally.zero(), buckets: new Map() };
   for (const p of parts) {
     if (!p) continue;
-    add(g.total, p.total);
+    tally.add(g.total, p.total);
     for (const [b, s] of p.buckets) {
       let cell = g.buckets.get(b);
-      if (!cell) g.buckets.set(b, (cell = zero()));
-      add(cell, s);
+      if (!cell) g.buckets.set(b, (cell = tally.zero()));
+      tally.add(cell, s);
     }
   }
   return g;
 }
+
+// The demo's traces as a trace or span measure reads them. A Step is one step of a trace: the agent run's spans
+// (../traces/fixtures.ts) under the trace's agent, moved to its start and stretched to its duration, the failed
+// refund only in a trace that failed, as the trace's own page shows them.
+type TraceGrain = 'traces' | 'spans';
+interface Step { trace: TraceSummary; span: TraceSpan; at: number; ms: number }
+
+function stepsOf(t: TraceSummary): Step[] {
+  const [root, ...rest] = AGENT_SPANS;
+  const agent = t.agents[0] ?? '';
+  const scale = t.duration_ms / root.latency_ms;
+  const spans: TraceSpan[] = [
+    { ...root, name: `invoke_agent ${agent}`, agent, ...(t.root_status === 'error' && { status: 'error' as const, level: 'error' as const }) },
+    ...rest.filter((s) => s.status !== 'error' || t.status === 'error'),
+  ];
+  return spans.map((span) => ({
+    trace: t, span, ms: Math.round(span.latency_ms * scale),
+    at: Date.parse(t.started_at) + Math.round((Date.parse(span.started_at) - Date.parse(root.started_at)) * scale),
+  }));
+}
+
+const TRACE_DIM: Record<string, (t: TraceSummary) => string> = {
+  trace_name: (t) => t.name, user: (t) => t.user_id ?? '', session: (t) => t.session_id ?? '', tenant: (t) => t.tenant ?? '',
+  environment: (t) => t.environment || 'default', release: (t) => t.release ?? '',
+};
+const SPAN_DIM: Record<string, (x: Step) => string> = {
+  span_name: (x) => x.span.name, span_type: (x) => x.span.type, tool: (x) => x.span.tool ?? '', agent: (x) => x.span.agent ?? '',
+  service: (x) => x.trace.agents[0] ?? '', environment: (x) => x.trace.environment || 'default', status: (x) => x.span.status,
+  level: (x) => x.span.level, operation: (x) => x.span.operation ?? '', model: (x) => x.span.model ?? '',
+};
+
+const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const distinct = (xs: (string | undefined)[]) => new Set(xs.filter(Boolean)).size;
+// percentile is the value at p of xs, between its two nearest when p falls between them; null of nothing.
+function percentile(xs: number[], p: number): number | null {
+  if (!xs.length) return null;
+  const sorted = [...xs].sort((a, b) => a - b);
+  const i = (sorted.length - 1) * p;
+  const lo = Math.floor(i);
+  return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (i - lo);
+}
+const failedOf = (ts: TraceSummary[]) => ts.filter((t) => t.status === 'error').length;
+const costOf = (ts: TraceSummary[]) => total(ts.map((t) => t.cost_usd));
+const TRACE_VALUE: Record<string, (ts: TraceSummary[]) => number | null> = {
+  traces: (ts) => ts.length,
+  failed_traces: failedOf,
+  trace_error_rate: (ts) => div(failedOf(ts), ts.length),
+  trace_cost_usd: costOf,
+  cost_per_trace_usd: (ts) => div(costOf(ts), ts.length),
+  sessions: (ts) => distinct(ts.map((t) => t.session_id)),
+  users: (ts) => distinct(ts.map((t) => t.user_id)),
+  cost_per_session_usd: (ts) => div(costOf(ts), distinct(ts.map((t) => t.session_id))),
+  cost_per_user_usd: (ts) => div(costOf(ts), distinct(ts.map((t) => t.user_id))),
+  trace_duration_p50_ms: (ts) => percentile(ts.map((t) => t.duration_ms), 0.5),
+  trace_duration_p95_ms: (ts) => percentile(ts.map((t) => t.duration_ms), 0.95),
+  steps_per_trace: (ts) => div(total(ts.map((t) => t.spans)), ts.length),
+  trace_input_tokens: (ts) => total(ts.map((t) => t.input_tokens)),
+  trace_output_tokens: (ts) => total(ts.map((t) => t.output_tokens)),
+};
+const bad = (xs: Step[]) => xs.filter((x) => x.span.status === 'error');
+const tools = (xs: Step[]) => xs.filter((x) => x.span.type === 'tool');
+const SPAN_VALUE: Record<string, (xs: Step[]) => number | null> = {
+  spans: (xs) => xs.length,
+  failed_spans: (xs) => bad(xs).length,
+  span_error_rate: (xs) => div(bad(xs).length, xs.length),
+  tool_calls: (xs) => tools(xs).length,
+  failed_tool_calls: (xs) => bad(tools(xs)).length,
+  tool_error_rate: (xs) => div(bad(tools(xs)).length, tools(xs).length),
+  retrievals: (xs) => xs.filter((x) => x.span.type === 'retriever').length,
+  step_latency_p50_ms: (xs) => percentile(xs.map((x) => x.ms), 0.5),
+  step_latency_p95_ms: (xs) => percentile(xs.map((x) => x.ms), 0.95),
+  step_latency_p99_ms: (xs) => percentile(xs.map((x) => x.ms), 0.99),
+};
+// The trace and span measures whose values add up across keys and buckets: the counts and the sums.
+const TRACE_ADDITIVE = ['traces', 'failed_traces', 'trace_cost_usd', 'trace_input_tokens', 'trace_output_tokens', 'spans', 'failed_spans',
+  'tool_calls', 'failed_tool_calls', 'retrievals'];
+
+// listed is a Tally over the rows themselves: a trace measure is made from the traces, a span measure from the steps.
+const listed = <I>(values: Record<string, (rows: I[]) => number | null>): Tally<I[]> => ({
+  zero: () => [],
+  add: (into, from) => void into.push(...from),
+  value: (m, rows) => values[m](rows),
+});
+const TRACE_TALLY = listed(TRACE_VALUE);
+const SPAN_TALLY = listed(SPAN_VALUE);
+
+// rowsUp groups the rows that started in [since, until) and by now, each under its keys at its own start.
+function rowsUp<I>(tally: Tally<I[]>, rows: I[], at: (row: I) => number, keys: (row: I) => string[],
+  since: number, until: number, now: number, interval?: string): Summed<I[]> {
+  const out: Summed<I[]> = { groups: new Map(), total: [] };
+  for (const row of rows) {
+    const t = at(row);
+    if (t >= since && t < Math.min(until, now)) put(out, tally, keys(row), [row], t, interval);
+  }
+  return out;
+}
+
+// The grain a query reads, as the server's measureGrain and traceGrainOf decide it: a trace or span measure
+// reads its own, a ledger measure calls when only calls has it and attempts otherwise.
+const traceDef = (m: string) => TRACE_MEASURES.find((x) => x.name === m);
+const grainOf = (m: string): string => traceDef(m)?.grain ?? (MEASURES.find((x) => x.name === m)!.grain === 'calls' ? 'calls' : 'attempts');
+const isTraceGrain = (g: string | undefined): g is TraceGrain => g === 'traces' || g === 'spans';
+const grainClass = (g: string) => (isTraceGrain(g) ? g : 'ledger');
 
 const isMeasure = (m: string) => m in VALUE;
 const WINDOW = /^(\d+)([mhd])$/;
@@ -433,17 +552,32 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = [], em
   }
 
   const measures = spec.measures?.length ? spec.measures : ['calls'];
-  for (const m of measures) if (!isMeasure(m)) return invalid(`unknown measure "${m}"`);
-  const grains = measures.map((m) => MEASURES.find((x) => x.name === m)!.grain);
-  if (spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts, calls, traces or spans, got "${spec.grain}"`);
-  const grain = spec.grain || (grains.includes('calls') ? 'calls' : 'attempts');
-  const wrong = measures.find((_, i) => grains[i] !== 'both' && grains[i] !== grain);
+  for (const m of measures) if (!isMeasure(m) && !traceDef(m)) return invalid(`unknown measure "${m}"`);
+  // A query reads one grain. One that names a trace grain, or a trace or span measure, reads the traces.
+  const traced = isTraceGrain(spec.grain) || measures.some((m) => traceDef(m));
+  if (traced) {
+    const first = grainOf(measures[0]);
+    const other = measures.find((m) => grainClass(grainOf(m)) !== grainClass(first));
+    if (other) return invalid(`${measures[0]} reads ${first} and ${other} reads ${grainOf(other)}; one query reads one grain`);
+    if (spec.grain && spec.grain !== first) return invalid(`${measures[0]} reads ${first}, not ${spec.grain}`);
+  }
+  const grains = measures.map((m) => MEASURES.find((x) => x.name === m)?.grain);
+  if (!traced && spec.grain && spec.grain !== 'attempts' && spec.grain !== 'calls') return invalid(`grain must be attempts, calls, traces or spans, got "${spec.grain}"`);
+  const grain = traced ? grainOf(measures[0]) : spec.grain || (grains.includes('calls') ? 'calls' : 'attempts');
+  const wrong = traced ? undefined : measures.find((_, i) => grains[i] !== 'both' && grains[i] !== grain);
   if (wrong) return invalid(`${wrong} reads ${grain === 'calls' ? 'attempts' : 'calls'}: use grain ${grain === 'calls' ? 'attempts' : 'calls'}`);
   const by = spec.by ?? [];
   if (by.length > 2) return invalid('by takes at most two dimensions');
-  for (const b of by) if (!BYS.some((x) => x.name === b)) return invalid(`unknown dimension "${b}"`);
-  const filters = parseWhere(spec.where ?? '');
+  for (const b of by) {
+    if (!traced && !BYS.some((x) => x.name === b)) return invalid(`unknown dimension "${b}"`);
+    const own = TRACE_BYS.filter((x) => x.grain === grain).map((x) => x.name);
+    if (traced && !own.includes(b)) return invalid(`dimension ${b} is not in the ${grain} grain; its dimensions are: ${own.sort().join(', ')}`);
+  }
+  // A trace or span query filters traces, with the trace list's keys; any other filters the ledger.
+  const filters = traced ? [] : parseWhere(spec.where ?? '');
   if (typeof filters === 'string') return invalid(filters);
+  const match = traced ? matcher(spec.where ?? '') : undefined;
+  if (typeof match === 'string') return invalid(match);
   const interval = spec.interval;
   if (interval && !['hour', 'day', 'week'].includes(interval)) return invalid('interval is hour, day or week');
   const limit = spec.limit || 10;
@@ -457,71 +591,95 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = [], em
   const compare = spec.compare || '';
   const order = spec.order ?? '';
   const om = /^(-|delta:)?(.+)$/.exec(order || `-${measures[0]}`)!;
-  const by1 = measures.indexOf(om[2]);
-  if (by1 < 0) return invalid(`order ${order} names no measure of the query`);
+  if (!measures.includes(om[2])) return invalid(`order ${order} names no measure of the query`);
   if (om[1] === 'delta:' && !compare) return invalid('order delta: needs compare');
 
   const shift = compare === 'week' ? 7 * DAY : until - since;
-  const sum = (from: number, to: number) =>
-    (empty ? { groups: new Map<string, Group>(), total: zero() } : sumUp(from, to, now, by, filters, interval));
-  const cur = sum(since, until);
-  const prev = compare ? sum(since - shift, until - shift) : undefined;
-  const valuesOf = (s: Sums) => measures.map((m) => round(VALUE[m](s)));
+  const frame: Frame = { measures, by, interval, limit, by1: om[2], dir: om[1] ?? '', shift, filters };
+  const windows: [number, number][] = [[since, until], ...(compare ? [[since - shift, until - shift] as [number, number]] : [])];
+  if (!traced) {
+    const [cur, prev] = windows.map(([from, to]) => (empty ? { groups: new Map<string, Group<Sums>>(), total: zero() } : sumUp(from, to, now, by, filters, interval)));
+    return { body: tabulate(frame, LEDGER, cur, prev) };
+  }
+  const shown = empty ? [] : TRACES.filter(match!);
+  if (grain === 'spans') {
+    const steps = shown.flatMap(stepsOf);
+    const [cur, prev] = windows.map(([from, to]) => rowsUp(SPAN_TALLY, steps, (x) => x.at, (x) => by.map((b) => SPAN_DIM[b](x)), from, to, now, interval));
+    return { body: tabulate(frame, SPAN_TALLY, cur, prev) };
+  }
+  const [cur, prev] = windows.map(([from, to]) => rowsUp(TRACE_TALLY, shown, (t) => Date.parse(t.started_at), (t) => by.map((b) => TRACE_DIM[b](t)), from, to, now, interval));
+  return { body: tabulate(frame, TRACE_TALLY, cur, prev) };
+}
 
-  // Rank the keys by the order over the window, keep limit and fold the rest into _other.
+// Frame is a query checked and filled: what the table of its answer is built from. by1 is the measure the keys
+// are ranked by and dir how: "-" the highest first, "delta:" the largest change first, "" the lowest first.
+interface Frame { measures: string[]; by: string[]; interval?: string; limit: number; by1: string; dir: string; shift: number; filters: Filter[] }
+
+// tabulate is the answer of a query over the sums of its window, and of the window before with compare: the keys
+// ranked, the first limit kept and the rest folded into _other, a row per key or per key and bucket, the totals.
+// A key with no value ranks as Postgres ranks a NULL: first when the highest comes first, last otherwise.
+function tabulate<S>(q: Frame, tally: Tally<S>, cur: Summed<S>, prev: Summed<S> | undefined): QueryResult {
+  const valuesOf = (s: S) => q.measures.map((m) => round(tally.value(m, s)));
   const id = (keys: string[]) => keys.join('\u0000');
-  const score = (g: Group) => {
-    const v = VALUE[om[2]](g.total);
-    if (om[1] === 'delta:') return v - VALUE[om[2]](prev!.groups.get(id(g.keys))?.total ?? zero());
-    return om[1] === '-' ? v : -v;
+  const score = (g: Group<S>) => {
+    const v = tally.value(q.by1, g.total);
+    if (q.dir === 'delta:') {
+      const before = tally.value(q.by1, prev!.groups.get(id(g.keys))?.total ?? tally.zero());
+      return v === null || before === null ? Infinity : v - before;
+    }
+    return q.dir === '-' ? (v ?? Infinity) : -(v ?? Infinity);
   };
-  const ranked = [...cur.groups.values()].sort((a, b) => score(b) - score(a) || (id(a.keys) < id(b.keys) ? -1 : 1));
-  const keep = by.length ? ranked.slice(0, limit) : ranked;
+  const ranked = [...cur.groups.values()].sort((a, b) => {
+    const [x, y] = [score(a), score(b)];
+    return (x === y ? 0 : y - x) || (id(a.keys) < id(b.keys) ? -1 : 1);
+  });
+  const keep = q.by.length ? ranked.slice(0, q.limit) : ranked;
   const kept = new Set(keep.map((g) => id(g.keys)));
-  const parts: { cur: Group; prev?: Group }[] = keep.map((g) => ({ cur: g, prev: prev?.groups.get(id(g.keys)) }));
-  if (by.length && ranked.length > limit) {
-    const other = by.map(() => '_other');
+  const parts: { cur: Group<S>; prev?: Group<S> }[] = keep.map((g) => ({ cur: g, prev: prev?.groups.get(id(g.keys)) }));
+  if (q.by.length && ranked.length > q.limit) {
+    const other = q.by.map(() => '_other');
     parts.push({
-      cur: merge(other, ranked.slice(limit)),
-      prev: prev && merge(other, [...prev.groups.values()].filter((g) => !kept.has(id(g.keys)))),
+      cur: merge(tally, other, ranked.slice(q.limit)),
+      prev: prev && merge(tally, other, [...prev.groups.values()].filter((g) => !kept.has(id(g.keys)))),
     });
   }
 
   const rows: QueryRow[] = [];
-  const row = (keys: string[], s: Sums, p?: Sums): QueryRow => {
+  const row = (keys: string[], s: S, p?: S): QueryRow => {
     const r: QueryRow = { keys, values: valuesOf(s) };
     if (prev) {
-      r.previous = valuesOf(p ?? zero());
-      r.delta = r.values.map((v, i) => round((v ?? 0) - (r.previous![i] ?? 0)));
+      r.previous = valuesOf(p ?? tally.zero());
+      // A change needs both values: with either missing there is none to say.
+      r.delta = r.values.map((v, i) => (v === null || r.previous![i] === null ? null : round(v - r.previous![i]!)));
     }
     return r;
   };
   for (const { cur: g, prev: p } of parts) {
-    if (!interval) {
+    if (!q.interval) {
       rows.push(row(g.keys, g.total, p?.total));
       continue;
     }
     for (const [b, s] of [...g.buckets.entries()].sort((x, y) => x[0] - y[0])) {
-      rows.push(row([...g.keys, iso(b)], s, p?.buckets.get(bucketOf(b - shift, interval))));
+      rows.push(row([...g.keys, iso(b)], s, p?.buckets.get(bucketOf(b - q.shift, q.interval))));
     }
   }
 
-  const result: QueryResult = {
+  return {
     columns: [
-      ...by.map((b) => ({ name: b, kind: 'key' as const })),
-      ...(interval ? [{ name: interval, kind: 'time' as const }] : []),
-      ...measures.map((m) => {
-        const def = MEASURES.find((x) => x.name === m)!;
-        return { name: m, kind: 'measure' as const, unit: def.unit, additive: def.additive };
+      ...q.by.map((b) => ({ name: b, kind: 'key' as const })),
+      ...(q.interval ? [{ name: q.interval, kind: 'time' as const }] : []),
+      ...q.measures.map((m) => {
+        const trace = traceDef(m);
+        const def = MEASURES.find((x) => x.name === m);
+        return { name: m, kind: 'measure' as const, unit: trace?.unit ?? def!.unit, additive: trace ? TRACE_ADDITIVE.includes(m) : def!.additive };
       }),
     ],
     rows,
     totals: row([], cur.total, prev?.total),
-    filters,
+    filters: q.filters,
     source: 'raw',
     approximate: false,
   };
-  return { body: result };
 }
 
 const ME = 'ana@example.com'; // the base fixtures' person
@@ -559,6 +717,9 @@ function startViews(): SavedView[] {
       { title: 'Cost by model', type: 'line', query: { measures: ['cost_usd'], by: ['model'], where: support }, span: 2 },
       { title: 'Error rate', type: 'number', query: { measures: ['error_rate'], where: support }, span: 1 },
       { title: 'Calls by vendor', type: 'bar', query: { measures: ['calls'], by: ['vendor'], where: support }, span: 1 },
+      // support.classify streams nothing, so it has no time to first token: the one card of the demo that draws a
+      // key with no value.
+      { title: 'TTFT p95 by operation', type: 'bar', query: { measures: ['ttft_p95_ms'], by: ['operation'], where: support }, span: 1 },
     ]),
   ];
 }
