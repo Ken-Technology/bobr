@@ -9,13 +9,13 @@ import type { ApiObject } from '../../api/types';
 
 export type How = 'curl' | 'openai' | 'anthropic' | 'langchain' | 'vercel';
 
-// HOWS are the ways to call, in the order the sheet offers them.
-export const HOWS: { value: How; title: string }[] = [
-  { value: 'curl', title: 'curl' },
-  { value: 'openai', title: 'OpenAI SDK' },
-  { value: 'anthropic', title: 'Anthropic SDK' },
-  { value: 'langchain', title: 'LangChain' },
-  { value: 'vercel', title: 'Vercel AI SDK' },
+// HOWS are the ways to call, in the order the sheet offers them: a shell, then the four libraries.
+export const HOWS: { value: How; title: string; icon: 'terminal' | 'code' }[] = [
+  { value: 'curl', title: 'curl', icon: 'terminal' },
+  { value: 'openai', title: 'OpenAI SDK', icon: 'code' },
+  { value: 'anthropic', title: 'Anthropic SDK', icon: 'code' },
+  { value: 'langchain', title: 'LangChain', icon: 'code' },
+  { value: 'vercel', title: 'Vercel AI SDK', icon: 'code' },
 ];
 
 // Target is what the snippet calls: the operation it names in X-Bobr-Operation, and the model in its body.

@@ -30,6 +30,8 @@ describe('the quickstart snippets', () => {
     expect(HOWS.map((h) => [h.value, h.title])).toEqual([
       ['curl', 'curl'], ['openai', 'OpenAI SDK'], ['anthropic', 'Anthropic SDK'], ['langchain', 'LangChain'], ['vercel', 'Vercel AI SDK'],
     ]);
+    // Every way has an icon, never only some: the shell's, then the libraries'.
+    expect(HOWS.map((h) => h.icon)).toEqual(['terminal', 'code', 'code', 'code', 'code']);
     expect(ALL.map((how) => snippetTabs(how, {}).map((t) => t.label))).toEqual([['curl'], ['Python', 'TypeScript'], ['Python', 'TypeScript'], ['Python'], ['TypeScript']]);
   });
 
