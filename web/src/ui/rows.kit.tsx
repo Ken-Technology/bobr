@@ -157,19 +157,21 @@ export const kit: { title: string; render(): ReactNode }[] = [
               </HeaderRoot.Provider>
             </div>
           </It>
+          <It grow note="a page with no name yet: the line ends at its last link">
+            <div className="kit-frame" style={{ maxWidth: 300 }}>
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="model" title="" crumbs={[{ label: 'Models', href: '#/kit/rows' }]} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
           <It grow note="a 32-character id: under 1440px the header holds its chip to 168px and cuts the id in its middle, so the bar does not wrap; a press copies all of it">
             <div className="kit-frame">
               <HeaderRoot.Provider value={ROOT}>
                 <PageHeader icon="trace" title="invoke_agent support-bot" idChip="0af7651916cd43dd8448eb211c80319c"
                   crumbs={[{ label: 'Traces', href: '#/kit/rows' }]} status={<StatusIcon tone="ok" label="Success" />}
                   actions={<><Button variant="ghost" size="sm">Copy link</Button><Button size="sm">Add to dataset</Button></>} />
-              </HeaderRoot.Provider>
-            </div>
-          </It>
-          <It grow note="a page with no name yet: the line ends at its last link">
-            <div className="kit-frame" style={{ maxWidth: 300 }}>
-              <HeaderRoot.Provider value={null}>
-                <PageHeader icon="model" title="" crumbs={[{ label: 'Models', href: '#/kit/rows' }]} />
               </HeaderRoot.Provider>
             </div>
           </It>

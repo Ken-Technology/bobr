@@ -76,8 +76,14 @@ describe('the kit page\'s table group', () => {
     expect(screen.getByText('No runs in this suite')).toBeTruthy();
     expect(screen.getByText('Pick another suite, or clear the filters.')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Clear filters' })).toHaveLength(2);
-    expect(screen.getByText('Traces did not load')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // Three failures: the server's own sentence, a request that got no answer, the page's own bug. None shows
+    // the browser's or the program's words.
+    expect(screen.getAllByText('Traces did not load')).toHaveLength(3);
+    expect([...container.querySelectorAll('.lbody-err .empty-b')].map((b) => b.textContent)).toEqual([
+      'The server answered 503. Nothing was changed.', 'Could not load traces. Check your connection and try again.', 'Could not load traces.',
+    ]);
+    for (const body of container.querySelectorAll('.lbody')) expect(body.textContent).not.toMatch(/Failed to fetch|Cannot read properties/);
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(3);
   });
 
   it('shows the footer with a known total, with what is loaded, with every row and the page\'s own part, and after a page that failed', () => {
