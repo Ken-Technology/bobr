@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A dialog that saves spec as the next version of a prompt, with an optional note: the change's reason.
+// Once the server stored the version it tells its caller and says so in a toast.
 import { type FormEvent, useState } from 'react';
 import { api, ApiError } from '../../../api/client';
 import { headerProblem } from '../../../lib/objects';
 import { can, useSession } from '../../../session/session';
 import { Button, Field, Panel } from '../../../ui/kit';
+import { toast } from '../../../ui/Toast';
 import { reasonProblem } from './reason';
 import type { ObjectWrite, PromptSpec } from './types';
 
@@ -44,7 +46,9 @@ export function SaveVersion({ name, spec, expectedVersion, onSaved, onClose }: {
       if ('changed' in res && res.changed === false) {
         setAnswer(`Nothing changed: this is already v${res.object?.version ?? expectedVersion}.`);
       } else if ('change' in res) {
+        // The caller first: the editor opens the prompt's page, and a toast belongs to the page the address names when it is said.
         onSaved(res.object.version);
+        toast(`Saved version ${res.object.version} of ${name}.`);
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) setAnswer(CONFLICT);
