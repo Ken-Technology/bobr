@@ -177,14 +177,16 @@ describe('Home', () => {
         const mark = li.querySelector('.hm-it-i [role="img"]')!;
         expect(['Failing fail', 'Waiting warn']).toContain(`${mark.getAttribute('aria-label')} ${mark.getAttribute('data-tone')}`);
         expect(within(li).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+        // Home's one filled button is the next step of Get started: an item's actions are drawn as outlines.
+        expect(li.querySelector('.hm-it-a > div')?.className).toBe('ib-acts ib-outline');
       }
       const before = said(rows()[0]);
       await user.click(within(rows()[0]).getByRole('button', { name: 'Dismiss' }));
       await waitFor(() => expect(said(rows()[0])).not.toBe(before));
       expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss')).toBe(true);
-      // The toast's words are the Inbox's: find it by its button, not by its text.
+      // The toast is the Inbox's own, in its words.
       const undo = await screen.findByRole('button', { name: 'Undo' });
-      expect(undo.closest('.toast')).not.toBeNull();
+      expect(undo.closest('.toast')?.querySelector('.toast-m')?.textContent).toBe('Dismissed 1 item. It is under Dismissed.');
       await user.click(undo);
       await waitFor(() => expect(said(rows()[0])).toBe(before));
     });
