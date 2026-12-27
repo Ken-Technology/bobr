@@ -118,14 +118,16 @@ export function kindWords(row: StepRow): string {
 
 // StepKind is the same as plain chips, for the end of a step's header's tags line: that it went through bobr,
 // then its type in words. They take the room the tags leave on their line and no line of their own (.sd-kinds,
-// calls.css): one that does not fit is not shown, and the header's tile says the kind then.
-export function StepKind({ row }: { row: StepRow }): ReactElement {
-  return (
-    <span className="sd-kinds">
+// calls.css): one that does not fit is not shown, and the header's tile says the kind then. bare is the chips
+// alone, for a header that has no tags line to end: they follow its measures.
+export function StepKind({ row, bare }: { row: StepRow; bare?: boolean }): ReactElement {
+  const chips = (
+    <>
       {row.span && row.node && <Chip>through bobr</Chip>}
       <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
-    </span>
+    </>
   );
+  return bare ? chips : <span className="sd-kinds">{chips}</span>;
 }
 
 const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;

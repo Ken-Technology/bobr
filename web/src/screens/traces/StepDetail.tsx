@@ -179,31 +179,34 @@ function agentTag(agent: string): ReactElement {
   );
 }
 
-// tagsOf is the line under a step's measures: the records it ran for, as linked tags in one order (agent,
-// operation, model, vendor), then what kind of step it is, as plain chips in the room the tags leave (StepKind:
-// "through bobr", "Model call"). An operation, a model and a vendor open their own cards (EntityLink); a name
-// the registry does not have says so there.
-function tagsOf(row: StepRow, o: { agent?: string; operation?: string; model?: string; vendor?: string }): ReactNode {
-  return (
-    <>
-      {o.agent && agentTag(o.agent)}
-      {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
-      {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
-      {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
-      <StepKind row={row} />
-    </>
-  );
-}
+type Ran = { agent?: string; operation?: string; model?: string; vendor?: string };
 
-// metaOf is the first line under a step's name: its status in a word, then its row's measures. What kind of
-// step it is sits on the tags line under it, so the measures are not pushed to a second line.
-function metaOf(row: StepRow, below?: number): ReactNode {
-  return (
-    <>
-      <StatusMark {...stepStatus(row, below)} word className="sd-st" />
-      <StepChips row={row} all />
-    </>
-  );
+// headOf is the two lines under a step's name. meta: its status in a word, then its row's measures. tags: the
+// records it ran for, as linked tags in one order (agent, operation, model, vendor), then what kind of step it
+// is, as plain chips in the room the tags leave (StepKind: "through bobr", "Model call"), so the measures are
+// not pushed to a second line. A step that ran for no record has no tags line: its kind follows its measures.
+// An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not have says
+// so there.
+function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?: ReactNode } {
+  const tagged = !!(o.agent || o.operation || o.model || o.vendor);
+  return {
+    meta: (
+      <>
+        <StatusMark {...stepStatus(row, below)} word className="sd-st" />
+        <StepChips row={row} all />
+        {!tagged && <StepKind row={row} bare />}
+      </>
+    ),
+    tags: tagged && (
+      <>
+        {o.agent && agentTag(o.agent)}
+        {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
+        {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
+        {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
+        <StepKind row={row} />
+      </>
+    ),
+  };
 }
 
 // SpanStep is one span. span is the tree's row, so the chips draw at once; the detail (text, attributes,
@@ -245,8 +248,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   return (
     <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
       actions={span.call_id && <a className="btn out sm" href={href('calls', span.call_id)}>Open call</a>}
-      meta={metaOf(row, below)}
-      tags={tagsOf(row, { agent, operation: span.operation, model: span.model })}
+      {...headOf(row, { agent, operation: span.operation, model: span.model }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {s?.status === 'error' && (s.error_type || err) && (
@@ -320,8 +322,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
   return {
     icon: kindIcon(row.type), kind: kindWords(row), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
     actions: <a className="btn out sm" href={href('calls', id)}>Open call</a>,
-    meta: metaOf(row),
-    tags: tagsOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
+    ...headOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
     lead: node && <Attempts node={node} ms={row.ms} />,
   };
 }

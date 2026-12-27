@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
-import { AGENT_SPANS, AGENT_TRACE, feedbackFixtures, fixtures } from './fixtures';
+import { AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, feedbackFixtures, fixtures } from './fixtures';
 import type { SpanDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}`;
@@ -170,6 +170,23 @@ describe('step detail: a span', () => {
     // What the tree's row holds is still true, so the facts stay.
     expect(within(within(s3).getByRole('region', { name: 'Attributes' })).getByText('Tool', { selector: 'dt' }).nextElementSibling?.textContent).toBe('lookup_order');
     expect(within(within(s3).getByRole('region', { name: 'Feedback' })).getByRole('heading', { name: 'Scores' })).toBeTruthy();
+  });
+});
+
+describe('step detail: a step that ran for no record', () => {
+  it('says its kind after its measures, and draws no tags line for it alone', async () => {
+    // The trace names no agent, and a tool step names no operation and no model: nothing to link.
+    const [root, ...rest] = AGENT_SPANS;
+    const bare: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ body: { ...AGENT_DETAIL, spans: [{ ...root, agent: undefined }, ...rest] } }),
+    };
+    const { user } = renderWithApp({ routes: [bare, ...fixtures], hash: HASH });
+    const s3 = await open(user, 2, 'execute_tool lookup_order');
+    expect(s3.querySelector('.sd-tags')).toBeNull();
+    const meta = s3.querySelector<HTMLElement>('.sd-meta')!;
+    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '150 ms', 'Tool']);
+    expect(meta.querySelector('.sd-kinds')).toBeNull();
   });
 });
 
