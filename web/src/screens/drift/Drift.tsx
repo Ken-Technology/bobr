@@ -179,7 +179,8 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
   // vendor and its day, then the numbers and the flags under their names.
   const phone = usePhone();
   return (
-    <ChartCard className="dr-card" title={`${group.operation} / ${group.question}`} actions={<Chip size="sm">{group.kind}</Chip>}>
+    <ChartCard className="dr-card" title={`${group.operation} / ${group.question}`} subtitle="A ring marks a day flagged shift."
+      actions={<Chip size="sm">{group.kind}</Chip>}>
       <div className="dr-body">
         <DriftChart group={group} threshold={threshold} range={range} vendors={vendors} />
         <ul className="dr-flags" aria-label={`Flags of ${group.question}`}>
