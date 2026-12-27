@@ -56,9 +56,9 @@ describe('suites bulk edits', () => {
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     const item = (name: string) => within(list).getByText(name).closest('li')!.textContent;
-    expect(item('support-quality')).toContain('Raised how many times each case runs to 3 (was 1).');
-    expect(item('support-quality')).toContain("Set a spend cap of $5.00 (was the project's cap).");
-    expect(item('support-smoke')).toContain('Raised how many times each case runs to 3 (was 1).');
+    expect(item('support-quality')).toContain('Raises how many times each case runs to 3 (was 1).');
+    expect(item('support-quality')).toContain("Sets a spend cap of $5.00 (was the project's cap).");
+    expect(item('support-smoke')).toContain('Raises how many times each case runs to 3 (was 1).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
     const status = await said();
@@ -191,8 +191,8 @@ describe('the edit review', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     const text = within(list).getByText('support-smoke').closest('li')!.textContent!;
-    expect(text).not.toContain('Changed.');
-    expect(text).toContain('Set how many times each case runs to 1, as runs already read it.');
+    expect(text).not.toContain('Changes it.');
+    expect(text).toContain('Sets how many times each case runs to 1, as runs already read it.');
   });
 });
 
@@ -214,7 +214,7 @@ describe('suites bulk edits, more', () => {
     await user.selectOptions(within(dialog).getByLabelText('Spend cap'), 'project');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Took the project's spend cap again (was $10.00).");
+    expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Takes the project's spend cap again (was $10.00).");
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
     expect((await said()).textContent).toContain("Set the project's spend cap on 2 suites.");
     expect(specOf('support-quality')).not.toHaveProperty('cap_usd');

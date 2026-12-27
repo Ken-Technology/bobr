@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { OVER } from '../screens/alerts/alerts';
-import { andList, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
+import { andList, asReview, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
+import source from './describeChange.ts?raw';
 
 // withTZ runs f in time zone tz: the tests run on Node, which reads TZ again when it is set.
 function withTZ<T>(tz: string, f: () => T): T {
@@ -530,5 +531,41 @@ describe('namesIn', () => {
     expect([...namesIn(before, after)]).toEqual([]);
     const members = { members: { vendor: 'admin' }, labels: { model: 3 } };
     expect([...namesIn(members, members)]).toEqual([]);
+  });
+});
+
+describe('asReview', () => {
+  it('says a change that is not made yet in the present, whatever its verb', () => {
+    expect(asReview(describeChange('alert', null, { measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 }, disabled: true }))).toEqual([
+      'Creates the alert.', 'Sets the measure to `cost_usd`.', 'Sets the window to 60 minutes.', 'Sets the condition to over $5.00.', 'Turns the alert off.',
+    ]);
+    expect(asReview(describeChange('budget', { limit: 10, hard: true, note: 'a' }, { limit: 20 }))).toEqual([
+      'Raises the limit to $20.00 (was $10.00).', 'Makes the budget soft: it never blocks a call.', 'Clears the note (was "a").',
+    ]);
+    expect(asReview(describeChange('operation', { group: 'support' }, null))).toEqual(['Deletes the operation.']);
+  });
+
+  it('knows the verbs only a bulk sheet writes: a label put on a version, a cap taken from the project', () => {
+    expect(asReview(['Put `staging` on v1.', "Took the project's spend cap again (was $10.00)."])).toEqual([
+      'Puts `staging` on v1.', "Takes the project's spend cap again (was $10.00).",
+    ]);
+  });
+
+  it('gives a verb that names no object the word it', () => {
+    expect(asReview(['Deleted.', 'Revoked.', 'Unmuted.', 'Muted until Dec 19, 00:00.', 'Renamed from `a`.', 'Locked it: only an admin changes it now.'])).toEqual([
+      'Deletes it.', 'Revokes it.', 'Unmutes it.', 'Mutes it until Dec 19, 00:00.', 'Renames it from `a`.', 'Locks it: only an admin changes it now.',
+    ]);
+  });
+
+  it('leaves a sentence that says what is so after the change, and names that look like a verb', () => {
+    const said = ['Now declares streaming.', 'The operation now refuses batch jobs.', '`Set` is no longer a pool.', 'Role read → change.', 'Settings stay.'];
+    expect(asReview(said)).toEqual(said);
+  });
+
+  it('has a present for every verb describeChange starts a sentence with', () => {
+    // The verbs are read from the file itself, so a new sentence in a past tense this table lacks fails here.
+    const starts = new Set([...source.matchAll(/[`'"]([A-Z][a-z]+(?:ed|t|de)) (?:\$|the |its |it|variant |\{)/g)].map((m) => m[1]));
+    expect([...starts].filter((v) => asReview([`${v} the limit.`])[0] === `${v} the limit.`)).toEqual([]);
+    expect(starts.size).toBeGreaterThan(10);
   });
 });

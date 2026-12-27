@@ -9,7 +9,8 @@
 // Dragging pans by scrolling the box; a pinch, or the wheel with Ctrl or Cmd held, zooms, up to four times the
 // drawing's size and never under the size it opened at. "Fit" is the overview: it scales a graph larger than its
 // box down until the whole of it shows, to a twentieth of its size at most, and the wheel then zooms between that
-// and four times. "Reset zoom" goes back to the drawing's own size. A plain wheel scrolls, as it does over any box.
+// and four times. "Reset zoom" goes back to the drawing's own size, and the wheel then goes out again to the size it
+// opened at. A plain wheel scrolls, as it does over any box.
 // A node starts with its status mark, as a row of the tree does, then the icon of its kind, from the tree's own
 // map (kindIcon), so a step has one icon in both views. The mark alone says that a step failed: the box and its
 // numbers take no red. A failing edge is red, and drawn over the others, so its line shows on a rail they share.
@@ -20,7 +21,7 @@
 // draws any.
 import { type KeyboardEvent, type PointerEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, duration, money, tokens } from '../../lib/format';
+import { count, duration, money, NONE, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon, Kbd, Panel, Segmented } from '../../ui/kit';
@@ -104,8 +105,9 @@ function firstSeen(g: TraceGraph, l: Layout): string {
   return g.nodes.find((v) => v.errors > 0)?.id ?? l.nodes.find((n) => n.layer === 0)?.id ?? '';
 }
 
-// Said is what a node says of its step: its name, and its cost when the step has one to show.
-export interface Said { name: string; cost?: number }
+// Said is what a node says of its step: its name, and its cost when the step has one to show. none says the step is
+// a call with no cost recorded, which the node's panel writes as a dash.
+export interface Said { name: string; cost?: number; none?: boolean }
 
 // saidOf reads that as the tree does. The name is the row's of its first run, with the model it called when
 // every run called the same. The cost of a step that ran once is its row's (a call's own, else the span's with
@@ -118,8 +120,9 @@ export function saidOf(v: GraphNode, rows?: Map<string, StepRow>): Said {
   if (!first) return { name: v.name, cost: v.subtree_cost_usd > 0 ? v.subtree_cost_usd : undefined };
   const model = found.every((r) => r.model === first.model) ? first.model : undefined;
   const name = model ? `${first.name} ${model}` : first.name;
-  if (v.count === 1) return { name, cost: first.priced ? first.costUsd : undefined };
-  return { name, cost: v.subtree_cost_usd > 0 || found.some((r) => r.priced) ? v.subtree_cost_usd : undefined };
+  const none = v.subtree_cost_usd === 0 && found.every((r) => r.node && !r.priced);
+  if (v.count === 1) return { name, none, cost: first.priced ? first.costUsd : undefined };
+  return { name, none, cost: v.subtree_cost_usd > 0 || found.some((r) => r.priced) ? v.subtree_cost_usd : undefined };
 }
 
 const labelOf = (v: GraphNode, said: Said) =>
@@ -166,7 +169,7 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
 function NodePanel({ v, said, onClose, onOpenStep }: { v: GraphNode; said: Said; onClose(): void; onOpenStep(id: string): void }) {
   const rows: [string, string][] = [
     ['Type', v.type], ['Runs', count(v.count)], ['Errors', count(v.errors)], ['Total time', duration(v.total_ms)],
-    ['p95 time', duration(v.p95_ms)], ['Cost', money(said.cost ?? v.subtree_cost_usd)], ['Own cost', money(v.cost_usd)],
+    ['p95 time', duration(v.p95_ms)], ['Cost', said.none ? NONE : money(said.cost ?? v.subtree_cost_usd)], ['Own cost', said.none ? NONE : money(v.cost_usd)],
     ['Input tokens', tokens(v.input_tokens)], ['Output tokens', tokens(v.output_tokens)],
     ['Most runs under one parent', count(v.max_in_parent)], ['Most in a row', count(v.max_in_a_row)], ['Loop', v.loop ? 'Yes' : 'No'],
   ];
@@ -250,15 +253,19 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
     el.scrollTop = (at.y + NODE_H / 2 + PAD) * k - el.clientHeight / 2;
   }, [k, layout]);
   const opened = useRef<Layout | undefined>(undefined);
+  // openedAt is the scale the layout opened at, which stays the wheel's floor after Reset zoom.
+  const openedAt = useRef(1);
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!layout || !data || !el || opened.current === layout) return;
     opened.current = layout;
+    openedAt.current = 1;
     const whole = fitOf(layout);
     const room = el.clientWidth > 0 && el.clientHeight > 0 ? Math.min(el.clientWidth / whole.w, el.clientHeight / whole.h) : 1;
     if (room >= 1) return;
     const to = Math.max(OPEN_MIN, room);
     if (to > room) show.current = { id: firstSeen(data, layout), k: to };
+    openedAt.current = to;
     setZoomed({ layout, k: to, min: to });
   }, [layout, data]);
   // React's wheel listener is passive, so the one that keeps the browser from zooming the whole page is added
@@ -359,7 +366,7 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
       <div className="graph-bar">
         <Segmented label="Graph mode" value={mode} options={MODES} onChange={pick} />
         <Button size="sm" onClick={fit}>Fit</Button>
-        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: 1 })}>Reset zoom</Button>
+        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: openedAt.current })}>Reset zoom</Button>
       </div>
       {notes && notes.length > 0 && <div className="graph-notes"><p className="note"><Icon name="info" size={14} /><span className="tv-notes-t">{notes}</span></p></div>}
       {body}

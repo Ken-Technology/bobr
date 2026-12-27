@@ -367,7 +367,7 @@ The judge sees the case's input, the expected answer and the answer to grade, ea
 
 ### Labelling
 
-People label answers in the app's **Labels** screen. Queue answers for them first:
+People label answers in the app, under Evals > **Label queues**. Queue answers for them first:
 
 ```sh
 bobr label enqueue --rubric helpful --from-run <run>
@@ -378,7 +378,7 @@ bobr label queues
 
 `--case` (the MCP tool `label_enqueue`'s `case`, the route's `cases`) queues only those cases' answers of the run, up to 1,000 case ids. A case id the run has no answer for adds nothing.
 
-`bobr label queues` (`GET /admin/v1/eval/labels`, role `read`) prints each rubric's counts and, under it, each classify judge of the rubric that still needs held-out labels, with the `to_go` its page and `bobr judge show` give: `  judge helpful needs 11 more held-out labels`. About half of what people label is held out, so that takes about twice as many labels. The Labels screen shows the same line in each queue's row and above the answer to label.
+`bobr label queues` (`GET /admin/v1/eval/labels`, role `read`) prints each rubric's counts and, under it, each classify judge of the rubric that still needs held-out labels, with the `to_go` its page and `bobr judge show` give: `  judge helpful needs 11 more held-out labels`. About half of what people label is held out, so that takes about twice as many labels. Evals > Label queues shows the same line in each queue's row and above the answer to label.
 
 The screen shows one answer at a time with its input and the rubric's questions, and hides the judge's choice until the person has answered, so it cannot sway them; after the answer, it shows the judge's choice and the agreement so far. Labels come only from people: a signed-in person with the role `change`, or an `admin` key on a server with no sign-in provider. A `change` key cannot take an item. Each label also becomes a labelled example in the dataset `labels.<rubric>`, which `bobr dataset show labels.helpful` counts.
 
@@ -452,11 +452,11 @@ A judge that fails, times out or answers outside the rubric's choices gives a **
 
 ## In the app
 
-The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite, a judge or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
+The app's Evals section has the tabs Runs, Suites, Judges, Label queues and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite, a judge or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
 
 ### The runs list
 
-Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Show older runs adds the next 50. Add filter, in the toolbar above the list, narrows it by Suite, Operation, Kind and Status (a kind is picked as the Kind column says it, such as Trace backfill, and Eval or Pairwise keeps the evals of every suite, pairwise or not, since both are kind `run`) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
+Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Load more adds the next 50. Add filter, in the toolbar above the list, narrows it by Suite, Operation, Kind and Status (a kind is picked as the Kind column says it, such as Trace backfill, and Eval or Pairwise keeps the evals of every suite, pairwise or not, since both are kind `run`) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
 
 ### A run's page
 
@@ -468,11 +468,11 @@ A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its h
 4. **Cases**: one row per case with its input, the expected answer and the first line of each answer with its score, 50 at a time. The choices beside its heading, All, Changed, Failed and Errors, each with its count, pick which cases it shows. While a judge does not count, a case passes or fails on the code checks, as the result does, and the heading says Pass and fail on the code checks. A row opens in place with the case's input, the expected answer, each candidate's answer with its checks marked passed or failed, and why the judge scored it the way it did. `?case=<case id>` in the address opens that case's row, so a link to a flipped case keeps working.
 5. **The numbers**: each candidate's score with its interval, and the paired diff with its flips ([Reading the summary](#reading-the-summary)). While the result reads the code checks, the diff on the code checks comes first, marked as what the result reads, and the diff on every check follows, marked not counted. While the run is running or paused, the page leaves this section out until it has a summary or a diff to show.
 
-While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; the status in the header says how many of the cases it reads have a result (Running · 9 of 34), What was tested counts them, and a bar under the result shows how far it is. A read that fails keeps the page as it read it last and says so above the result, and the next one reads again; the cases a person loaded with Show 50 more stay loaded. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
+While the run is running, the page reads it again every 3 seconds, with its results by check and its cases, so a run started from the app fills in as it goes; the status in the header says how many of the cases it reads have a result (Running · 9 of 34), What was tested counts them, and a bar under the result shows how far it is. A read that fails keeps the page as it read it last and says so above the result, and the next one reads again; the cases a person loaded with Load more stay loaded. On a phone, Results by check shows one card per check, each side and the difference on a labelled line.
 
 ### Ticked cases
 
-With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar above the table offers:
+With the `change` role, on a run of a suite of calls, each row of **Cases** has a checkbox, and the header's ticks every case shown. A new choice of All, Changed, Failed or Errors clears the ticks. With cases ticked, the bar at the foot of the card offers:
 
 - **Ask people to label**: pick a call rubric, then Queue for labels puts every candidate's answer to the ticked cases into its queue, as `bobr label enqueue --from-run <run> --case <id>` does. An answer already queued, or with no stored output, is left out, and a toast says how many were queued.
 - **Add to a dataset**: pick another cases dataset of the run's operation, under its name now when it was renamed since the run, or of none. Review reads the ticked cases as the run read them and shows what the dataset's own dry run says: how many it adds, how many it replaces because it holds a case with the same id, and how many are already there. Each copy keeps its id and its split, so a held-out case stays held out. The write is audited like `bobr dataset add`, with an optional note.
@@ -483,7 +483,7 @@ Add to a dataset stays off on a run that read no dataset, such as an import, and
 
 To start a run from the app:
 
-1. Open Evals > Suites and click Start a run on the suite's row. Start a run in the header of Evals > Runs opens the same form with the suite to pick first, and Run again, on the page of a finished run of a suite, opens it on that run's suite.
+1. Open Evals > Suites, open the More menu on the suite's row and choose Start a run. Start a run in the header of Evals > Runs opens the same form with the suite to pick first, and Run again, on the page of a finished run of a suite, opens it on that run's suite.
 2. Under What to test, pick a candidate: a variant of the suite's operation, a model with a thinking level, and if you need them its longest reply (max tokens) and temperature, or the stable setup. Add a candidate adds another. A trace or session suite runs `recorded`, the recorded traces of its dataset.
 3. Under Compare with, pick the baseline: the stable setup unless you change it, or Nothing. Cases from, under the suite, runs on another cases dataset of the suite's operation in place of the suite's own. Under Which cases, pick Dev, Held out or All: the form opens on the split the suite's result reads (`gate.split`, Held out unless the gate sets one, or All when the dataset has no case on it), and another split says the run will read undecided. Set Only some cases (with a Seed, which picks the same cases again), Runs each case and Spend cap if you need them.
 4. Click Preview. bobr checks the run as `bobr eval start --dry-run` does, writes and spends nothing, and shows what will be tested, how many answers the run makes, the cap it stops at and its notes, such as that the run's split is not the one its result reads. When today's test spend has reached the project's daily cap, the preview says the run would start paused.
@@ -508,7 +508,7 @@ It refuses while an experiment runs on the operation (its split is the variants'
 
 Evals > Suites (`#/suites`) lists every suite with the operation it tests, its dataset, its checks, its last result (passed, failed or undecided, with its score), the trend of its runs on the same score as the last result (the code checks' while no judge counts, and both say so) and its judges with their status. A suite's name opens the runs list filtered to it.
 
-New suite, in the tab's header, and Edit, on a suite's row, open the suite form. New suite asks What should it check? first: a template fills the checks and the gate, and Empty suite opens the form empty. The form has:
+New suite, in the tab's header, and Edit, in the More menu on a suite's row, open the suite form. New suite asks What should it check? first: a template fills the checks and the gate, and Empty suite opens the form empty. The form has:
 
 - **What it tests**: what it scores (calls, agent traces or sessions), the operation or which traces, the dataset, the cases the gate counts and how many times each case runs.
 - **Checks**: one card per check, in the order they run. Add a check adds one of any type; on a suite of calls, the types that need agent traces or sessions are off. Run earlier and Run later move a card, and Remove drops it. A schema check takes its JSON Schema in a code field labelled JSON Schema, the one value of a suite written as JSON; a judge check names its judge.
@@ -518,7 +518,7 @@ Review changes (Review and create for a new one) says in sentences what will cha
 
 ### Rubrics in the app
 
-New rubric, in the Labels tab's header and on each label queue's page, and Edit rubric, on a label queue's page and in the What it judges card of a judge's page, open the rubric form. Both need `change`.
+New rubric, in the Label queues tab's header, and Edit rubric, on a label queue's page and in the What it judges card of a judge's page, open the rubric form. Both need `change`.
 
 - **What it grades**: calls, agent traces or sessions, and the instructions the judge and the people who label read.
 - **Questions**: one card per question, with its name, its text, its choices and the score of each from 0 to 1, whether the choices are in order (worst to best), and its weight. A question needs at least two choices.
@@ -656,7 +656,7 @@ bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --sinc
 
 `bobr label enqueue --from-traces` puts traces in a trace rubric's queue, or their sessions in a session rubric's. `--trace` names traces, or `--where` with `--since` picks them, and `--n` takes up to 1,000 (default 50, or every `--trace` given). The answer is `{"added", "duplicates", "skipped"}`: a sensitive trace, a trace with a zero-retention call, a trace not stored, and on a session rubric a trace with no session or a session with such a trace, are skipped, each once. Candidates are checked in sample order until `--n` are kept, so those past them are not counted.
 
-In the **Labels** screen a person sees the transcript: the input, the steps and the final output. The judge's choice is hidden until they submit, as for a call. A label becomes a `human` score on the trace (or session), and a labelled example in `labels.<rubric>`, a dataset of the rubric's subject, whose `meta.source_case` is `trace:<id>` or `session:<id>`. `bobr judge calibrate` counts these labels as it counts any.
+On a label queue's page (Evals > **Label queues**) a person sees the transcript: the input, the steps and the final output. The judge's choice is hidden until they submit, as for a call. A label becomes a `human` score on the trace (or session), and a labelled example in `labels.<rubric>`, a dataset of the rubric's subject, whose `meta.source_case` is `trace:<id>` or `session:<id>`. `bobr judge calibrate` counts these labels as it counts any.
 
 ### Rules that hold unchanged
 

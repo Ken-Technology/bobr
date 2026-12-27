@@ -188,7 +188,8 @@ export type Deleted = components['schemas']['ViewDeleted'];
 
 // deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
 // dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
-// Outdated, so a delete never takes a chart with it that the page did not show.
+// Outdated, so a delete never takes a chart with it that the page did not show. A dashboard of the person's own that
+// is gone while the project has one of its name is refused too (409): the server's sentence says so.
 export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { updatedAt?: string }): Promise<Deleted> {
   try {
     return await api.send<Deleted>('DELETE', pathOf({ name: s.name, shared: false }), undefined, {
@@ -196,6 +197,7 @@ export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { upd
     });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
+      if (e.message.includes("is the project's shared view")) throw new Outdated(e.message);
       throw new Outdated(`Someone changed the dashboard ${viewWords(s.name)} since this page read it. Look at what it holds now, then delete it again.`);
     }
     throw e;

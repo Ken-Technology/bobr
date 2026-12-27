@@ -50,6 +50,13 @@ function partOf(by: keyof typeof KEY, ids: string[]): string[] {
 // the rows of the read that goes on, with the cursor of its next page.
 interface Read { key: string; traces: TraceSummary[]; settled: ReadonlySet<string>; part: string[]; cursor?: string }
 
+// more adds a page's traces to those read, each trace once: a later page may repeat a trace, and one counted
+// twice would account for an error that is not its own, a failed call outside any trace.
+function more(read: TraceSummary[], page: TraceSummary[]): TraceSummary[] {
+  const held = new Set(read.map((t) => t.trace_id));
+  return [...read, ...page.filter((t) => !held.has(t.trace_id) && held.add(t.trace_id))];
+}
+
 // useFailing reads the failing traces of rows, grouped by the field of a trace that names a row (its session
 // or its user). window is the time the server summed the rows over (since, until). It asks only for the rows that
 // have errors, by their ids, as many in one read as the filter's text holds, and for a next page only while a row
@@ -85,7 +92,7 @@ export function useFailing(by: keyof typeof KEY, window: Query, rows: Scoped[]):
       q: `${termFor(by, part)} status:error`, ...window, order: NEWEST, limit: FAILING_PAGE, cursor,
     }).then(
       (a) => asked.current === ask && setRead({
-        key, traces: [...now.traces, ...a.traces], part, cursor: a.next_cursor || undefined, settled: a.next_cursor ? now.settled : settled,
+        key, traces: more(now.traces, a.traces), part, cursor: a.next_cursor || undefined, settled: a.next_cursor ? now.settled : settled,
       }),
       // A read that failed leaves the count to speak: its rows are errors, as the server counts them.
       () => asked.current === ask && setRead({ ...now, part: [], cursor: undefined, settled }),

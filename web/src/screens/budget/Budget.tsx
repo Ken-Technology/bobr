@@ -211,7 +211,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
           <div className="bdt-cols">
             <Card className="bdt-card">
               <CardHeader title="Alerts" />
-              <Alerts r={alerts} notify={st && (st.spec.notify ?? [])} />
+              <Alerts r={alerts} notify={st && (st.spec.notify ?? [])} editHref={admin && st ? pageHref(name, asked, true) : undefined} />
             </Card>
             <div className="bdt-side">
               <Card className="bdt-card">
@@ -491,10 +491,18 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   );
 }
 
-function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; notify?: string[] }) {
+// Alerts is the budget's alerts, newest first. editHref opens the budget's editor, where its alert marks are set: the
+// next step while there is none, for a person who may take it.
+function Alerts({ r, notify, editHref }: { r: ReturnType<typeof useApi<BudgetAlertList>>; notify?: string[]; editHref?: string }) {
   if (r.error) return isNotBuilt(r.error) ? <p className="bdt-quiet">Alerts are not available yet</p> : <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <p className="bdt-quiet">Loading</p>;
-  if (!r.data.alerts.length) return <EmptyState className="sm" icon="bell" title="No alerts yet">A line shows here each time this budget passes an alert mark.</EmptyState>;
+  if (!r.data.alerts.length) {
+    return (
+      <EmptyState className="sm" icon="bell" title="No alerts yet" action={editHref && <Button size="sm" href={editHref}>Edit the budget</Button>}>
+        A line shows here each time this budget passes an alert mark.
+      </EmptyState>
+    );
+  }
   return (
     <ol className="bdt-tl" aria-label="Alert timeline">
       {r.data.alerts.map((a) => {

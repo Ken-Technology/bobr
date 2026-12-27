@@ -87,9 +87,11 @@ describe('the columns of a list', () => {
     expect(css).toContain(`${list} > .dtbl-ic + *{padding-left:10px !important}`);
     // no icon: the name keeps the icon's room
     expect(css).toContain(`${list} > .dtbl-ck + :not(.dtbl-ic){padding-left:40px !important}`);
-    // no checkbox: the icon keeps the box's room, and with neither the name keeps both
-    expect(css).toContain(`${whole} > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:44px !important;padding-right:6px !important}`);
-    expect(css).toContain(`${whole}:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:76px !important}`);
+    // no checkbox: the icon keeps the box's room (44px in), and with neither the name keeps both (76px)
+    expect(css).toContain(`${whole.replace(' > * > tr', '')},`);
+    expect(css).toContain('.dtbl.can-sel:not(.brief){--row-icon:44px;--row-name:76px}');
+    expect(css).toContain(`${whole} > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:var(--row-icon) !important;padding-right:6px !important}`);
+    expect(css).toContain(`${whole}:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:var(--row-name) !important}`);
   });
 
   it('keep 20px between a right-aligned header and the left-aligned one after it, whatever gutters a screen sets', async () => {

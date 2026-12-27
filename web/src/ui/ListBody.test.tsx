@@ -373,7 +373,7 @@ describe('ListBody', () => {
 
   it('is the box its list scrolls in: the footer stays at its foot on a wide screen and ends the list on a phone', async () => {
     const css = await sheet();
-    expect(css).toContain('.lbody{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto}');
+    expect(css).toMatch(/\.lbody\{[^}]*display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;position:relative\}/);
     const wide = css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'));
     expect(wide).toContain('.lbody-foot{position:sticky;bottom:0;left:0}');
     // A row brought into view (DataTable's open row) stops above the footer.

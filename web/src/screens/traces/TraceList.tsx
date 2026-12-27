@@ -8,8 +8,8 @@
 // It is built the way a list page is built, from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar, the list and the open trace. The toolbar goes in its toolbar slot, so
 //                  beside an open trace it folds to the search and one line (Toolbar summary).
-//   Toolbar        the scope (a switch between the traces, sessions and users pages), the saved view, the
-//                  range, the search, Add filter, then columns and row height.
+//   Toolbar        the switch between the traces, sessions and users pages, the saved view, the range, the
+//                  search, Add filter, then columns and row height.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, in a column of its own, the name, then chips for one
 //                  trace's measures and plain numbers for its counts. Nine named columns show from the start;
@@ -323,8 +323,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // step; its place among the loaded rows gives the peek its position and its neighbours. Opening adds a
   // step to the history; previous, next, a step pick and a tab replace the address, so Back leaves the peek
   // and replays neither the rows nor the steps.
-  // How the open trace draws its steps (layout) and the tab its step shows stay through the rows, as a person
-  // set them, and leave the address with the trace.
+  // How the open trace draws its steps (layout) and the tab its step shows stay through the rows and through the
+  // trace's own steps, as a person set them, and leave the address with the trace.
   const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined });
   const layoutOf = (v: TraceLayout) => (v === 'tree' ? undefined : v);
   const place = p.peek ? rows.findIndex((t) => t.trace_id === p.peek) : -1;
@@ -332,12 +332,12 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     <TracePeek traceId={p.peek} span={p.span} tab={p.tab} view={p.layout}
       onView={(v) => replaceHash(listHref({ ...p, layout: layoutOf(v) }))}
       // A run of the graph is a step of the tree.
-      onOpenStep={(id) => replaceHash(listHref({ ...p, layout: undefined, span: id, tab: undefined }))}
+      onOpenStep={(id) => replaceHash(listHref({ ...p, layout: undefined, span: id }))}
       position={place >= 0 ? `${count(place + 1)} of ${count(rows.length)}` : undefined}
       onPrev={place > 0 ? () => replaceHash(peekHref(rows[place - 1].trace_id)) : undefined}
       onNext={place >= 0 && place < rows.length - 1 ? () => replaceHash(peekHref(rows[place + 1].trace_id)) : undefined}
       onClose={() => navigate(listHref(own))}
-      onStep={(id) => replaceHash(listHref({ ...p, span: id, tab: undefined }))}
+      onStep={(id) => replaceHash(listHref({ ...p, span: id }))}
       onTab={(t) => replaceHash(listHref({ ...p, tab: t === 'input' ? undefined : t }))} />
   );
 
