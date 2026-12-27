@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The frame every screen lives in: the sidebar on the canvas, one main card, and on a phone the
-// bottom bar with its More sheet.
+// bottom bar with its More sheet. While a Settings page is open, the sidebar and the bar give way to
+// the Settings menu and its picker (../screens/settings/SettingsMenu.tsx).
 import {
   type FocusEvent, Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef,
   useState,
 } from 'react';
 import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
+import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
 import { EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
@@ -25,6 +27,7 @@ import './shell.css';
 // The sidebar lists the sections of web/src/shell/sections.ts (docs/web.md) in their groups, with a
 // divider between two groups; Settings stays the footer link. The phone bar holds the four lowest bar
 // ranks, and its More sheet Search and the rest.
+// While Settings is open neither is drawn: see SettingsMenu.tsx.
 
 // shown is the sections with a tab the signed-in role sees: a tab with a role needs it or higher.
 function shown(s: Session): Section[] {
@@ -378,6 +381,12 @@ export function Shell() {
   const sections = shown(s);
   const bar = phoneBar(sections);
   const phoneMore: Section[] = [...sections.filter((x) => !bar.includes(x)), SETTINGS];
+  // Settings is a page of its own: while one of its tabs is open, its menu stands where the sidebar is and a
+  // picker where the phone's bar is. settingsTab is the open tab, also for an address below it
+  // (#/observability/ingest).
+  const inSettings = active === SETTINGS.key;
+  const settingsTabs = visibleTabs(SETTINGS, s);
+  const settingsTab = screen?.nav ?? route.path;
 
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
@@ -399,6 +408,13 @@ export function Shell() {
   // line's end a phone has Search, which the sidebar has on a wider window. A header also tells the shell
   // when it is an object's page, which the palette lists under Recently viewed, for this person only.
   const { project, name: who } = s.principal!;
+  // "Back to app" opens the last page outside Settings: the shell keeps the address of each one as it draws it,
+  // for this person. route is a new object for each new address, a changed query included.
+  const keptFor = `${project}/${who}`;
+  useEffect(() => {
+    if (!inSettings && !moved) rememberBack(keptFor, window.location.hash);
+  }, [inSettings, moved, keptFor, route]);
+  const back = inSettings ? backHref(keptFor) : '#/';
   const drawn = useRef(route);
   drawn.current = route;
   const viewed = useCallback((v: { href: string; label: string }) => {
@@ -427,22 +443,29 @@ export function Shell() {
 
   return (
     <div className="app">
-      <aside className="side">
-        <Project />
-        <SearchEntry onOpen={openPalette} button={searchButton} />
-        <nav className="nav" aria-label="Sections">
-          {sections.map((x, i) => (
-            <Fragment key={x.key}>
-              {i > 0 && x.group !== sections[i - 1].group && <hr className="nav-div" />}
-              <NavLink x={x} on={active === x.key} />
-            </Fragment>
-          ))}
-        </nav>
-        <div className="side-foot">
-          <NavLink x={SETTINGS} on={active === SETTINGS.key} />
-          <Person />
-        </div>
-      </aside>
+      {inSettings ? (
+        <>
+          <SettingsMenu tabs={settingsTabs} current={settingsTab} back={back} />
+          <SettingsPicker tabs={settingsTabs} current={settingsTab} back={back} />
+        </>
+      ) : (
+        <aside className="side">
+          <Project />
+          <SearchEntry onOpen={openPalette} button={searchButton} />
+          <nav className="nav" aria-label="Sections">
+            {sections.map((x, i) => (
+              <Fragment key={x.key}>
+                {i > 0 && x.group !== sections[i - 1].group && <hr className="nav-div" />}
+                <NavLink x={x} on={active === x.key} />
+              </Fragment>
+            ))}
+          </nav>
+          <div className="side-foot">
+            <NavLink x={SETTINGS} on={active === SETTINGS.key} />
+            <Person />
+          </div>
+        </aside>
+      )}
 
       <main className="main">
         <HeaderRoot.Provider value={header}>
@@ -450,27 +473,29 @@ export function Shell() {
         </HeaderRoot.Provider>
       </main>
 
-      <nav className="tabbar" aria-label="Sections on phone">
-        {bar.map((x) => (
-          <a key={x.key} href={first(x, s)} className={active === x.key ? 'on' : undefined} aria-current={active === x.key ? 'page' : undefined}>
-            <Icon name={x.icon} size={20} />
-            {x.label}
-            {x.useCount && <CountDot useCount={x.useCount} />}
-          </a>
-        ))}
-        <button
-          ref={moreButton}
-          type="button"
-          className={more || phoneMore.some((x) => x.key === active) ? 'on' : undefined}
-          aria-expanded={more}
-          onClick={() => setMore(!more)}
-        >
-          <Icon name="more" size={20} />
-          More
-          {phoneMore.map((x) => x.useCount && <CountDot key={x.key} useCount={x.useCount} />)}
-        </button>
-      </nav>
-      {more && (
+      {!inSettings && (
+        <nav className="tabbar" aria-label="Sections on phone">
+          {bar.map((x) => (
+            <a key={x.key} href={first(x, s)} className={active === x.key ? 'on' : undefined} aria-current={active === x.key ? 'page' : undefined}>
+              <Icon name={x.icon} size={20} />
+              {x.label}
+              {x.useCount && <CountDot useCount={x.useCount} />}
+            </a>
+          ))}
+          <button
+            ref={moreButton}
+            type="button"
+            className={more || phoneMore.some((x) => x.key === active) ? 'on' : undefined}
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+          >
+            <Icon name="more" size={20} />
+            More
+            {phoneMore.map((x) => x.useCount && <CountDot key={x.key} useCount={x.useCount} />)}
+          </button>
+        </nav>
+      )}
+      {!inSettings && more && (
         <MoreSheet
           sections={phoneMore}
           onClose={() => setMore(false)}

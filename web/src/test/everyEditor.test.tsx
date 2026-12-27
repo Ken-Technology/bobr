@@ -158,6 +158,9 @@ const PATHS: Path[] = [
   { screen: 'families', name: 'new family', route: '#/families', open: (u) => editor(u, 'New family', /^New family/) },
   { screen: 'observability', name: 'register an operation ingest saw', route: '#/observability/ingest',
     open: (u) => editor(u, 'Register shop-api.chat', /^New operation shop-api\.chat/) },
+  { screen: 'observability', name: 'new channel', route: '#/channels', open: (u) => pressThen(u, 'New channel', 'New channel') },
+  { screen: 'observability', name: 'new exporter', route: '#/observability', open: (u) => pressThen(u, 'New exporter', 'New exporter') },
+  { screen: 'observability', name: 'ingest settings', route: '#/observability/ingest', open: (u) => pressThen(u, 'Edit', 'Ingest settings') },
 
   // Budgets: web/src/screens/budgets and web/src/screens/budget.
   { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => start(u, 'New budget', 'Empty budget', /^New budget/) },
