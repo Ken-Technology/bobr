@@ -75,7 +75,7 @@ const colorOf = (card: HTMLElement, vendor: string) =>
 
 describe('drift', () => {
   it('shows lead.fit / b2b with fake-w1 flagged shift', async () => {
-    const { calls } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
+    const { calls, user } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
     const card = await cardOf('lead.fit / b2b');
     expect(asked(calls)[0].query.get('operation')).toBe('lead.fit'); // the first evaluation operation
 
@@ -98,17 +98,31 @@ describe('drift', () => {
     // The legend's band key holds each vendor's tint, as the bands in the chart do.
     expect([...card.querySelectorAll('.dr-key-band b')].map((b) => b.className)).toEqual(['dr-c0', 'dr-c1']);
 
-    // The 28 vendor-days sit in a closed table under the chart.
-    const daily = card.querySelector('details.dr-daily') as HTMLDetailsElement;
-    expect(daily.open).toBe(false);
-    expect(daily.querySelector('summary')!.textContent).toBe('Daily numbers, 28 rows');
+    // The 28 vendor-days sit in a closed fold under the chart: the kit's Section, not the browser's own triangle.
+    expect(card.querySelector('details')).toBeNull();
+    const fold = within(card).getByRole('button', { name: 'Daily numbers' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.closest('.fsec')!.className).toContain('fold closed');
+    // Closed, it says how much it holds.
+    expect(card.querySelector('.fsec-note')!.textContent).toBe('28 rows');
+    expect(within(card).queryByRole('table', { name: 'Daily numbers' })).toBeNull();
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    // The numbers are the kit's short table.
     const table = within(card).getByRole('table', { name: 'Daily numbers' });
-    expect(daily.contains(table)).toBe(true);
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(table.classList.contains('brief')).toBe(true);
+    expect(fold.closest('.fsec')!.contains(table)).toBe(true);
     expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Vendor', 'Day', 'Value', 'Baseline', 'Flags']);
-    const today = within(table).getAllByRole('row').find((r) => r.textContent?.startsWith('fake-w1Nov 26')) as HTMLElement;
-    const cells = within(today).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells).toEqual(['fake-w1', 'Nov 26', '0.42', '0.90', 'shift']);
-    expect(Number(cells[2])).toBeLessThan(0.5);
+    // A row is its vendor, then its cells: the newest day first, a vendor after the one before it.
+    const read = (r: HTMLElement) => [r.querySelector('th')!.textContent, ...[...r.querySelectorAll('.dtbl-v')].map((v) => v.textContent)];
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(28);
+    expect(read(rows[0])).toEqual(['fake-w1', 'Nov 26', '0.42', '0.90', 'shift']);
+    expect(Number(read(rows[0])[2])).toBeLessThan(0.5);
+    // A day with no flag has the table's own dash.
+    expect(read(rows[1])).toEqual(['fake-w2', 'Nov 26', '0.88', '0.90', '\u2013']);
+    expect(read(rows[2])).toEqual(['fake-w1', 'Nov 25', '0.90', '0.90', '\u2013']);
   });
 
   it('lights Evals, with a crumb back to it', async () => {
@@ -203,12 +217,14 @@ describe('drift', () => {
   });
 
   it('a read user sees the screen', async () => {
-    renderWithApp({ routes: [signedInAs('read'), registry(), drift()], hash: '#/drift' });
+    const { user } = renderWithApp({ routes: [signedInAs('read'), registry(), drift()], hash: '#/drift' });
     const card = await cardOf('lead.fit / b2b');
     expect(within(card).getByRole('img', { name: 'Daily value of b2b for 2 vendors' })).toBeTruthy();
-    expect(within(card).getByRole('table', { name: 'Daily numbers' })).toBeTruthy();
+    // The screen writes nothing: its one button opens the daily numbers.
     const page = card.closest('.dr') as HTMLElement;
-    expect(within(page).queryAllByRole('button')).toEqual([]);
+    expect(within(page).getAllByRole('button').map((b) => b.textContent)).toEqual(['Daily numbers']);
+    await user.click(within(card).getByRole('button', { name: 'Daily numbers' }));
+    expect(within(card).getByRole('table', { name: 'Daily numbers' })).toBeTruthy();
   });
 
   describe('the chart', () => {
@@ -290,12 +306,57 @@ describe('drift', () => {
     expect(options()).toEqual(['All questions', 'b2b', 'size']);
   });
 
-  it('says what each flag needs, and writes one day as a day', async () => {
+  it('says what each flag needs under the field that sets it, and writes one day as a day', async () => {
     renderWithApp({ routes: [registry(), drift()], hash: '#/drift?days=1&min=20' });
     await cardOf('lead.fit / b2b');
-    const note = document.querySelector('.dr-note')!.textContent!.replace(/\s+/g, ' ');
-    expect(note).toContain('disagree needs 20 answered verdicts from each vendor that day');
-    expect(note).toContain('Shift needs 20 answered verdicts on the day and in its baseline, the 14 days before');
+    // No paragraph of rules between the fields and the cards: each rule is the hint of its field.
+    expect(document.querySelector('.dr-note')).toBeNull();
+    const hintOf = (label: string) => document.getElementById(screen.getByLabelText(label).getAttribute('aria-describedby')!)!;
+    expect(hintOf('Min answers').className).toBe('field-hint');
+    expect(hintOf('Min answers').textContent).toBe(
+      'Shift needs this many answered verdicts on the day and in its baseline, the 14 days before; abstain this many answers on both; disagree this many answered verdicts from each vendor that day.',
+    );
+    expect(hintOf('Threshold').textContent).toBe(
+      'Shift: the value moved this far or more from its baseline. Disagree: two vendors differ by this much or more. Abstain: the abstain rate rose by 0.1 or more.',
+    );
+    expect((screen.getByLabelText('Min answers') as HTMLInputElement).value).toBe('20');
     expect(within(screen.getByLabelText('Days')).getByRole('option', { name: '1 day' })).toBeTruthy();
   });
+
+  it('gives a phone the two-line row: five cells do not fit the short table\'s one line', async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try {
+      const { user } = renderWithApp({ routes: [registry(), drift()], hash: '#/drift' });
+      const card = await cardOf('lead.fit / b2b');
+      await user.click(within(card).getByRole('button', { name: 'Daily numbers' }));
+      const table = within(card).getByRole('table', { name: 'Daily numbers' });
+      expect(table.classList.contains('brief')).toBe(false);
+      // The day ends the vendor's line; the numbers and the flags go under it, each after its name.
+      const row = within(table).getAllByRole('row').find((r) => r.classList.contains('dtbl-row'))!;
+      expect(row.querySelector('.dtbl-aside')!.textContent).toContain('Nov 26');
+      expect([...row.querySelectorAll('.dtbl-named')].map((c) => c.textContent)).toEqual(['Value0.42', 'Baseline0.90', 'Flagsshift']);
+    } finally {
+      window.matchMedia = wide;
+    }
+  });
+
+  it('draws what stands in for the cards in the middle of the room under the fields', async () => {
+    renderWithApp({ routes: [registry(), drift([])], hash: '#/drift' });
+    const quiet = (await screen.findByText('No verdicts in these days')).closest('.empty') as HTMLElement;
+    // The page column fills the scroll area, and the kit's empty state takes what the fields leave of it.
+    expect(quiet.parentElement!.className).toBe('content dr-page');
+    const css = await sheet();
+    expect(css).toContain('.dr .dr-page{display:flex;flex-direction:column;min-height:100%;box-sizing:border-box}');
+    // The fields keep their height: only the state grows.
+    expect(css).toContain('.dr .dr-filters{flex:none;');
+  });
 });
+
+// jsdom lays nothing out, so this reads the stylesheet, without its comments.
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/drift.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}

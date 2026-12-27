@@ -320,11 +320,18 @@ describe('alerts table', () => {
     expect(help).not.toContain('key:val*');
   });
 
-  it('a state the list does not know filters nothing and says why', async () => {
-    renderWithApp({ routes: routes(), hash: '#/alerts?state=loud' });
+  it('a state in the address the list does not know matches no alert, and typed in the search it is refused with the reason', async () => {
+    // An old link, or one written by hand: the list is the filtered one with no row, never every alert.
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=loud' });
+    expect(await screen.findByText('No alerts match')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Alerts' })).toBeNull();
+    expect(search().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(listed(await table())).toHaveLength(7);
+    await user.type(search(), 'state:loud{Enter}');
+    expect(await screen.findByText(/^State takes Firing/)).toBeTruthy();
     expect(listed(await table())).toHaveLength(7);
     expect(search().value).toBe('state:loud');
-    expect(screen.getByText(/^State takes Firing/)).toBeTruthy();
   });
 
   it('a filter with no rows says so, and Clear filters shows every alert again', async () => {

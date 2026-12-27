@@ -228,6 +228,7 @@ type SpanException struct {
 }
 
 // TraceSummary is one trace, summed over its spans and ledger rows: a row of traces. Stale is answer-only.
+// A trace whose Status is error and whose RootStatus is ok went on after the steps that failed.
 type TraceSummary struct {
 	Project          string            `json:"-"`
 	TraceID          string            `json:"trace_id"`
@@ -260,8 +261,10 @@ type TraceSummary struct {
 	Tools            []string          `json:"tools"`
 	Agents           []string          `json:"agents"`
 	FailedSteps      []string          `json:"failed_steps"`
-	Truncated        bool              `json:"truncated"` // spans reached max_spans_per_trace
-	Sensitive        bool              `json:"sensitive"` // a span or row of the trace is sensitive
+	RootStatus       string            `json:"root_status,omitempty"`       // ok or error: a top step of the tree failed itself; "" on an older row
+	FirstFailedStep  string            `json:"first_failed_step,omitempty"` // the step the trace failed in: the first of its failing steps
+	Truncated        bool              `json:"truncated"`                   // spans reached max_spans_per_trace
+	Sensitive        bool              `json:"sensitive"`                   // a span or row of the trace is sensitive
 	UpdatedAt        time.Time         `json:"updated_at"`
 	Stale            bool              `json:"stale,omitempty"` // built on the spot: the summary job has not run yet
 	// Matches is answer-only: the indexed text a positive text term matched, at most TextMaxMatches.

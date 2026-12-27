@@ -10,6 +10,8 @@
 // brings every column back to how the list starts. What is stored is still a list of keys: a key a person hid as
 // it is, and a column that starts off and was turned on with a plus before it ("+tokens"), so a choice stored
 // before a list had such columns reads as it always did.
+// A table still sorts by a column a person hid: allColumns gives DataTable the whole list the shown columns were
+// cut from, so the rows keep their order and the header shows the sort again when the column is back.
 // useDensity is the list's row height, kept the same way: comfortable until a person picks compact in the
 // LayoutMenu beside the columns menu.
 import { useMemo } from 'react';
@@ -34,6 +36,15 @@ const textOf = (v: unknown): string | undefined => (typeof v === 'string' && v.t
 // blank is a header that draws nothing.
 const blank = (h: unknown): boolean => h === undefined || h === null || typeof h === 'boolean' || (typeof h === 'string' && !h.trim());
 
+// WHOLE is, for each list of columns useColumns gave out, the list it was cut from.
+const WHOLE = new WeakMap<object, unknown[]>();
+
+// allColumns is every column of the list the shown ones belong to, the hidden ones too; for columns that did
+// not come from useColumns, the columns themselves.
+export function allColumns<R>(shown: Column<R>[]): Column<R>[] {
+  return (WHOLE.get(shown) as Column<R>[] | undefined) ?? shown;
+}
+
 export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: Column<R>[]; menu: ColumnsMenuProps } {
   const key = `bobr-cols:${listId}`;
   const [saved, save] = useStored<string[]>(key, NONE);
@@ -51,8 +62,10 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
     // nothing new, and would keep it off whatever a person ticks.
     const hidden = new Set(chosen.filter((k) => !k.startsWith(ON) && !off.has(k)));
     for (const k of off) if (!chosen.includes(ON + k)) hidden.add(k);
+    const shown = columns.filter((c) => fixed.has(c.key) || !hidden.has(c.key));
+    WHOLE.set(shown, columns);
     return {
-      columns: columns.filter((c) => fixed.has(c.key) || !hidden.has(c.key)),
+      columns: shown,
       menu: {
         columns: wide.map((c) => ({ key: c.key, label: textOf(c.label) ?? textOf(c.header) ?? c.key, fixed: fixed.has(c.key) })),
         hidden,

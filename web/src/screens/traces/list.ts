@@ -33,14 +33,28 @@ export function traceTokens(t: TraceSummary): number {
   return t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
 }
 
-// summaryStatus is a trace's one status as its list row can tell it, so the row and the opened trace never say
-// two things. The opened trace reads it from its steps (traceStatus, TraceBody.tsx): it recovered when no top
-// step failed itself and a step under them did. A summary has no depths, only the names of the steps that
-// failed, so the row reads the same from those: a failed trace whose own name is not among its failed steps
-// went on after them. One whose name is among them, or that names no failed step, failed itself. This is the
-// row's mark only: the server's status, which the filter and the counts ask, still calls both an error.
-export function summaryStatus(t: Pick<TraceSummary, 'status' | 'name' | 'failed_steps'>): string {
-  return t.status === 'error' && t.failed_steps.length > 0 && !t.failed_steps.includes(t.name) ? 'recovered' : t.status;
+// summaryStatus is a trace's one status as its list row tells it, so the row and the opened trace never say two
+// things. The opened trace reads it from its steps (traceStatus, TraceBody.tsx): it recovered when no top step
+// failed itself and a step under them did. The summary says the same as a fact, root_status: a failed trace
+// whose top steps did not fail went on after the steps that did. A server from before that field sends none,
+// and the row then reads the names of the steps that failed, as it always did: a failed trace whose own name
+// is not among them went on, and one whose name is among them, or that names no failed step, failed itself.
+// That is a guess, wrong when a trace is named apart from its root span. This is the row's mark only: the
+// server's status, which the filter and the counts ask, still calls both an error.
+export function summaryStatus(t: Pick<TraceSummary, 'status' | 'name' | 'failed_steps' | 'root_status'>): string {
+  if (t.status !== 'error') return t.status;
+  if (t.root_status) return t.root_status === 'ok' ? 'recovered' : 'error';
+  return t.failed_steps.length > 0 && !t.failed_steps.includes(t.name) ? 'recovered' : 'error';
+}
+
+// failedIn is the step a trace failed in, and how many more steps failed: what the red chip after a trace's name
+// says. The server names the step (first_failed_step: the deepest failed step, then the earliest, the one the
+// opened trace's own sentence names) and counts the failed steps (errors). A server from before that field
+// sends only the failed steps' names, in the order of the alphabet: the first of them stands in, and the
+// names are counted. undefined for a trace no step of which failed.
+export function failedIn(t: Pick<TraceSummary, 'errors' | 'failed_steps' | 'first_failed_step'>): { step: string; more: number } | undefined {
+  if (t.first_failed_step) return { step: t.first_failed_step, more: Math.max(0, t.errors - 1) };
+  return t.failed_steps.length ? { step: t.failed_steps[0], more: t.failed_steps.length - 1 } : undefined;
 }
 
 export const RANGES = [

@@ -50,6 +50,30 @@ describe('agents, API keys and people in bulk', () => {
     expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
   });
 
+  it('docks the bar of ticked rows under the list, as the other lists do', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    await tick(user, 'ci-deploy');
+    // The kit's docked bar (dock "foot"), drawn right after the list body.
+    expect(bar().className).toBe('bulk-bar foot');
+    expect(bar().previousElementSibling?.classList.contains('lbody')).toBe(true);
+    expect(bar().parentElement?.className).toBe('ky');
+  });
+
+  it('names one ticked key by its name in each drawer, on its button and in what the toast says', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    await tick(user, 'ci-deploy');
+    await user.click(action('Change role'));
+    await user.click(within(screen.getByRole('dialog', { name: 'Change role · ci-deploy' })).getByRole('button', { name: 'Cancel' }));
+    await user.click(action('Set quota'));
+    await user.click(within(screen.getByRole('dialog', { name: 'Set quota · ci-deploy' })).getByRole('button', { name: 'Cancel' }));
+    await user.click(action('Revoke'));
+    const dialog = screen.getByRole('dialog', { name: 'Revoke · ci-deploy' });
+    expect(screen.queryByRole('dialog', { name: /1 key/ })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Revoke ci-deploy' }));
+    expect((await toast()).textContent).toContain('Revoked the key ci-deploy.');
+  });
+
   it('changes the role of the keys ticked, and leaves one already at it', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
@@ -73,7 +97,8 @@ describe('agents, API keys and people in bulk', () => {
     expect(within(dialog).getByText('Role changes are one entry in history; change them back by hand.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
 
-    expect((await toast()).textContent).toContain('Changed the role of 1 key to read.');
+    // One key changed, so the toast names it.
+    expect((await toast()).textContent).toContain('Changed the role of ci-deploy to read.');
     expect(screen.queryByRole('dialog')).toBeNull();
     // The list reads the keys again after the apply.
     await waitFor(() => expect(within(row('ci-deploy')).getByText('read')).toBeTruthy());
@@ -166,7 +191,7 @@ describe('agents, API keys and people in bulk', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await user.click(action('Change role'));
-    const dialog = screen.getByRole('dialog', { name: 'Change role · 1 key' });
+    const dialog = screen.getByRole('dialog', { name: 'Change role · ci-deploy' });
     await user.selectOptions(within(dialog).getByLabelText('New role'), 'admin');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });
