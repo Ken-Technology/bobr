@@ -6,6 +6,9 @@
 // caller keeps the made key in its own state, so closing its surface forgets the key: nothing here writes it to
 // storage or to the address. Anyone below admin is told to ask an admin. Alone it is not a form element, so it can
 // sit inside a form; with form it is the form a sheet's filled button submits (CreateKeyButton).
+// What is said of a made key is what the server answered for it, its name and its role, never what the form
+// holds by then. While the create runs the name is read-only, and a sheet turns off what else it sent (its role
+// cards), so the form on screen stays the request that is on its way.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -23,8 +26,9 @@ import './quickstart.css';
 type CreateKeyRequest = components['schemas']['CreateKeyRequest'];
 type CreateKeyResponse = components['schemas']['CreateKeyResponse'];
 
-// MadeKey is a key as its maker sees it once: its name and the secret.
-export interface MadeKey { name: string; secret: string }
+// MadeKey is a key as its maker sees it once: its name and the secret. role is the role the server made it with:
+// KeyStep always hands it over, and a sheet that says the key's role says this one.
+export interface MadeKey { name: string; secret: string; role?: Role4Key }
 
 // KeyStepState is what a step tells the bar that holds its button: busy while the request runs, named once the
 // name field holds something.
@@ -155,7 +159,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
       // A key made after its step closed still exists, and nothing is left to say so but a toast.
       if (!live.current) return toastKeyCreated(res.api_key.name);
       madeHere.current = true;
-      onMade({ name: res.api_key.name, secret: res.key });
+      onMade({ name: res.api_key.name, secret: res.key, role: res.api_key.role });
     } catch (e) {
       if (!live.current) return;
       const inName = taken(e, n);
@@ -169,8 +173,9 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   const fields = (
     <>
       <Field className="qs-key-f" label="Key name" error={error}>
+        {/* Read-only while the create runs, not disabled: the field keeps the focus for the refusal under it. */}
         <input
-          className="input" value={name} spellCheck={false} autoComplete="off"
+          className="input" value={name} spellCheck={false} autoComplete="off" readOnly={busy}
           onChange={(e) => {
             setName(e.target.value);
             setError(undefined);

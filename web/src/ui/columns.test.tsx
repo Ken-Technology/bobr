@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { act, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useColumns, useDensity } from './columns';
+import { useColumns, useDensity, useFolds } from './columns';
 import { ColumnsMenu } from './ColumnsMenu';
 import { type Column, DataTable } from './DataTable';
 
@@ -266,5 +266,13 @@ describe('useDensity', () => {
     expect(renderHook(() => useDensity('d-odd')).result.current[0]).toBe('comfortable');
     localStorage.setItem('bobr-density:d-bad', '{not json');
     expect(renderHook(() => useDensity('d-bad')).result.current[0]).toBe('comfortable');
+  });
+});
+
+describe('useFolds', () => {
+  it("is ui/folds.ts's, handed on to the lists beside their columns", () => {
+    const { result } = renderHook(() => useFolds('f-own'));
+    act(() => result.current[1]('support', true));
+    expect([...result.current[0]]).toEqual(['support']);
   });
 });
