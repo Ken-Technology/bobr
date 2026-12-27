@@ -94,4 +94,13 @@ describe('BarChart', () => {
     rerender(<BarChart series={[]} buckets={DAYS} format={count} label="Calls per day" />);
     expect(container.innerHTML).toBe('');
   });
+
+  it('draws no link when told links={false}', () => {
+    place();
+    const linked = SERIES.map((x) => ({ ...x, link: '#/calls', href: () => '#/calls' }));
+    const { container } = draw({ series: linked, tooltipHref: () => '#/calls', links: false });
+    fireEvent.pointerMove(hit(), { clientX: 100 });
+    expect(container.querySelector('.ch-tip.on')).toBeTruthy();
+    expect(container.querySelector('a')).toBeNull();
+  });
 });
