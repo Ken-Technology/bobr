@@ -53,22 +53,26 @@ describe('kit.css on a phone', () => {
   });
 });
 
-// dark reads the dark theme's plain colors from tokens.css: the name of each token with a six-digit value.
+// dark reads the dark theme's colors from tokens.css: the name of each token with its value.
 async function dark(): Promise<Record<string, string>> {
   const css = await sheet('tokens.css');
   const block = css.slice(css.indexOf('.dark{'));
-  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):(#[0-9a-f]{6})\b/g)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
-// color resolves var(--token) and color-mix(in srgb,var(--a) N%,var(--b)) over the tokens, to red, green and blue.
+// color resolves a hex, var(--token) and color-mix(in srgb,a N%,b) over the tokens, to red, green and blue. A
+// color mixed with transparent is drawn over the surface, which is what a person sees of it.
 function color(value: string, tokens: Record<string, string>): number[] {
-  const mix = /^color-mix\(in srgb,(var\(--[a-z0-9-]+\)) (\d+)%,(var\(--[a-z0-9-]+\))\)$/.exec(value);
+  const v = value.trim();
+  if (v === 'transparent') return color('var(--surface)', tokens);
+  const hex = /^#([0-9a-f]{6})$/i.exec(v);
+  if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  const mix = /^color-mix\(in srgb,(.+?) (\d+)%,(.+)\)$/.exec(v);
   if (mix) {
     const [a, b, share] = [color(mix[1], tokens), color(mix[3], tokens), Number(mix[2]) / 100];
     return a.map((x, i) => x * share + b[i] * (1 - share));
   }
-  const hex = tokens[/^var\((--[a-z0-9-]+)\)$/.exec(value)![1]];
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return color(tokens[/^var\((--[a-z0-9-]+)\)$/.exec(v)![1]], tokens);
 }
 
 // contrast is the WCAG contrast ratio of two colors.
@@ -124,7 +128,9 @@ describe('the refreshed rows, by their stylesheets', () => {
   it('shows the box of a failing, a warning and a passing chip in dark, with text that reads on it', async () => {
     const [css, tokens] = [await sheet('chip.css'), await dark()];
     const surface = color('var(--surface)', tokens);
-    for (const [tone, text] of [['fail', '--red'], ['warn', '--amber'], ['ok', '--green']]) {
+    // The failing chip has its own pair of reds (tokens.css), raised in the dark theme; the others take the theme's.
+    expect(css).toContain('.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}');
+    for (const [tone, text] of [['fail', '--red-chip'], ['warn', '--amber'], ['ok', '--green']]) {
       const own = new RegExp(`\\.dark \\.chip\\.${tone}\\{background:([^;}]*)\\}`).exec(css);
       const box = color((own ?? new RegExp(`\\.chip\\.${tone}\\{background:([^;}]*);`).exec(css)!)[1], tokens);
       // The neutral chip's box stands 1.16:1 off the surface; the failing one stood 1.03:1, bare red text.
