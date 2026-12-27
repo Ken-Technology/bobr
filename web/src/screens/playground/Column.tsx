@@ -5,7 +5,8 @@
 // operation's own prompt), its overrides, and its answer.
 import { useState } from 'react';
 import { Button, Card, CardHeader, Field, IconButton, Segmented } from '../../ui/kit';
-import { Select } from '../../ui/form';
+import { NumberField, Select } from '../../ui/form';
+import { ObjectPicker } from '../../ui/pickers';
 import { ThinkingSelect } from '../../ui/ThinkingSelect';
 import { ChatRows } from '../prompt-editor/ChatRows';
 import { CodeEditor } from '../prompts/shared/CodeEditor';
@@ -29,7 +30,6 @@ function DraftEditor(props: Parameters<typeof CodeEditor>[0]) {
   return <CodeEditor {...props} value={first} />;
 }
 
-const num = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? undefined : Number(s));
 const defaultLabel = (s?: PromptSummary) => (s && 'production' in s.labels ? 'production' : (Object.keys(s?.labels ?? {})[0] ?? 'latest'));
 
 export function Column({ n, col, spec, detail, summaries, models, opModel, result, onChange, onRemove, onSaved }: {
@@ -92,7 +92,7 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         )}
         {col.source === 'version' && col.prompt && (
           <Field label="Version" hint={newest ? `The newest is v${newest}` : undefined} error={errorOf('version')}>
-            <input className="input" type="number" min={1} step={1} max={newest} value={col.version ?? ''} onChange={(e) => set({ ...col, version: num(e.target.value) })} />
+            <NumberField integer min={1} max={newest} value={col.version ?? null} onChange={(v) => set({ ...col, version: v ?? undefined })} />
           </Field>
         )}
         {col.source === 'label' && col.prompt && (
@@ -120,9 +120,12 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
             {spec && spec.type !== 'chat' && (
               <DraftEditor key={editorKey} label={`Column ${n} draft`} value={spec.text ?? ''} minLines={4} onChange={(text) => set({ ...col, draft: { ...spec, text } })} />
             )}
-            <div className="pg-acts">
-              <Button size="sm" disabled={!spec} onClick={() => setSaving(true)}>Save as version</Button>
-            </div>
+            {/* Until the version the draft starts from has loaded there is no draft to save, and no button. */}
+            {spec && (
+              <div className="pg-acts">
+                <Button size="sm" onClick={() => setSaving(true)}>Save as version</Button>
+              </div>
+            )}
             {saving && spec && (
               <SaveVersion
                 name={col.prompt}
@@ -139,10 +142,11 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
             )}
           </>
         )}
-        {detail?.error !== undefined && <p className="pg-err">{detail.error instanceof Error ? detail.error.message : 'This version did not load.'}</p>}
+        {detail?.error !== undefined && <p className="pg-err" role="alert">{detail.error instanceof Error ? detail.error.message : 'This version did not load.'}</p>}
 
+        {/* A name the list does not hold is taken as typed: the run answers for an operation that does not exist. */}
         <Field label="Operation" hint={col.source === 'none' ? "The operation's own prompt fills the call, if it binds one." : undefined}>
-          <input className="input mono" value={col.operation} autoComplete="off" spellCheck={false} placeholder="none" onChange={(e) => set({ ...col, operation: e.target.value.trim() })} />
+          <ObjectPicker kind="operation" value={col.operation || null} allowCustom clearable placeholder="No operation" onChange={(v) => set({ ...col, operation: (v ?? '').trim() })} />
         </Field>
         <div className="pg-pair">
           <Field label="Model">
@@ -157,10 +161,10 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         </div>
         <div className="pg-pair">
           <Field label="Max tokens" error={errorOf('maxTokens')}>
-            <input className="input" type="number" min={1} step={1} value={col.maxTokens ?? ''} placeholder="the operation's" onChange={(e) => set({ ...col, maxTokens: num(e.target.value) })} />
+            <NumberField integer min={1} value={col.maxTokens ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, maxTokens: v ?? undefined })} />
           </Field>
           <Field label="Temperature">
-            <input className="input" type="number" min={0} step={0.1} value={col.temperature ?? ''} placeholder="the operation's" onChange={(e) => set({ ...col, temperature: num(e.target.value) })} />
+            <NumberField min={0} step={0.1} value={col.temperature ?? null} placeholder="the operation's" onChange={(v) => set({ ...col, temperature: v ?? undefined })} />
           </Field>
         </div>
       </div>

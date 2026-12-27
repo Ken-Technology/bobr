@@ -2,30 +2,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Load from call: fills the variables from the capture of a recent call of the first column's
-// operation. A sensitive or zero-retention operation's calls have no capture, so none of them is
-// offered.
-import { useState } from 'react';
+// operation, picked in a sheet. A sensitive or zero-retention operation's calls have no capture, so
+// none of them is offered. With no operation set the sheet says so: the button is never off without a word.
+import { useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { CallList, CallRow, CaptureText } from '../../api/types';
 import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Button, ErrorState, Panel } from '../../ui/kit';
+import { Section } from '../../ui/form';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Button, EmptyState } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { Sheet } from '../../ui/Sheet';
 import { variablesFromCapture } from './run';
 
 const CUT = "This call's capture was cut short.";
 const NONE = "This call's capture holds no variables.";
 
-// shortId is an id's last 8 characters: a call id is a UUIDv7, whose first ones are its start time
-// and repeat across calls made a minute apart.
-const shortId = (id: string) => id.replace(/-/g, '').slice(-8);
+const idOf = (c: CallRow) => (c.call_id ?? c.id)!;
 
 export function LoadFromCall({ operation, onLoad }: { operation: string; onLoad: (values: Record<string, string>) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="sm" disabled={!operation} title={operation ? undefined : "Set the first column's operation first"} onClick={() => setOpen(true)}>
-        Load from call
-      </Button>
+      <Button size="sm" onClick={() => setOpen(true)}>Load from call</Button>
       {open && <Calls operation={operation} onLoad={(v) => { onLoad(v); setOpen(false); }} onClose={() => setOpen(false)} />}
     </>
   );
@@ -43,13 +43,22 @@ function capturedCalls(rows: CallRow[]): CallRow[] {
   });
 }
 
+// A call is its time, its model and vendor, and its whole id: two calls made a minute apart differ only at its end.
+const COLUMNS: Column<CallRow>[] = [
+  { key: 'when', header: 'When', cell: (c) => (c.started_at ? ago(c.started_at) : null) },
+  { key: 'model', header: 'Model', mono: true, phoneLabel: true, cell: (c) => c.model || null },
+  { key: 'vendor', header: 'Vendor', mono: true, phoneLabel: true, cell: (c) => c.vendor || null },
+  { key: 'id', header: 'Call', mono: true, phoneLabel: false, cell: idOf },
+];
+
 function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (values: Record<string, string>) => void; onClose: () => void }) {
-  const list = useApi<CallList>('/admin/v1/calls', { operation, limit: 20 });
+  const list = useApi<CallList>(operation ? '/admin/v1/calls' : null, { operation, limit: 20 });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const calls = capturedCalls(list.data?.calls ?? []);
+  const calls = useMemo(() => capturedCalls(list.data?.calls ?? []), [list.data]);
 
   async function pick(id: string) {
+    if (busy) return;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -64,34 +73,26 @@ function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (val
     }
   }
 
-  let body;
-  if (list.error) body = <ErrorState error={list.error} onRetry={list.reload} />;
-  else if (!list.data) body = <p className="pg-note">Loading calls</p>;
-  else if (!calls.length) body = <p className="pg-note">{`No recent call of ${operation} has a capture. Calls of a sensitive or zero-retention operation keep no capture.`}</p>;
-  else {
-    body = (
-      <ul className="pg-calls" aria-label="Calls">
-        {calls.map((c) => {
-          const id = (c.call_id ?? c.id)!;
-          return (
-            <li key={id}>
-              <button type="button" className="pg-callpick" title={id} disabled={busy} onClick={() => void pick(id)}>
-                <span className="pg-when">{c.started_at ? ago(c.started_at) : ''}</span>
-                <span>{c.model ? c.model + (c.vendor ? ` via ${c.vendor}` : '') : ''}</span>
-                <span className="mono">{shortId(id)}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    );
-  }
-
   return (
-    <Panel title={`Load from a call of ${operation}`} onClose={onClose} className="pg-panel">
-      <p className="pg-note">Pick a call to fill the variables with the values it was sent with.</p>
-      {body}
-      {problem && <p className="pg-err" role="alert">{problem}</p>}
-    </Panel>
+    <Sheet title={operation ? `Load from a call of ${operation}` : 'Load from a call'} cancelLabel="Close" onClose={onClose} initialFocus="title" className="pg-load"
+      footer={problem && <p className="pg-err" role="alert">{problem}</p>}>
+      {operation ? (
+        <Section title="Recent calls" hint="Pick a call to fill the variables with the values it was sent with.">
+          <ListBody label="Calls" rows={4} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} count={calls.length}
+            noun={['call with a capture', 'calls with a capture']}
+            empty={{
+              icon: 'calls',
+              title: `No recent call of ${operation} has a capture`,
+              body: 'Calls of a sensitive or zero-retention operation keep no capture.',
+            }}>
+            <DataTable label="Calls" rows={calls} columns={COLUMNS} rowKey={idOf} onRowClick={(c) => void pick(idOf(c))} />
+          </ListBody>
+        </Section>
+      ) : (
+        <EmptyState icon="ops" title="Set an operation first">
+          Calls are listed by operation. Set the Operation of column 1, then load the variables of one of its calls.
+        </EmptyState>
+      )}
+    </Sheet>
   );
 }
