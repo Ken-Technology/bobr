@@ -13,7 +13,9 @@ export interface ListSort {
   label: string; // the table's label, which a list's toolbar shares
   table: HTMLTableElement; // the table, to tell which toolbar's list it is
   columns: { key: string; header: ReactNode; on: boolean; desc: boolean }[];
-  sortBy(key: string): void; // what a press on that column's header does
+  // What a press on that column's header does now: a reader may hold a ListSort said draws ago, so the table
+  // gives one that calls what it sorts with at the press, not at the draw that said it.
+  sortBy(key: string): void;
 }
 
 const tables = new Map<string, { sort: ListSort; same: string }>();
