@@ -768,13 +768,17 @@ describe('call panel details', () => {
     // The vendor's usage reads as rows of its keys and values, never as JSON.
     expect(within(usage).getByText('prompt_tokens', { selector: 'dt' }).nextElementSibling!.textContent).toBe('2,400');
     expect(usage.textContent).not.toMatch(/[{}]|":/);
-    // A tool call's arguments and a tool result both read exactly as they were sent, each in its card.
+    // A tool call's arguments and a tool result read as rows of their keys and values, each in its card;
+    // the JSON as it was sent is one press away.
     const call = screen.getByText('lookup_order').closest('article')!;
-    expect(JSON.parse(call.querySelector('pre.msg-code')!.textContent!)).toEqual({ id: 7 });
-    expect(screen.getByText('Tool result').closest('article')!.querySelector('pre.msg-code')!.textContent).toBe('{"status":"lost"}');
+    expect(within(call).getByText('id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('7');
+    expect(call.querySelector('pre')).toBeNull();
+    const result = screen.getByText('Tool result').closest('article')!;
+    expect(within(result).getByText('status', { selector: 'dt' }).nextElementSibling!.textContent).toBe('lost');
+    expect(result.querySelector('pre')).toBeNull();
     // The step's tabs and its four sections, all open in the call panel.
     const panel = document.querySelector<HTMLElement>('.cpanel')!;
-    expect(within(within(panel).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input', 'Output', 'Attributes', 'Feedback']);
+    expect(within(within(panel).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes', 'Feedback']);
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
       expect(within(panel).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
     }
@@ -796,10 +800,10 @@ describe('call panel details', () => {
     });
     renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
     const text = (await screen.findByText('lookup_order')).closest('article')!;
-    expect(text.querySelector('pre')!.textContent).toBe('order 7, please');
+    expect(text.querySelector('.msg-b')!.textContent).toBe('order 7, please');
     expect(text.querySelector('.vrows')).toBeNull();
     const scalar = screen.getByText('count_orders').closest('article')!;
-    expect(scalar.querySelector('pre')!.textContent).toBe('42');
+    expect(scalar.querySelector('.msg-b')!.textContent).toBe('42');
     expect(scalar.querySelector('.vrows')).toBeNull();
   });
 

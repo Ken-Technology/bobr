@@ -91,12 +91,20 @@
 .sd{display:flex;flex-direction:column;min-width:0}
 .sd-h{display:flex;align-items:center;gap:10px;min-width:0;padding-top:14px}
 .sd-h h2{margin:0;min-width:0;font-size:15px;font-weight:600;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a long name and a long id share the line: the id gives way first, down to its first letters, then the name is
+   cut; the action at the end keeps its size, so nothing leaves the column */
+.sd-h .idchip{flex:0 1000 auto;min-width:56px;max-width:132px}
+.sd-h > .btn,.sd-h > .ibtn{flex:none}
 .sd-kind{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--hover);color:var(--text-2);flex:none}
 .sd-sp{flex:1}
 .sd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 0 4px}
 /* a chip longer than the line (a model's id on a phone) is cut at the line's end, never wider than the step */
 .sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
 .sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+.sd .sd-meta > .sd-st{margin-right:4px;overflow:visible}
+/* the records the step ran for, as linked tags on a line of their own under the measures */
+.sd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:2px 0 6px}
+.sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
 /* the tabs stay at the top of what scrolls the step while its sections scroll under them, on the color of what
    holds the step: the page's surface, or --sd-bg where the holder says so (the call's side panel here, the
    span's in traces.css, whose surface is the sheet's). They stick under the padding of the box that scrolls: the
@@ -106,9 +114,22 @@
 .cpanel .sd{--sd-bg:var(--sheet)}
 /* a note that leads a call (no text is kept) sits between the chips and the tabs */
 .sd .sd-top > .ns{margin:6px 0 10px}
+/* a tab is an anchor of the one box that scrolls the sections, and says how much its section holds */
+.sd-tabs .tab{gap:6px}
+.sd-tabs .n{font-size:12.5px;font-weight:400;color:var(--faint)}
+.sd-tabs .tab.on .n{color:inherit;opacity:.75}
 .sd-secs{display:flex;flex-direction:column;padding:4px 0 32px}
-.sd .sd-sec .fsec-h h3{font-size:13.5px}
+/* a section's title line: the title, how much it holds, then at the right its format switch, copy or add */
+.sd .sd-sec .fsec-h{gap:8px}
+.sd .sd-sec .fsec-h h3{flex:none;font-size:13.5px}
+.sd-n{min-width:0;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sd-fmt{flex:none}
+.sd .sd-fmt button{height:22px;padding:0 8px;font-size:12px}
+.sd-copy,.sd-add{flex:none}
+.sd-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* the attempts of a call a step went through, over its tabs: a row an attempt */
+.sd .sd-atts{padding:4px 0 6px;border-top:0}
+.sd-at{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;white-space:normal}
 .sd-empty{margin:0;font-size:12.5px;color:var(--muted)}
 .sd-wait{min-height:96px}
 .sd-rows{padding:10px 12px;max-height:420px;overflow:auto;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
@@ -165,5 +186,7 @@
   .calls-page .pstats b{font-size:14px}
   .calls-page .toks{grid-template-columns:repeat(2,1fr)}
   .sd-h{flex-wrap:wrap}
-  .sd-h h2{flex:1 1 0}
+  .sd-h h2{flex:1 1 150px}
+  .sd-h .idchip{order:5;max-width:100%}
+  .sd .sd-fmt button{height:28px;padding:0 10px}
 }

@@ -14,23 +14,31 @@ import type { SpanDetail, TraceDetail } from './traces';
 describe('trace view', () => {
   it('draws the six spans as a tree, the failed one marked', async () => {
     renderWithApp({ routes: fixtures, hash: `#/traces/t/${AGENT_TRACE}` });
-    const tree = await screen.findByRole('list', { name: 'Spans' });
+    const tree = await screen.findByRole('list', { name: 'Steps' });
     const rows = within(tree).getAllByRole('listitem');
     expect(rows.map((r) => r.querySelector('.tv-name')?.textContent)).toEqual([
-      'invoke_agent support-bot', 'chat', 'execute_tool lookup_order', 'retrieval', 'execute_tool refund', 'chat',
+      'invoke_agent support-bot', 'chat small-1', 'execute_tool lookup_order', 'retrieval', 'execute_tool refund', 'chat large-1',
     ]);
     expect(rows.map((r) => r.style.getPropertyValue('--depth'))).toEqual(['0', '1', '1', '1', '1', '1']);
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
-    // Only a step that did not end ok carries a status icon.
-    expect(within(rows[4]).getByRole('img', { name: 'error' })).toBeTruthy();
-    expect(within(rows[1]).queryByRole('img', { name: 'ok' })).toBeNull();
-    expect(within(rows[1]).getByRole('img', { name: 'generation' })).toBeTruthy(); // the kind's tile
+    // Every step starts with its status, the one mark the trace list draws. The fixture's spans carry no
+    // status of their own (`status: 'unset'`), as most real spans do: one that ended reads Success.
+    const marks = rows.map((r) => r.querySelector('button.tv-main')!.firstElementChild!);
+    expect(marks.every((m) => m.classList.contains('si'))).toBe(true);
+    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual([
+      'Recovered: 1 step under it failed', 'Success', 'Success', 'Success', 'Error', 'Success',
+    ]);
+    expect(marks.map((m) => m.getAttribute('data-tone'))).toEqual(['warn', 'ok', 'ok', 'ok', 'fail', 'ok']);
+    expect(tree.textContent).not.toContain('No status');
+    expect(within(rows[1]).getByRole('img', { name: 'Model call' })).toBeTruthy(); // the kind's tile
     expect(within(rows[1]).getByText('800 ms')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
     const meta = document.querySelector<HTMLElement>('.tv-meta')!;
-    expect(within(meta).getByText('6 spans')).toBeTruthy();
+    expect(within(meta).getByText('6 steps')).toBeTruthy();
     expect(within(meta).getByText('3.7 s')).toBeTruthy();
-    expect(within(meta).getByText('error').className).toContain('fail');
+    // The header says the trace's status in the list's word and icon.
+    expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(document.querySelector('main')!.textContent).not.toMatch(/\bspans?\b/i);
   });
 
   it('shows the 404 of a trace that is not stored', async () => {
@@ -45,7 +53,7 @@ describe('trace view', () => {
     expect(location.hash).toBe(`#/traces?peek=${AGENT_TRACE}`);
     await user.click(await screen.findByRole('link', { name: 'Open full page' }));
     expect(location.hash).toBe(`#/traces/t/${AGENT_TRACE}`);
-    expect(await screen.findByRole('list', { name: 'Spans' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).toBeTruthy();
   });
 });
@@ -59,7 +67,7 @@ const detailRoute = (detail: TraceDetail): FixtureRoute => ({
 const spanRoute = (spanId: string, detail: SpanDetail): FixtureRoute => ({
   method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${spanId}`, reply: () => ({ body: detail }),
 });
-const tree = () => screen.findByRole('list', { name: 'Spans' });
+const tree = () => screen.findByRole('list', { name: 'Steps' });
 const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
 const row = (list: HTMLElement, i: number) => rowsOf(list)[i];
 const pick = (li: HTMLElement) => li.querySelector<HTMLButtonElement>('button.tv-main')!;
@@ -71,7 +79,7 @@ describe('trace view: header and tree', () => {
     await tree();
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
     const meta = document.querySelector<HTMLElement>('.tv-meta')!;
-    expect(within(meta).getByText('error').className).toContain('fail');
+    expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
     expect(within(meta).getByText('3.7 s')).toBeTruthy();
     expect(within(meta).getByText(money(0.026967))).toBeTruthy();
     expect(within(meta).getByText(`${tokens(2739 + 1920 + 743 + 271)} tokens`)).toBeTruthy();
@@ -79,37 +87,53 @@ describe('trace view: header and tree', () => {
     expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
     expect(within(meta).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(screen.getByText('Summary not built yet; numbers may still change')).toBeTruthy();
-    expect(screen.getByText('Only the first 6 spans are kept')).toBeTruthy();
+    expect(screen.getByText('Only the first 6 steps are kept')).toBeTruthy();
   });
 
-  it('the tree shows types, S5 red and S6 through bobr with its attempts', async () => {
+  it('the tree shows kinds in words, S5 red with its reason and S6 through bobr', async () => {
     renderWithApp({ routes: fixtures, hash: HASH });
     const list = await tree();
     const rows = rowsOf(list);
     expect(rows).toHaveLength(6); // S6 and its call node are one row
-    expect(rows.map((r) => r.querySelector('.tv-kind')?.getAttribute('aria-label'))).toEqual(['agent', 'generation', 'tool', 'retriever', 'tool', 'generation']);
+    expect(rows.map((r) => r.querySelector('.tv-kind')?.getAttribute('aria-label'))).toEqual([
+      'Agent', 'Model call', 'Tool', 'Retrieval', 'Tool', 'Model call, through bobr',
+    ]);
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
     expect(within(rows[1]).getByText(money(S2.cost_usd))).toBeTruthy();
-    expect(within(rows[1]).getByText('small-1')).toBeTruthy();
+    // A model step carries its model in its name line, not as a chip.
+    expect(within(rows[1]).getByText('small-1').closest('.tv-name')).toBeTruthy();
     expect(within(rows[2]).queryByText('$0.00')).toBeNull(); // no cost on a subtree that cost nothing
 
+    // The failed step: its time is the red chip, and the reason stands beside it.
+    const s5 = rows[4];
+    expect(within(s5).getByText('100 ms').closest('.chip')!.classList.contains('fail')).toBe(true);
+    const why = within(s5).getByText('PermissionDenied');
+    expect(why.classList.contains('fail')).toBe(true);
+    expect(why.closest('.tv-chips')).toBeTruthy();
+    expect(within(rows[1]).getByText('800 ms').closest('.chip')!.classList.contains('fail')).toBe(false);
+
     const s6 = rows[5];
-    expect(within(s6).getByText('chat')).toBeTruthy();
+    expect(s6.querySelector('.tv-name')!.textContent).toBe('chat large-1');
     expect(within(s6).getByText('through bobr').closest('.tv-chips')).toBeTruthy();
-    expect(within(s6).getByText('fell back').closest('.tv-chips')).toBeTruthy();
     expect(within(s6).getByText('fell back').classList.contains('warn')).toBe(true);
     expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
-    expect(within(s6).getByText('large-1')).toBeTruthy();
-    const attempts = [...s6.querySelectorAll<HTMLElement>('.tv-at')];
-    expect(attempts).toHaveLength(2);
-    expect(within(attempts[0]).getByText('Tier 0')).toBeTruthy(); // tiers count from 0, as the ledger does
-    expect(within(attempts[0]).getByText('fake-a')).toBeTruthy();
-    expect(within(attempts[0]).getByText('rate_limit')).toBeTruthy();
-    expect(within(attempts[0]).getByText('error').className).toContain('fail');
-    expect(within(attempts[1]).getByText('Tier 0')).toBeTruthy(); // fake-b is the other vendor of tier 0
-    expect(within(attempts[1]).getByText('fake-b')).toBeTruthy();
-    expect(within(attempts[1]).getByText('1.9 s')).toBeTruthy();
-    expect(within(attempts[1]).getByText(money(0.025767))).toBeTruthy();
+    // The row's time is the step's own, the bar the timeline draws for it.
+    expect(within(s6).getByText('2.2 s')).toBeTruthy();
+    // The attempts and the prompt are the step's detail, not rows of the tree.
+    expect(within(s6).queryByText('fake-a')).toBeNull();
+    expect(within(list).queryByRole('link')).toBeNull();
+  });
+
+  it('a row is the status, the kind, then the name over one line of small chips', async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    const s2 = row(await tree(), 1);
+    const [mark, kind, text] = [...pick(s2).children];
+    expect(mark.classList.contains('si')).toBe(true);
+    expect(kind.classList.contains('tv-kind')).toBe(true);
+    expect([...text.children].map((c) => c.tagName)).toEqual(['B', 'SPAN']);
+    const chips = text.children[1];
+    expect(chips.classList.contains('chips') && chips.classList.contains('one')).toBe(true);
+    expect([...chips.children].every((c) => c.classList.contains('chip') && c.classList.contains('sm'))).toBe(true);
   });
 
   it('a call node of its own shows its facts, its budget and the call icon', async () => {
@@ -119,8 +143,8 @@ describe('trace view: header and tree', () => {
     expect(rows).toHaveLength(7);
     const call = rows[6];
     expect(call.style.getPropertyValue('--depth')).toBe('1');
-    expect(call.querySelector('.tv-kind')?.getAttribute('aria-label')).toBe('call');
-    expect(call.querySelector('.tv-name')?.textContent).toBe('support.reply');
+    expect(call.querySelector('.tv-kind')?.getAttribute('aria-label')).toBe('Call');
+    expect(call.querySelector('.tv-name')?.textContent).toBe('support.reply large-1');
     expect(within(call).getByText('budget warn').getAttribute('title')).toBe('support-daily');
     expect(within(call).queryByText('fell back')).toBeNull();
     expect(within(call).getByText('cache hit')).toBeTruthy();
@@ -134,17 +158,64 @@ describe('trace view: header and tree', () => {
     const chips = s2.querySelector<HTMLElement>('.tv-chips')!;
     expect(within(chips).getByText('800 ms')).toBeTruthy();
     expect(within(chips).getByText(money(S2.cost_usd))).toBeTruthy();
-    expect(within(chips).getByText('small-1')).toBeTruthy();
     expect(s2.querySelector('.tv-name')!.tagName).toBe('B');
     await user.click(pick(s2));
     expect(s2.classList.contains('sel')).toBe(true);
     expect(pick(s2).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('the prompt links to its version', async () => {
-    renderWithApp({ routes: fixtures, hash: HASH });
-    await tree();
-    expect(screen.getByRole('link', { name: 'support/reply-system@1' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system?version=1');
+  it("the attempts and the prompt's version are a section of the step's detail", async () => {
+    const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
+    await user.click(pick(row(await tree(), 5)));
+    await waitFor(() => expect(document.querySelector('.cpanel .sd')).toBeTruthy());
+    const ledger = await within(document.querySelector<HTMLElement>('.cpanel')!).findByRole('region', { name: 'Attempts' });
+    // Two attempts, so the section starts open; the line beside its title counts them and says the call's own time.
+    expect(within(ledger).getByRole('button', { name: 'Attempts' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(ledger).getByText('2 attempts, 1.9 s in bobr')).toBeTruthy();
+    const first = within(ledger).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement; // tiers count from 0, as the ledger does
+    expect(within(first).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(first).getByText('fake-a/large-1')).toBeTruthy();
+    expect(within(first).getByText('180 ms').closest('.chip')!.classList.contains('fail')).toBe(true);
+    expect(within(first).getByText('Rate limit').getAttribute('title')).toBe('rate_limit');
+    const second = within(ledger).getByText('Attempt 2, tier 0').nextElementSibling as HTMLElement; // fake-b is the other vendor of tier 0
+    expect(within(second).getByText('Success').getAttribute('data-tone')).toBe('ok');
+    expect(within(second).getByRole('link', { name: 'fake-b' })).toBeTruthy();
+    expect(within(second).getByText('1.9 s')).toBeTruthy();
+    expect(within(second).getByText(money(0.025767))).toBeTruthy();
+    expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system?version=1');
+  });
+
+  it('the tree is one tab stop: the arrows move, fold and unfold, and Enter picks', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    const buttons = () => rowsOf(list).map(pick);
+    expect(buttons().map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+    buttons()[0].focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(document.activeElement).toBe(buttons()[2]);
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(buttons()[1]);
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(buttons()[5]);
+    // Left on a step with none under it goes to its parent; Left there folds its steps away.
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(buttons()[0]);
+    expect(buttons()[0].getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{ArrowLeft}');
+    expect(buttons()[0].getAttribute('aria-expanded')).toBe('false');
+    expect(rowsOf(list)).toHaveLength(2);
+    expect(within(list).getByRole('button', { name: 'Show 5 steps' })).toBeTruthy();
+    // Right unfolds them, and Right again goes to the first of them.
+    await user.keyboard('{ArrowRight}');
+    expect(rowsOf(list)).toHaveLength(6);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(buttons()[1]);
+    // Enter picks the row the focus is on, and the pick becomes the tree's tab stop.
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(buttons()[2].getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    expect(buttons().map((b) => b.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
   });
 
   it('folded children open with show more', async () => {
@@ -184,12 +255,15 @@ describe('trace view: side panel', () => {
     expect(arg.nextElementSibling?.textContent).toBe('1234');
     expect(within(s3).getByText('status', { selector: 'dt' }).nextElementSibling?.textContent).toBe('shipped');
     expect(s3.textContent).not.toMatch(/[{}]|":/);
-    expect(within(s3).getByText('lookup_order')).toBeTruthy(); // the tool, among the facts
+    expect(within(s3).getByText('Tool', { selector: 'dt' }).nextElementSibling?.textContent).toBe('lookup_order'); // the tool, among the facts
     expect(within(s3).getByText('Started').nextElementSibling?.textContent).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d:\d\d UTC$/);
-    expect(within(s3).getByText('gen_ai.tool.call.arguments', { exact: false })).toBeTruthy();
+    // The tool's cards are titled in words, never by the attribute's key.
+    expect(within(within(s3).getByRole('region', { name: 'Input' })).getByText('Arguments')).toBeTruthy();
+    expect(within(within(s3).getByRole('region', { name: 'Output' })).getByText('Result')).toBeTruthy();
+    expect(s3.textContent).not.toContain('gen_ai.tool.call');
 
     await user.click(pick(row(list, 1)));
-    const s2 = await panel('chat');
+    const s2 = await panel('chat small-1');
     expect(await within(s2).findByText('Where is order 1234?')).toBeTruthy();
     expect(within(s2).getAllByText('User').length).toBeGreaterThan(0);
     expect(within(s2).getByText('lookup_order')).toBeTruthy(); // the tool call the answer made
@@ -197,7 +271,7 @@ describe('trace view: side panel', () => {
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
 
     await user.click(within(s2).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'chat small-1' })).toBeNull();
   });
 
   it('a failed span shows its error first', async () => {
@@ -296,7 +370,7 @@ describe('trace view: side panel', () => {
       hash: HASH,
     });
     await user.click(pick(row(await tree(), 1)));
-    const s2 = await panel('chat');
+    const s2 = await panel('chat small-1');
     const raw = await within(s2).findByText('x'.repeat(20_000));
     expect(raw.tagName).toBe('PRE');
     expect(within(s2).getByText('plain answer').tagName).toBe('PRE');
@@ -362,8 +436,9 @@ describe('trace view: side panel', () => {
       return t!;
     });
     expect(title).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull(); // no span panel for S6
-    expect(await screen.findByText('Attempts')).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'chat large-1' })).toBeNull(); // no span panel for S6
+    // The trace's ledger leads the call, and the call's own attempts are under Attributes.
+    expect(await screen.findAllByText('Attempts')).toHaveLength(2);
   });
 
   it("the call panel keeps the project's external trace link", async () => {
@@ -397,7 +472,7 @@ describe('trace view: tabs', () => {
     await user.click(screen.getByRole('link', { name: 'Timeline' }));
     expect(location.hash).toBe(`${HASH}?tab=timeline`);
     const bars = await screen.findByRole('list', { name: 'Timeline' });
-    expect(screen.queryByRole('list', { name: 'Spans' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Timeline' }).getAttribute('aria-current')).toBe('page');
     expect(within(bars).getAllByRole('listitem')[2].querySelector('button')!.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
@@ -481,7 +556,7 @@ describe('trace view: the span parameter', () => {
 
     const { user } = renderWithApp({ routes: [...graphFixtures, ...fixtures], hash: `${HASH}?tab=graph` });
     const svg = await screen.findByRole('group', { name: 'Agent graph' });
-    expect(screen.queryByRole('list', { name: 'Spans' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
     await user.click(within(svg).getByRole('button', { name: /^execute_tool lookup_order,/ }));
     const panel = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
     await user.click(within(panel).getByRole('button', { name: `Run 1 · ${S3.span_id}` }));

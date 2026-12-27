@@ -11,35 +11,31 @@
 
 /* the trace's totals and notes, under the header */
 .traces-page .tv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
-.traces-page .tv-meta a,.traces-page .tv-prompt,:is(.sd,.tv-panel) .tv-facts a{font-weight:500;overflow-wrap:anywhere}
+.traces-page .tv-meta a,.tv-panel .tv-facts a{font-weight:500;overflow-wrap:anywhere}
 .traces-page .tv-notes{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
-/* the step tree: a row per span or call node, indented by its depth up to --cap levels. A row is the kind's tile,
-   the name and a line of chips; the picked row is tinted. */
+/* the step tree: a row per span or call node, indented by its depth up to --cap levels. A row is the step's status,
+   the kind's tile, the name and one line of chips that never wraps; the picked row is tinted. The tree is a size
+   container: in a narrow column a row keeps its time, its reason, its tokens and its cost, and what bobr did on
+   the way (.tv-x) is said in the step's detail. */
 .traces-page .tv-body{display:flex;flex-direction:column;flex:1;min-height:0}
-.traces-page .tv-tree{list-style:none;margin:0;padding:6px;overflow-y:auto;overflow-x:hidden}
+.traces-page .tv-tree{list-style:none;margin:0;padding:6px;overflow-y:auto;overflow-x:hidden;container-type:inline-size}
 .traces-page .tv-row{--step:18px;--cap:10;--in:calc(min(var(--depth),var(--cap)) * var(--step));font-size:13px}
-.traces-page .tv-main{position:relative;display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px 8px 7px calc(8px + var(--in));border:0;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}
+.traces-page .tv-main{display:flex;align-items:flex-start;gap:6px;width:100%;padding:7px 8px 7px calc(8px + var(--in));border:0;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}
 .traces-page .tv-main:hover{background:var(--hover)}
 .traces-page .tv-main:focus-visible{outline-offset:-2px}
 .traces-page .tv-row.sel > .tv-main{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
+.traces-page .tv-main > .tv-si{margin-top:2px}
 .traces-page .tv-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
 .traces-page .tv-t{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
 .traces-page .tv-name{font-size:13px;font-weight:500;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.traces-page .tv-chips{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
-/* a chip longer than the row (a model's id in a narrow column) is cut at the row's end */
-.traces-page .tv-chips > *{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* a step's status sits at the end of its measures, so its name keeps the row's width */
-.traces-page .tv-end{position:absolute;right:10px;bottom:10px;display:inline-flex}
-.traces-page .tv-main:has(> .tv-end) .tv-chips{padding-right:22px}
-.traces-page .tv-more .tv-main{padding-left:calc(36px + var(--in));color:var(--text-2);font-weight:500}
-
-/* a call's prompt and its attempts, under its row */
-.traces-page .tv-sub{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:0 8px 8px calc(36px + var(--in));font-size:12.5px}
-.traces-page .tv-at{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;color:var(--text-2)}
-.traces-page .tv-at .mono{overflow-wrap:anywhere}
-.traces-page .tv-ms,.traces-page .tv-tier{color:var(--muted)}
-.traces-page .tv-cost{color:var(--text-2)}
+/* the one line of chips is cut at the row's end; the reason is the chip that gives way, with an ellipsis */
+.traces-page .tv-chips{overflow:hidden}
+.traces-page .tv-chips > .tv-why{display:block;flex:0 1 auto;min-width:0;line-height:20px;overflow:hidden;text-overflow:ellipsis}
+.traces-page .tv-more .tv-main{padding-left:calc(56px + var(--in));color:var(--text-2);font-weight:500}
+@container (max-width:420px){
+  .traces-page .tv-x{display:none}
+}
 
 /* a call node's panel is the calls screen's; tv-cp only lends it the calls styles */
 .traces-page .tv-cp{display:contents}
@@ -52,10 +48,11 @@
 /* a span's parts in a step's detail (StepDetail.tsx). They sit under .sd, the detail's root, so they draw the same
    on the trace page and beside the trace list; the graph's node panel (.tv-panel) shares the facts and the note. */
 .sd .tv-err{margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:var(--red-bg);color:var(--red);overflow-wrap:anywhere}
-:is(.sd,.tv-panel) :is(.tv-facts,.tv-attrs){display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px}
-:is(.sd,.tv-panel) :is(.tv-facts,.tv-attrs) dt{color:var(--muted)}
-:is(.sd,.tv-panel) :is(.tv-facts,.tv-attrs) dd{margin:0;overflow-wrap:anywhere}
-.sd .tv-attrs dt{font-family:var(--mono);font-size:12.5px;letter-spacing:-.01em}
+.tv-panel .tv-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px}
+.tv-panel .tv-facts dt{color:var(--muted)}
+.tv-panel .tv-facts dd{margin:0;overflow-wrap:anywhere}
+/* a step's own facts and its attributes are KeyValues rows; a link among them reads as one */
+.sd .tv-own a{font-weight:500}
 :is(.sd,.tv-panel) :is(.tv-none,.tv-note){display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
 .sd .tv-media{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .sd .tv-media img,.sd .tv-media video{max-width:100%;border-radius:8px}
@@ -78,10 +75,11 @@
 .traces-page .tv-tm-row button{align-items:center;width:100%;min-height:34px;border:0;background:none;font:inherit;font-size:13px;color:inherit;text-align:left;cursor:pointer}
 .traces-page .tv-tm-row:hover{background:var(--hover)}
 .traces-page .tv-tm-row.sel{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.traces-page .tv-tm-label{display:flex;gap:8px;min-width:0}
+.traces-page .tv-tm-label{display:flex;align-items:center;gap:8px;min-width:0}
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .traces-page .tv-tm-ms{flex:none;color:var(--muted)}
-.traces-page .tv-tm-track{position:relative;height:12px;overflow:hidden}
+/* a bar is a thin pill on its track, in the ink of the first series; a failed step's is red */
+.traces-page .tv-tm-track{position:relative;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
 .traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}
 .traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--red-dot)}
 .traces-page .tv-tm-row.failed .tv-tm-name{color:var(--red)}
@@ -126,23 +124,28 @@
 .trb-steps{display:flex;flex-direction:column;flex:0 0 292px;min-width:0;min-height:0;border-right:1px solid var(--line)}
 .trb.all .trb-steps{flex:1;border-right:0}
 .trb-head{display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 10px 0 16px;font-size:13px;font-weight:600}
-.trb-steps > :not(.trb-head){flex:1;min-height:0;overflow:auto}
-/* the step's tabs stay in view on the peek's own surface */
-.trb-detail{flex:1;min-width:0;min-height:0;overflow:auto;padding:0 20px;--sd-bg:var(--surface)}
-/* the timeline in the steps column is as narrow as on a phone, so it is laid out as there: a label above its bar */
+/* why the trace failed, in a sentence, over its steps */
+.trb-why{flex:none;margin:0;padding:0 14px 8px 16px;font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.trb-why.top,.trb-pick{display:none}
+.trb-steps > :not(.trb-head,.trb-why){flex:1;min-height:0;overflow:auto}
+/* the picked step scrolls in its own box. The box has no padding, so the tabs that stay at its top draw their
+   hairline from edge to edge; the step's parts are padded instead. The tabs take the peek's own surface. */
+.trb-detail{flex:1;min-width:0;min-height:0;overflow:auto;--sd-bg:var(--surface)}
+.trb-detail .sd-top{padding:0 20px}
+.trb-detail .sd-h{margin-right:-8px}
+.trb-detail .sd-tabs.btabs{padding:0 20px}
+.trb-detail .sd-secs{padding:4px 20px 32px}
+/* the timeline in the steps column is as narrow as on a phone, so it is laid out as there: a label above its bar,
+   and every other mark of the axis, so two never run into each other */
 .trb-steps .tv-tm-axis,.trb-steps .tv-tm-row button{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 14px}
-.trb-steps .tv-tm-pad{display:none}
+.trb-steps .tv-tm-pad,.trb-steps .tv-tm-tick:nth-child(even){display:none}
 .trb-steps .tv-tm-row button{padding-top:6px;padding-bottom:8px}
 /* the peek while its trace loads, fails or has no step */
 .tp-state{flex:1;min-height:160px}
-/* beside the steps, a long id gives way in the step's header line before the step's name does: the name is cut
-   only past the room the kind's tile, a short id and one action leave it */
-@media (min-width:768px){
-  .trb-detail .sd-h h2{flex-shrink:0;max-width:calc(100% - 174px)}
-}
-/* a laptop: the steps give the picked step the width their title line can spare */
+/* a laptop: the steps give the picked step the width their title line can spare, and indent by less */
 @media (min-width:768px) and (max-width:1439px){
-  .trb-steps{flex-basis:272px}
+  .trb-steps{flex-basis:264px}
+  .trb-steps .tv-row{--step:14px}
 }
 
 /* the phone: the indent halves and stops at depth 8; the kit's Panel is full screen; timeline
@@ -158,13 +161,28 @@
   .sd .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page .tv-row{--step:9px;--cap:8}
   .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}
-  /* a trace opened from the list covers it: its steps sit above the picked step and the two scroll as one */
-  .traces-page.trb{flex-direction:column;overflow:auto}
-  .trb-steps{flex:none;border-right:0;border-bottom:1px solid var(--line)}
-  .trb-steps > :not(.trb-head){flex:none;overflow:visible}
-  .trb-detail{flex:none;overflow:visible;padding:0 16px}
-  /* the step's name keeps its line: an id or an action that does not fit beside it goes under it */
-  .trb-detail .sd-h h2{flex:0 1 auto;max-width:calc(100% - 38px)}
+  .traces-page .tv-tm-tick:nth-child(even){display:none}
+  /* a trace opened from the list covers it. The picked step is the first thing on the screen: over it sit why
+     the trace failed and the step picker, which names the step, says where it is among the steps, moves to the
+     one before and after, and opens the steps as its menu. The trace's own previous and next leave the bar. */
+  .traces-page.trb{flex-direction:column;overflow:hidden}
+  .trb-why.top{display:block;padding:8px 16px 0;font-size:13px}
+  .trb-steps .trb-why{display:none}
+  .trb-pick{display:flex;align-items:center;gap:4px;flex:none;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line)}
+  .trb-pick-b{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:36px;padding:0 8px;border:0;border-radius:8px;background:var(--hover);font:inherit;font-size:13.5px;color:inherit;text-align:left;cursor:pointer}
+  .trb-pick-b b{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .trb-pick-b small{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+  .trb-pick-b > svg{flex:none;color:var(--muted);transition:transform 180ms var(--ease)}
+  .trb.menu .trb-pick-b > svg{transform:rotate(180deg)}
+  .trb-pick .trb-prev svg{transform:rotate(180deg)}
+  .trb-steps{display:none;flex:0 1 auto;max-height:60%;border-right:0;border-bottom:1px solid var(--line)}
+  .trb.menu .trb-steps{display:flex}
+  .trb.all .trb-steps{display:flex;flex:1;max-height:none;border-bottom:0}
+  .trb-detail .sd-top{padding:0 16px}
+  .trb-detail .sd-h{margin-right:-8px}
+  .trb-detail .sd-tabs.btabs{padding:0 16px}
+  .trb-detail .sd-secs{padding:4px 16px 32px}
+  .panel.trp .pk-nav{display:none}
 }
 
 /* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words */
