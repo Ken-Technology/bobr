@@ -207,7 +207,7 @@ describe('BulkDrawer', () => {
     expect(panel.querySelector('.sht-foot')).toBeNull();
   });
 
-  it('on a phone keeps Review and Back in the bar, and leaves closing to the chevron', async () => {
+  it('on a phone keeps Review and Back in the bar, and leaves closing to the corner, which says Cancel', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: () => undefined, removeEventListener: () => undefined }));
     try {
       const { user, onClose } = open();
@@ -218,7 +218,8 @@ describe('BulkDrawer', () => {
       await screen.findByRole('list', { name: 'What changes' });
       // Back does what the chevron does not, so it stays.
       expect(inBar()).toEqual(['Back', 'Apply 2 changes']);
-      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+      // The corner says the sheet's way out as a wide screen does: Cancel, beside a submit button.
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(onClose).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();

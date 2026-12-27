@@ -41,12 +41,16 @@ function cx(...names: (string | false | undefined)[]): string {
 // scrolls by itself when it is taller. A layer a field opens (a filter's panel, a date range, a menu) is
 // therefore cut only where the sheet ends, and draws over the preview.
 //
-// On a phone the bar has room for the buttons and little else, and the title stays on one line. The outline
-// button that only closes (Cancel, Close) is not drawn there: the button in the corner closes the sheet the
-// same way, and it is then the one button named Close. On a phone it is drawn as the word Close in an outline
-// button, not as the chevron, which alone did not read as the way out. A sheet with done keeps the chevron
+// The way out says one word at every width: Cancel in a sheet with a submit button, Close in one that only shows
+// something. It is the word the caller gave the outline button (cancelLabel), wherever it is drawn. On a phone the
+// bar has room for the buttons and little else, and the title stays on one line. The outline button that only
+// closes (Cancel, Close) is not drawn there: the button in the corner closes the sheet the same way, and on a
+// phone it is drawn as that word in an outline button, not as the chevron, which alone did not read as the way
+// out. So a sheet that says Cancel on a wide screen says Cancel on a phone, and the corner is named by the word
+// it shows. A sheet with done keeps the chevron
 // (it carries data-done for the styles): its filled button already says the way out in a word. An outline
-// button that does something else (Back, with onCancel) stays. The sheet measures the title beside what is left. A title that fits beside the
+// button that does something else (Back, with onCancel) stays, and the corner beside it says the sheet's own way
+// out: Cancel beside a submit button, Close with none. The sheet measures the title beside what is left. A title that fits beside the
 // buttons as they are is left there. One that does not gets the room the buttons can give: Back is drawn as
 // its icon in a square (the arrow back; its name stays), and a button drops the words it marked with
 // SheetExtra ("Review and create" reads "Review"): the panel then carries data-bar="short". A title that does
@@ -85,9 +89,13 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
   const outline = !phone || onCancel !== undefined;
   // closeNamed: the bar's button is named as the chevron is and does what it does.
   const closeNamed = done ? done === 'Close' : outline && cancelLabel === 'Close' && !onCancel;
+  // way is the sheet's way out in a word, which a phone's corner says: the outline button's own word, or beside
+  // Back the word of a sheet with a submit button (Cancel) or without one (Close).
+  const submits = primary !== undefined && primary !== null && primary !== false && primary !== '';
+  const way = onCancel ? (submits ? 'Cancel' : 'Close') : cancelLabel;
   const head = useRef<HTMLHeadingElement>(null);
   const [bar, setBar] = useState<Bar>('full');
-  // measured is the sheet's width, the title's text and the buttons' words at the last reading: a draw that
+  // measured is the sheet's width, the title's text and the buttons' words (the corner's too) at the last reading: a draw that
   // changes none of them (a key typed in a field) measures nothing.
   const measured = useRef('');
   // fits measures the title on its one line beside the buttons, whole and then short, so it takes the marks off
@@ -96,7 +104,7 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
     const t = head.current;
     const panel = t?.closest<HTMLElement>('.panel');
     if (!t || !panel) return;
-    const now = `${panel.clientWidth} ${t.textContent} ${panel.querySelector('.ph-acts')?.textContent ?? ''}`;
+    const now = `${panel.clientWidth} ${t.textContent} ${panel.querySelector('.ph-acts')?.textContent ?? ''} ${panel.querySelector('.ph-x')?.textContent ?? ''}`;
     if (!again && now === measured.current) return;
     measured.current = now;
     const was = { title: panel.getAttribute('data-title'), bar: panel.getAttribute('data-bar') };
@@ -142,6 +150,7 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
       modal
       actionsLast
       closeNamed={closeNamed}
+      closeWord={phone && !done ? way : undefined}
       title={
         <>
           <h2 ref={head} id={titleId} className="sht-t">{title}</h2>
