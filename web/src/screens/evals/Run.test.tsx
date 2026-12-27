@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
 import { fixtures, runs } from './fixtures';
@@ -206,6 +207,8 @@ describe('a run: what the split keeps', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
     await screen.findByText('No run missing');
     expect(screen.getByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
+    // A run that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that

@@ -241,6 +241,47 @@ describe('shell', () => {
     ]);
   });
 
+  it('drops a page whose empty state is marked gone, whatever words it says it in, and not one whose empty state is not', async () => {
+    const page = { state: 'there' as 'there' | 'empty' | 'gone' };
+    function Maybe() {
+      const h = useContext(HeaderRoot);
+      const [, draw] = useState(0);
+      const at = location.hash;
+      // The header of a page that is not there still reports itself, under the name it has then.
+      useEffect(() => h?.viewed?.({ href: at, label: page.state === 'gone' ? 'Trace not found' : 'invoke_agent support-bot' }));
+      const to = (state: typeof page.state) => () => {
+        page.state = state;
+        draw((n) => n + 1);
+      };
+      return (
+        <>
+          <button type="button" onClick={to('empty')}>Empty</button>
+          <button type="button" onClick={to('gone')}>Gone</button>
+          {page.state === 'empty' && <EmptyState title="No steps yet" />}
+          {page.state === 'gone' && <EmptyState gone title="This trace is not stored." />}
+        </>
+      );
+    }
+    found.screen = { path: 'traces', render: () => <Maybe /> };
+    const { user } = renderWithApp({ hash: '#/traces/t/4bf92f3577b34da6a3ce000000000017' });
+    const kept = () => recent('demo', ANA).map((r) => [r.href, r.label]);
+    await waitFor(() => expect(kept()).toEqual([['#/traces/t/4bf92f3577b34da6a3ce000000000017', 'invoke_agent support-bot']]));
+    // An object that is there and has nothing yet stays a viewed page.
+    await user.click(screen.getByRole('button', { name: 'Empty' }));
+    await screen.findByText('No steps yet');
+    await act(async () => {});
+    expect(kept()).toHaveLength(1);
+    // The page says its object is not there: the row goes, under whatever name it was kept, and stays out.
+    await user.click(screen.getByRole('button', { name: 'Gone' }));
+    await screen.findByText('This trace is not stored.');
+    await waitFor(() => expect(kept()).toEqual([]));
+    act(() => {
+      location.hash = '#/traces/t/4bf92f3577b34da6a3ce000000000017?view=tree';
+    });
+    await act(async () => {});
+    expect(kept()).toEqual([]);
+  });
+
   it('drops a recently viewed page the first time it answers that no such object is there, and does not keep it again', async () => {
     const page = { gone: false };
     function Maybe() {

@@ -219,8 +219,9 @@ function Project() {
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 // MISSING is what the page of an object that is not there says: "No operation named support.reply.", "No agent
-// named ci-bot".
+// named ci-bot". A page that says it in other words ("This trace is not stored.") marks its empty state gone.
 const MISSING = /^No \S.* named \S/;
+const GONE = '.empty[data-gone]';
 
 // SearchEntry opens the palette. The keys beside it are a hint for the eye; aria-keyshortcuts says them.
 function SearchEntry({ onOpen, button }: { onOpen(): void; button: RefObject<HTMLButtonElement | null> }) {
@@ -446,7 +447,8 @@ export function Shell() {
   useEffect(() => onReplaced((from, to) => movedRecent(project, from, to, who)), [project, who]);
   // And an object's page that answers "No operation named ..." (the object was deleted, or renamed somewhere
   // else) is dropped the first time it is opened, and not kept again. Every such page says it in its empty
-  // state's title, which is all the shell can read of a page: it looks as the page draws and as it changes.
+  // state, by its title or by the mark a page with other words puts on it (EmptyState's gone), which is all the
+  // shell can read of a page: it looks as the page draws and as it changes.
   const main = useRef<HTMLElement>(null);
   const object = route.rest.length > 0;
   useEffect(() => {
@@ -454,7 +456,7 @@ export function Shell() {
     gone.current = undefined;
     if (!el || !object) return;
     const look = () => {
-      if (![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
+      if (!el.querySelector(GONE) && ![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
       gone.current = pageOf(window.location.hash);
       forget(project, window.location.hash, who);
     };
