@@ -50,10 +50,13 @@ describe('Settings > Export', () => {
 
   it('counts what the registry holds and is the Settings tab before History', async () => {
     renderWithApp({ routes: [exportRoute()], hash: '#/export' });
-    const table = await screen.findByRole('table');
-    expect(within(table).getByText('Operations')).toBeTruthy();
-    const rows = [...document.querySelectorAll('.ex-kinds tr')].map((r) => [...r.children].map((c) => c.textContent));
+    // The kit's rows of a key and a value: a kind in words, then how many the registry holds. No table of the
+    // page's own.
+    const kinds = (await screen.findByText('Operations')).closest('dl') as HTMLElement;
+    expect(kinds.className).toBe('kv plain ex-kinds');
+    const rows = [...kinds.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
     expect(rows).toEqual([['Project settings', '1'], ['Vendors', '1'], ['Operations', '2']]);
+    expect(document.querySelector('.ex table')).toBeNull();
     expect(screen.getByText(/Every object of this project as one YAML file/)).toBeTruthy();
     expect(screen.getByText('API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
@@ -85,7 +88,11 @@ describe('Settings > Export', () => {
     const busy = await screen.findByRole('button', { name: 'Downloading...' });
     expect(busy.hasAttribute('disabled')).toBe(true);
     answer(DOWN);
-    expect(await screen.findByText('Could not download the registry: the store is down')).toBeTruthy();
+    // The kit's note, as an alert: no red line of the page's own.
+    const failed = await screen.findByRole('alert');
+    expect(failed.textContent).toBe('Could not download the registry: the store is down');
+    expect(failed.className).toBe('note warn ex-failed');
+    expect(failed.querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download registry' }).hasAttribute('disabled')).toBe(false);
     expect(names).toEqual([]);
   });
@@ -135,6 +142,15 @@ describe('Settings > Export', () => {
     expect(await screen.findByText('Could not download the prompt variables: the store is down')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download prompt variables' }).hasAttribute('disabled')).toBe(false);
     expect(names).toEqual([]);
+  });
+
+  // The stylesheet is read from disk: Vitest hands a test every stylesheet as an empty string.
+  it('styles no table and no red line of its own', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/export.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/ex-err|ex-act|--red|\btd\b|\btr\b/);
   });
 
   it('offers a retry when the counts cannot be read', async () => {
