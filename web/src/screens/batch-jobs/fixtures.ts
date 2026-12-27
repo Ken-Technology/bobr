@@ -6,7 +6,7 @@
 // of the demo's project, and the rows each job has finished are calls of the demo's ledger (jobCalls), so a job's
 // "Calls of this job" lists them and every report counts them.
 import type { CallRow } from '../../api/types';
-import { callerOf, opNamed, PRICES } from '../../fixtures/demo';
+import { callerOf, opNamed, PRICES, TENANTS } from '../../fixtures/demo';
 import { BORN, NONE, SERVER_ERROR, setFixed } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { Chunk, Explain, Job, JobEvent, JobPage } from './batch';
@@ -239,6 +239,7 @@ export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Ex
 // no row, so it lists none.
 export function jobCalls(data: ReturnType<typeof batchData>, now: Date): CallRow[] {
   const rows: CallRow[] = [];
+  const reply = opNamed('support.reply');
   [data.running, data.escalated, data.completed].forEach((e, j) => {
     for (const [c, ch] of e.chunks.entries()) {
       const { succeeded, failed } = ch.counts;
@@ -265,6 +266,8 @@ export function jobCalls(data: ReturnType<typeof batchData>, now: Date): CallRow
           started_at: new Date(from + Math.floor(((to - from) * (i + 0.5)) / done)).toISOString(), source: 'gateway', trusted: true, cache_status: 'off',
           payer: 'operator', caller: e.job.created_by, job_id: e.job.id, lane, trace_id: `4bf92f3577b34da6a3ceb47c${j}${c}${i.toString(16).padStart(6, '0')}`,
           latency_ms: 600 + ((i * 97) % 900),
+          // A support.reply call names its tenant, as every other call of the operation does.
+          ...(e.job.operation === reply.op && { tenant: TENANTS[1][0], entity: `ticket-${6000 + i}` }),
           ...(ok ? {
             status: 'ok', finish_reason: 'stop', cost_usd: cost, cost_source: 'price_table',
             usage: {
