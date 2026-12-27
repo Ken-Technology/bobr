@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -11,24 +11,32 @@ import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
 
 const routes = () => [...keyFixtures(), ...spendFixtures];
-const table = () => screen.getByRole('table', { name: 'Keys and agents' });
+// A tab's table is named as the tab: Agents, API keys or People.
+const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 // names are the rows' names, top to bottom; the first cell of a row is its header.
-const names = () => within(table()).queryAllByRole('rowheader').map((h) => h.querySelector('.mono')?.textContent);
-const row = (name: string) => within(table()).getAllByRole('rowheader').find((h) => h.querySelector('.mono')?.textContent === name)!.closest('tr')!;
-const value = (name: string, header: string) => {
-  const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-  const cell = row(name).children[headers.indexOf(header)] as HTMLElement;
+const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader').map((h) => h.querySelector('a.ent')?.textContent);
+const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
+const value = (name: string, header: string, tab = 'Agents') => {
+  const headers = within(table(tab)).getAllByRole('columnheader').map((h) => h.textContent);
+  const cell = row(name, tab).children[headers.indexOf(header)] as HTMLElement;
   return cell.querySelector('.dtbl-v')?.textContent ?? cell.textContent;
 };
-const tick = (user: UserEvent, name: string) => user.click(within(row(name)).getByRole('checkbox'));
-const bar = () => screen.getByRole('group', { name: 'Selected keys and agents' });
-const action = (name: string) => within(bar()).getByRole('button', { name }) as HTMLButtonElement;
+const tick = (user: UserEvent, name: string, tab = 'Agents') => user.click(within(row(name, tab)).getByRole('checkbox'));
+// The bar is named by the tab's noun: agents, API keys, people.
+const bar = (noun = 'agents') => screen.getByRole('group', { name: `Selected ${noun}` });
+const action = (name: string, noun = 'agents') => within(bar(noun)).getByRole('button', { name }) as HTMLButtonElement;
+// toast is the toast that says what was applied. The list's footer is a status too, so the role alone finds two.
+const toast = () => waitFor(() => {
+  const t = document.querySelector<HTMLElement>('.toast[role="status"]');
+  if (!t) throw new Error('No toast yet.');
+  return t;
+});
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
 const me = (role: string, kind = 'user', name = 'bo@example.com'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name, kind, role } }),
 });
 
-describe('keys and agents in bulk', () => {
+describe('agents, API keys and people in bulk', () => {
   // The demo spend has rows only for hours gone this month: a fixed clock gives every run the same rows.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -37,13 +45,13 @@ describe('keys and agents in bulk', () => {
   afterEach(() => vi.useRealTimers());
 
   it('has no per-row Revoke: the bar holds the actions', async () => {
-    await renderSettled({ routes: routes(), hash: '#/keys' });
+    await renderSettled({ routes: routes(), hash: '#/agents' });
     expect(within(table()).queryAllByRole('button', { name: /Revoke/ })).toEqual([]);
-    expect(screen.queryByRole('group', { name: 'Selected keys and agents' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
   });
 
   it('changes the role of the keys ticked, and leaves one already at it', async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await tick(user, 'dashboard-reader');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
@@ -65,18 +73,18 @@ describe('keys and agents in bulk', () => {
     expect(within(dialog).getByText('Role changes are one entry in history; change them back by hand.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Changed the role of 1 key to read.');
+    expect((await toast()).textContent).toContain('Changed the role of 1 key to read.');
     expect(screen.queryByRole('dialog')).toBeNull();
     // The list reads the keys again after the apply.
     await waitFor(() => expect(within(row('ci-deploy')).getByText('read')).toBeTruthy());
-    expect(screen.queryByRole('group', { name: 'Selected keys and agents' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
     const sent = posts(calls, '/admin/v1/keys/update');
     expect(sent.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(JSON.parse(sent[1].body!)).toEqual({ ids: ['key-3', 'key-4'], role: 'read' });
   });
 
   it('revokes the keys ticked as one set, with no undo, and lists them under Revoked', async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await tick(user, 'support-bot');
     await user.click(action('Revoke'));
@@ -93,10 +101,11 @@ describe('keys and agents in bulk', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'the deploy job moved');
     await user.click(apply);
 
-    const done = await screen.findByRole('status');
+    const done = await toast();
     expect(done.textContent).toContain('Revoked 2 keys. One entry in history.');
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
-    expect(await screen.findByText(/(^| )4 revoked keys are under Revoked\.$/)).toBeTruthy();
+    // The tab counts its own revoked keys: these two, and triage-agent from before.
+    expect(await screen.findByText(/(^| )3 revoked keys are under Revoked\.$/)).toBeTruthy();
     expect(names()).not.toContain('ci-deploy');
     expect(names()).not.toContain('support-bot');
     const last = posts(calls, '/admin/v1/keys/revoke').at(-1)!;
@@ -106,13 +115,14 @@ describe('keys and agents in bulk', () => {
 
     await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Revoked' }));
     expect(names()).toEqual(expect.arrayContaining(['ci-deploy', 'support-bot']));
-    await waitFor(() => expect(value('ci-deploy', '')).toMatch(/^Revoked just now by ana@example\.com$/));
+    await waitFor(() => expect(value('ci-deploy', 'Revoked')).toBe('just now by ana'));
+    expect(row('ci-deploy').querySelector('.ky-nw[title^="Revoked "]')!.getAttribute('title')).toMatch(/^Revoked .+ by ana@example\.com$/);
     // A revoked key takes no action: no boxes under Revoked.
     expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
   });
 
   it('changes the role of two keys as one set, and its banner has no Undo', async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await tick(user, 'dashboard-reader');
     await user.click(action('Change role'));
@@ -124,15 +134,18 @@ describe('keys and agents in bulk', () => {
     expect(list.textContent).toContain('Role read → call.');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    const done = await screen.findByRole('status');
+    const done = await toast();
     expect(done.textContent).toContain('Changed the role of 2 keys to call. One entry in history.');
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
-    await waitFor(() => expect(within(row('dashboard-reader')).getByText('call')).toBeTruthy());
+    // ci-deploy was made for a client, so it stays an agent's key. dashboard-reader, a key for no client that only
+    // calls now, is an API key: it leaves this tab.
+    await waitFor(() => expect(within(row('ci-deploy')).getByText('call')).toBeTruthy());
+    expect(names()).not.toContain('dashboard-reader');
     expect(JSON.parse(posts(calls, '/admin/v1/keys/update').at(-1)!.body!)).toEqual({ ids: ['key-3', 'key-4'], role: 'call' });
   });
 
   it('ticks a range with Shift+click, and every row shown from the header', async () => {
-    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'admin');
     await user.keyboard('{Shift>}');
     await tick(user, 'dashboard-reader');
@@ -145,12 +158,12 @@ describe('keys and agents in bulk', () => {
     const header = within(table()).getAllByRole('checkbox')[0];
     await user.click(header);
     expect(within(bar()).getByText(`${names().length} selected`)).toBeTruthy();
-    // A person is among them: the key actions are greyed.
-    expect(action('Revoke').title).toBe('Only keys can be revoked');
+    // Every row of this tab is a key: the key actions stay.
+    expect(action('Revoke').disabled).toBe(false);
   });
 
   it('writes nothing when a review is left: the keys keep their roles', async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await user.click(action('Change role'));
     const dialog = screen.getByRole('dialog', { name: 'Change role · 1 key' });
@@ -161,14 +174,14 @@ describe('keys and agents in bulk', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(document.querySelector('.toast')).toBeNull();
     expect(posts(calls, '/admin/v1/keys/update').map((c) => c.query.get('dry_run'))).toEqual(['true']);
     await waitFor(() => expect(within(row('ci-deploy')).getByText('change')).toBeTruthy());
     expect(within(row('ci-deploy')).queryByText('admin')).toBeNull();
   });
 
   it("shows the server's refusal for the last admin key, and writes nothing", async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'admin');
     await user.click(action('Revoke'));
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
@@ -180,18 +193,24 @@ describe('keys and agents in bulk', () => {
   });
 
   it('warns before you revoke the key you are signed in with', async () => {
-    const { user } = await renderSettled({ routes: [me('admin', 'key', 'admin'), ...routes()], hash: '#/keys' });
+    const { user } = await renderSettled({ routes: [me('admin', 'key', 'admin'), ...routes()], hash: '#/agents' });
     await tick(user, 'admin');
     await user.click(action('Revoke'));
     expect(screen.getByRole('dialog').textContent).toContain('You are signed in with admin. Revoking it signs you out.');
   });
 
   it('greys what a person cannot take, and Rename with more than one row ticked', async () => {
-    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    await tick(user, 'ana@example.com');
-    expect([action('Change role'), action('Rename'), action('Revoke')].map((b) => [b.disabled, b.title])).toEqual([
+    const people = await renderSettled({ routes: routes(), hash: '#/people' });
+    await tick(people.user, 'ana@example.com', 'People');
+    expect(['Change role', 'Rename', 'Revoke'].map((name) => action(name, 'people')).map((b) => [b.disabled, b.title])).toEqual([
       [true, 'Only keys have a role'], [true, 'Only keys can be renamed'], [true, 'Only keys can be revoked'],
     ]);
+    // A person still takes a quota.
+    expect([action('Set quota', 'people').disabled, [...bar('people').querySelectorAll('button')].map((b) => b.textContent)])
+      .toEqual([false, ['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke', 'Clear']]);
+    cleanup();
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    await tick(user, 'admin');
     await tick(user, 'ci-deploy');
     expect(action('Rename').title).toBe('Rename one at a time');
     await user.click(action('Clear'));
@@ -199,24 +218,30 @@ describe('keys and agents in bulk', () => {
     expect([action('Change role').disabled, action('Rename').disabled, action('Revoke').disabled]).toEqual([false, false, false]);
   });
 
-  it('starts from nothing on another filter', async () => {
-    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+  it('starts from nothing on another scope or filter', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
-    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Agents' }));
-    expect(screen.queryByRole('group', { name: 'Selected keys and agents' })).toBeNull();
+    const show = within(screen.getByRole('group', { name: 'Show' }));
+    await user.click(show.getByRole('button', { name: 'Revoked' }));
+    await user.click(show.getByRole('button', { name: 'Live' }));
+    expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
+    expect((within(row('ci-deploy')).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    await tick(user, 'ci-deploy');
+    await user.type(screen.getByPlaceholderText('Search agents'), 'ci');
+    expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
     expect((within(row('ci-deploy')).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
   });
 
   it('shows someone who is not an admin no boxes', async () => {
-    await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
+    await renderSettled({ routes: [me('read'), ...routes()], hash: '#/agents' });
     expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
   });
 
   it('renames one key, and its row keeps its spend under the new name', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    const spent = value('checkout-web', 'Spend');
-    await tick(user, 'checkout-web');
-    await user.click(action('Rename'));
+    const spent = value('checkout-web', 'Spend', 'API keys');
+    await tick(user, 'checkout-web', 'API keys');
+    await user.click(action('Rename', 'API keys'));
     const dialog = screen.getByRole('dialog', { name: 'Rename · key checkout-web' });
     const field = within(dialog).getByLabelText('New name');
     await user.clear(field);
@@ -224,15 +249,15 @@ describe('keys and agents in bulk', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
 
-    const done = await screen.findByRole('status');
+    const done = await toast();
     expect(done.textContent).toContain('Renamed key checkout-web to checkout-app.');
     expect([...done.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['checkout-web', 'checkout-app']);
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     // The keys and the spend are read again: the row has the new name and the same spend, and the old name
     // does not come back as a person, since spend counts the key's calls under its new name.
-    await waitFor(() => expect(value('checkout-app', 'Spend')).toBe(spent));
-    expect(names()).not.toContain('checkout-web');
+    await waitFor(() => expect(value('checkout-app', 'Spend', 'API keys')).toBe(spent));
+    expect(names('API keys')).not.toContain('checkout-web');
     expect(posts(calls, '/admin/v1/keys/key-5/rename').length).toBeGreaterThan(0);
   });
 });
