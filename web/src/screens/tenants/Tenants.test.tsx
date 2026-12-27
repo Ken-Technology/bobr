@@ -149,13 +149,13 @@ describe('tenants', () => {
     await waitFor(() => expect(listCell('t2', 'Picks')).toBe(STALE));
 
     const headers = within(listTable()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.slice(1)).toEqual(['Status', 'Tenant', 'Spend, 30 days', 'Operator', 'Tenant keys', 'Quota', 'Keys', 'Picks']);
+    expect(headers.slice(1)).toEqual(['Status', 'Tenant', 'Spend, 30 days', 'Spend, operator', 'Spend, tenant keys', 'Quota', 'Keys', 'Picks']);
     // The numbers are right-aligned, the quota's bar is not.
     const right = within(listTable()).getAllByRole('columnheader').filter((h) => h.classList.contains('r')).map((h) => h.textContent);
-    expect(right).toEqual(['Spend, 30 days', 'Operator', 'Tenant keys', 'Keys', 'Picks']);
+    expect(right).toEqual(['Spend, 30 days', 'Spend, operator', 'Spend, tenant keys', 'Keys', 'Picks']);
     expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50');
-    expect(listCell('acme', 'Operator')).toBe('$2.25');
-    expect(listCell('acme', 'Tenant keys')).toBe('$1.25');
+    expect(listCell('acme', 'Spend, operator')).toBe('$2.25');
+    expect(listCell('acme', 'Spend, tenant keys')).toBe('$1.25');
     expect(listCell('acme', 'Quota')).toBe('No quota');
     expect(listCell('acme', 'Keys')).toBe('1');
     // The name is plain text, and the row's link: no code font, no link of the screen's own.
@@ -213,8 +213,8 @@ describe('tenants', () => {
     expect(listTable().closest('.card')).toBeNull();
     // A column is hidden from the menu; the tenant and its status cannot be.
     await user.click(within(bar).getByRole('button', { name: /Columns/ }));
-    await user.click(screen.getByRole('checkbox', { name: 'Operator' }));
-    expect(within(listTable()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Operator');
+    await user.click(screen.getByRole('checkbox', { name: 'Spend, operator' }));
+    expect(within(listTable()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Spend, operator');
     expect((screen.getByRole('checkbox', { name: 'Tenant' }) as HTMLInputElement).disabled).toBe(true);
   });
 
@@ -288,7 +288,7 @@ describe('tenants', () => {
     const at = (header: string) => listRow('beta').children[headers.indexOf(header)] as HTMLElement;
     expect(at('Tenant').classList.contains('dtbl-title')).toBe(true);
     expect(at('Spend, 30 days').classList.contains('dtbl-aside')).toBe(true);
-    for (const h of ['Operator', 'Tenant keys']) expect(at(h).classList.contains('hide-phone')).toBe(true);
+    for (const h of ['Spend, operator', 'Spend, tenant keys']) expect(at(h).classList.contains('hide-phone')).toBe(true);
     for (const h of ['Quota', 'Keys', 'Picks']) expect(at(h).className).not.toMatch(/hide-phone|dtbl-aside/);
     // Keys and Picks say what they count; the quota's bar and words need no label.
     expect(at('Keys').classList.contains('dtbl-named')).toBe(true);
@@ -401,9 +401,11 @@ describe('tenants', () => {
   it("sets and removes a tenant's quota on its page", async () => {
     const { calls, user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants/acme' });
     expect(await screen.findByText('No quota')).toBeTruthy();
-    // Set quota is the header's one filled button; with no quota the More menu offers no Remove quota.
+    // Set quota is the header's one filled button, after More; with no quota the More menu offers no Remove quota.
     const header = document.querySelector('.hdr') as HTMLElement;
-    expect(within(header).getByRole('button', { name: 'Set quota' }).classList.contains('pri')).toBe(true);
+    const filled = () => [...header.querySelectorAll('button.pri')] as HTMLElement[];
+    expect(filled().map((x) => x.textContent)).toEqual(['Set quota']);
+    expect(more().compareDocumentPosition(filled()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(more());
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open its calls']);
     await user.keyboard('{Escape}');
@@ -415,6 +417,11 @@ describe('tenants', () => {
     // A toast says it: a sentence, verb first, with the article and a period.
     expect((await screen.findByText(/^Set a quota of/)).closest('.toast')!.textContent).toContain('Set a quota of $100.00 a month on 1 tenant.');
     expect(await screen.findByText('$100.00 a month')).toBeTruthy();
+    // With a quota set, the button says what it does now: it changes that quota.
+    expect(filled().map((x) => x.textContent)).toEqual(['Change the quota']);
+    expect(within(header).queryByRole('button', { name: 'Set quota' })).toBeNull();
+    await user.click(filled()[0]);
+    await user.click(within(screen.getByRole('dialog', { name: 'Set quota · 1 tenant' })).getByRole('button', { name: 'Cancel' }));
     // The quota's budget joins the header's facts, as a link.
     expect(within(header).getByRole('link', { name: 'quota.tenant.acme' }).getAttribute('href')).toBe('#/budget/quota.tenant.acme');
 
@@ -478,12 +485,12 @@ describe('tenants', () => {
     const spent = await within(tiles).findByRole('link', { name: 'Spend, 30 days, $3.50' });
     expect(spent.getAttribute('href')).toBe('#/calls?tenant=acme&since=2026-10-25T12%3A00%3A00Z');
     expect(within(tiles).getByRole('link', { name: 'Calls, 30 days, 60' })).toBeTruthy();
-    expect(within(tiles).getByRole('group', { name: 'Paid by the operator, $2.25' })).toBeTruthy();
-    expect(within(tiles).getByRole('group', { name: 'Paid by its keys, $1.25' })).toBeTruthy();
+    expect(within(tiles).getByRole('group', { name: 'Spend, operator, $2.25' })).toBeTruthy();
+    expect(within(tiles).getByRole('group', { name: 'Spend, tenant keys, $1.25' })).toBeTruthy();
 
     // Spend by payer and by model.
     const cost = (name: string, text: string) => cellAt(name, rowIn(name, text), 'Cost').textContent;
-    expect(cost('By payer', "Tenant's keys")).toContain('$1.25');
+    expect(cost('By payer', 'Tenant keys')).toContain('$1.25');
     expect(cost('By payer', 'Operator')).toContain('$2.25');
     expect(cost('By model', 'small-1')).toContain('$3.50');
     expect(within(table('By model')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
@@ -680,8 +687,8 @@ describe('tenants', () => {
     await screen.findByRole('link', { name: 'acme' });
     for (const t of ['acme', 'beta', 't2']) {
       expect(listCell(t, 'Spend, 30 days')).toBe(NONE);
-      expect(listCell(t, 'Operator')).toBe(NONE);
-      expect(listCell(t, 'Tenant keys')).toBe(NONE);
+      expect(listCell(t, 'Spend, operator')).toBe(NONE);
+      expect(listCell(t, 'Spend, tenant keys')).toBe(NONE);
     }
     expect(listCell('acme', 'Keys')).toBe('1');
   });
@@ -707,8 +714,8 @@ describe('tenants', () => {
     expect(screen.queryByText(/^Spend by tenant could not be read/)).toBeNull();
     await screen.findByRole('link', { name: 'acme' });
     expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50');
-    expect(listCell('acme', 'Operator')).toBe(NONE);
-    expect(listCell('acme', 'Tenant keys')).toBe(NONE);
+    expect(listCell('acme', 'Spend, operator')).toBe(NONE);
+    expect(listCell('acme', 'Spend, tenant keys')).toBe(NONE);
   });
 
   for (const tenant of ['..', '.']) {

@@ -29,7 +29,7 @@ import { QuotaCell, useQuotas } from '../keys/quota';
 import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
 import {
-  failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30,
+  failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30, SPEND_WORD,
   type TenantKeyItem, type TenantKeyList, tenantState, useAll, useStale,
 } from './tenants';
 
@@ -37,7 +37,8 @@ const CRUMBS = [{ label: 'Tenants', href: href('tenants') }];
 const MODE_TITLE = { fallback: "calls move to the operator's key when this key fails", exclusive: 'this key or an error' };
 const LEVEL = { account: 'account', request: 'on request' } as const;
 const PRIVACY = 'An override for this tenant sets a privacy requirement';
-const PAYER: Record<string, string> = { operator: 'Operator', tenant: "Tenant's keys" };
+// Who paid, as the Spend by payer table names it: the words of the tiles and of the list's columns, without "Spend".
+const PAYER: Record<string, string> = { operator: 'Operator', tenant: 'Tenant keys' };
 
 // Ask is a final change waiting for its yes: what the dialog says, the write, and the toast after it.
 interface Ask { title: string; text: string; label: string; danger?: boolean; said: string; send(reason?: string): Promise<unknown>; done(): void }
@@ -297,23 +298,25 @@ export function TenantDetail({ tenant }: { tenant: string }) {
             {q && <EntityLink kind="budget" name={q.budget} variant="tag" />}
           </>
         )}
+        // More comes before the page's one filled button, which says what it does to the tenant as it is: it
+        // sets a quota, or changes the one that is set.
         actions={(
           <>
-            {admin && <Button variant="primary" onClick={() => open('set')}>Set quota</Button>}
             <MoreMenu items={[
               { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(calls) },
               ...(admin && q ? [{ key: 'unquota', label: 'Remove quota', icon: 'trash' as const, danger: true, run: () => open('remove') }] : []),
             ]} />
+            {admin && <Button variant="primary" onClick={() => open('set')}>{q ? 'Change the quota' : 'Set quota'}</Button>}
           </>
         )}
       />
       <div className="scroll">
         <div className="content tn-page">
           <div className="tiles">
-            <StatTile label="Spend, 30 days" value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
+            <StatTile label={SPEND_WORD.all} value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label="Calls, 30 days" value={total ? count(total.calls) : NONE} loading={!answered(payer)} href={calls} />
-            <StatTile label="Paid by the operator" value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />
-            <StatTile label="Paid by its keys" value={total ? money(paidBy('tenant')) : NONE} loading={!answered(payer)} />
+            <StatTile label={SPEND_WORD.operator} value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />
+            <StatTile label={SPEND_WORD.tenant} value={total ? money(paidBy('tenant')) : NONE} loading={!answered(payer)} />
           </div>
           <Card role="group" aria-label="Quota">
             <CardHeader title="Quota" />

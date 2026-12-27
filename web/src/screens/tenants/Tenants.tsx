@@ -31,7 +31,7 @@ import { SendCall } from '../calls/SendCall';
 import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
 import { quotaAction, removeQuotaAction } from '../keys/QuotaDrawer';
 import {
-  isNotBuilt, type Pick, refusal, since30, STATE_WORD, summarize, type TenantKeyItem, type TenantRow, type TenantState, tenantState, useAll, useStale,
+  isNotBuilt, type Pick, refusal, since30, SPEND_WORD, STATE_WORD, summarize, type TenantKeyItem, type TenantRow, type TenantState, tenantState, useAll, useStale,
 } from './tenants';
 
 // Listed is a row of the list: the tenant with its quota and the state its mark draws. quotas says whether the
@@ -62,9 +62,11 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean }): Column<Listed>
     // keeping the privacy chip after it whole.
     { key: 'tenant', header: 'Tenant', hideable: false, phone: 'title', cell: tenantOf, sort: (a, b) => (a.tenant < b.tenant ? -1 : a.tenant > b.tenant ? 1 : 0),
       after: (r) => r.privacy && <Chip size="sm" title="An override for this tenant sets a privacy requirement">privacy</Chip> },
-    { key: 'cost', header: 'Spend, 30 days', align: 'right', phone: 'end', sortFirst: 'desc', cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
-    { key: 'operator', header: 'Operator', align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
-    { key: 'paid', header: 'Tenant keys', align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
+    // The three numbers have one name each, here and on the tenant's page (tenants.ts, SPEND_WORD): what the
+    // tenant spent, the part the operator's keys paid and the part its own keys paid. Keys is a count.
+    { key: 'cost', header: SPEND_WORD.all, align: 'right', phone: 'end', sortFirst: 'desc', cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
+    { key: 'operator', header: SPEND_WORD.operator, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
+    { key: 'paid', header: SPEND_WORD.tenant, align: 'right', phone: 'hide', sortFirst: 'desc', cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
     // The quota's bar and words say what they are, so a phone's line takes no label.
     { key: 'quota', header: 'Quota', phone: 'line', phoneLabel: false, sortFirst: 'desc',
       cell: (r) => (r.quotas ? <QuotaCell q={r.quota} /> : undefined), sort: (a, b) => (a.quota?.share ?? -1) - (b.quota?.share ?? -1) },
@@ -83,7 +85,7 @@ const FIELDS: ListField<Listed>[] = [
   { key: 'status', label: 'Status', values: STATES, words: STATE_WORD, first: 'failing', negatable: true, many: true, get: (r) => r.state.state },
   { key: 'quota', label: 'Quota', values: ['set', 'none'], words: { set: 'Set', none: 'No quota' }, get: (r) => (r.quotas ? (r.quota ? 'set' : 'none') : undefined) },
   { key: 'privacy', label: 'Privacy', values: ['required', 'none'], words: { required: 'Required', none: 'Not required' }, get: (r) => (r.privacy ? 'required' : 'none') },
-  { key: 'spend', label: 'Spend, 30 days', number: true, format: (v) => money(Number(v)), get: (r) => r.costUSD },
+  { key: 'spend', label: SPEND_WORD.all, number: true, format: (v) => money(Number(v)), get: (r) => r.costUSD },
   { key: 'keys', label: 'Keys', number: true, get: (r) => r.keys },
   { key: 'picks', label: 'Picks', number: true, get: (r) => r.picks },
 ];
