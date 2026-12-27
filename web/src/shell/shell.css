@@ -21,3 +21,10 @@
 /* A phone has Search at the end of every header's breadcrumb line: 32px, as a phone's small button is. The line
    has 26px for it, so the button's own margins take the rest back and the line keeps its height. */
 .hdr-crumbs .hdr-search{width:32px;height:32px;margin:-3px 0 -3px auto;border-radius:7px}
+
+/* A count beside a section tab, or a tab of the row under the header: how many things its page lists. Muted and
+   lighter than the label, as the tabs of a call's peek draw theirs, and in the tab's own color on the tab that
+   is on. */
+:is(.sec-tabs,.subnav) .tab{gap:6px}
+:is(.sec-tabs,.subnav) .tab .n{font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+:is(.sec-tabs,.subnav) .tab.on .n{color:inherit;opacity:.75}
