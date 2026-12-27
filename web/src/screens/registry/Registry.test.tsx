@@ -1075,7 +1075,7 @@ describe('registry: changes', () => {
 
   it('shows an unknown operation as an empty state with a way back', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/nope.op' });
-    expect(await screen.findByText('No operation named nope.op.')).toBeTruthy();
+    expect(await screen.findByText('No operation named nope.op')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All operations' }).getAttribute('href')).toBe('#/operations');
   });
 

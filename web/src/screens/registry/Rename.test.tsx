@@ -14,10 +14,10 @@ const signedInAs = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// open picks the page's Rename (a button on an operation's or a vendor's page, an item of the More menu on a
-// model's), types the new name and asks for the review; it answers the dialog.
+// open picks the page's Rename (an item of the page's More menu, or a button on a page that has none), types the
+// new name and asks for the review; it answers the dialog.
 async function open(user: UserEvent, dialogName: string, to: string): Promise<HTMLElement> {
-  const more = screen.queryByRole('button', { name: /^More for model / });
+  const more = screen.queryByRole('button', { name: /^More for (operation|model) / });
   if (more) {
     await user.click(more);
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -32,9 +32,6 @@ async function open(user: UserEvent, dialogName: string, to: string): Promise<HT
   return d;
 }
 
-// The labels of the page header's buttons, in order, the phone's More menu left out.
-const headerButtons = () => [...screen.getByRole('button', { name: 'Rename' }).parentElement!.querySelectorAll('button')]
-  .filter((b) => !b.closest('.only-phone')).map((b) => b.textContent);
 
 // The name each reviewed object is listed under, in order.
 const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .mono')?.textContent);
@@ -109,9 +106,12 @@ describe('Rename from an object page', () => {
     expect(first.textContent).not.toContain('back to');
   });
 
-  it('puts Rename before Edit on an operation page', async () => {
-    await renderSettled({ routes: demo, hash: '#/operations/agents.plan' });
-    expect(headerButtons()).toEqual(['Rename', 'Edit']);
+  it('puts Rename in the More menu on an operation page, before Edit', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/agents.plan' });
+    const acts = document.querySelector('header.hdr .acts') as HTMLElement;
+    expect([...acts.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation agents.plan', 'Edit']);
+    await user.click(screen.getByRole('button', { name: 'More for operation agents.plan' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename']);
   });
 
   it('puts Rename first in the More menu on a model page', async () => {
@@ -143,7 +143,8 @@ describe('Rename from an object page', () => {
 
   it('closes without a rename on Cancel', async () => {
     const { calls, user } = await renderSettled({ routes: demo, hash: '#/operations/search.embed' });
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await user.click(screen.getByRole('button', { name: 'More for operation search.embed' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     const d = screen.getByRole('dialog', { name: 'Rename · operation search.embed' });
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -154,6 +155,7 @@ describe('Rename from an object page', () => {
   it('offers a reader no Rename', async () => {
     await renderSettled({ routes: [signedInAs('read'), ...demo], hash: '#/operations/support.reply' });
     expect(screen.getByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^More for operation/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
   });
 });

@@ -4,10 +4,11 @@
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from 'react';
+import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
+import type { ApiObject, Change, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, navigate, replaceHash } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
@@ -16,6 +17,7 @@ import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
@@ -35,10 +37,9 @@ import {
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
-import {
-  backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
-} from '../../lib/renames';
+import { formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renames, usePageNotice } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import { toast } from '../../ui/Toast';
 import './operation-page.css';
 
 export type OpTab = 'overview' | 'route' | 'changes';
@@ -234,6 +235,9 @@ const TENANT_KEYS_TEXT: Record<string, string> = {
   off: 'Tenant keys are ignored.',
 };
 
+// UNSET_KEYS says what calls do when no level sets tenant_keys, after NOT_SET and a colon, as the privacy form says it.
+const UNSET_KEYS: Record<string, string> = { use: `${NOT_SET}: use a tenant's own key first` };
+
 // PickNames is who may pick what: the operation's model, then each listed model, each a link to its page.
 function PickNames({ model, policy }: { model: string | undefined; policy: PickPolicy | undefined }) {
   if (!policy?.models?.length) return <span className="rg-picks">No picks: calls run the operation's model</span>;
@@ -258,9 +262,9 @@ function ScopeName({ scope }: { scope: string }) {
   return <>{m[1]} <EntityLink kind="operation" name={m[3]} preview={false}>{m[2]}</EntityLink></>;
 }
 
-// CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
-// an amber box: who asks and what, one line per vendor that falls short, and Edit override for an override when
-// onEditOverride is given.
+// CheckLines is the server's privacy check for one operation, or why there is none, each requirement in words. A
+// requirement no vendor meets is the kit's warning note: who asks and what, one line per vendor that falls short,
+// and Edit override for an override when onEditOverride is given.
 function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (override: string) => void }) {
   const check = useApi<PrivacyCheck>('/admin/v1/privacy/check', { operation: name });
   if (check.error) {
@@ -275,17 +279,17 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
     <>
       {reqs.map((q, i) => (
         <div key={`r${i}`} className={q.met_by?.length ? undefined : 'rg-warn'}>
-          <ScopeName scope={q.scope} />{': '}<span className="mono">{q.need}</span>{', met by '}
+          <ScopeName scope={q.scope} />{': '}{needWords(q.need)}{', met by '}
           {q.met_by?.length
             ? q.met_by.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>)
             : 'no vendor'}
         </div>
       ))}
       {unmet.map((u, i) => (
-        <div key={`u${i}`} className="rg-unmet">
-          <Icon name="info" size={16} />
+        <div key={`u${i}`} className="note warn op-unmet">
+          <Icon name="info" size={14} />
           <div>
-            <p className="rg-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
+            <p className="op-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
             {(u.reasons ?? []).length > 0 && (
               <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
             )}
@@ -333,7 +337,7 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span>{use.source ? keys : `${NOT_SET}: ${keys.toLowerCase()}`}</span>
+              <span>{use.source ? keys : UNSET_KEYS[use.use] ?? `${NOT_SET}: ${keys.toLowerCase()}`}</span>
               {use.source && from(use.source)}
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
@@ -486,6 +490,52 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
   );
 }
 
+// Fact is one fact of the header's line: a chip that says its label, then its value.
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <Chip className="op-fact"><span className="op-fl">{label}</span><span className="op-fv">{children}</span></Chip>;
+}
+
+// What the page's toast says after a rename, and after an undo or a revert gave the name back: one sentence, verb
+// first, that names the operation with its article. That calls to a former name still run here is a fact of the
+// header (Formerly), where it stays.
+const renamedToWords = (from: string, to: string) => `Renamed the operation \`${from}\` to \`${to}\`.`;
+const renamedBackWords = (from: string, to: string) => `Renamed the operation \`${from}\` back to \`${to}\`.`;
+
+// alone is the one change of a rename made alone: it rewrote no other object, so the server made no change set and
+// SetApplied has no Undo all for it. Its Undo is the revert of that change.
+const alone = (res: BulkResult): Change | undefined =>
+  (!res.change_set && res.changes.length === 1 && renames(res.changes[0]) && res.changes[0].id > 0 ? res.changes[0] : undefined);
+
+// The toast of each rename made alone, by its change, so a page drawn again does not say it twice.
+const saidAlone = new WeakMap<Change, string>();
+
+// RenameSaid is the toast after a rename made alone: what was renamed, with Undo, which reverts the rename's one
+// change and tells the page the name the operation has again. A refused revert says so and where the Revert is.
+// The toast goes when the operation's page is left, as SetApplied's line about one object does.
+function RenameSaid({ message, change, onUndone }: { message: string; change: Change; onUndone(back: string): void }) {
+  useEffect(() => {
+    if (saidAlone.has(change)) return;
+    const at = parseHash(location.hash);
+    const undo = async () => {
+      try {
+        await api.send('POST', `/admin/v1/changes/${change.id}/revert`);
+        onUndone(change.renamed_from!);
+      } catch (e) {
+        const why = e instanceof ApiError ? e.message : 'the server did not answer';
+        toast({ tone: 'fail', message: `The rename was not undone: ${why}. Revert it on the Changes tab.` });
+      }
+    };
+    saidAlone.set(change, toast({
+      message: <ChangeLine text={message} />,
+      leaves: (to) => to.path !== at.path || to.rest[0] !== at.rest[0],
+      action: { label: 'Undo', run: () => void undo() },
+    }));
+    // Once for a change: onUndone is the page's own and follows the name whichever draw made it.
+  }, [change, message]);
+  // Unmounted with the page it was said on: the toast host takes it away by leaves.
+  return null;
+}
+
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
   // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants. A save from
@@ -515,7 +565,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   // undone follows the name an undo gave back, else reads the lists again.
   const undone = (res: BulkResult) => {
     const back = renamedBack(res, 'operation', name);
-    if (back) follow(back, backWords('operation', name, back), res);
+    if (back) follow(back, renamedBackWords(name, back), res);
     else r.reload();
   };
   // nowNamed is the operation's name now when this address names a former name of it: the page opens there.
@@ -531,7 +581,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
   // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
-  // chip that opens the Changes tab, the tabs, and for an editor Rename and the page's one filled button, Edit.
+  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename, then the page's
+  // one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line of facts,
+  // a chip each: the version is not one of them, the chip beside the name says it.
+  const spec = o && opView(r, o).spec;
   const header = (
     <PageHeader
       icon="ops"
@@ -545,9 +598,18 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
         </Chip>
       )}
       tabs={o && <Tabs value={tab} tabs={tabs} />}
+      facts={o && spec && (
+        <>
+          <Fact label="Group"><EntityLink kind="group" name={spec.group} preview={false} /></Fact>
+          <Fact label="Type">{TYPE_LABEL[spec.type] ?? spec.type}</Fact>
+          {o.former_names?.length ? <Fact label="Formerly"><span className="mono">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
+          <Fact label="Sensitive">{spec.sensitive ? 'Yes, never stored' : 'No'}</Fact>
+          <Fact label="Updated">{o.updated_by}, {ago(o.updated_at)}</Fact>
+        </>
+      )}
       actions={o && canEdit && (
         <>
-          <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
+          <MoreMenu label={`More for operation ${name}`} items={[{ key: 'rename', label: 'Rename', run: () => setRenaming(true) }]} />
           <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
@@ -559,9 +621,9 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     return (
       <>
         {header}
-        <EmptyState icon="ops" title={`No operation named ${name}.`}
-          action={<Button variant="primary" href={href('operations')}>All operations</Button>}>
-          It may have been deleted, or the address is mistyped.
+        {/* As every page says an object that is not there: a title with no period, one sentence, and the way back. */}
+        <EmptyState icon="ops" title={`No operation named ${name}`} action={<Button href={href('operations')}>All operations</Button>}>
+          It may have been renamed or deleted.
         </EmptyState>
       </>
     );
@@ -572,15 +634,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       {header}
       <div className="scroll">
         <div className="content">
-          {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
-          <dl className="props">
-            <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
-            <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
-            {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
-            <div><dt>Sensitive</dt><dd>{v.spec.sensitive ? 'Yes, never stored' : 'No'}</dd></div>
-            <div><dt>Version</dt><dd>v{o.version}</dd></div>
-            <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
-          </dl>
+          {/* What a rename did: one made in a set is said with Undo all for the set, one made alone with its own Undo. */}
+          {notice && (alone(notice.result)
+            ? <RenameSaid message={notice.message} change={alone(notice.result)!} onUndone={(back) => follow(back, renamedBackWords(name, back))} />
+            : <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />)}
           {tab === 'overview' && (
             <Overview
               r={r}
@@ -592,7 +649,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           {tab === 'route' && <Route r={r} v={v} />}
           {tab === 'changes' && (
             <Changes kind="operation" name={name} version={o.version}
-              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('operation', name, renamedTo)) : r.reload())} />
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, renamedBackWords(name, renamedTo)) : r.reload())} />
           )}
         </div>
       </div>
@@ -612,7 +669,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
         <RenameDrawer target={{ kind: 'operation', name }} onClose={() => setRenaming(false)}
           onRenamed={(to, res) => {
             setRenaming(false);
-            follow(to, renamedWords('operation', name, to, res, 'on the Changes tab'), res);
+            follow(to, renamedToWords(name, to), res);
           }} />
       )}
     </>
