@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, count, dateShort, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime, utcWhen,
+  ago, compact, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  utcWhen,
 } from './format';
 
 // The tests run in Node, which reads TZ; the app's types leave Node's out.
@@ -131,6 +132,7 @@ describe('format', () => {
     const at = new Date(2026, 10, 23, 14, 3, 12).toISOString();
     expect(timeOfDay(at)).toBe('14:03:12');
     expect(dateShort(at)).toBe('Nov 23');
+    expect(dateTime(at)).toBe('Nov 23, 14:03');
     const now = new Date(2026, 10, 23, 16, 30, 0);
     expect(ago(new Date(2026, 10, 23, 16, 29, 30).toISOString(), now)).toBe('just now');
     expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');

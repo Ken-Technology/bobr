@@ -29,6 +29,12 @@ describe('parseRequest', () => {
     });
   });
 
+  it('reads a role named like a part of every object as that name', () => {
+    // A caller writes the role; a plain table would answer constructor with a function.
+    const text = JSON.stringify({ messages: [{ role: 'constructor', content: [{ type: 'text', text: 'hi' }] }, { role: 'toString', content: [{ type: 'text', text: 'ho' }] }] });
+    expect(parseRequest(text)).toEqual({ turns: [{ role: 'Constructor', kind: 'text', text: 'hi' }, { role: 'ToString', kind: 'text', text: 'ho' }] });
+  });
+
   it('gives a tool call, its result, and an image', () => {
     const text = JSON.stringify({
       messages: [
