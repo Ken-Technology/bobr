@@ -9,6 +9,6 @@ import { ChannelsPage } from './ChannelsPage';
 import { Observability } from './Observability';
 
 export const screens: ScreenDef[] = [
-  { path: 'observability', render: (rest) => <Observability tab={rest[0]} /> },
-  { path: 'channels', render: () => <ChannelsPage /> },
+  { path: 'observability', render: (rest, query) => <Observability tab={rest[0]} query={query} /> },
+  { path: 'channels', render: (_rest, query) => <ChannelsPage query={query} /> },
 ];

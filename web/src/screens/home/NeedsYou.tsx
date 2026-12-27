@@ -13,14 +13,14 @@ import { ItemActions, notifyToast } from '../inbox/actions';
 import { itemStatus } from '../inbox/ItemDetails';
 import { Sentence } from '../inbox/Sentence';
 import { GROUP_LABEL, type InboxItem } from '../inbox/types';
-import { Block } from './Block';
+import { Block, SEE_ALL } from './Block';
 
 export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[]; open: number; canChange: boolean; reload(): void }): ReactElement {
   const now = new Date();
   const notify = useMemo(() => notifyToast(reload), [reload]);
   return (
     <Block id="hm-needs" icon="inbox" title="Needs you" sub={`${count(items.length)} of ${count(open)}`}
-      all={{ label: `See all ${count(open)}`, href: href('inbox') }}>
+      all={{ label: SEE_ALL, href: href('inbox') }}>
       <Card>
         <ul className="hm-items" role="list">
           {items.map((it) => (

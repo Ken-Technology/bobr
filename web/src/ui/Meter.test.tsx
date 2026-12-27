@@ -44,6 +44,28 @@ describe('Meter', () => {
     expect(ticks.map((t) => [t.style.left, t.title])).toEqual([['80%', 'Alerts at 80% of the limit']]);
   });
 
+  it('counts a value against max when the caller holds a count and its limit', () => {
+    const { rerender } = render(<Meter value={412} max={1000} label="support-bot quota used" />);
+    const m = screen.getByRole('meter', { name: 'support-bot quota used' });
+    expect((m.querySelector('.mtr-fill') as HTMLElement).style.width).toBe('41.2%');
+    expect([m.getAttribute('aria-valuemax'), m.getAttribute('aria-valuenow'), m.getAttribute('aria-valuetext')]).toEqual(['100', '41', '41%']);
+    // A limit of nothing is an empty bar, not a division by zero.
+    rerender(<Meter value={5} max={0} label="support-bot quota used" />);
+    expect([(m.querySelector('.mtr-fill') as HTMLElement).style.width, m.getAttribute('aria-valuenow')]).toEqual(['0%', '0']);
+  });
+
+  it("takes its tone from the kit's status tones: green for passing and running, grey for off and none", async () => {
+    const { rerender } = render(<Meter value={0.5} label="Cases passed" />);
+    const fill = screen.getByRole('meter', { name: 'Cases passed' }).querySelector('.mtr-fill')!;
+    const drawn = (tone: 'ok' | 'run' | 'warn' | 'fail' | 'off' | 'none') => {
+      rerender(<Meter value={0.5} label="Cases passed" tone={tone} />);
+      return fill.className;
+    };
+    expect((['ok', 'run', 'warn', 'fail', 'off', 'none'] as const).map(drawn))
+      .toEqual(['mtr-fill ok', 'mtr-fill ok', 'mtr-fill warn', 'mtr-fill fail', 'mtr-fill', 'mtr-fill']);
+    expect(await sheet()).toContain('.mtr-fill.ok{background:var(--green-dot)}');
+  });
+
   it('draws grey, amber for a warning and red for failing, from the tokens, 6px high or 4px small', async () => {
     const css = await sheet();
     expect(css).toContain('.mtr{position:relative;display:block;height:6px;border-radius:99px;background:var(--track)}');

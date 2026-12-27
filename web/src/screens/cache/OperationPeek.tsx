@@ -3,14 +3,14 @@
 
 // One operation beside the list: its calls by cache status for each UTC day of the range, its bypass
 // reasons, a warning when every tenant shares its answers, and Purge for the change role.
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { ChartCard } from '../../ui/ChartCard';
 import { BarChart } from '../../ui/charts/BarChart';
-import { EntityLink } from '../../ui/EntityLink';
+import { entityHref } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
@@ -41,8 +41,7 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   onClose(): void;
   onPurged(): void; // reads the list's stats again
   // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
-  // the range. In the peek's bar it would push the link to the operation's page out of a 452px bar, and cut the
-  // name on a phone.
+  // the range. In the peek's bar it would push the position out of a 452px bar, and cut the name on a phone.
   actions?: ReactNode;
 }) {
   const changer = can(useSession(), 'change');
@@ -51,14 +50,11 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   const shared = resolved.data?.settings?.cache?.scope === 'project';
 
   return (
+    // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
+    // button with words there would take the room of the position ("2 of 5") in a 452px bar.
     <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
-      meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
-      {shared && (
-        <p className="cr-warn">
-          <Icon name="info" size={14} />
-          {SHARED}
-        </p>
-      )}
+      expandHref={entityHref('operation', operation)}>
+      {shared && <p className="note warn cr-shared"><Icon name="warn" size={14} /><span>{SHARED}</span></p>}
       <p className="cr-sum">
         {row
           ? `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`
@@ -68,14 +64,16 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
       <Section className="cr-after" title="Bypass reasons">
         {/* Nothing is counted until the range's stats answer, and nothing when they fail: say nothing then. */}
         {loaded && (row?.reasons.length ? (
-          <ul className="cr-reasons" aria-label="Bypass reasons">
+          // The kit's rows of a key and a value: the reason in words, its code on hover, then its count. A reason
+          // this build has no words for is a code, in the code font.
+          <dl className="kv plain">
             {row.reasons.map(([reason, n]) => (
-              <li key={reason}>
-                <span className={knownReason(reason) ? undefined : 'mono'} title={reason}>{reasonWords(reason)}</span>
-                <span>{count(n)}</span>
-              </li>
+              <Fragment key={reason}>
+                <dt><span className={knownReason(reason) ? undefined : 'mono'} title={reason}>{reasonWords(reason)}</span></dt>
+                <dd>{count(n)}</dd>
+              </Fragment>
             ))}
-          </ul>
+          </dl>
         ) : (
           <p className="cr-muted">No call bypassed the cache in this range.</p>
         ))}
@@ -181,11 +179,11 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
       <div className="cr-acts">
         <Button size="sm" type="submit" disabled={!ok}>Check</Button>
         {would !== undefined && would > 0 && (
-          <Button size="sm" className="cr-danger" disabled={!ok} onClick={() => void run(false)}>Purge {entries(would)}</Button>
+          <Button size="sm" variant="danger" disabled={!ok} onClick={() => void run(false)}>Purge {entries(would)}</Button>
         )}
       </div>
       {would !== undefined && <p className="cr-msg">{entries(would)} would be deleted</p>}
-      {error && <p className="cr-err" role="alert">{error}</p>}
+      {error && <p className="note warn" role="alert"><Icon name="warn" size={14} /><span>{error}</span></p>}
     </form>
   );
 }

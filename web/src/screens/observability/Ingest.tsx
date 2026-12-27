@@ -2,48 +2,32 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Ingest tab: where apps that skip the gateway send their spans, today's funnel, and the
-// operations ingest took in that the registry does not know.
-import { Fragment, useRef, useState } from 'react';
+// operations ingest took in that the registry does not know. Its two sheets are in the address, so a reload keeps
+// them: #/observability/ingest?edit is the ingest settings', ?register=<name> the operation form on a name ingest saw.
+import { useRef, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { editRole, NAME, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate, parseHash } from '../../shell/route';
 import { MultiSelect } from '../../ui/Combobox';
 import { NumberField } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Field } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, Field, Icon } from '../../ui/kit';
+import { Snippet } from '../../ui/Snippet';
 import { OperationEditor } from '../registry/OperationForm';
 import { useRegistry } from '../registry/registry';
-import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations } from './observability';
+import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations, utcDay } from './observability';
 import { FormSheet } from './parts';
 
-// The key is always this placeholder: the app never shows or copies a real key. The OTel spec
-// wants the header's value percent-encoded, so the space after Bearer is %20.
-const HEADERS = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
+// The two variables an app's environment takes, as the kit's snippet draws them: {{endpoint}} is this server's
+// address, which the snippet fills in and marks. The key is always this placeholder: the app never shows or copies
+// a real key. The OTel spec wants the header's value percent-encoded, so the space after Bearer is %20.
+const VARIABLES = 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT={{endpoint}}\nOTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
 
-// CopyLine is text to copy. A phone wraps it after each "=" first (a <wbr>), so a variable name
-// stays whole and only a long value breaks.
-function CopyLine({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  const parts = text.split('=');
-  return (
-    <div className="obs-copy">
-      <code className="mono">
-        {parts.map((p, i) => <Fragment key={i}>{p}{i < parts.length - 1 && <>=<wbr /></>}</Fragment>)}
-      </code>
-      {clipboard?.writeText && (
-        <Button
-          size="xs" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label={`Copy ${text}`}
-          onClick={() => clipboard.writeText(text).then(() => setCopied(true), () => undefined)}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-      )}
-    </div>
-  );
-}
+// HERE is the tab's own address, and SHEETS the parameters that open a sheet on it.
+const HERE = '#/observability/ingest';
+const SHEETS = ['edit', 'register'];
 
 // RegisterDrawer opens the operation form on a name ingest saw, so a person registers it with a group, a dry run
 // first, as on the Operations page. It reads the registry lists the form needs only while it is open. A save reloads
@@ -105,7 +89,7 @@ function IngestPanel({ o, onClose }: { o: Obs; onClose(): void }) {
   );
 }
 
-export function Ingest({ o }: { o: Obs }) {
+export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
   const endpoint = `${location.origin}/otlp/v1/traces`;
   const calls = useApi<CallList>('/admin/v1/calls', { source: 'otel', group: 'unsorted', limit: 100 });
   const outcomes = funnel(o.status?.ingest?.counts);
@@ -118,8 +102,16 @@ export function Ingest({ o }: { o: Obs }) {
   // keeps as the span gave it, ShopApi.Chat say, is not an object name, so it has no Register.
   const stored = useObjects('operation');
   const known = new Set((stored.data ?? []).map((x) => x.name));
-  const [registering, setRegistering] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  // The sheet the address opens. Register is for a name ingest saw that the registry can hold and does not hold
+  // yet, once the registry's list has answered; the settings are an admin's.
+  const asked = query?.get('register') ?? null;
+  const registering = asked !== null && mayRegister && NAME.test(asked) && stored.data !== undefined && !known.has(asked) ? asked : null;
+  const editing = admin && !!query?.has('edit');
+  // close leaves the address alone when it holds no sheet any more.
+  const close = () => {
+    const now = parseHash(window.location.hash).query;
+    if (SHEETS.some((k) => now.has(k))) navigate(HERE);
+  };
   return (
     <>
       <div className="scroll">
@@ -127,18 +119,19 @@ export function Ingest({ o }: { o: Obs }) {
           <Card>
             <CardHeader title="Send spans here" />
             <div className="obs-cb obs-fields">
-              <CopyLine text={endpoint} />
+              <Snippet label="Endpoint" tabs={[{ value: 'endpoint', label: 'OTLP over HTTP', code: '{{endpoint}}' }]} values={{ endpoint }} />
               <p className="obs-plain muted">Or set these two variables where the app runs:</p>
-              <CopyLine text={`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${endpoint}`} />
-              <CopyLine text={HEADERS} />
+              <Snippet label="Environment variables" tabs={[{ value: 'env', label: 'Environment', code: VARIABLES }]} values={{ endpoint }} />
               <p className="obs-plain muted">Any key of this project works, a call key is enough.</p>
             </div>
           </Card>
           <div className="obs-two">
             <Card>
-              <CardHeader title="Today">{o.status?.ingest?.day && <span className="muted obs-small">{o.status.ingest.day}, UTC</span>}</CardHeader>
+              <CardHeader title="Today">{o.status?.ingest?.day && <span className="muted obs-small">{utcDay(o.status.ingest.day)}, UTC</span>}</CardHeader>
               {o.statusError !== undefined ? (
-                <p className="obs-note obs-err">The funnel did not load: {messageOf(o.statusError)}</p>
+                <div className="obs-in">
+                  <p className="note warn"><Icon name="warn" size={14} /><span>The funnel did not load: {messageOf(o.statusError)}</span></p>
+                </div>
               ) : !o.status ? null : outcomes.length ? (
                 <ol className="obs-funnel">
                   {outcomes.map((f) => (
@@ -166,7 +159,7 @@ export function Ingest({ o }: { o: Obs }) {
                         {known.has(op.name) ? (
                           <a className="link obs-reg" href={href('operations', op.name)}>Registered</a>
                         ) : mayRegister && NAME.test(op.name) && (
-                          <Button size="xs" className="obs-reg" aria-label={`Register ${op.name}`} onClick={() => setRegistering(op.name)}>Register</Button>
+                          <Button size="xs" className="obs-reg" aria-label={`Register ${op.name}`} onClick={() => navigate(`${HERE}?register=${encodeURIComponent(op.name)}`)}>Register</Button>
                         )}
                       </li>
                     ))}
@@ -181,21 +174,23 @@ export function Ingest({ o }: { o: Obs }) {
             </Card>
           </div>
           <Card>
-            <CardHeader title="Ingest settings">{admin && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}</CardHeader>
-            <dl className="obs-kv obs-cb">
-              <dt>Gateway hosts</dt>
-              <dd className={ingest.gateway_hosts?.length ? 'mono' : 'muted'}>{ingest.gateway_hosts?.join(', ') || 'Only the host of BOBR_PUBLIC_URL'}</dd>
-              <dt>Operation attributes</dt>
-              <dd className={ingest.operation_attributes?.length ? 'mono' : 'muted'}>{ingest.operation_attributes?.join(', ') || 'The built-in list'}</dd>
-              <dt>Spans per minute, per process</dt>
-              <dd className="mono">{count(ingest.max_spans_per_minute || 60000)}</dd>
-            </dl>
+            <CardHeader title="Ingest settings">{admin && <Button size="sm" onClick={() => navigate(`${HERE}?edit`)}>Edit</Button>}</CardHeader>
+            <div className="obs-cb">
+              <dl className="kv plain">
+                <dt>Gateway hosts</dt>
+                <dd className={ingest.gateway_hosts?.length ? 'mono' : 'muted'}>{ingest.gateway_hosts?.join(', ') || 'Only the host of BOBR_PUBLIC_URL'}</dd>
+                <dt>Operation attributes</dt>
+                <dd className={ingest.operation_attributes?.length ? 'mono' : 'muted'}>{ingest.operation_attributes?.join(', ') || 'The built-in list'}</dd>
+                <dt>Spans per minute, per process</dt>
+                <dd>{count(ingest.max_spans_per_minute || 60000)}</dd>
+              </dl>
+            </div>
             {!admin && <p className="obs-note">An admin changes these here.</p>}
           </Card>
         </div>
       </div>
-      {registering && <RegisterDrawer name={registering} onClose={() => setRegistering(null)} />}
-      {editing && <IngestPanel o={o} onClose={() => setEditing(false)} />}
+      {registering && <RegisterDrawer key={registering} name={registering} onClose={close} />}
+      {editing && <IngestPanel o={o} onClose={close} />}
     </>
   );
 }

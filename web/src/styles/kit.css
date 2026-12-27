@@ -201,6 +201,14 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   /* tabs take a row of their own under the title and the actions, from the bar's left edge, down to the header's line */
   .hdr .tabs{order:3;flex-basis:100%;align-self:stretch;height:36px;margin:0 0 -9px}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+  /* The title gives way before the actions leave its line. When the bar decides what fits on a line the title
+     counts as its own width, or as half the bar when it is longer: its width is guessed from the length of its
+     text (--title-ch, set by PageHeader; a letter of the 600 title is about .55em), and a guess too wide is held
+     to the text's real width. It then takes the room the line has left, up to its own width, and is cut with an
+     ellipsis there. So a More button or one action stays beside a long title, and what does not fit beside half
+     a bar of title (an id chip, a row of buttons) goes to the next line, as above. */
+  .hdr-bar > .title{flex:999 1 min(calc(var(--title-ch,12) * .55em),50%);min-width:2.5em;max-width:max-content}
+  .hdr-bar > svg{flex:none}
   /* a finger needs more than a 19px line: a crumb and a quiet link take a tap 7px above and below and 4px beside,
      without moving the layout. A crumb cuts its text, which would cut a pseudo-element too, so its own box grows. */
   .hdr-crumbs a{margin:-7px -4px;padding:7px 4px}

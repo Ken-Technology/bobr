@@ -2,19 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What an agent's page asks the server, and how it reads the answers.
-import type { Change, SpendRow } from '../../api/types';
+import type { Change, Role4Key, SpendRow } from '../../api/types';
 import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
+import { DEFAULT_RANGE } from '../dashboards/address';
+import { adhocHref } from '../dashboards/adhoc';
+import { weekStart } from '../keys/spenders';
 import { callerLink, callsLink, monthOf } from '../spend/data';
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 
 // callerTerm is the filter term of one caller's calls: "caller:support-bot". former are the names a renamed key had
 // (formerNames): a call keeps the name its key had when it was made, and the query and the call list match a
 // caller as written, so the term names each, any of which matches: "caller:helper-bot,support-bot". The spend
 // report needs none of it: the server reads a former name there as the key's own.
 export const callerTerm = (name: string, former: string[] = []): string => termOf({ key: 'caller', op: 'eq', values: [name, ...former] });
+
+// The term of an attempt that failed.
+const FAILED = '-status:ok';
 
 // formerNames are the names the key called name had, newest rename first, from the key change rows. The server
 // moves a key's rows to its new name, so each rename of it reads name with the name before in renamed_from; a key
@@ -40,11 +47,36 @@ export function formerByKey(changes: Change[]): Map<string, string[]> {
 
 // callsHref is the caller's calls this month on the Calls page, as callerLink is, under every name a renamed key
 // had (former, as formerNames reads them): the Calls page matches a caller as written too. A key that was never
-// renamed keeps callerLink's address.
-export function callsHref(name: string, former: string[], now: Date): string {
-  if (!former.length) return callerLink(name, now);
+// renamed keeps callerLink's address. week is for a number of the last 7 days (a tile, a chart's total): the list
+// then holds the days that number counts, today and the six before it, and not the month. failed lists the
+// attempts that failed alone, as errorsSpec counts them.
+export function callsHref(name: string, former: string[], now: Date, o: { week?: boolean; failed?: boolean } = {}): string {
+  if (!former.length && !o.week && !o.failed) return callerLink(name, now);
+  const q = callerTerm(name, former) + (o.failed ? ` ${FAILED}` : '');
+  if (o.week) return callsLink(new Date(weekStart(now)), new Date(today(now) + DAY), { q });
   const m = monthOf(null, now);
-  return callsLink(m.start, m.end, { q: callerTerm(name, former) });
+  return callsLink(m.start, m.end, { q });
+}
+
+// The page's three charts, and what each is on a dashboard: one measure by one dimension.
+export type AgentChart = 'spend' | 'calls' | 'errors';
+const CHARTS: Record<AgentChart, { measure: string; by: string }> = {
+  spend: { measure: 'cost_usd', by: 'caller' },
+  calls: { measure: 'calls', by: 'operation' },
+  errors: { measure: 'errors', by: 'vendor' },
+};
+
+// chartHref is where a chart card's expand control leads: the same measure, open large over the Overview
+// dashboard, for this caller (under its former names too) and the week the page shows. The window ends with the
+// hour now is in, as the page's own queries do.
+export function chartHref(name: string, former: string[], now: Date, chart: AgentChart): string {
+  const until = new Date(Math.floor(now.getTime() / HOUR) * HOUR + HOUR).toISOString().replace(/\.\d+Z$/, 'Z');
+  return adhocHref({ name: 'overview', range: DEFAULT_RANGE, since: weekStart(now), until, where: callerTerm(name, former) }, CHARTS[chart]);
+}
+
+// roleWord is a role as the one word a person reads: the role's own name, "Change".
+export function roleWord(role: Role4Key): string {
+  return role.charAt(0).toUpperCase() + role.slice(1);
 }
 
 // renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
@@ -69,7 +101,7 @@ export function tileSpec(name: string, since: string, former: string[] = []): Qu
 
 // errorsSpec is the caller's failed attempts by vendor.
 export function errorsSpec(name: string, since: string, former: string[] = []): QuerySpec {
-  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name, former)} -status:ok`, since };
+  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name, former)} ${FAILED}`, since };
 }
 
 export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }

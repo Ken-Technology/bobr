@@ -108,9 +108,25 @@ const readUser: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
 };
 
-const row = (name: string) => screen.findByRole('article', { name });
+// A list is the kit's table: a row is found by its name, the row's header cell.
+const row = async (name: string) => (await screen.findByRole('rowheader', { name })).closest('tr') as HTMLElement;
+const noRow = (name: string) => screen.queryByRole('rowheader', { name });
+// under is the line a row says under itself, across the table: its last error, a failed test.
+const under = (r: HTMLElement) => (r.nextElementSibling?.classList.contains('dtbl-sub') ? r.nextElementSibling as HTMLElement : null);
+// said is a header as a person reads it: a word the kit explains (a Term) without its explanation.
+const said = (el: Element | null | undefined) => (el?.querySelector('.term') ?? el)?.textContent?.trim();
+// cell is what a row says in the column of that header.
+const cell = (r: HTMLElement, header: string) =>
+  [...r.querySelectorAll('td')].find((td) => said(td.querySelector('.dtbl-lbl')) === header)?.querySelector('.dtbl-v')?.textContent ?? undefined;
 // A form opens in a sheet and a confirm in a small dialog: both are dialogs.
 const panel = (name: string) => screen.getByRole('dialog', { name });
+const sheet = (name: string) => screen.findByRole('dialog', { name });
+type User = { click(el: Element): Promise<void> };
+// pick opens a row's More menu and presses one of its lines: Edit, Send test, Delete.
+const pick = async (user: User, kind: 'exporter' | 'channel', name: string, item: string) => {
+  await user.click(await screen.findByRole('button', { name: `More for ${kind} ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+};
 // The page's one filled button is in its header; an emptied list has it in its empty state, and the header then
 // draws none (filled).
 const inHeader = (name: string) => waitFor(() => within(document.querySelector('header.hdr') as HTMLElement).getByRole('button', { name }));
@@ -152,6 +168,8 @@ describe('observability', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
+    // The rules that send to these are Monitoring > Alerts: the page links there.
+    expect(screen.getByRole('link', { name: 'Open Alerts' }).getAttribute('href')).toBe('#/alerts');
     expect(screen.getByRole('heading', { level: 1, name: 'Channels' })).toBeTruthy();
     const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Channels' });
     expect(tab.getAttribute('aria-current')).toBe('page');
@@ -160,33 +178,60 @@ describe('observability', () => {
     expect(screen.queryByRole('link', { name: 'Alert rules' })).toBeNull();
   });
 
-  it('shows each exporter with merged health', async () => {
-    renderWithApp({ routes: routes(server()), hash: '#/observability/exporters' });
+  it('shows each exporter with merged health, as a row of the kit table', async () => {
+    const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability/exporters' });
+    const table = await screen.findByRole('table', { name: 'Exporters' });
+    expect([...table.querySelectorAll('thead .dtbl-hd th')].map((th) => said(th))).toEqual([
+      'State', 'Name', 'Endpoint', 'Protocol', 'Content', 'Sample', 'Sent', 'Dropped', 'Failed', 'Last success', '',
+    ]);
+    // The three counts stand under one header that says which day they are of, and Sample is a word the kit
+    // explains to a pointer and to the keyboard alike.
+    expect(table.querySelector('thead .dtbl-grp th')!.textContent).toBe('Today, UTC');
+    expect(within(table.querySelector('thead .dtbl-hd') as HTMLElement).getByRole('tooltip', { hidden: true }).textContent).toBe('The share of clean calls kept.');
     const local = await row('local');
-    expect(local.textContent).toContain('http://collector:4318/v1/traces');
-    expect(local.textContent).toContain('2,184 sent');
-    expect(local.textContent).toContain('2 dropped');
-    expect(local.textContent).toContain('Content ref');
-    expect(local.textContent).toContain('Sample 100%');
+    expect(cell(local, 'Endpoint')).toBe('http://collector:4318/v1/traces');
+    expect(cell(local, 'Protocol')).toBe('http/protobuf');
+    expect(cell(local, 'Sent')).toBe('2,184');
+    expect(cell(local, 'Dropped')).toBe('2');
+    expect(cell(local, 'Failed')).toBe('0');
+    expect(cell(local, 'Content')).toBe('Link');
+    expect(cell(local, 'Sample')).toBe('100%');
+    expect(cell(local, 'Last success')).toBe('1 min ago');
     expect(within(local).getByRole('img', { name: 'Healthy' }).getAttribute('data-tone')).toBe('ok');
     expect(local.querySelector('.st')).toBeNull();
+    // A healthy row says nothing under itself, and shows no chip beside its name.
+    expect(under(local)).toBeNull();
+    expect(local.querySelector('.chip')).toBeNull();
     const tempo = await row('tempo');
     expect(within(tempo).getByRole('img', { name: 'Failing' }).getAttribute('data-tone')).toBe('fail');
-    expect(tempo.textContent).toContain('the endpoint answered HTTP 401');
-    expect(tempo.textContent).toContain('Content none');
-    expect(tempo.textContent).toContain('Sample 25%');
-    expect(tempo.textContent).toContain('http/json');
+    // The state is written beside the name too, in the failing red: the mark alone would be a tooltip.
+    expect([...tempo.querySelectorAll('th .chip')].map((c) => [c.textContent, c.className])).toEqual([['Failing', 'chip fail sm']]);
+    // The last error is one line under the row, with when it was, red while the exporter is failing.
+    expect(under(tempo)!.textContent).toBe('Last error 3 min ago: the endpoint answered HTTP 401');
+    expect(under(tempo)!.querySelector('p')!.className).toBe('obs-last fail');
+    expect(cell(tempo, 'Content')).toBe('No text');
+    expect(cell(tempo, 'Sample')).toBe('25%');
+    expect(cell(tempo, 'Protocol')).toBe('http/json');
+    expect(cell(tempo, 'Failed')).toBe('12');
+    // No article, no pair of ghost buttons: a row's actions are one menu.
+    expect(document.querySelector('.obs-row')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'More for exporter tempo' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit', 'Send test', 'Delete']);
     expect(screen.getByLabelText('Trace link')).toHaveProperty('value', 'http://localhost:16686/trace/{trace_id}');
   });
 
   it('says a sent test in a toast, and a failed one in its row', async () => {
     const { user, calls } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
-    await user.click(within(await row('local')).getByRole('button', { name: 'Send test' }));
+    await pick(user, 'exporter', 'local', 'Send test');
     expect(await toasts().findByText('Sent a test to the exporter local. It answered HTTP 200.')).toBeTruthy();
-    expect((await row('local')).querySelector('.obs-test')).toBeNull();
+    expect(under(await row('local'))).toBeNull();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/otel/exporters/local/test')).toBe(true);
-    await user.click(within(await row('tempo')).getByRole('button', { name: 'Send test' }));
-    expect(await within(await row('tempo')).findByText('Failed: the endpoint refused the headers')).toBeTruthy();
+    await pick(user, 'exporter', 'tempo', 'Send test');
+    const line = await screen.findByText('Failed: the endpoint refused the headers');
+    expect(under(await row('tempo'))!.contains(line)).toBe(true);
+    // The kit's note, not a red line of the screen's own.
+    expect(line.closest('.note')!.className).toBe('note warn');
     expect(toasts().queryByText(/tempo/)).toBeNull();
   });
 
@@ -198,7 +243,7 @@ describe('observability', () => {
     await toChannels(user);
     await row('ops-hook');
     expect(document.querySelectorAll('.obs .card-h')).toHaveLength(0);
-    expect(screen.getByText(/^Alerts and health notifications go to these\./).className).toBe('obs-note obs-lead');
+    expect(screen.getByText(/^Alerts and health notifications go to these\./).closest('p')!.className).toBe('obs-note obs-lead');
     expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Channels']);
   });
 
@@ -206,7 +251,7 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(await inHeader('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
@@ -227,7 +272,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     expect(await screen.findByText('No exporters yet')).toBeTruthy();
     await user.click(await filled('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'local');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://collector:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'first exporter');
@@ -239,16 +284,28 @@ describe('observability', () => {
   it('checks the exporter form before sending, and sends an empty note as no header', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(within(await row('tempo')).getByRole('button', { name: 'Edit' }));
-    const form = panel('Edit exporter tempo');
+    await pick(user, 'exporter', 'tempo', 'Edit');
+    const form = await sheet('Edit exporter tempo');
     expect(within(form).queryByLabelText('Name')).toBeNull();
     await waitFor(() => expect(within(form).getByRole('combobox', { name: 'Headers secret' })).toHaveProperty('value', 'tempo-headers'));
     expect(form.textContent).not.toContain('bobr secret');
     expect(within(form).getAllByRole('button', { name: 'Store a new one' }).length).toBeGreaterThan(0);
     await user.clear(within(form).getByLabelText('Sample'));
     await user.type(within(form).getByLabelText('Sample'), '2');
-    await user.click(within(form).getByRole('radio', { name: /^full/ }));
+    // The kit's parts, none of the browser's bare ones: a select, a stack of cards, two switches.
+    expect(within(form).getByLabelText('Protocol').className).toBe('input sel-in');
+    const content = within(form).getByRole('radiogroup', { name: 'Content' });
+    expect(content.className).toBe('rcards');
+    expect(within(content).getAllByRole('radio').map((r) => [(r as HTMLInputElement).value, (r as HTMLInputElement).checked])).toEqual([['ref', false], ['none', true], ['full', false]]);
+    expect(within(form).queryAllByRole('checkbox')).toEqual([]);
+    expect(within(form).getAllByRole('switch').map((b) => [b.getAttribute('aria-checked'), b.parentElement!.textContent])).toEqual([
+      ['false', 'Legacy attributesAlso write gen_ai.system and the older usage names.'],
+      ['true', 'OnWhile off, nothing is sent to this exporter.'],
+    ]);
+    expect(form.textContent).not.toContain('call text leaves bobr');
+    await user.click(within(content).getByRole('radio', { name: 'Full text' }));
     expect(form.textContent).toContain('call text leaves bobr');
+    expect(within(form).getByText(/call text leaves bobr/).closest('.note')!.className).toBe('note warn');
     await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     expect(within(form).getByText('The sample is a number more than 0 and at most 1.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
@@ -265,23 +322,26 @@ describe('observability', () => {
   it('delete removes the exporter', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(within(await row('tempo')).getByRole('button', { name: 'Delete' }));
+    await pick(user, 'exporter', 'tempo', 'Delete');
     const form = panel('Delete exporter tempo');
+    // The kit's confirm, its button in the failing red.
+    expect(within(form).getByRole('button', { name: 'Delete' }).className).toBe('btn pri danger');
     await user.type(within(form).getByLabelText('Note (optional)'), 'tempo is gone');
     await user.click(within(form).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(s.puts[0].headers['X-Bobr-Reason']).toBe('tempo is gone');
     expect(putBody(s).spec.observability.exporters).toEqual({ local: SEED.observability.exporters.local });
     expect(putBody(s).spec.capture_days).toBe(14);
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'tempo' })).toBeNull());
+    await waitFor(() => expect(noRow('tempo')).toBeNull());
     expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Deleted the exporter tempo.')).toBeTruthy();
   });
 
   it('a 409 reloads and says so', async () => {
     const s = server();
     const { user, calls } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(within(await row('local')).getByRole('button', { name: 'Edit' }));
+    await pick(user, 'exporter', 'local', 'Edit');
     s.version = 5; // someone else saved meanwhile
-    const form = panel('Edit exporter local');
+    const form = await sheet('Edit exporter local');
     await user.type(within(form).getByLabelText('Note (optional)'), 'json please');
     await user.selectOptions(within(form).getByLabelText('Protocol'), 'http/json');
     const reads = calls.filter((c) => c.method === 'GET' && c.path === SETTINGS).length;
@@ -317,7 +377,7 @@ describe('observability', () => {
       release = r;
     }); // the reload after the first save does not answer yet
     await user.click(await inHeader('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
@@ -340,7 +400,7 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(await inHeader('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://x:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'check the name');
     await user.type(within(form).getByLabelText('Name'), 'Bad Name');
@@ -354,7 +414,7 @@ describe('observability', () => {
 
     await toChannels(user);
     await user.click(await inHeader('New channel'));
-    const ch = panel('New channel');
+    const ch = await sheet('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'ops-hook');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/other');
     await user.type(within(ch).getByLabelText('Note (optional)'), 'check the name');
@@ -367,7 +427,7 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     await user.click(await inHeader('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'constructor');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://c:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'odd name');
@@ -376,12 +436,13 @@ describe('observability', () => {
     expect(Object.hasOwn(putBody(s).spec.observability.exporters, 'constructor')).toBe(true);
     // No process reported it, so its row has no health, not the counts of the built-in Object.
     const c = await row('constructor');
-    expect(c.textContent).toContain('No process reported this exporter today');
+    expect(under(c)!.textContent).toBe('No process reported this exporter today.');
     expect(within(c).getByRole('img', { name: 'No data yet' })).toBeTruthy();
+    expect(cell(c, 'Sent')).toBe('–');
 
     await toChannels(user);
     await user.click(await inHeader('New channel'));
-    const ch = panel('New channel');
+    const ch = await sheet('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'constructor');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/c');
     await user.type(within(ch).getByLabelText('Note (optional)'), 'odd name');
@@ -393,21 +454,26 @@ describe('observability', () => {
   it('a disabled exporter is Off, and one no process reported has no data yet', async () => {
     const exporters = { ...SEED.observability.exporters, old: { endpoint: 'http://old:4318/v1/traces', disabled: true }, quiet: { endpoint: 'http://quiet:4318/v1/traces' } };
     renderWithApp({ routes: routes(server(4, { ...SEED, observability: { ...SEED.observability, exporters } })), hash: '#/observability' });
-    expect(within(await row('old')).getByRole('img', { name: 'Off' }).getAttribute('data-tone')).toBe('off');
+    const old = await row('old');
+    expect(within(old).getByRole('img', { name: 'Off' }).getAttribute('data-tone')).toBe('off');
+    // One state, one word: the mark, the chip beside the name and the form's switch all say Off and On.
+    expect(old.querySelector('th .chip')!.textContent).toBe('Off');
     const quiet = await row('quiet');
     expect(within(quiet).getByRole('img', { name: 'No data yet' }).getAttribute('data-tone')).toBe('none');
-    expect(quiet.textContent).toContain('No process reported this exporter today');
+    expect(quiet.querySelector('th .chip')!.textContent).toBe('No data yet');
+    expect(under(quiet)!.textContent).toBe('No process reported this exporter today.');
   });
 
   it('a 400 shows the server message in the form', async () => {
     const s = server();
     s.answer = { status: 400, body: { error: { code: 'invalid', message: 'observability.exporters.local.endpoint: the host is not allowed' } } };
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(within(await row('local')).getByRole('button', { name: 'Edit' }));
-    const form = panel('Edit exporter local');
+    await pick(user, 'exporter', 'local', 'Edit');
+    const form = await sheet('Edit exporter local');
     await user.type(within(form).getByLabelText('Note (optional)'), 'try it');
     await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
-    expect(await within(form).findByText('observability.exporters.local.endpoint: the host is not allowed')).toBeTruthy();
+    const refused = await within(form).findByText('observability.exporters.local.endpoint: the host is not allowed');
+    expect(refused.closest('[role="alert"]')!.className).toBe('note warn obs-refused');
   });
 
   it('a trace link without {trace_id} is not sent', async () => {
@@ -433,34 +499,42 @@ describe('observability', () => {
 
   it('a read user sees no edit or test buttons', async () => {
     const { user } = renderWithApp({ routes: [readUser, ...routes(server())], hash: '#/observability' });
-    expect((await row('local')).textContent).toContain('2,184 sent');
-    expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    const local = await row('local');
+    expect(cell(local, 'Sent')).toBe('2,184');
+    // No menu on a row, and its name is no link: a reader opens no form.
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(local.querySelector('a')).toBeNull();
     expect(screen.queryByRole('button', { name: 'New exporter' })).toBeNull();
     expect(screen.queryByLabelText('Trace link')).toBeNull();
     expect(screen.getByText('http://localhost:16686/trace/{trace_id}')).toBeTruthy();
     await toChannels(user);
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
-    expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New channel' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
   });
 
   it('channels list and send test', async () => {
     const { user } = renderWithApp({ routes: routes(server()), hash: '#/channels' });
+    const table = await screen.findByRole('table', { name: 'Channels' });
+    expect([...table.querySelectorAll('thead .dtbl-hd th')].map((th) => th.textContent)).toEqual(['State', 'Name', 'Type', 'Sends to', 'Signed with', '']);
     const hook = await row('ops-hook');
-    expect(hook.textContent).toContain('webhook');
-    expect(hook.textContent).toContain('https://hooks.example.com/bobr');
-    expect(hook.textContent).toContain('hook-secret');
+    expect(cell(hook, 'Type')).toBe('Webhook');
+    expect(cell(hook, 'Sends to')).toBe('https://hooks.example.com/bobr');
+    expect(cell(hook, 'Signed with')).toBe('Secret hook-secret');
     const slack = await row('team-slack');
-    expect(slack.textContent).toContain('URL in secret slack-url');
+    expect(cell(slack, 'Type')).toBe('Slack');
+    expect(cell(slack, 'Sends to')).toBe('URL in secret slack-url');
+    expect(cell(slack, 'Signed with')).toBe('–');
     expect(screen.getByText(/Health notifications go to/).textContent).toBe('Health notifications go to ops-hook.');
-    await user.click(within(hook).getByRole('button', { name: 'Send test' }));
+    await user.click(screen.getByRole('button', { name: 'More for channel ops-hook' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit', 'Send test', 'Delete']);
+    await user.click(screen.getByRole('menuitem', { name: 'Send test' }));
     expect(await toasts().findByText('Sent a test to the channel ops-hook. It answered HTTP 200.')).toBeTruthy();
-    expect(hook.querySelector('.obs-test')).toBeNull();
-    await user.click(within(slack).getByRole('button', { name: 'Send test' }));
-    expect(await within(slack).findByText('the channel answered HTTP 404')).toBeTruthy();
+    expect(under(hook)).toBeNull();
+    await pick(user, 'channel', 'team-slack', 'Send test');
+    const line = await screen.findByText('the channel answered HTTP 404');
+    expect(under(await row('team-slack'))!.contains(line)).toBe(true);
   });
 
   it('names no channel that is not there: a health channel that is gone reads as nowhere', async () => {
@@ -506,18 +580,25 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     await user.click(await inHeader('New channel'));
-    const form = panel('New channel');
+    const form = await sheet('New channel');
     await user.type(within(form).getByLabelText('Name'), 'alerts-slack');
     await user.selectOptions(within(form).getByLabelText('Type'), 'slack');
     await user.type(within(form).getByLabelText('Note (optional)'), 'team alerts');
-    // The filled button waits for the secret: a Slack channel has no URL field (channelSpec's own test reads the
-    // sentence it would answer).
-    expect(within(form).getByRole('button', { name: 'Create channel' })).toHaveProperty('disabled', true);
+    // The filled button waits for the secret, and the sheet says why in words: a button that is off says nothing.
+    const create = within(form).getByRole('button', { name: 'Create channel' });
+    expect(create).toHaveProperty('disabled', true);
+    const why = within(form).getByText('A Slack channel needs a URL secret.');
+    expect(why.closest('.note')).toBeTruthy();
+    expect(create.getAttribute('aria-describedby')).toBe(why.closest('.note')!.id);
+    expect(within(form).queryByLabelText('URL')).toBeNull();
     expect(s.puts).toHaveLength(0);
     expect(form.textContent).not.toContain('bobr secret');
     await user.click(within(form).getByRole('combobox', { name: 'URL secret' }));
     await user.click(await within(form).findByRole('option', { name: /^alerts-slack-url/ }));
-    await user.click(within(form).getByRole('button', { name: 'Create channel' }));
+    // With the secret picked the sentence goes and the button is on.
+    expect(within(form).queryByText('A Slack channel needs a URL secret.')).toBeNull();
+    expect(create).toHaveProperty('disabled', false);
+    await user.click(create);
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability.channels['alerts-slack']).toEqual({ type: 'slack', url_ref: 'alerts-slack-url' });
     expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Created the channel alerts-slack.')).toBeTruthy();
@@ -527,42 +608,49 @@ describe('observability', () => {
     const s = server();
     s.answer = { status: 400, body: { error: { code: 'invalid', message: 'channel ops-hook is named by alert error-spike' } } };
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
-    await user.click(within(await row('ops-hook')).getByRole('button', { name: 'Delete' }));
+    await pick(user, 'channel', 'ops-hook', 'Delete');
     const form = panel('Delete channel ops-hook');
     await user.type(within(form).getByLabelText('Note (optional)'), 'not used');
     await user.click(within(form).getByRole('button', { name: 'Delete' }));
     expect(await within(form).findByText('channel ops-hook is named by alert error-spike')).toBeTruthy();
+    // The refusal keeps the dialog, and no toast says the channel went.
+    expect(toasts().queryByText(/Deleted/)).toBeNull();
     expect(putBody(s).spec.observability.channels).toEqual({ 'team-slack': SEED.observability.channels['team-slack'] });
   });
 
   it('ingest shows the endpoint and a placeholder key', async () => {
     const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability/ingest' });
-    const endpoint = `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${location.origin}/otlp/v1/traces`;
-    expect(await screen.findByText(endpoint)).toBeTruthy();
-    expect(screen.getByText(`${location.origin}/otlp/v1/traces`)).toBeTruthy();
+    const endpoint = `${location.origin}/otlp/v1/traces`;
     // The OTel spec wants the header's value percent-encoded: a raw space breaks SDKs that check it.
-    const headers = 'OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
-    expect(screen.getByText(headers)).toBeTruthy();
-    // A phone wraps after each "=" first, so a variable name stays whole: a <wbr> follows every "=".
-    const code = screen.getByText(headers);
-    expect(code.innerHTML).toBe('OTEL_EXPORTER_OTLP_HEADERS=<wbr>Authorization=<wbr>Bearer%20bobr_...');
+    const variables = `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${endpoint}\nOTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...`;
+    // Two of the kit's snippets: the address alone, and the two variables an app's environment takes.
+    const address = await screen.findByRole('group', { name: 'Endpoint' });
+    expect(address.className).toBe('snip');
+    expect(address.querySelector('pre')!.textContent).toBe(endpoint);
+    const env = screen.getByRole('group', { name: 'Environment variables' });
+    expect(env.querySelector('pre')!.textContent).toBe(variables);
+    // The server's address is the value bobr filled in: the snippet marks it.
+    expect([...env.querySelectorAll('mark')].map((m) => m.textContent)).toEqual([endpoint]);
+    expect(document.querySelector('.obs-copy')).toBeNull();
     expect(screen.getByText('Any key of this project works, a call key is enough.')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{8,}/);
-    await user.click(screen.getByRole('button', { name: `Copy ${endpoint}` }));
+    await user.click(within(address).getByRole('button', { name: 'Copy code' }));
     expect(await navigator.clipboard.readText()).toBe(endpoint);
-    await user.click(screen.getByRole('button', { name: `Copy ${headers}` }));
-    expect(await navigator.clipboard.readText()).toBe(headers);
+    await user.click(within(env).getByRole('button', { name: 'Copy code' }));
+    expect(await navigator.clipboard.readText()).toBe(variables);
   });
 
-  it('ingest shows no Copy button without a clipboard', async () => {
+  // The screen's own copy line drew no button without a clipboard. The kit's snippet copies through a hidden field
+  // there, so its button stays and says how the copy went.
+  it('ingest keeps its Copy buttons without a clipboard', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/ingest' });
     const was = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     // The screen draws after the settings answer, so it reads this.
     Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
     try {
-      expect(await screen.findByText(`${location.origin}/otlp/v1/traces`)).toBeTruthy();
-      expect(screen.getByText('OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+      const address = await screen.findByRole('group', { name: 'Endpoint' });
+      expect(address.querySelector('pre')!.textContent).toBe(`${location.origin}/otlp/v1/traces`);
+      expect(screen.getAllByRole('button', { name: 'Copy code' })).toHaveLength(2);
     } finally {
       if (was) Object.defineProperty(navigator, 'clipboard', was);
     }
@@ -579,6 +667,8 @@ describe('observability', () => {
   it('the funnel lists outcomes in order with words', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/ingest' });
     await screen.findByText('Stored');
+    // The day the counts are of, as the app writes a date, and its zone.
+    expect((screen.getByRole('heading', { name: 'Today' }).closest('.card-h') as HTMLElement).textContent).toBe('TodayNov 25, UTC');
     const lines = [...document.querySelectorAll('.obs-funnel li')].map((li) => [...li.children].map((c) => c.textContent));
     expect(lines).toEqual([
       ['Stored', '412'], ['Already stored', '0'], ['Skipped: already recorded by the gateway', '230'], ['Skipped: not a model call', '0'],
@@ -632,7 +722,8 @@ describe('observability', () => {
     expectFormFirst(drawer);
     await user.type(within(drawer).getByRole('combobox', { name: 'Group' }), 'notes');
     await user.keyboard('{Enter}');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    // A new operation's review has one label in the kit: "Review and create".
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     await within(drawer).findByText(/dry run/);
     await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -651,8 +742,15 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
     const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
     expect(card.textContent).not.toContain('bobr set');
+    // The values are the kit's key and value list, the keys in plain words.
+    expect(card.querySelector('dl')!.className).toBe('kv plain');
+    expect([...card.querySelectorAll('dl > dt, dl > dd')].map((el) => el.textContent)).toEqual([
+      'Gateway hosts', 'Only the host of BOBR_PUBLIC_URL', 'Operation attributes', 'The built-in list', 'Spans per minute, per process', '60,000',
+    ]);
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
-    const form = panel('Ingest settings');
+    // The sheet is in the address, so a reload keeps it.
+    expect(window.location.hash).toBe('#/observability/ingest?edit');
+    const form = await sheet('Ingest settings');
     const hosts = within(form).getByRole('combobox', { name: 'Gateway hosts' });
     await user.type(hosts, 'https://bobr.example.com');
     await user.keyboard('{Enter}');
@@ -672,6 +770,7 @@ describe('observability', () => {
     await waitFor(() => expect(card.textContent).toContain('bobr.example.com'));
     expect(card.textContent).toContain('1,000');
     expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the ingest settings.')).toBeTruthy();
+    expect(window.location.hash).toBe('#/observability/ingest');
     // Ingest has no filled button on the page: Edit is an outline one, and the header's "New exporter" is Exporters'.
     expect(document.querySelector('.view .btn.pri')).toBeNull();
   });
@@ -681,7 +780,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
     const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
-    const form = panel('Ingest settings');
+    const form = await sheet('Ingest settings');
     await user.click(within(form).getByRole('button', { name: 'Remove bobr.example.com' }));
     await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
@@ -709,7 +808,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
     const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
-    const form = panel('Ingest settings');
+    const form = await sheet('Ingest settings');
     await user.type(within(form).getByRole('combobox', { name: 'Gateway hosts' }), 'bobr.example.com');
     await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     expect(within(form).getAllByText('Press Enter to add "bobr.example.com", or clear it.').length).toBeGreaterThan(0);
@@ -731,7 +830,7 @@ describe('observability', () => {
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
     const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
-    const form = panel('Ingest settings');
+    const form = await sheet('Ingest settings');
     await user.type(within(form).getByLabelText('Spans per minute, per process'), '500');
     await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
@@ -748,17 +847,22 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     const hook = await row('ops-hook');
-    // A row starts with its status mark, then the name as plain text and the type in a chip.
-    expect(hook.querySelector('.obs-line')!.firstElementChild).toBe(within(hook).getByRole('img', { name: 'On' }));
-    expect(hook.querySelector('.obs-name')!.className).toBe('obs-name');
-    expect(hook.querySelector('.chip')!.textContent).toBe('webhook');
+    // A row starts with its status mark, then the name, which opens its sheet, and the type in a chip.
+    expect(hook.firstElementChild!.contains(within(hook).getByRole('img', { name: 'On' }))).toBe(true);
+    expect(within(hook).getByRole('link', { name: 'ops-hook' }).getAttribute('href')).toBe('#/channels?edit=ops-hook');
+    expect(hook.querySelector('td .chip')!.textContent).toBe('Webhook');
     // One filled button on the page, the header's; the card has none of its own.
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect([...document.querySelectorAll('.view .btn.pri')].map((b) => [b.textContent, header.contains(b)])).toEqual([['New channel', true]]);
     expect(screen.queryByRole('button', { name: 'Add channel' })).toBeNull();
     await user.click(within(header).getByRole('button', { name: 'New channel' }));
-    const form = panel('New channel');
+    expect(window.location.hash).toBe('#/channels?new');
+    const form = await sheet('New channel');
     expect(form.className).toContain('sht');
+    // The type is the kit's select, in the words the list writes.
+    const type = within(form).getByLabelText('Type') as HTMLSelectElement;
+    expect(type.className).toBe('input sel-in');
+    expect([...type.options].map((o) => [o.value, o.textContent])).toEqual([['webhook', 'Webhook'], ['slack', 'Slack']]);
     expect(within(form).getByRole('heading', { level: 3, name: 'Channel' })).toBeTruthy();
     const create = within(form).getByRole('button', { name: 'Create channel' });
     expect(create).toHaveProperty('disabled', true);
@@ -771,26 +875,35 @@ describe('observability', () => {
     expect(putBody(s).spec.observability.channels.pager).toEqual({ type: 'webhook', url: 'https://hooks.example.com/pager' });
     expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Created the channel pager.')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'New channel' })).toBeNull();
+    expect(window.location.hash).toBe('#/channels');
     expect(await row('pager')).toBeTruthy();
   });
 
   it('edits a channel in a sheet and deletes one in a small dialog, and says each in a toast', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
-    await user.click(within(await row('team-slack')).getByRole('button', { name: 'Edit' }));
-    const form = panel('Edit channel team-slack');
+    await pick(user, 'channel', 'team-slack', 'Edit');
+    expect(window.location.hash).toBe('#/channels?edit=team-slack');
+    const form = await sheet('Edit channel team-slack');
     expect(form.className).toContain('sht');
-    await user.click(within(form).getByRole('checkbox', { name: 'Disabled' }));
+    // On is the kit's switch, in the word the row's mark says; no checkbox says "Disabled".
+    expect(within(form).queryByRole('checkbox')).toBeNull();
+    const on = within(form).getByRole('switch', { name: 'On' });
+    expect(on.getAttribute('aria-checked')).toBe('true');
+    await user.click(on);
     await user.click(within(form).getByRole('button', { name: 'Save channel' }));
-    const toasts = () => within(document.querySelector('.toasts') as HTMLElement);
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(putBody(s).spec.observability.channels['team-slack']).toEqual({ type: 'slack', url_ref: 'slack-url', disabled: true });
     expect(await toasts().findByText('Saved the channel team-slack.')).toBeTruthy();
+    expect(window.location.hash).toBe('#/channels');
     expect(await within(await row('team-slack')).findByRole('img', { name: 'Off' })).toBeTruthy();
-    await user.click(within(await row('team-slack')).getByRole('button', { name: 'Delete' }));
+    await pick(user, 'channel', 'team-slack', 'Delete');
     const confirm = panel('Delete channel team-slack');
     expect(confirm.className).not.toContain('sht');
+    expect(within(confirm).getByRole('button', { name: 'Delete' }).className).toBe('btn pri danger');
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
     expect(await toasts().findByText('Deleted the channel team-slack.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'team-slack' })).toBeNull());
+    await waitFor(() => expect(noRow('team-slack')).toBeNull());
   });
 
   it('says what to do on an emptied page: an icon, a title, one sentence and the one filled button', async () => {
@@ -802,11 +915,15 @@ describe('observability', () => {
     // The empty state's button is the page's filled one: the header draws no second New channel.
     expect(within(none).getByRole('button', { name: 'New channel' }).className).toBe('btn pri');
     expect(screen.getAllByRole('button', { name: 'New channel' })).toHaveLength(1);
-    // Nothing on the page names a channel, or says where health notifications go: there is none to pick.
+    // The rules that would send to a channel are one quiet link away.
+    expect(within(none).getByRole('link', { name: 'Open Alerts' }).getAttribute('href')).toBe('#/alerts');
+    // The page still says where health notifications go: nowhere. It names no channel that is gone, and offers no
+    // pick while there is none to pick.
     expect(document.querySelector('.view')?.textContent).not.toContain('ops-hook');
-    expect(screen.queryByText(/Health notifications/)).toBeNull();
+    expect(screen.getByText(/^Health notifications/).textContent).toBe('Health notifications are not sent anywhere: the channel picked for them is gone.');
+    expect(screen.queryByRole('button', { name: 'Pick a channel' })).toBeNull();
     await user.click(within(none).getByRole('button', { name: 'New channel' }));
-    expect(panel('New channel')).toBeTruthy();
+    expect(await sheet('New channel')).toBeTruthy();
     await user.click(within(panel('New channel')).getByRole('button', { name: 'Cancel' }));
     await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Observability' }));
     const exporters = (await screen.findByText('No exporters yet')).closest('.empty') as HTMLElement;
@@ -822,12 +939,89 @@ describe('observability', () => {
   it('holds the filled button of a new exporter until it has a name and an endpoint', async () => {
     const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
     await user.click(await inHeader('New exporter'));
-    const form = panel('New exporter');
+    const form = await sheet('New exporter');
     const create = within(form).getByRole('button', { name: 'Create exporter' });
     expect(create).toHaveProperty('disabled', true);
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     expect(create).toHaveProperty('disabled', true);
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
     expect(create).toHaveProperty('disabled', false);
+  });
+
+  it('keeps the health line when the last channel is deleted, and says none is set', async () => {
+    const s = server(4, { observability: { channels: { 'team-slack': SEED.observability.channels['team-slack'] } } });
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
+    expect(await screen.findByText('Health notifications are not sent anywhere yet.')).toBeTruthy();
+    await pick(user, 'channel', 'team-slack', 'Delete');
+    await user.click(within(panel('Delete channel team-slack')).getByRole('button', { name: 'Delete' }));
+    expect(await toasts().findByText('Deleted the channel team-slack.')).toBeTruthy();
+    expect(await screen.findByText('No channels yet')).toBeTruthy();
+    expect(putBody(s).spec).toEqual({});
+    expect(screen.getByText('Health notifications are not sent anywhere yet.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pick a channel' })).toBeNull();
+  });
+
+  it('keeps an open sheet in the address: a reload draws it again, and closing it leaves the address', async () => {
+    // A new exporter, as a reload of #/observability?new finds it.
+    const first = renderWithApp({ routes: routes(server()), hash: '#/observability?new' });
+    const fresh = await sheet('New exporter');
+    await first.user.click(within(fresh).getByRole('button', { name: 'Cancel' }));
+    expect(window.location.hash).toBe('#/observability');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The name of a row is the link to its sheet.
+    const link = within(await row('tempo')).getByRole('link', { name: 'tempo' });
+    expect(link.getAttribute('href')).toBe('#/observability?edit=tempo');
+    await first.user.click(link);
+    expect(window.location.hash).toBe('#/observability?edit=tempo');
+    expect(within(await sheet('Edit exporter tempo')).getByLabelText('Endpoint')).toHaveProperty('value', 'https://tempo.example.com/v1/traces');
+    cleanup();
+
+    // An exporter's and a channel's edit sheet, from their addresses alone.
+    renderWithApp({ routes: routes(server()), hash: '#/observability?edit=local' });
+    expect(within(await sheet('Edit exporter local')).getByLabelText('Endpoint')).toHaveProperty('value', 'http://collector:4318/v1/traces');
+    cleanup();
+    renderWithApp({ routes: routes(server()), hash: '#/channels?edit=team-slack' });
+    expect(within(await sheet('Edit channel team-slack')).getByLabelText('Type')).toHaveProperty('value', 'slack');
+    cleanup();
+    renderWithApp({ routes: routes(server()), hash: '#/channels?new' });
+    expect(await sheet('New channel')).toBeTruthy();
+    cleanup();
+    renderWithApp({ routes: routes(server()), hash: '#/observability/ingest?edit' });
+    expect(await sheet('Ingest settings')).toBeTruthy();
+    cleanup();
+
+    // A name the settings do not hold opens nothing, and a reader opens no sheet at all.
+    renderWithApp({ routes: routes(server()), hash: '#/observability?edit=gone' });
+    await row('local');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    cleanup();
+    renderWithApp({ routes: [readUser, ...routes(server())], hash: '#/channels?new' });
+    await row('ops-hook');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    cleanup();
+    renderWithApp({ routes: [readUser, ...routes(server())], hash: '#/observability/ingest?edit' });
+    await screen.findByRole('heading', { name: 'Ingest settings' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says when the health of the exporters did not load, in the kit note', async () => {
+    const failing: FixtureRoute = { method: 'GET', path: '/admin/v1/otel/status', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the status store is down' } } }) };
+    renderWithApp({ routes: [failing, ...routes(server())], hash: '#/observability' });
+    const line = await screen.findByText('Health did not load: the status store is down');
+    expect(line.closest('.note')!.className).toBe('note warn');
+    expect(document.querySelector('.obs-err')).toBeNull();
+    // No health was read, so no row says that no process reported it: that would be a claim about today.
+    expect(document.querySelector('.dtbl')!.textContent).not.toContain('No process reported');
+    cleanup();
+    renderWithApp({ routes: [failing, ...routes(server())], hash: '#/observability/ingest' });
+    expect((await screen.findByText('The funnel did not load: the status store is down')).closest('.note')!.className).toBe('note warn');
+  });
+
+  it('gives a reader of an emptied page one outline way on', async () => {
+    renderWithApp({ routes: [readUser, ...routes(server(4, {}))], hash: '#/channels' });
+    const none = (await screen.findByText('No channels yet')).closest('.empty') as HTMLElement;
+    expect(none.textContent).toContain('An admin adds one here.');
+    expect(within(none).getByRole('link', { name: 'Open Alerts' }).className).toBe('btn out');
+    expect(document.querySelector('.view .btn.pri')).toBeNull();
   });
 });

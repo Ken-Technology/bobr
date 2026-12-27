@@ -278,6 +278,11 @@ export function goBack(fallback: string): void {
   else navigate(fallback);
 }
 
+// cameFrom is the address of the entry before the one the app is on, when a link or navigate made that entry: where
+// a page with an address of its own (the quickstart's sheet) was opened from. Back, Forward and a reload leave none,
+// and so does an entry the app has not taken as its own.
+export const cameFrom = (): string | undefined => (stampOf(history.state)?.id === here.id ? before : undefined);
+
 // href is the link to a path: href('operations', 'support.reply') is "#/operations/support.reply".
 export function href(...segments: string[]): string {
   return '#/' + segments.map(encodeURIComponent).join('/');

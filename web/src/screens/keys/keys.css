@@ -5,14 +5,11 @@
    nothing reaches another screen. The toolbar, the list's box and the table are the kit's (styles/toolbar.css,
    listbody.css, datatable.css), and the New key sheet is kit parts alone. */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
-/* the lines under the table, inside the list's scroll box, with the table's side padding */
-.ky .ky-notes{padding:4px 20px 16px}
-.ky .ky-notes:empty{display:none}
-.ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
-.ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
+/* a read that failed, a sentence of the list's footer with its button after it */
+.ky .ky-failed{display:inline-flex;align-items:center;gap:8px;color:var(--text-2)}
 
 /* a row's cells, each one line: the name and the you pill, a date, the client, the role, the quota, the error
-   rate. A name is plain text at the text's weight, a link (ent) to the caller's calls this month */
+   rate. A name is plain text at the text's weight, a link (ent) to the key's page or the caller's calls this month */
 .ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -31,7 +28,14 @@
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
+/* Agents is the widest of the three tables: ten columns, and "Spend this month" names its window. On a wide screen
+   its cells stand 6px apart in place of the kit's 10px, so the demo's table keeps to its box at 1280px (the batch
+   targets table does the same). The first and last cells keep the kit's edge padding. */
+@media (min-width:768px){
+  .ky .dtbl[aria-label="Agents"] :is(thead tr,.dtbl-row) > :not(:first-child){padding-left:6px}
+  .ky .dtbl[aria-label="Agents"] :is(thead tr,.dtbl-row) > :not(:last-child){padding-right:6px}
+}
+
 @media (max-width:767px){
-  .ky .ky-notes{padding:4px 16px 16px}
   .ky .ky-quota{min-width:0}
 }
