@@ -334,6 +334,18 @@ let closedPanel: { root: HTMLElement; opener: Element | null } | null = null;
 let panelSeq = 0;
 const openPanels: number[] = [];
 
+// landing is where the focus goes on a page when nothing else can take it back: the first row of its list (the
+// row itself when it takes the focus, else its link), or the page's heading, which takes the focus from a script
+// only.
+function landing(page: ParentNode): HTMLElement | null {
+  const row = page.querySelector<HTMLElement>('.dtbl-row');
+  const inRow = row?.matches('[tabindex]:not([tabindex="-1"])') ? row : row?.querySelector<HTMLElement>('a[href], button:not(:disabled)');
+  if (inRow) return inRow;
+  const heading = page.querySelector<HTMLElement>('.hdr .title, h1');
+  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+  return heading;
+}
+
 // Panel floats over the page; Escape and its close button call onClose. Full screen on a phone.
 // size wide (about 760px) fits a table or a step-by-step flow; md (default) fits a plain form. With
 // panels open over each other, Escape closes only the one opened last. An Escape something else already
@@ -345,7 +357,11 @@ const openPanels: number[] = [];
 // turned off is passed over) or, with initialFocus "title" or no such field, to the title, and goes
 // back to what opened it on close; a modal panel drawn in place of one that just closed (a loading panel
 // that becomes the form) gives it back to what opened that one. A press on the scrim calls onClose.
-// Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details.
+// Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details. It
+// starts under the page header (kit.css) and takes no focus on open. When it closes with the focus inside it, or
+// on nothing, the focus goes back to what opened it; a panel opened from its address has no opener, and the
+// focus goes to the page's first row, or to its heading on a page with no rows, never to the body. A focus
+// elsewhere on the page stays where it is.
 // Two props are for the kit's own panels. onKey hears every other key pressed while this panel is the
 // one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
 // the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
@@ -366,6 +382,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   const key = useRef(onKey);
   key.current = onKey;
   const root = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLElement>(null);
   const [opener] = useState(() => document.activeElement);
   const openedBy = useRef<Element | null | undefined>(undefined);
   const [seq] = useState(() => ++panelSeq);
@@ -407,6 +424,24 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
     };
     // initialFocus counts on open only.
   }, [modal, opener]);
+  // A layout effect, so its undo runs while the panel is still in the page and can tell where the focus is.
+  useLayoutEffect(() => {
+    const el = side.current;
+    if (modal || !el) return;
+    return () => {
+      const at = document.activeElement;
+      if (at && at !== document.body && !el.contains(at)) return;
+      const page = el.closest('.view');
+      // After the page is drawn without the panel, and after a peek has given the focus to its row: only a
+      // focus still on nothing is placed. A panel still drawn did not close (an effect run twice in development).
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        if (el.isConnected || (now && now !== document.body) || (page && !page.isConnected)) return;
+        if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+        else landing(page ?? document)?.focus({ preventScroll: true });
+      });
+    };
+  }, [modal, opener]);
   const label = typeof title === 'string' ? title : undefined;
   const heading = <div className="ph-t" tabIndex={modal ? -1 : undefined}>{title}</div>;
   const body = actionsLast ? (
@@ -427,7 +462,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
     </>
   );
   if (!modal) {
-    return <aside {...rest} className={cx('panel', size === 'wide' && 'wide', className)} aria-label={label}>{body}</aside>;
+    return <aside {...rest} ref={side} className={cx('panel', size === 'wide' && 'wide', className)} aria-label={label}>{body}</aside>;
   }
   return (
     <div ref={root} className="panel-modal">
