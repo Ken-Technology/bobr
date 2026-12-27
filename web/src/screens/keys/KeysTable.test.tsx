@@ -880,6 +880,21 @@ describe('a row, the sort and the footer of a tab', () => {
     expect(more()).toBe('1 revoked. $5.00 spent this month. All 3 callers spent $47.00 this month.');
   });
 
+  it('on a phone the Filters button counts Revoked, the switch off Live, and Clear filters shows the live keys', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      const { user } = await renderSettled({ routes: routes(), hash: '#/agents?show=revoked' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(within(sheet).getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Revoked' }).getAttribute('aria-pressed')).toBe('true');
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      expect(location.hash).toBe('#/agents');
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows who made a key on a phone, in the second line of its row', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
     await renderSettled({ routes: routes(), hash: '#/agents' });

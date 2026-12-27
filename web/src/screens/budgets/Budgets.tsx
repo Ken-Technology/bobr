@@ -154,7 +154,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     <div className="bud">
       <SectionHeader tab="budgets" counts={{ budgets: list.data ? all.length : undefined }} actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
       {!none && (
-        <Toolbar label="Budgets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <Toolbar label="Budgets" filters={filter === 'all' ? 0 : 1} onClear={() => navigate('#/budgets')} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <Segmented<Filter>
             className="bud-filter"
             label="Filter by state"

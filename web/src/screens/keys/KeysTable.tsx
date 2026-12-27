@@ -479,7 +479,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
 
   return (
     <>
-      <Toolbar label={t.label} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label={t.label} filters={revokedShown ? 1 : 0} onClear={() => navigate(keysHref(tab))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {scoped && <Segmented<'live' | 'revoked'> label="Show" value={revokedShown ? 'revoked' : 'live'} options={SHOW} onChange={show} />}
         <SearchField {...tools.search} keyMenu={fields} placeholder={t.search} help />
         <FilterBuilder {...tools.builder} />

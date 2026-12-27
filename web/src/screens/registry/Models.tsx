@@ -244,7 +244,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
         actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
-      <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Models" filters={type ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* A switch with All alone picks nothing: a project with no model has none. */}
         {types.length > 0 && (
           <Segmented label="Types" className="mb-types" value={type} onChange={setType}
