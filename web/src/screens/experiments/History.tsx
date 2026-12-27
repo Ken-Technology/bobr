@@ -10,12 +10,12 @@ import type { components } from '../../api/schema';
 import { dateShort, timeOfDay } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
-import { useRoute } from '../../shell/route';
+import { href, useRoute } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
 import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import './history.css';
 import { places } from './places';
 import { change } from './units';
@@ -38,7 +38,11 @@ export function History({ name }: { name: string }) {
   if (!exp) {
     body = detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : null;
   } else if (!started) {
-    body = <EmptyState icon="flask" title="Not started yet" />;
+    body = (
+      <EmptyState icon="flask" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
+        Its results show here hour by hour once it starts.
+      </EmptyState>
+    );
   } else {
     const shown = asked ?? phases[phases.length - 1].number;
     const control = exp.spec.control || 'default';

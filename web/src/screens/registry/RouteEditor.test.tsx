@@ -9,7 +9,7 @@ import { type ApiRequest, setTransport } from '../../api/client';
 import type { ApiObject, ModelSpec, Tier } from '../../api/types';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import { ADAPTERS } from './fixtures';
@@ -475,7 +475,7 @@ describe('route editor drawer', () => {
     await review(user, drawer);
     const after = heavier(STORED);
     expect(bodyOf(puts(writes)[0]).spec).toEqual(after);
-    expect(reviewLines(drawer)).toEqual(describeChange('model', STORED, after).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('model', STORED, after)).map(plain));
     await save(user, drawer);
     await waitFor(() => expect(puts(writes)).toHaveLength(2));
     const real = puts(writes)[1];

@@ -327,6 +327,24 @@ describe('sessions', () => {
     expect(screen.getByRole('link', { name: 'Show the last 30 days' }).getAttribute('href')).toBe('#/traces/sessions?range=30d');
   });
 
+  it('a project with no trace is the first run, whatever the range, as the trace list says it', async () => {
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: [] } }) };
+    const traces = (rows: unknown[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: rows } }) });
+    for (const at of ['', '?range=all', '?since=2026-11-01T00%3A00%3A00Z']) {
+      const { calls } = renderWithApp({ routes: [none, traces([])], hash: `#/traces/sessions${at}` });
+      const empty = (await screen.findByText('No sessions yet')).closest('.empty')!;
+      expect([...empty.querySelectorAll('.empty-a > *')].map((a) => a.textContent), at).toEqual(['Send a call', 'Read the quickstart']);
+      // The state holds the page's one filled button, so the header draws no second one.
+      expect(document.querySelectorAll('.btn.pri'), at).toHaveLength(1);
+      expect(calls.filter((c) => c.path === '/admin/v1/traces').map((c) => c.query.get('limit')), at).toEqual(['1']);
+      cleanup();
+    }
+    // With a trace outside the range, the range is what holds none.
+    renderWithApp({ routes: [none, traces([{ trace_id: 't1' }])], hash: '#/traces/sessions' });
+    expect(await screen.findByText('No sessions in the last 24 hours')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Send a call' })).toBeTruthy();
+  });
+
   it('a filter that matches nothing offers to clear it and keeps the range', async () => {
     const none: FixtureRoute = { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: [] } }) };
     const { user } = renderWithApp({ routes: [none], hash: '#/traces/sessions?range=7d&q=user%3Anobody' });
@@ -589,6 +607,16 @@ describe('sessions', () => {
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe(`#/calls/${CALL.call_id}`);
     expect(within(row).getByText('small-1').closest('a')!.classList.contains('chip')).toBe(true); // the model, a tag
     expect(outside.closest('.card')).toBeTruthy(); // in a card inside the column
+  });
+
+  it('a call outside a trace that failed with no cost recorded shows a dash for it, not $0.00', async () => {
+    const free: CallRow = { ...CALL, id: '019b7680-0064-7000-8000-0000000000c1', call_id: '019b7680-0064-7000-8000-0000000000c1', status: 'error', cost_usd: 0 };
+    renderWithApp({
+      routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: { session: session('sess-99', { traces: 0, calls: 2, errors: 1 }), traces: [], calls: [CALL, free] } }) }],
+      hash: '#/traces/sessions/sess-99',
+    });
+    const rows = within(await screen.findByRole('table', { name: 'Calls outside traces' })).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell').at(-1)!.textContent)).toEqual(['Cost$0.0021', `Cost${NONE}`]); // the phone's label, then the value
   });
 
   it('the Errors tile leads to what it counts: the failed traces, or the failed calls outside any trace', async () => {

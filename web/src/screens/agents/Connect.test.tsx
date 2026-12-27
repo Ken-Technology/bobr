@@ -650,7 +650,8 @@ describe('connect an agent: the skills', () => {
   it('says when the server carries no skills', async () => {
     const none: FixtureRoute = { method: 'GET', path: '/admin/v1/skills', reply: () => ({ body: { skills: [] } }) };
     const { skills } = await open([none]);
-    expect(await within(skills).findByText('This server carries no skills.')).toBeTruthy();
+    const empty = (await within(skills).findByText('This server carries no skills')).closest('.empty') as HTMLElement;
+    expect(within(empty).getByRole('link', { name: 'How skills reach an agent' }).getAttribute('target')).toBe('_blank');
     expect(within(skills).getByText('bobr skills install --agent codex')).toBeTruthy();
   });
 

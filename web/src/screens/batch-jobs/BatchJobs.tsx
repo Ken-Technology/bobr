@@ -193,23 +193,24 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   // The words hide every loaded job while older ones wait on the server. That is not "nothing matches": the
   // list says so and offers the next page. A state no job can be in is: an older job would not match.
   const waiting = next && tools.filtered && tools.count === 0 && !none;
-  // It stands where the list's other empty states do, with the next page as its one filled button.
+  // It stands where the list's other empty states do, with the next page as its one button, outlined as theirs are:
+  // the page's filled one is the header's.
   const older: ListEmpty = {
     icon: 'filter',
     title: 'No job matches yet',
     body: `Only the newest ${count(current?.jobs.length ?? 0)} are loaded, so an older job may still match.`,
-    action: <Button variant="primary" held={busy} aria-busy={busy || undefined} onClick={() => void moreFromEmpty()}>{busy ? 'Loading' : 'Load more'}</Button>,
+    action: <Button held={busy} aria-busy={busy || undefined} onClick={() => void moreFromEmpty()}>{busy ? 'Loading' : 'Search older rows'}</Button>,
     link: { label: 'Clear filters', href: tools.clearHref },
   };
 
   // The header's "Send a call", as Calls and Traces have it: not while the first page loads or when it failed, and
-  // not beside an empty state, which has a filled button of its own.
-  const send = !!current && current.error === undefined && !waiting && (current.jobs.length > 0 || tools.filtered);
+  // not beside the first-run state, which has a filled button of its own.
+  const send = !!current && current.error === undefined && (current.jobs.length > 0 || tools.filtered);
 
   return (
     <div className="bj" ref={root}>
       <SectionHeader tab="batch" actions={send ? <SendCall header /> : undefined} />
-      <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Batch jobs" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <BatchScope on="jobs" />
         <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />
         <FilterBuilder {...tools.builder} />

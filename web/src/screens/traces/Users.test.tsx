@@ -182,6 +182,17 @@ describe('users', () => {
     expect(empty.querySelector('.empty-a > *')!.classList.contains('pri')).toBe(false); // the header's "Send a call" is the filled one
   });
 
+  it('a project with no trace is the first run, not an empty range', async () => {
+    const none: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/users', reply: () => ({ body: { users: [] } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) },
+    ];
+    renderWithApp({ routes: none, hash: '#/traces/users' });
+    const empty = (await screen.findByText('No users yet')).closest('.empty')!;
+    expect([...empty.querySelectorAll('.empty-a > *')].map((a) => a.textContent)).toEqual(['Send a call', 'Read the quickstart']);
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+  });
+
   it('on a phone the switch between traces, sessions and users stays on the page, over the search', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {

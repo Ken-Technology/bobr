@@ -8,7 +8,7 @@ import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { ADAPTERS } from './fixtures';
 
 // rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
@@ -420,10 +420,10 @@ describe('tenancy: the operation card', () => {
   });
 });
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// said is what the review says for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
-  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+  asReview(describeChange(kind, before, after)).map((l) => l.replace(/`/g, ''));
 
 describe('tenancy: the operation form', () => {
   const open = async (user: UserEvent) => {

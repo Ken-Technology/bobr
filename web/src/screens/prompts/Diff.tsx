@@ -9,10 +9,11 @@ import { useEffect, useRef, useState } from 'react';
 import { count, duration, money, NONE, percent } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
-import { navigate } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
+import { findScreen } from '../../shell/screens';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Select } from '../../ui/form';
-import { Card, EmptyState, ErrorState, Field } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Field } from '../../ui/kit';
 import { detailHref, perCall } from './Detail';
 import { loadCodeMirror, NOT_LOADED, shadowParent } from './shared/CodeEditor';
 import type { PromptDiff, PromptSpec, PromptStats, PromptVersion, PromptVersionStats } from './shared/types';
@@ -95,7 +96,14 @@ export function DiffTab({ name, newest, query, stats }: { name: string; newest: 
   const a = useApi<PromptVersion>(one ? null : path, { version: from });
   const b = useApi<PromptVersion>(one ? null : path, { version: to });
   const d = useApi<PromptDiff>(one ? null : `${path}/diff`, { from, to });
-  if (one) return <EmptyState icon="prompt" title="Nothing to compare yet">This prompt has one version. Save another and its changes show here.</EmptyState>;
+  if (one) {
+    return (
+      <EmptyState icon="prompt" title="Nothing to compare yet"
+        action={findScreen('prompt-edit') && <Button href={href('prompt-edit', name)}>Edit the prompt</Button>}>
+        This prompt has one version. Save another and its changes show here.
+      </EmptyState>
+    );
+  }
 
   const versions = Array.from({ length: newest }, (_, i) => newest - i);
   const pick = (label: string, value: number, set: (v: number) => string) => (
