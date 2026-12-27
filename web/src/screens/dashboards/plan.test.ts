@@ -184,6 +184,33 @@ describe('what a chart draws', () => {
     grouped.shape.lines.forEach((l, i) => l.points.forEach((v, j) => expect(v).toBeCloseTo(plain.shape.lines[i].points[j]!, 4)));
   });
 
+  it('totals what a chart of several measures draws when they add up: Tokens is input plus output', () => {
+    const { shape, res } = run('overview', 'tokens', { ...under('overview'), compare: true });
+    const at = (m: string) => res.columns.filter((c) => c.kind === 'measure').findIndex((c) => c.name === m);
+    const [input, output] = [at('input_tokens'), at('output_tokens')];
+    expect(res.totals!.values[output]).toBeGreaterThan(0);
+    expect(shape.total).toBe(res.totals!.values[input] + res.totals!.values[output]);
+    expect(shape.previous).toBe(res.totals!.previous![input]! + res.totals!.previous![output]!);
+    // The card's number is the sum of the bars under it.
+    expect(shape.lines.reduce((s, l) => s + l.points.reduce<number>((t, v) => t + (v ?? 0), 0), 0)).toBeCloseTo(shape.total, 4);
+  });
+
+  it('keeps the total of the first measure where the measures of a chart do not add up, or are not one unit', () => {
+    const bks = ['2026-11-24T08:00:00Z', '2026-11-24T09:00:00Z'];
+    const scope: Scope = { since: bks[0], until: '2026-11-24T10:00:00Z', interval: 'hour' };
+    const res = (a: { name: string; unit: string; additive: boolean }, b: { name: string; unit: string; additive: boolean }): QueryResult => ({
+      columns: [{ name: 'hour', kind: 'time' }, { ...a, kind: 'measure' }, { ...b, kind: 'measure' }],
+      rows: [{ keys: [bks[1]], values: [120, 900] }], totals: { keys: [], values: [120, 900] }, filters: [], source: 'raw', approximate: false,
+    } as QueryResult);
+    const chart = (...measures: string[]): ChartDef => ({ key: 'c1', title: 'Two', type: 'line', span: 1, query: { measures } });
+    // Two percentiles are not parts of a whole.
+    expect(shapeOf(chart('latency_p50_ms', 'latency_p95_ms'), scope,
+      res({ name: 'latency_p50_ms', unit: 'ms', additive: false }, { name: 'latency_p95_ms', unit: 'ms', additive: false }), bks).total).toBe(120);
+    // Calls and dollars both add up, and never to one number.
+    expect(shapeOf(chart('calls', 'cost_usd'), scope,
+      res({ name: 'calls', unit: 'count', additive: true }, { name: 'cost_usd', unit: 'usd', additive: true }), bks).total).toBe(120);
+  });
+
   it('keeps the gaps of a chart of several measures that do not add up', () => {
     const c: ChartDef = { key: 'c1', title: 'Latency', type: 'line', span: 1, query: { measures: ['latency_p50_ms', 'latency_p95_ms'] } };
     const bks = ['2026-11-24T08:00:00Z', '2026-11-24T09:00:00Z'];

@@ -29,7 +29,7 @@ import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { listHref } from './list';
 import { type CallNode, fetchMedia, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan } from './traces';
-import { kindIcon, rowOf, StepChips, type StepItem, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
+import { kindIcon, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
 
 type Obj = Record<string, unknown>;
@@ -49,11 +49,13 @@ function errorText(d: SpanDetail): string | undefined {
   return [ex.message, out.status_message].find((v): v is string => typeof v === 'string' && v !== '');
 }
 
-// factRows are a span's own facts, as a label and its value.
-function factRows(s: SpanDetail['span']): [string, ReactNode][] {
+// factRows are a span's own facts, as a label and its value. status is what the step's header says (stepStatus):
+// the facts say the same, so a root that went on after a failed step is "Recovered" in both places, never
+// "Success" under it.
+function factRows(s: SpanDetail['span'], status: ReturnType<typeof stepStatus>): [string, ReactNode][] {
   const rows: [string, ReactNode][] = [
     ['Type', TYPE_WORD[s.type] ?? s.type],
-    ['Status', <StatusMark value={s.status} ended={!!s.ended_at} word />],
+    ['Status', <StatusMark {...status} word />],
     ['Duration', duration(s.latency_ms)],
     ['Started', `${utcStamp(s.started_at, true)} UTC`],
   ];
@@ -115,11 +117,11 @@ function Media({ ids }: { ids: string[] }) {
 
 // Attributes is a span's facts, its media, its attributes sorted by key, and its events, each as rows: a
 // long key wraps in its own column and never pushes its value out of view.
-function Attributes({ d }: { d: SpanDetail }) {
+function Attributes({ d, status }: { d: SpanDetail; status: ReturnType<typeof stepStatus> }) {
   const s = d.span;
   return (
     <>
-      <KeyValues plain className="tv-own" rows={factRows(s)} />
+      <KeyValues plain className="tv-own" rows={factRows(s, status)} />
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && (
         <>
@@ -177,27 +179,29 @@ function agentTag(agent: string): ReactElement {
   );
 }
 
-// tagsOf are the records a step ran for, as linked tags in one order: agent, operation, model, vendor.
-// An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not
+// tagsOf is the line under a step's measures: the records it ran for, as linked tags in one order (agent,
+// operation, model, vendor), then what kind of step it is, as plain chips (StepKind: "through bobr", "Model
+// call"). An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not
 // have says so there.
-function tagsOf(o: { agent?: string; operation?: string; model?: string; vendor?: string }): ReactNode {
-  const tags = [
-    o.agent && agentTag(o.agent),
-    o.operation && <EntityLink key="operation" kind="operation" name={o.operation} variant="tag" />,
-    o.model && <EntityLink key="model" kind="model" name={o.model} variant="tag" />,
-    o.vendor && <EntityLink key="vendor" kind="vendor" name={o.vendor} variant="tag" />,
-  ].filter(Boolean);
-  return tags.length ? tags : undefined;
+function tagsOf(row: StepRow, o: { agent?: string; operation?: string; model?: string; vendor?: string }): ReactNode {
+  return (
+    <>
+      {o.agent && agentTag(o.agent)}
+      {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
+      {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
+      {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
+      <StepKind row={row} />
+    </>
+  );
 }
 
-// metaOf is the first line under a step's name: its status in a word, then its row's chips, every one of
-// them, then what kind of step it is.
+// metaOf is the first line under a step's name: its status in a word, then its row's measures. What kind of
+// step it is sits on the tags line under it, so the measures are not pushed to a second line.
 function metaOf(row: StepRow, below?: number): ReactNode {
   return (
     <>
       <StatusMark {...stepStatus(row, below)} word className="sd-st" />
       <StepChips row={row} all />
-      <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
     </>
   );
 }
@@ -229,6 +233,8 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   const s = data?.span;
   const err = data && s?.status === 'error' ? errorText(data) : undefined;
   const row = rowOf(item ?? { kind: 'span', span, depth: 0 });
+  // The step's one status, in its header and among its facts.
+  const status = stepStatus(row, below);
   const [feedback, setFeedback] = useState<number>();
   const session = useSession();
   // The Feedback section has a form to go to when a key can score or the person may comment.
@@ -240,7 +246,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
     <StepFrame icon={kindIcon(span.type)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
       actions={span.call_id && <a className="btn out sm" href={href('calls', span.call_id)}>Open call</a>}
       meta={metaOf(row, below)}
-      tags={tagsOf({ agent, operation: span.operation, model: span.model })}
+      tags={tagsOf(row, { agent, operation: span.operation, model: span.model })}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {s?.status === 'error' && (s.error_type || err) && (
@@ -255,9 +261,9 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
       <TextSection tab="input" parsed={request} sent={call && typeof data.input === 'string' ? data.input : undefined} value={own ? data.input : undefined} tool={span.tool} wait={wait} empty={empty} />
       <TextSection tab="output" parsed={response} sent={call && typeof data.output === 'string' ? data.output : undefined} value={own ? data.output : undefined} tool={span.tool} wait={wait} empty={empty}
         note={data?.truncated && 'Cut to fit 1 MiB'} />
-      <StepSection tab="attributes" title="Attributes" count={wait ? undefined : factRows(facts).length + Object.keys(facts.attributes ?? {}).length}>
+      <StepSection tab="attributes" title="Attributes" count={wait ? undefined : factRows(facts, status).length + Object.keys(facts.attributes ?? {}).length}>
         {/* When the detail cannot be read, the facts the tree's row holds are still true. */}
-        {data ? <Attributes d={data} /> : wait ? <div className="sd-wait" aria-busy="true" aria-label="Loading" /> : <KeyValues plain className="tv-own" rows={factRows(span)} />}
+        {data ? <Attributes d={data} status={status} /> : wait ? <div className="sd-wait" aria-busy="true" aria-label="Loading" /> : <KeyValues plain className="tv-own" rows={factRows(span, status)} />}
       </StepSection>
       <StepSection tab="feedback" title="Feedback" count={feedback} aside={canAdd && <AddFeedback />}>
         <Feedback trace={trace} span={span} onCount={setFeedback} />
@@ -315,7 +321,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
     icon: kindIcon(row.type), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
     actions: <a className="btn out sm" href={href('calls', id)}>Open call</a>,
     meta: metaOf(row),
-    tags: tagsOf({ agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
+    tags: tagsOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
     lead: node && <Attempts node={node} ms={row.ms} />,
   };
 }

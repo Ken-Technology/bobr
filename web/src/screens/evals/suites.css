@@ -11,10 +11,6 @@
 /* the operation's tag under the name keeps its own width and the regular weight on a phone, where the name is medium */
 .ev-page .su-op{display:flex;font-weight:400}
 .ev-page .su-res{gap:2px}
-/* violet is for selection and focus: a result's score underlines on hover, and the trend's points are the text's grey.
-   One class more than the rules of evals.css they replace, which loads after this sheet. */
-.ev-page .su-list .su-res:hover b{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
-.ev-page .su-list .ev-tp circle{fill:var(--text-2)}
 /* The two buttons stack when the table is short of room, so its last column stays inside the page at 1280 wide. */
 .ev-page .su-acts{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 /* A name or a short phrase stays on one line: a name breaks at its dashes otherwise. */

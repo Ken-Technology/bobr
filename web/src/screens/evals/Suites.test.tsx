@@ -469,10 +469,15 @@ describe('suites tab', () => {
   });
 
   it('keeps violet for selection and focus: the trend and a hovered score are the text\'s own', async () => {
-    const css = await cssOf('suites.css');
-    expect(css).toContain('.ev-page .su-list .ev-tp circle{fill:var(--text-2)}');
-    expect(css).toContain('.ev-page .su-list .su-res:hover b{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
-    expect(css).not.toContain('violet');
+    // The rules are the evals sheet's own: the trend's points are the text's grey, and a hovered result underlines
+    // its score. The Suites sheet has nothing to undo.
+    const css = await cssOf('evals.css');
+    expect(css).toContain('.ev-page .ev-tp circle{fill:var(--text-2)}');
+    expect(css).toContain('.ev-page .ev-ls:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
+    for (const rule of css.split('}')) if (/\.ev-(ls|tp)\b/.test(rule)) expect(rule).not.toContain('violet');
+    const own = await cssOf('suites.css');
+    expect(own).not.toContain('violet');
+    expect(own).not.toMatch(/\.ev-tp|\.su-res:hover/);
   });
 
   it('draws the skeleton of a list while the suites load', async () => {

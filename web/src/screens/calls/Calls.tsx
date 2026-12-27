@@ -296,7 +296,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const before = at > 0 ? groups.slice(0, at).findLast((g) => callId(g)) : undefined;
   const after = at >= 0 ? groups.slice(at + 1).find((g) => callId(g)) : undefined;
   const peek = openId && (
-    <CallPanel id={openId} traceUrl={traceUrl} onClose={close}
+    // The row's name stands in the bar while the call is read: the operation, as the row's own link says it.
+    <CallPanel id={openId} traceUrl={traceUrl} onClose={close} name={at >= 0 ? groups[at].latest.operation || openId : undefined}
       position={at >= 0 ? `${count(at + 1)} of ${count(groups.length)}` : undefined}
       onPrev={before ? () => replaceHash(here(callId(before))) : undefined}
       onNext={after ? () => replaceHash(here(callId(after))) : undefined} />
@@ -324,7 +325,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   } else {
     empty = {
       icon: 'calls', title: 'No calls yet', body: 'Calls made through the gateway are listed here, newest first.',
-      action: <Button variant="primary" href="#/keys/connect">Connect an agent</Button>,
+      action: <Button variant="primary" href="#/agents?connect=">Connect an agent</Button>,
     };
   }
   const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);

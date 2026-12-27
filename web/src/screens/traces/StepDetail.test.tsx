@@ -32,8 +32,10 @@ describe('step detail: a span', () => {
     // The fixture's spans carry no status of their own (`status: 'unset'`), as most real spans do: a step
     // that ended reads Success, in the header and among its facts, and its kind is said in words.
     expect(within(meta).getByText('Success').getAttribute('data-tone')).toBe('ok');
-    expect(within(meta).getByText('Model call')).toBeTruthy();
     expect(within(meta).getByText('800 ms')).toBeTruthy(); // the row's own time
+    // What kind of step it is sits with the tags, so the measures keep the first line to themselves.
+    expect(within(meta).queryByText('Model call')).toBeNull();
+    expect(within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call').classList.contains('chip')).toBe(true);
     await within(s2).findByText('Where is order 1234?');
     expect(s2.textContent).not.toContain('No status');
     expect(s2.textContent).not.toContain('unset');
@@ -110,6 +112,25 @@ describe('step detail: a span', () => {
     // The attributes keep their keys as sent, sorted, in the code font.
     expect(attrs.classList.contains('plain')).toBe(false);
     expect([...attrs.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['acme.attempt', 'gen_ai.tool.name']);
+  });
+
+  it("says one status for a step: its Attributes say what its header says", async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    // The root did not fail itself, and a step under it did: it recovered, in its header and among its facts.
+    const root = await open(user, 0, 'invoke_agent support-bot');
+    const said = within(root.querySelector<HTMLElement>('.sd-meta')!).getByText('Recovered: 1 step under it failed');
+    expect(said.getAttribute('data-tone')).toBe('warn');
+    const facts = within(root).getByRole('region', { name: 'Attributes' }).querySelector<HTMLElement>('dl.kv')!;
+    await within(facts).findByText('Status');
+    const status = within(facts).getByText('Status').nextElementSibling as HTMLElement;
+    expect(status.textContent).toBe('Recovered: 1 step under it failed');
+    expect(status.querySelector('.si-w')!.getAttribute('data-tone')).toBe('warn');
+    expect(within(facts).queryByText('Success')).toBeNull();
+    // A step that failed says Error in both places.
+    const s5 = await open(user, 4, 'execute_tool refund');
+    expect(within(s5.querySelector<HTMLElement>('.sd-meta')!).getByText('Error')).toBeTruthy();
+    const failed = within(s5).getByRole('region', { name: 'Attributes' }).querySelector<HTMLElement>('dl.kv')!;
+    await waitFor(() => expect(within(failed).getByText('Status').nextElementSibling?.textContent).toBe('Error'));
     await waitFor(() => expect(within(s3).getByRole('tab', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
   });
 
@@ -165,9 +186,13 @@ describe('step detail: a step that went through bobr', () => {
     expect(within(meta).getByText('Success')).toBeTruthy();
     expect(within(meta).getByText('2.2 s')).toBeTruthy();
     expect(within(meta).getByText('fell back').classList.contains('warn')).toBe(true);
-    expect(within(meta).getByText('through bobr')).toBeTruthy();
     const tags = panel.querySelector<HTMLElement>('.sd-tags')!;
     expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
+    // The first line is the status and the measures alone. That it went through bobr, and what kind of step it
+    // is, follow the linked tags on the line under it, as plain chips.
+    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '2.2 s', 'fell back', '3,273', '$0.02']);
+    expect([...tags.children].map((c) => c.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b', 'through bobr', 'Model call']);
+    expect(within(tags).getByText('through bobr').closest('a')).toBeNull();
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
   });
 });

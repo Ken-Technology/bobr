@@ -9,6 +9,14 @@ import { groupCalls } from './calls';
 import { cacheOf, callColumns, callDay, callId, callTokens, tierOf, ttftOf, whyOf } from './columns';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
+
+// sheet is the calls screen's stylesheet, with its comments removed.
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/calls.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
 const A = '0193a1b2-0000-7000-8000-00000000000a';
 
 function row(over: Partial<CallRow>): CallRow {
@@ -58,5 +66,32 @@ describe('the call columns, for any page that lists calls', () => {
     expect(within(table).queryByRole('button', { name: 'Show attempts' })).toBeNull();
     // With it, the button is there and the column stays.
     expect(callColumns({ now: NOW, href: () => '', onToggle: () => undefined }).find((c) => c.key === 'attempt')!.hideable).toBe(false);
+  });
+
+  it("styles a call's cells under the table that holds them, not under the calls page", async () => {
+    const css = await sheet();
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-tries', 'calls-atts', 'calls-att']) {
+      expect(css).toContain(`\n.dtbl .${cls}`);
+      expect(css).not.toContain(`.calls-page .${cls}`);
+    }
+    // The cells need nothing around the table: drawn alone, they still carry the classes those rules name.
+    const rows = groupCalls([row({ sensitive: true })]);
+    render(<DataTable label="Calls behind this chart" rows={rows} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
+    const table = screen.getByRole('table', { name: 'Calls behind this chart' });
+    expect(table.classList.contains('dtbl')).toBe(true);
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-tries']) expect(table.querySelector(`.${cls}`)).toBeTruthy();
+  });
+
+  it('lets the chips of a cell wrap under each other, and keeps the call list on one line', async () => {
+    const css = await sheet();
+    // A call that failed and also fell back has two chips after its vendor: in a narrow card the second goes under
+    // the first, so the table does not scroll sideways for it.
+    expect(css).toContain('\n.dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}');
+    // The call list's own table has the room, and scrolls: a row there is one line.
+    expect(css).toContain('.calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap}');
+    const failed = row({ status: 'error', error_kind: 'timeout', attempt: 2 });
+    render(<DataTable label="Calls" rows={groupCalls([failed])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
+    const cell = within(screen.getByRole('table', { name: 'Calls' })).getByText('Timeout').closest('.calls-cell')!;
+    expect([...cell.children].map((c) => c.textContent)).toEqual(['fake-a', 'Timeout', 'fallback']);
   });
 });
