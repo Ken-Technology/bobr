@@ -11,8 +11,10 @@
 .fm .fm-note.field-err{color:var(--red)}
 .fm .card-h h2 .mono{font-weight:500}
 
-/* the list is the kit's table. The word a reader sees in place of the Follow switch */
+/* the list is the kit's table. The word a reader sees in place of the Follow switch on the family's page; in a
+   list row it is the cell's value, in the cell's own tone */
 .fm .fm-follow{color:var(--text-2)}
+.fm .dtbl .fm-follow{color:inherit}
 
 /* the family page's header: the state as its mark and its words */
 .fm .fm-state{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
@@ -44,8 +46,7 @@
 /* the write dialogs (the kit's Dialog, drawn outside .fm): the list inside the amber note */
 .dlg.fm-dlg .fm-levels{margin:6px 0 0;padding-left:18px}
 
-/* on a phone the family page's cards are tighter, and a list row's mark sits on its name's line: the Follow
-   switch at the row's end makes that line as high as the switch */
+/* on a phone the family page's cards are tighter, and a list row's mark sits on its name's line */
 @media (max-width:767px){
   .fm .fm-page-hdr .tabs{display:none}
   .fm .card-h{flex-wrap:wrap;padding:12px 14px 4px}
@@ -55,5 +56,14 @@
   .fm .fm-line{padding:0 14px 4px}
   .fm .fm-before{padding:0 14px 14px}
   .fm .fm-more{padding:8px 14px 12px}
-  .fm .dtbl .dtbl-row:has(> .dtbl-aside .seg) > .dtbl-ic{height:36px}
+  /* a list row's mark sits on its name's line: the menu at the row's end makes that line as high as its button */
+  .fm .dtbl .dtbl-row:has(> .dtbl-aside .more) > .dtbl-ic{height:30px}
+}
+
+/* No gutter before the status mark: the list of families has no bulk action, so no checkbox, and its rows open on the mark at the
+   row's inset, the name 10px after it. The kit keeps a checkbox's room on every list of the page
+   (styles/listbody.css); this is its own selector under .fm, so it outranks it. The loading rows start there too. */
+@media (min-width:768px){
+  .fm .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:42px;min-width:42px;padding-left:20px !important;padding-right:6px !important}
+  .fm .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:20px}
 }

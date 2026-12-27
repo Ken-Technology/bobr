@@ -5,6 +5,7 @@
 // decodes each path segment, so the identity is the segments joined again with a slash. An address with one
 // part (#/catalog/acme) names no identity: the page says so under that part as it was written, "acme".
 import './catalog.css';
+import './catalog-list.css';
 import type { ScreenDef } from '../../shell/screens';
 import { CatalogList } from './Catalog';
 import { IdentityPage } from './Identity';

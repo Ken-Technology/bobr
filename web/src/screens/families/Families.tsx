@@ -20,13 +20,14 @@ import { EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
-import { catalogFamilyHref, familyPath, familySpec, familyState, followOf } from './families';
+import { catalogFamilyHref, editRole, familyPath, familySpec, familyState, followOf } from './families';
 import { FamilyEditor } from './FamilyEditor';
-import { FollowPanel, FollowSwitch } from './Forms';
+import { FOLLOW_WORD, FollowPanel } from './Forms';
 import { useOrder } from './order';
 import type { ApiObject, FamilySpec, FamilyStatus, Follow } from './types';
 
@@ -104,7 +105,8 @@ export function FamilyList() {
   const [follow, setFollow] = useState<{ object: ApiObject; to: Follow } | null>(null);
   const [creating, setCreating] = useState(false);
   // Creating a family takes the change role (a locked family's admin rule is about changing a stored one).
-  const may = can(useSession(), 'change');
+  const session = useSession();
+  const may = can(session, 'change');
 
   const columns = useMemo<Column<FamilyRow>[]>(() => [
     {
@@ -133,11 +135,27 @@ export function FamilyList() {
       cell: (r) => <EntityLink kind="model" name={r.spec.current} variant="tag" />,
     },
     {
-      key: 'follow', header: 'Follow', phone: 'end', sort: byText((r) => followOf(r.spec)),
-      cell: (r) => <FollowSwitch name={r.o.name} spec={r.spec} onPick={(to) => setFollow({ object: r.o, to })} />,
+      // Follow is a word in the row: a list row holds no live switch. What changes it is in the row's menu.
+      key: 'follow', header: 'Follow', phone: 'line', sort: byText((r) => followOf(r.spec)),
+      cell: (r) => <span className="fm-follow">{FOLLOW_WORD[followOf(r.spec)]}</span>,
     },
     { key: 'next', header: 'Next', phone: 'line', phoneLabel: false, cell: (r) => nextOf(r.stat) },
-  ], []);
+    // One menu a row, at the right, for a person who may change a family: the other way to follow, which opens the
+    // dialog the family's page opens. A locked family's row has none for a person who is no admin. An empty
+    // header: the columns menu names it Actions, and it cannot be hidden. On a phone it ends the row's first line.
+    ...(may ? [{
+      key: 'more', header: '', label: 'Actions', hideable: false, width: '56px', align: 'right', phone: 'end',
+      cell: (r) => {
+        if (!can(session, editRole(r.spec))) return null;
+        const to: Follow = followOf(r.spec) === 'latest' ? 'off' : 'latest';
+        return (
+          <MoreMenu label={`More for family ${r.o.name}`} items={[
+            { key: 'follow', label: to === 'latest' ? 'Follow the latest release' : 'Stop following', run: () => setFollow({ object: r.o, to }) },
+          ]} />
+        );
+      },
+    } satisfies Column<FamilyRow>] : []),
+  ], [session, may]);
   const cols = useColumns('families', columns);
 
   // The one filled button of the page: in the header, or in the empty state while the project has no family.

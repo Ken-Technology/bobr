@@ -6,17 +6,19 @@
 // and Review are tabs of Models beside Catalog (shell/sections.ts), the one way to them: the toolbar draws no
 // switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the
 // address is the state: each field's value under its key, the free text under q and the order under order. What
-// changed in the last week is one line above the toolbar that unfolds. A row also says what the project has of its
+// changed in the last week is a button of the page's own in the toolbar, which opens the lines under it (a phone,
+// whose toolbar is the search and Filters, keeps one folding line over it). A row also says what the project has of its
 // identity, from the project's own data: the vendors that list it, the model that is it and what that model bills.
 //
 // The server orders the list and takes no order of a person's choosing, so Released and Context sort in the
 // browser, once the whole list is here (no page left to load): a sort of the fifty rows of one page would put
 // the newest of them first, not the newest of the catalog.
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { count, NONE, tokens } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
+import { usePhone } from '../../lib/usePhone';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -69,39 +71,80 @@ export function StatusText({ status }: { status?: string }) {
   return status ? <StatusMark value={status} word size={14} title={status} /> : <span className="none">{NONE}</span>;
 }
 
-// WeekChanges is the catalog diff of the last seven days: one line above the toolbar, the kit's folding section,
-// which unfolds into the changes, so the list under it keeps its height; closed, a chip says how many there are.
-// A week with no change, and a diff that could not be read, say so on the line. A server without the diff route
-// shows nothing.
-function WeekChanges() {
+// useWeek reads the catalog diff of the last seven days.
+function useWeek() {
   // Once per mount: a new time on each render would be a new query, and useApi would ask forever.
   const [since] = useState(() => new Date(Date.now() - WEEK).toISOString());
-  const diff = useApi<CatalogDiff>('/admin/v1/catalog/diff', { since, limit: 500 });
-  if (diff.loading || notBuilt(diff.error)) return null;
-  const changes = diff.data?.changes ?? [];
-  if (diff.error || !changes.length) {
+  return useApi<CatalogDiff>('/admin/v1/catalog/diff', { since, limit: 500 });
+}
+type Week = ReturnType<typeof useWeek>;
+
+const changesOf = (week: Week) => week.data?.changes ?? [];
+const howMany = (n: number) => `${count(n)} ${n === 1 ? 'change' : 'changes'}`;
+const weekError = (error: unknown) => (
+  <span className="field-err" role="alert">{error instanceof ApiError ? error.message : 'Something went wrong.'}</span>
+);
+
+// WeekLines are the week's changes, one a line, the first six: an identity's line is a link to its page.
+function WeekLines({ changes }: { changes: CatalogDiff['changes'] }) {
+  return (
+    <>
+      <ul className="ct-lines">
+        {changes.slice(0, SHOWN).map((c, i) => {
+          const { identity } = subjectText(c.subject);
+          const text = changeText(c);
+          return <li key={i}>{identity ? <a className="ent" href={identityHref(identity)}>{text}</a> : text}</li>;
+        })}
+      </ul>
+      {changes.length > SHOWN && <p className="ct-note">and {changes.length - SHOWN} more</p>}
+    </>
+  );
+}
+
+// WeekButton is the week's changes in the toolbar: a button of the page's own, after Add filter, with how many
+// there are in a chip. It opens WeekPanel under the toolbar, so the page has no line above the toolbar for them.
+// While the diff is read, and on a server without the diff route, it is not drawn.
+function WeekButton({ week, open, panel, onToggle }: { week: Week; open: boolean; panel: string; onToggle(): void }) {
+  const id = useId();
+  const n = changesOf(week).length;
+  return (
+    <Button variant="ghost" className="ct-week-b" aria-label={WEEK_TITLE} aria-expanded={open} aria-controls={open ? panel : undefined}
+      aria-describedby={n ? id : undefined} onClick={onToggle}>
+      {WEEK_TITLE}
+      {n > 0 && <Chip size="sm" id={id}>{howMany(n)}</Chip>}
+    </Button>
+  );
+}
+
+// WeekPanel is what WeekButton opens: the lines, or that nothing changed, or why the diff was not read.
+function WeekPanel({ week, id }: { week: Week; id: string }) {
+  const changes = changesOf(week);
+  return (
+    <section id={id} className="ct-week ct-week-open" aria-label={WEEK_TITLE}>
+      {week.error ? weekError(week.error) : changes.length ? <WeekLines changes={changes} /> : 'Nothing changed in the catalog this week.'}
+    </section>
+  );
+}
+
+// WeekFold is the week's changes on a phone, whose toolbar is the search and Filters: one line over it, the kit's
+// folding section, which unfolds into the changes; closed, a chip says how many there are. A week with no change,
+// and a diff that could not be read, say so on the line.
+function WeekFold({ week }: { week: Week }) {
+  const changes = changesOf(week);
+  if (week.error || !changes.length) {
     return (
       <section className="ct-week" aria-label={WEEK_TITLE}>
         <div className="ct-week-h">
           <span className="ct-week-t">{WEEK_TITLE}</span>
-          {diff.error
-            ? <span className="field-err" role="alert">{diff.error instanceof ApiError ? diff.error.message : 'Something went wrong.'}</span>
-            : 'Nothing changed in the catalog this week.'}
+          {week.error ? weekError(week.error) : 'Nothing changed in the catalog this week.'}
         </div>
       </section>
     );
   }
   return (
     <div className="ct-week">
-      <Section fold defaultOpen={false} title={WEEK_TITLE} foldNote={`${count(changes.length)} ${changes.length === 1 ? 'change' : 'changes'}`}>
-        <ul className="ct-lines">
-          {changes.slice(0, SHOWN).map((c, i) => {
-            const { identity } = subjectText(c.subject);
-            const text = changeText(c);
-            return <li key={i}>{identity ? <a className="ent" href={identityHref(identity)}>{text}</a> : text}</li>;
-          })}
-        </ul>
-        {changes.length > SHOWN && <p className="ct-note">and {changes.length - SHOWN} more</p>}
+      <Section fold defaultOpen={false} title={WEEK_TITLE} foldNote={howMany(changes.length)}>
+        <WeekLines changes={changes} />
       </Section>
     </div>
   );
@@ -238,6 +281,10 @@ export function CatalogList() {
   const [more, setMore] = useState<More | null>(null);
   const [busy, setBusy] = useState(false);
   const [density, setDensity] = useDensity('catalog');
+  const phone = usePhone();
+  const week = useWeek();
+  const weekId = useId();
+  const [weekShown, setWeekShown] = useState<boolean>();
 
   // The pages Load more added, while the search they belong to is the current one.
   const added = more?.key === key ? more : null;
@@ -300,10 +347,15 @@ export function CatalogList() {
   };
   const retry = first.error === undefined ? () => void loadMore() : retryable(first.error) ? again : undefined;
 
+  // The week's changes: nothing while the diff is read or on a server without it. A diff that was not read is
+  // open by itself, so its error shows without a press.
+  const hasWeek = !week.loading && !notBuilt(week.error);
+  const weekOpen = weekShown ?? week.error !== undefined;
+
   return (
     <>
       <SectionHeader tab="catalog" />
-      <WeekChanges />
+      {hasWeek && phone && <WeekFold week={week} />}
       <Toolbar label="Identities" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <SearchField placeholder="Search the catalog" value={typed} error={refused} onCommit={commit} help={HELP}
           onChange={(text) => {
@@ -315,7 +367,9 @@ export function CatalogList() {
             const to = toAddress(text, q, FIELDS);
             list.onChange(to.filters, to.q);
           }} />
+        {hasWeek && !phone && <WeekButton week={week} open={weekOpen} panel={weekId} onToggle={() => setWeekShown(!weekOpen)} />}
       </Toolbar>
+      {hasWeek && !phone && weekOpen && <WeekPanel week={week} id={weekId} />}
       <ListBody label="Identities" className="ct-list" noun={['identity', 'identities']} density={density}
         loading={first.loading && !first.data}
         error={first.error ?? added?.error} onRetry={retry}

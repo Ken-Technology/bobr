@@ -1,0 +1,12 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The catalog's list at a desktop width. Every rule sits under .ct, the screen's root. It is a sheet of its own
+   because catalog.css holds no least width (its test reads it for one). */
+/* No gutter before the status mark: the catalog has no bulk action, so no checkbox, and its rows open on the mark at the
+   row's inset, the name 10px after it. The kit keeps a checkbox's room on every list of the page
+   (styles/listbody.css); this is its own selector under .ct, so it outranks it. The loading rows start there too. */
+@media (min-width:768px){
+  .ct .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:42px;min-width:42px;padding-left:20px !important;padding-right:6px !important}
+  .ct .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:20px}
+}
