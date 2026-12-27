@@ -163,6 +163,17 @@ describe('kit.css: one look on every screen', () => {
     expect(await sheet('entity.css')).not.toMatch(/\.ent\b/);
   });
 
+  it('marks a panel\'s title that has the focus with a line under its text, not a ring around the whole title line', async () => {
+    const css = await sheet('kit.css');
+    // The title is as wide as the bar: a ring around it read as a field.
+    expect(css).toContain('.ph-t:focus-visible{outline:none;text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+    expect(css).toContain('.ph-t:focus:not(:focus-visible){outline:none}');
+    // A sheet's title line also holds the muted line beside the title: only the title's own text is marked.
+    const sht = await sheet('sheet.css');
+    expect(sht).toContain('.sht .ph-t:focus-visible{text-decoration:none}');
+    expect(sht).toContain('.sht .ph-t:focus-visible .sht-t{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+  });
+
   it('keeps the header bar on a phone as it wrapped before, under a crumb line that stays', async () => {
     const rules = await phoneRules();
     // shell/sections.css hangs the section tabs 9px below the bar: the bar keeps that padding.
@@ -170,8 +181,10 @@ describe('kit.css: one look on every screen', () => {
     expect(rules).toContain('.hdr-crumbs{height:34px;padding:8px 8px 0 16px}');
     expect(rules).not.toContain('.crumb.back');
     const css = await sheet('kit.css');
-    expect(css).toContain('.crumb-here::after{content:attr(data-label)}');
-    // The name is in the title below, so a line too long for its box cuts the name before it cuts a crumb.
+    // The page's name is real text in the line, not printed by CSS.
+    expect(css).not.toContain('.crumb-here::after');
+    expect(css).not.toContain('attr(data-label)');
+    // The name is in the title below too, so a line too long for its box cuts the name before it cuts a crumb.
     expect(css).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
     expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
   });

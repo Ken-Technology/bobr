@@ -46,10 +46,9 @@
 .hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hdr-crumbs a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sep{flex:none;color:var(--faint)}
-/* the page's own name is in the title below, so in a line too long for its box it is cut before a crumb is; it
-   keeps a few letters, so the line never ends in a slash */
+/* the page's own name ends the line as text (PageHeader); it is in the title below too, so in a line too long for
+   its box it is cut before a crumb is; it keeps a few letters, so the line never ends in a slash */
 .crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}
-.crumb-here::after{content:attr(data-label)}
 .hdr-bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 20px;min-width:0}
 .hdr-crumbs + .hdr-bar{height:46px}
 .hdr-bar > svg{color:var(--muted)}
@@ -139,7 +138,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
    browser scroll it (scrollIntoView of a field near the end, a focus), which slides the header out of view and
    leaves a blank band under the footer; clip does not */
 .panel.modal{overflow:clip}
-.ph-t:focus-visible{border-radius:4px;outline-offset:2px}
+/* A panel's title takes the focus when the panel opens with no field to give it to. The title is as wide as the bar,
+   so a ring around it read as a field: the mark is a line under its text. */
+.ph-t:focus-visible{outline:none;text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
 .ph-t:focus:not(:focus-visible){outline:none}
 .dark .panel{background:var(--sheet)}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}

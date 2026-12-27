@@ -196,10 +196,12 @@ export const HeaderRoot = createContext<{
 
 // PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
 // the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
-// with no crumbs under no root draws the bar alone. The page's name in the crumb line is printed by CSS from
-// data-label, so the document holds the name once, in the h1. label is that name, for the crumb line and for viewed,
-// when the title holds more than it (a suite before a run's id, pills after a prompt's name); without it the name is
-// the title's text. A page with no name yet ends its line at the last link.
+// with no crumbs under no root draws the bar alone. The page's name ends the crumb line as real text, marked
+// aria-current="page": a screen reader hears the whole path, and the name can be found and copied there. So the
+// document holds the name twice, in the line and in the h1: a test asks for the heading, not for the text. label is
+// that name, for the crumb line and for viewed, when the title holds more than it (a suite before a run's id, pills
+// after a prompt's name); without it the name is the title's text. A page with no name yet ends its line at the
+// last link.
 export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
@@ -248,7 +250,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
           {label && (
             <>
               {sep}
-              <span className="crumb-here" aria-hidden="true" data-label={label} />
+              <span className="crumb-here" aria-current="page" data-label={label}>{label}</span>
             </>
           )}
           {ctx?.end}

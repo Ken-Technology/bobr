@@ -24,6 +24,10 @@
    ellipsis before a button is, and the line before the title. */
 .sht .ph-t{display:flex;align-items:baseline;gap:10px;min-width:0;margin-left:4px;overflow:visible}
 .sht-t{flex:0 1 auto;min-width:0;margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* With the focus on the title line (a sheet opened with no field to take it) only the title's own text is marked,
+   with a line under it: not the muted line beside it, and no ring around the line as around a field. */
+.sht .ph-t:focus-visible{text-decoration:none}
+.sht .ph-t:focus-visible .sht-t{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
 /* a name in the code font inside the 600 title: Geist Mono ships 400 and 500, and a made-up bold reads as a slab */
 .sht-t .mono{font-weight:500}
 .sht-sub{flex:1 1 0;min-width:0;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
