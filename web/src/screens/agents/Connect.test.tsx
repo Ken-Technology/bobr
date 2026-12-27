@@ -426,7 +426,28 @@ describe('connect an agent: the sheet', () => {
     expect(document.body.innerHTML).not.toContain(DEMO_KEY);
   });
 
-  // The sheet's entry of the history becomes the list's, so Back goes to what was open before the sheet: the grid.
+  // A sheet a link on the list opened (Keys' Connect an agent, a row's client) leaves by going back to that list: the
+  // history holds the list once, so one Back then leaves it.
+  it('goes back to the list a link on it opened the sheet from: one Back then leaves the list', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    for (const to of ['#/agents', '#/agents?connect=codex']) {
+      await act(async () => {
+        location.hash = to;
+      });
+    }
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    const entries = history.length;
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(location.hash).toBe('#/agents'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(history.length).toBe(entries);
+    act(() => history.back());
+    await waitFor(() => expect(location.hash).toBe('#/keys'));
+    expect(history.length).toBe(entries);
+  });
+
+  // Opened from the grid, the sheet's entry of the history becomes the list's, so Back goes to what was open before
+  // the sheet: the grid.
   it.each(['Done', 'Close', 'Cancel', 'Escape'])('Back after %s goes to the grid, and never reopens the sheet', async (leave) => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     await user.click(within(screen.getByRole('group', { name: 'Start from a client' })).getByRole('button', { name: 'Codex' }));

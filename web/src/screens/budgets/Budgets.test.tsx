@@ -466,9 +466,9 @@ describe('budgets screen', () => {
   });
 
   // New budget is one step of the history, its template step and its form together: a pick puts the form's address
-  // in the place of the template step's. Closing the sheet is no step: the list's address takes the sheet's entry,
-  // so Back after it never opens the sheet again and the next Back leaves the list.
-  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes New budget in place of its entry on %s, so Back never reopens it', async (leave) => {
+  // in the place of the template step's. Closing the sheet undoes that step: the app goes back to the list New budget
+  // was pressed on, so the history is as it was before, and one Back leaves the list.
+  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes the sheet New budget opened by going back on %s: one Back then leaves the list', async (leave) => {
     // From a budget's page to the list: the history holds the page, then the list.
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [...budgetDetailFixtures(), ...budgetFixtures(), channelSettings()] });
     await user.click(await screen.findByRole('link', { name: 'Budgets', current: false }));
@@ -489,15 +489,33 @@ describe('budgets screen', () => {
     else await user.click(within(form).getByRole('button', { name: leave }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
     expect(window.location.hash).toBe('#/budgets');
+    // No entry was added, and the list is in the history once: Back does not land on a second copy of it.
     expect(history.length).toBe(entries);
     await back();
-    expect(window.location.hash).toBe('#/budgets');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await back();
     expect(window.location.hash).toBe('#/budget/fake-a-monthly');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(history.length).toBe(entries);
   });
 
-  it('closes the template step in place of its entry too, and Back closes the open sheet at either step', async () => {
+  it('closes a sheet the address alone opened in place of its entry: Back skips the sheet', async () => {
+    // From a budget's page straight to the form's address, as a link to it goes: the list was never under it.
+    const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [...budgetDetailFixtures(), ...budgetFixtures(), channelSettings()] });
+    await screen.findByRole('link', { name: 'Budgets', current: false });
+    act(() => {
+      window.location.hash = '#/budgets?new=empty';
+    });
+    const form = await screen.findByRole('dialog', { name: 'New budget' });
+    await within(form).findByRole('spinbutton', { name: 'Limit' });
+    const entries = history.length;
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect([window.location.hash, history.length]).toEqual(['#/budgets', entries]);
+    await back();
+    expect(window.location.hash).toBe('#/budget/fake-a-monthly');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes the template step as it closes the form, and Back closes the open sheet at either step', async () => {
     const { user } = renderWithApp({ hash: '#/budgets?state=over', routes: budgetFixtures() });
     await user.click(await screen.findByRole('button', { name: 'New budget' }));
     const entries = history.length;

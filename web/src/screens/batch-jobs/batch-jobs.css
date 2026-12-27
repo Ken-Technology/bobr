@@ -21,8 +21,13 @@
   .bj .dtbl .bj-done > .bj-prog{display:none}
 }
 
-/* rows per lane: the kit's neutral chips, side by side; a lane is told by its word and has no colour of its own */
-.bj .bj-lanes{display:inline-flex;gap:6px}
+/* rows per lane, "sync 30 · batch 70": a lane is told by its word, in the secondary tone */
+.bj .bj-lanes{color:var(--muted);white-space:nowrap}
+/* a job that cost more than sync: its loss in the failing tone, in a row and on the job page's Savings tile. The
+   tile's number takes the colour of what holds it, and its label and its line under keep their own; the holder
+   draws no box, so the tile stays a cell of the kit's grid. */
+.bj .bj-loss{color:var(--red)}
+.bj .bj-loss.bj-in{display:contents}
 
 /* the job page */
 .bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
@@ -40,6 +45,11 @@
 @media (max-width:767px){
   .bj .hdr-bar > .idchip.mid{flex:100 1 64px}
 }
+
+/* the timeline opened large: the kit's dialog, as wide as the window lets it, the plot and then its chunks. Its
+   content is a .bj of its own, so the plot's rules hold there too. */
+.dlg.bj-big{width:1120px}
+.bj-big .bj{gap:16px;flex:none}
 
 /* the timeline, in the kit's chart card. Every bar is one neutral colour: its label names the lane. Colour is for
    what a mark means (amber, the last moment to escalate), and a cancel point is told by its shape. */

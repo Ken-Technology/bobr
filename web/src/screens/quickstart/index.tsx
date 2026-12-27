@@ -13,7 +13,7 @@
 // The way picked is in the address (?with=openai), put in place of the entry, so a reload keeps it and Back still
 // leaves the sheet.
 import { type ReactElement, useEffect } from 'react';
-import { cameFrom, goBack, href, parseHash, replaceHash } from '../../shell/route';
+import { cameFrom, closeSheet, goBack, href, parseHash, replaceHash } from '../../shell/route';
 import type { ScreenDef } from '../../shell/screens';
 import { Calls } from '../calls/Calls';
 import { Home } from '../home/Home';
@@ -40,9 +40,12 @@ function behind(): 'home' | 'calls' {
   return from !== undefined && parseHash(new URL(from, location.href).hash).path === 'home' ? 'home' : 'calls';
 }
 
+// close goes back to the page the sheet was opened from, and to Calls, in the sheet's place, when the address alone
+// opened it. The router's closeSheet does both while it knows the origin itself; after a reload only the entry does.
 function close(): void {
-  if (origin() !== undefined) goBack(href('calls'));
-  else replaceHash(href('calls'));
+  const from = origin();
+  if (from !== undefined && cameFrom() === undefined) goBack(href('calls'));
+  else closeSheet(from === undefined ? href('calls') : new URL(from, location.href).hash);
 }
 
 function Quickstart({ query }: { query: URLSearchParams }): ReactElement {

@@ -821,6 +821,98 @@ describe('ObjectEditor', () => {
     expect(calls.filter((c) => c.method === 'DELETE')[1].headers['X-Bobr-Reason']).toBe('Not used any more');
   });
 
+  it('after a delete refused because the object changed, reads it again, says so, and the next press deletes the version now stored', async () => {
+    const onDeleted = vi.fn();
+    let at = 4;
+    const del: FixtureRoute['reply'] = (req, m) => (req.query.get('expected_version') === String(at)
+      ? { body: { object: { ...STORED, name: m![2], version: at }, change: { id: 42 } } }
+      : conflict(`budget support-cap is at version ${at}, not ${req.query.get('expected_version')}`));
+    const { user, calls } = await setup({ del, get: () => ({ body: { ...STORED, version: at, updated_by: 'bo@example.com' } }), props: { onDeleted } });
+    const deletes = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.query.get('expected_version'));
+    const reads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/support-cap').length;
+    const dialog = await openDelete(user);
+    const press = () => user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await press();
+    // The words of the Delete on an object's page (registry/DeleteObject.tsx), not the server's line about versions.
+    expect((await within(dialog).findByRole('alert')).textContent)
+      .toBe('This budget changed since the page read it, and is at version 4 now. Delete budget deletes that version.');
+    expect([deletes(), reads()]).toEqual([['3'], 1]);
+    expect(onDeleted).not.toHaveBeenCalled();
+    // Changed once more before the second press: the editor reads again and names the newer version.
+    at = 5;
+    await press();
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/is at version 5 now/));
+    expect([deletes(), reads()]).toEqual([['3', '4'], 2]);
+    await press();
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(deletes()).toEqual(['3', '4', '5']);
+    expect(screen.queryByRole('dialog', { name: 'Delete budget support-cap?' })).toBeNull();
+  });
+
+  it('reads the changed object through the reload its caller passes, and through its own read when that answers nothing', async () => {
+    const onDeleted = vi.fn();
+    const del: FixtureRoute['reply'] = (req, m) => (req.query.get('expected_version') === '6'
+      ? { body: { object: { ...STORED, name: m![2], version: 6 }, change: { id: 42 } } }
+      : conflict('budget support-cap is at version 6, not 3'));
+    // The caller's read answers the object: the editor asks the server nothing more.
+    const reload = vi.fn(() => Promise.resolve<ApiObject | undefined>({ ...STORED, version: 6 }));
+    const first = await setup({ del, get: () => ({ body: { ...STORED, version: 6 } }), props: { onDeleted, reload } });
+    let dialog = await openDelete(first.user);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/is at version 6 now/);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(first.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/admin/v1/objects/'))).toHaveLength(0);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    first.unmount();
+    // A page's own reload answers nothing (it only renews what the page shows): the editor reads the object itself.
+    const renew = vi.fn(() => Promise.resolve());
+    const second = await setup({ del, get: () => ({ body: { ...STORED, version: 6 } }), props: { onDeleted, reload: renew } });
+    dialog = await openDelete(second.user);
+    await second.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/is at version 6 now/);
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(second.calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/support-cap')).toHaveLength(1);
+  });
+
+  it('a reload that fails leaves the server\'s own answer and a Delete that can be pressed again', async () => {
+    const said = 'budget support-cap is at version 4, not 3';
+    for (const reload of [() => { throw new Error('the page is gone'); }, () => Promise.reject(new Error('the read failed'))]) {
+      const { user, calls, unmount } = await setup({ del: () => conflict(said), get: () => ({ body: { ...STORED, version: 4 } }), props: { onDeleted: vi.fn(), reload } });
+      const dialog = await openDelete(user);
+      const button = within(dialog).getByRole('button', { name: 'Delete budget' });
+      await user.click(button);
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(said);
+      await user.click(button);
+      await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(2));
+      unmount();
+    }
+  });
+
+  it('keeps the server\'s own words for a delete refused at the same version, or when the object cannot be read again', async () => {
+    const used = 'budget support-cap is still used by the alert Support spend';
+    // Still used: the read answers the version the editor holds, so nothing changed and the refusal stands.
+    const first = await setup({ del: () => conflict(used), get: () => ({ body: STORED }), props: { onDeleted: vi.fn() } });
+    let dialog = await openDelete(first.user);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(used);
+    await first.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(first.calls.filter((c) => c.method === 'DELETE').map((c) => c.query.get('expected_version'))).toEqual(['3', '3']));
+    first.unmount();
+    // The read fails: the server's answer to the delete is what the dialog says.
+    const second = await setup({ del: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ status: 500, body: { error: { code: 'internal', message: 'boom' } } }), props: { onDeleted: vi.fn() } });
+    dialog = await openDelete(second.user);
+    await second.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('budget support-cap is at version 4, not 3');
+    second.unmount();
+    // A refusal that is no conflict is not read again.
+    const third = await setup({ del: () => invalid('Only an admin can delete a budget.', 403), get: () => ({ body: STORED }), props: { onDeleted: vi.fn() } });
+    dialog = await openDelete(third.user);
+    await third.user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Only an admin can delete a budget.');
+    expect(third.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/admin/v1/objects/'))).toHaveLength(0);
+  });
+
   it('refuses a delete note that cannot travel in a header, and sends nothing', async () => {
     const onDeleted = vi.fn();
     const { user, calls } = await setup({ props: { onDeleted } });

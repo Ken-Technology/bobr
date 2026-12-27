@@ -25,9 +25,10 @@ import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatTile } from '../../ui/StatTile';
 import { Toolbar } from '../../ui/Toolbar';
+import { SendCall } from '../calls/SendCall';
 import {
   CR_RANGES, type CrRange, type CrRangeName, type CrRow, type CrTotals, crBytes, crHours, crHref, crRange, crRow, crRows, crTotals, notBuilt,
-  rangeLabel, rangeOf, rangeWords, REASON_WORDS, sortOf, widerOf,
+  rangeFoot, rangeLabel, rangeOf, rangeWords, REASON_WORDS, sortOf, widerOf,
 } from './data';
 import { OperationPeek } from './OperationPeek';
 import type { CacheStats } from './types';
@@ -199,7 +200,8 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
 
   return (
     <div className="cr">
-      <SectionHeader tab="cache" />
+      {/* The header's "Send a call", as on Calls: not beside an empty state, which has a filled button of its own. */}
+      <SectionHeader tab="cache" actions={all?.length ? <SendCall header /> : undefined} />
       <PeekLayout toolbar={toolbar} peek={open && !missing ? (
         <OperationPeek operation={open} range={range} row={stats.data && crRow(stats.data, open)} loaded={stats.data !== undefined}
           position={at >= 0 ? `${count(at + 1)} of ${count(rows.length)}` : undefined} onPrev={step(at - 1)} onNext={step(at + 1)}
@@ -215,7 +217,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
             {!listed && tiles}
             <ListBody label="Operations" density={density} loading={(!stats.data && !stats.error) || (looking && ever.loading)}
               error={stats.error ?? lookFailed} onRetry={stats.error === undefined && lookFailed !== undefined ? ever.reload : stats.reload}
-              {...tools.body} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
+              {...tools.body} footer={rangeFoot(picked)} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
               {tiles}
               <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
                 sort={sort} onSort={(next) => navigate(to(open, { sort: next }))} serverSort

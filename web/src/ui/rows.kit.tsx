@@ -362,6 +362,15 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="experiment" name="reply-model" variant="tag" />
             </span>
           </It>
+          <It note="a key by its name, a caller with no key (its calls), a channel (its sheet), a dashboard by its words">
+            <span className="chips" style={{ gap: 6 }}>
+              <EntityLink kind="key" name="support-bot" variant="tag" />
+              <EntityLink kind="caller" name="ci-bot" variant="tag" />
+              <EntityLink kind="channel" name="ops-slack" variant="tag" />
+              <EntityLink kind="dashboard" name="cost-by-operation" variant="tag" />
+              <EntityLink kind="dashboard" name="cost-by-operation" />
+            </span>
+          </It>
           <It note="a name or a tag with a card of the screen's own: rest on it, or reach it with Tab">
             <span className="chips" style={{ gap: 14 }}>
               <EntityLink kind="trace" name="tr_8f3a61c2" card={TRACE_CARD} />
