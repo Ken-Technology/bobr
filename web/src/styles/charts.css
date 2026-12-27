@@ -46,7 +46,9 @@
 .ch-bar.ch-open{opacity:.6}
 .ch-bar.ch-dim{opacity:.35}
 .ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
-.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}
+/* the threshold's label ends where its line does; ringed in the color under the chart, so a series that crosses
+   it does not strike it through */
+.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500;paint-order:stroke;stroke:var(--ch-ground,var(--surface));stroke-width:3px;stroke-linejoin:round}
 /* a baseline band: the room between two values, in the neutral gray behind the lines, with its label over its
    top edge at the right */
 .ch-band{fill:var(--series-other);opacity:.14}
@@ -109,6 +111,8 @@
 .ch-legend a{color:inherit}
 .ch-legend a:hover{text-decoration:underline;text-underline-offset:3px}
 .ch-legend li.ch-faded{opacity:.45}
+/* the series with no line to see, folded into one count */
+.ch-legend li.ch-fold{color:var(--muted);white-space:nowrap}
 
 /* dark: a filled bar is not the brightest thing on the page, and its legend dot is the same tone */
 .dark .ch-b .ch-bars:not(.ch-fail):not(.ch-other),.dark .ch-b .ch-legend i:not(.ch-fail):not(.ch-other),.dark .hb-t:not(.fail){opacity:.85}

@@ -372,7 +372,7 @@ describe("the project's own dashboards", () => {
     await user.clear(name);
     await user.type(name, 'Cost by operation');
     await user.click(create);
-    expect(dialog.getByText('Cost by operation is a view of the analytics page. Pick another name.')).toBeTruthy();
+    expect(dialog.getByText('Cost by operation is a saved chart view. Pick another name.')).toBeTruthy();
     expect(writes(calls)).toEqual([]);
     await user.clear(name);
     // Plain words in, the stored name derived: a comma cannot be kept, so the field says how the name will read.

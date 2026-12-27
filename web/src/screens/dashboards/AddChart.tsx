@@ -37,12 +37,12 @@ const TYPES: { value: DashboardChart['type']; title: string; hint: string }[] = 
   { value: 'table', title: 'Table', hint: 'A row per key' },
 ];
 const GRAIN: Record<string, string> = { traces: 'Traces', spans: 'Steps' };
-const METRICS: Option[] = [
+export const METRICS: Option[] = [
   ...MEASURES.map((m) => ({ value: m.name, label: m.label, group: 'Calls' })),
   ...TRACE_MEASURES.map((m) => ({ value: m.name, label: m.label, group: GRAIN[m.grain] })),
 ];
 // A dimension as a person reads it: "vendor_model" is "Vendor model".
-const sentence = (key: string) => key[0].toUpperCase() + key.slice(1).replace(/_/g, ' ');
+export const sentence = (key: string) => key[0].toUpperCase() + key.slice(1).replace(/_/g, ' ');
 // The dimensions a metric can be grouped by: its grain's.
 const dimsOf = (measure: string): { name: string }[] => bysOf(measure) || BYS;
 // A trace or span metric filters traces, with the trace list's keys; any other filters calls.
