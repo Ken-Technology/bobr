@@ -42,7 +42,7 @@ import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
 import {
-  callerTerm, callsByOperation, dailySpend, dayLabel, errorsSpec, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart,
+  callerTerm, callsByOperation, callsHref, dailySpend, dayLabel, errorsSpec, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart,
 } from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
@@ -55,7 +55,7 @@ const NO_NAMES: string[] = [];
 const LINKED = new Set(['Spend, 7 days', 'Calls, 7 days']);
 
 // former are the names a renamed key had (formerNames): the tiles, the failed attempts and the traces count the
-// calls made under them too.
+// calls made under them too, and the links to its calls list them (callsHref).
 function Tiles({ name, former, since, now }: { name: string; former: string[]; since: string; now: Date }) {
   const spec = useMemo(() => tileSpec(name, since, former), [name, since, former]);
   const q = useQuery(spec);
@@ -64,7 +64,7 @@ function Tiles({ name, former, since, now }: { name: string; former: string[]; s
     <div className="tiles">
       {tilesOf(q.data).map((t) => (
         <StatTile key={t.label} label={t.label} value={t.value} delta={t.delta} hint={t.hint} loading={q.loading && !q.data}
-          href={LINKED.has(t.label) ? callerLink(name, now) : undefined} />
+          href={LINKED.has(t.label) ? callsHref(name, former, now) : undefined} />
       ))}
     </div>
   );
@@ -88,7 +88,7 @@ function Charts({ name, former, since, now }: { name: string; former: string[]; 
   const failed = byKey(errors.data);
   return (
     <div className="agp-three">
-      <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callerLink(name, now)}
+      <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callsHref(name, former, now)}
         loading={daily.loading && !daily.data} error={daily.error} onRetry={daily.reload} empty={week + sum(d.before) === 0 && 'No spend in the last 14 days'}>
         <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dayLabel} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
@@ -138,7 +138,7 @@ function RecentTraces({ name, former, now }: { name: string; former: string[]; n
     calls.reload();
     traces.reload();
   };
-  const all = callerLink(name, now);
+  const all = callsHref(name, former, now);
   return (
     <section className="agp-block" aria-labelledby="agp-traces">
       <div className="agp-h">
@@ -358,7 +358,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
       status={state && <StatusMark tone={state.tone} word={state.label} />}
       actions={key && (
         <MoreMenu items={[
-          { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(callerLink(name, now)) },
+          { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(callsHref(name, former, now)) },
           ...actions.map((a) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger, run: () => start(a) })),
         ]} />
       )} />

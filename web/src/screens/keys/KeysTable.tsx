@@ -32,7 +32,8 @@ import { statusOf } from '../../ui/status';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { CLIENT_LABEL, clientIcon, clientLabel } from '../agents/clients';
-import { AgentLink, type ErrorRate, ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, RoleCell } from '../agents/columns';
+import { formerByKey } from '../agents/agent';
+import { AgentLink, type ErrorRate, ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, ratesByKey, RoleCell } from '../agents/columns';
 import { useQuery } from '../analytics/analytics';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
@@ -100,7 +101,7 @@ const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 // key you are signed in with. phone places each cell in the two-line row below 768px.
 export const SPENDER_COLUMNS = (opts: {
   tab: KeysTab; admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean;
-  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; now: Date;
+  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date;
 }): Column<Spender>[] => {
   // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
   const status: Column<Spender> = {
@@ -116,7 +117,7 @@ export const SPENDER_COLUMNS = (opts: {
     cell: (r) => (
       <span className="ky-name">
         {r.key
-          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now)} rate={opts.rates?.get(r.name)} now={opts.now} />
+          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now)} rate={opts.rates?.get(r.name)} former={opts.former?.get(r.name)} now={opts.now} />
           : <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.name}>{r.name}</a>}
         {r.key && opts.mine?.(r.key) && <Pill tone="outline" title="You are signed in with this key">you</Pill>}
       </span>
@@ -284,9 +285,9 @@ function spendLine(rows: Spender[], one: string, many: string): string {
 
 // Table draws a tab: the toolbar, the bulk bar, then the list with the lines under its table. keys is undefined
 // for someone who is not an admin. An admin ticks rows outside Revoked. loading and error are the key list's.
-function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine, reload, loading = false, error, onRetry, onNewKey, onCounts }: {
+function Table({ tab, query, admin, keys, who, month, week, quotas, rates, former, mine, reload, loading = false, error, onRetry, onNewKey, onCounts }: {
   tab: KeysTab; query: URLSearchParams; admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas;
-  rates?: Map<string, ErrorRate>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void; onCounts?: OnCounts;
+  rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void; onCounts?: OnCounts;
 }) {
   const t = TAB[tab];
   const nouns = admin ? t.nouns : CALLERS;
@@ -325,8 +326,8 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
   );
   const tools = useListTools({ path: tab, rows: listed, fields, text: TEXT, noun: nouns, keep: KEEP });
   const columns = useMemo(
-    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, now }),
-    [tab, admin, who, mine, revokedShown, byCaller, rates, now],
+    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now }),
+    [tab, admin, who, mine, revokedShown, byCaller, rates, former, now],
   );
   const cols = useColumns(tab, columns);
   const [density, setDensity] = useDensity(tab);
@@ -409,7 +410,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
 // AdminTable reads the keys and who made them. A new round reads both again, keeping the rows it has until
 // they answer. After a bulk write it reads the keys, their changes, both spend answers and the quotas again:
 // a rename moves a key's spend and its quota to its new name. The error rates are not read again: a rename moves
-// no call of the past week.
+// no call of the past week, and the changes read again say which name's calls are the key's (ratesByKey).
 function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, onCounts }: {
   tab: KeysTab; query: URLSearchParams; month: Spend; week: Spend; quotas: Quotas; rates: Map<string, ErrorRate>; round: number; onNewKey?(): void; onCounts?: OnCounts;
 }) {
@@ -425,6 +426,10 @@ function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, o
     reloadChanges();
   }, [round, reloadKeys, reloadChanges]);
   const who = useMemo(() => authors(changes.items), [changes.items]);
+  // The same rows say which names a renamed key had. A call keeps the name its key had when it was made, so the
+  // rate of a key renamed this week counts the calls under those names too, and its card opens them.
+  const former = useMemo(() => formerByKey(changes.items), [changes.items]);
+  const own = useMemo(() => ratesByKey(rates, changes.items), [rates, changes.items]);
   const mine = useMemo(() => (k: APIKey) => me?.kind === 'key' && me.name === k.name, [me]);
   const list = useMemo(() => (Array.isArray(keys.data) ? keys.data : []), [keys.data]);
   const reload = () => {
@@ -436,7 +441,7 @@ function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, o
   };
   // The list draws its own loading and failure, under the toolbar.
   return (
-    <Table tab={tab} query={query} admin keys={list} who={who} month={month} week={week} quotas={quotas} rates={rates} mine={mine} reload={reload}
+    <Table tab={tab} query={query} admin keys={list} who={who} month={month} week={week} quotas={quotas} rates={own} former={former} mine={mine} reload={reload}
       loading={!keys.data && keys.error === undefined} error={keys.data ? undefined : keys.error} onRetry={keys.reload} onNewKey={onNewKey} onCounts={onCounts} />
   );
 }

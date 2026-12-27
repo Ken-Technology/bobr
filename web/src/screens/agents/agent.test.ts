@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
 import type { Change } from '../../api/types';
-import { callerTerm, callsByOperation, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { callerTerm, callsByOperation, callsHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
 
 // The tests run on Node, which reads TZ again when it is set.
 declare const process: { env: Record<string, string | undefined> };
@@ -99,6 +99,13 @@ describe('dailySpend', () => {
 
   it('sums two rows of one day: a renamed key spends under two names', () => {
     expect(dailySpend([row('2026-12-27', 5), row('2026-12-27', 1.5)], NOW).week[6]).toBe(6.5);
+  });
+});
+
+describe('callsHref', () => {
+  it("opens the month's calls under every name a renamed key had, and the plain link of a key never renamed", () => {
+    expect(callsHref('helper-bot', ['support-bot'], NOW)).toBe('#/calls?q=caller%3Ahelper-bot%2Csupport-bot&since=2026-12-01&until=2027-01-01');
+    expect(callsHref('support-bot', [], NOW)).toBe('#/calls?q=caller%3Asupport-bot&since=2026-12-01&until=2027-01-01');
   });
 });
 

@@ -344,6 +344,11 @@ describe("an agent's page", () => {
     await waitFor(() => expect(wheres().some((q) => q.compare === 'previous' && q.where === 'caller:helper-bot,support-bot')).toBe(true));
     await waitFor(() => expect(wheres().some((q) => q.where === 'caller:helper-bot,support-bot -status:ok')).toBe(true));
     await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:helper-bot,support-bot')).toBe(true));
+    // The ways to its calls list them under both names too: the traces block's link, a tile and the chart's total.
+    const both = /^#\/calls\?q=caller%3Ahelper-bot%2Csupport-bot&/;
+    await waitFor(() => expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(both));
+    expect(screen.getByText('Calls, 7 days').closest('.tile')!.getAttribute('href')).toMatch(both);
+    expect(screen.getByText('Spend, 7 days').closest('.tile')!.getAttribute('href')).toMatch(both);
     // The next action starts from the new name.
     await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
     expect(await screen.findByRole('dialog', { name: 'Rename · key helper-bot' })).toBeTruthy();

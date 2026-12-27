@@ -6,6 +6,7 @@ import type { Change, SpendRow } from '../../api/types';
 import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
+import { callerLink, callsLink, monthOf } from '../spend/data';
 
 const DAY = 86_400_000;
 
@@ -24,6 +25,26 @@ export function formerNames(changes: Change[], name: string): string[] {
     if (c.kind === 'key' && c.name === name && c.renamed_from && c.renamed_from !== name && !out.includes(c.renamed_from)) out.push(c.renamed_from);
   }
   return out;
+}
+
+// formerByKey is formerNames for every renamed key at once, by the name the key has now: a list reads it per row.
+export function formerByKey(changes: Change[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const c of changes) {
+    if (c.kind !== 'key' || !c.renamed_from || c.renamed_from === c.name) continue;
+    const had = out.get(c.name) ?? [];
+    if (!had.includes(c.renamed_from)) out.set(c.name, [...had, c.renamed_from]);
+  }
+  return out;
+}
+
+// callsHref is the caller's calls this month on the Calls page, as callerLink is, under every name a renamed key
+// had (former, as formerNames reads them): the Calls page matches a caller as written too. A key that was never
+// renamed keeps callerLink's address.
+export function callsHref(name: string, former: string[], now: Date): string {
+  if (!former.length) return callerLink(name, now);
+  const m = monthOf(null, now);
+  return callsLink(m.start, m.end, { q: callerTerm(name, former) });
 }
 
 // renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
