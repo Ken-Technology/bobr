@@ -1,0 +1,23 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The operations list (Operations.tsx). Every rule sits under .rg, the registry screens' root, and names a class
+   the list draws itself, so nothing reaches the kit's table or another screen. The group's line over the list and
+   the model cell are in registry.css. */
+
+/* A group's row: its name as the mock draws it (bold, in the text's color), how many operations it holds, then
+   what the group sets, quiet and on the same line. A long line is cut: the group's own line, one press on the
+   name away, says it whole. */
+.rg .rg-band{display:flex;align-items:baseline;gap:8px;min-width:0}
+.rg .rg-band-n{flex:none;font-size:13px;font-weight:600;color:var(--text)}
+.rg .rg-band-c{flex:none;font-size:12.5px;font-weight:400;color:var(--muted)}
+.rg .rg-band-set{min-width:0;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--faint)}
+
+/* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
+.rg .rg-vendors a{white-space:nowrap}
+
+/* A phone row is two lines: the name and the cost, then the model, the calls, the p95 and the error rate. The
+   headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is followed by its noun. */
+@media (max-width:767px){
+  .rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
+}

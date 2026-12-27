@@ -163,12 +163,12 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
     // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
     await showColumns(user, 'Thinking', 'Type');
-    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
-    // A muted row heads each group, then its operations by name.
-    expect(table.querySelector('tr.dtbl-band .dtbl-band-l')?.textContent).toBe('support');
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    // A row heads each group, then its operations by name.
+    expect(table.querySelector('tr.dtbl-band .rg-band-n')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
@@ -177,7 +177,8 @@ describe('registry', () => {
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
     await showColumns(user, 'Thinking', 'Type');
-    expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
+    // The type in the words the operation's page and form use.
+    expect(within(row('support.reply')).getByText('Chat')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
