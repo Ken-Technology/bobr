@@ -268,7 +268,8 @@ describe('the quickstart sheet', () => {
     await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
     // Back is a move through the history: the router no longer says where the sheet was opened from, the entry does.
     act(() => history.back());
-    s = await sheet();
+    // The project has a call now, so the sheet that opens again is titled as the button that opens it.
+    s = await screen.findByRole('dialog', { name: 'Send a call' });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Home');
     expect(lit()).toEqual(['Home']);
     await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);
