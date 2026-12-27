@@ -4,9 +4,12 @@
 // One step of a trace in the step frame (calls/CallParts.tsx): a span's own detail, or the call's for a
 // step that went through bobr. Its header is its tree row's: the same name, status and measures, then the
 // records it ran for as linked tags (agent, operation, model, vendor) and "Open call" when a call of
-// bobr's is behind it. A span shows its error first when it failed, its text in the format the server
-// answers, then under Attributes its facts, media, attributes and events as rows, and under Feedback its
-// scores and comments. A step through bobr leads with its attempts: each vendor tried, with how it ended.
+// bobr's is behind it. A span shows its error first when it failed, then four tabs that show one panel at a
+// time, as an open call's do (the frame and its parts are the call panel's): its input and its output in the
+// format the server answers, its facts, media, attributes and events as rows, and its scores and comments. No
+// panel has a title of its tab's name. The picked tab is its caller's (the address), so it stays from step to
+// step for as long as the caller keeps it. A step through bobr leads with its attempts: each vendor tried,
+// with how it ended.
 // Span text comes from an outside app: it is only ever React text, never markup, a link or an image source.
 import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -148,8 +151,8 @@ function Attributes({ d, status }: { d: SpanDetail; status: ReturnType<typeof st
   );
 }
 
-// AddFeedback sits on the Feedback section's title line: it opens the section, brings it under the tabs
-// and puts the cursor in its first field, the score's name or the comment.
+// AddFeedback sits on the line over the Feedback panel: it shows that panel and puts the cursor in its first
+// field, the score's name or the comment.
 function AddFeedback(): ReactElement {
   const reveal = useStepReveal();
   const [to, setTo] = useState<{ section: Element | null }>();
@@ -197,7 +200,7 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
         <StatusMark {...stepStatus(row, below)} word className="sd-st" />
         <span className="chips">
           <StepChips row={row} all />
-          {!tagged && <StepKind row={row} bare />}
+          {!tagged && <StepKind row={row} />}
         </span>
       </>
     ),
@@ -207,7 +210,7 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
         {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
         {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
         {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
-        <StepKind row={row} bare />
+        <StepKind row={row} />
       </>
     ),
   };
@@ -216,15 +219,16 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
 // SpanStep is one span. span is the tree's row, so the chips draw at once; the detail (text, attributes,
 // events, media) is read here. The scores and comments have reads of their own, so they show while the
 // detail loads or when it fails. item is the span's row in the tree, agent the agent it ran for and below
-// how many steps under it failed: with them the header says what the row says.
-export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open, item, agent, below }: {
+// how many steps under it failed: with them the header says what the row says. That a step kept no text is
+// said once, in the text's place under Input and under Output, as an open call says it.
+export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item, agent, below }: {
   traceId: string;
   trace: TraceDetail['trace'];
   span: TraceSpan;
   tab?: StepTab;
   onTab?(tab: StepTab): void;
   header?: boolean;
-  open?: StepTab[];
+  open?: StepTab[]; // not read: no section folds, each is its tab's panel
   item?: StepItem;
   agent?: string;
   below?: number;
@@ -247,21 +251,22 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   // The Feedback section has a form to go to when a key can score or the person may comment.
   const canAdd = session.mode === 'key' || (can(session, 'change') && !trace.sensitive);
   const facts = s ?? span;
-  // A read that failed is said once, by its error: the sections do not then claim there is no text.
-  const empty = d.error !== undefined ? 'Not loaded.' : undefined;
+  // A read that failed is said once, by its error: the panels do not then claim there is no text. A step that
+  // kept none says why where the text would be.
+  const none = data?.text_format === 'none' && (
+    <p className="tv-none">
+      {s?.sensitive ? <><Icon name="lock" size={14} />Sensitive: bobr keeps no text for this step</> : 'No text is stored for this step'}
+    </p>
+  );
+  const empty = d.error !== undefined ? 'Not loaded.' : none || undefined;
   return (
-    <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
+    <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
       {...headOf(row, { agent, operation: span.operation, model: span.model }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {s?.status === 'error' && (s.error_type || err) && (
           <div className="tv-err">{s.error_type && <b className="mono">{s.error_type}</b>}{err && <div>{err}</div>}</div>
-        )}
-        {data?.text_format === 'none' && (
-          <p className="tv-none">
-            {s?.sensitive ? <><Icon name="lock" size={14} />Sensitive: bobr keeps no text for this step</> : 'No text is stored for this step'}
-          </p>
         )}
       </>}>
       <TextSection tab="input" parsed={request} sent={call && typeof data.input === 'string' ? data.input : undefined} value={own ? data.input : undefined} tool={span.tool} wait={wait} empty={empty} />
@@ -317,6 +322,7 @@ export type Step =
   | { kind: 'span'; traceId: string; trace: TraceDetail['trace']; span: TraceSpan; item?: StepItem; agent?: string; below?: number }
   | { kind: 'call'; callId: string; traceUrl?: string; item?: StepItem; agent?: string };
 
+// open was the sections that start open, when they folded down one page: it is not read any more.
 type FrameProps = { tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
 
 // heldOf is what the trace knows about a step that went through bobr, for the call's frame to draw in
@@ -335,7 +341,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
 // HeldCall is a step that went through bobr, drawn by the call's own reader (calls/CallPanel.tsx) under
 // what the trace knows about it. Until the call is read, and when it cannot be, the same header stands
 // over the call's answer, so a step never loses its name.
-function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUrl?: string; item: StepItem; agent?: string } & FrameProps): ReactElement {
+function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUrl?: string; item: StepItem; agent?: string } & Omit<FrameProps, 'open'>): ReactElement {
   const call = useCall(id);
   const held = heldOf(id, item, agent);
   const wait = !call.last && !call.missing && !call.error;
@@ -352,8 +358,9 @@ function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUr
 }
 
 // StepDetail is a trace's selected step: a span's own detail, or the call's for a step that went through
-// bobr. A new step starts a new detail (its key), so no text or fold of the last one shows under it.
-export function StepDetail({ step, ...frame }: { step: Step } & FrameProps): ReactElement | null {
+// bobr. A new step starts a new detail (its key), so no text or format of the last one shows under it; the
+// tab it opens on is the one its caller holds.
+export function StepDetail({ step, open: _open, ...frame }: { step: Step } & FrameProps): ReactElement | null {
   if (step.kind === 'span') return <SpanStep key={step.span.span_id} traceId={step.traceId} trace={step.trace} span={step.span} item={step.item} agent={step.agent} below={step.below} {...frame} />;
   return step.item
     ? <HeldCall key={step.callId} id={step.callId} traceUrl={step.traceUrl} item={step.item} agent={step.agent} {...frame} />

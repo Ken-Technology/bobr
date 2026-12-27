@@ -16,6 +16,9 @@ const detailRoute = (detail: TraceDetail): FixtureRoute => ({
   method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: detail }),
 });
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+// pane is one of a step's four panels, shown or not; its tab is its title.
+const pane = (step: HTMLElement, tab: 'input' | 'output' | 'attributes' | 'feedback') => step.querySelector<HTMLElement>(`[role="tabpanel"][data-step="${tab}"]`)!;
+const stepTab = (step: HTMLElement, name: string) => within(within(step).getByRole('tablist', { name: 'Step sections' })).getByRole('tab', { name: new RegExp(`^${name}`) });
 const table = () => screen.findByRole('table', { name: 'Traces' });
 const peek = () => screen.findByRole('complementary', { name: 'invoke_agent support-bot' });
 const steps = async () => within(await peek()).findByRole('list', { name: 'Steps' });
@@ -40,7 +43,7 @@ describe('trace peek', () => {
     expect(stepRow(list, 0).getAttribute('aria-pressed')).toBe('true');
     const step = within(p).getByRole('region', { name: 'Step' });
     expect(within(step).getByRole('heading', { name: 'invoke_agent support-bot', level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
+    expect(within(step).getByRole('tablist', { name: 'Step sections' })).toBeTruthy();
     // The list is still there, its open row marked.
     expect(name.closest('tr')!.getAttribute('aria-current')).toBeTruthy();
     expect(document.querySelector('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
@@ -166,9 +169,9 @@ describe('trace peek', () => {
     await peek();
     await user.keyboard('j');
     await waitFor(() => expect(hashQuery().get('peek')).toBe(ids[at + 1]));
-    // The step and its tab belong to the trace that was left.
+    // The step belongs to the trace that was left; the picked tab stays, and the next trace opens on it.
     expect(hashQuery().get('span')).toBeNull();
-    expect(hashQuery().get('tab')).toBeNull();
+    expect(hashQuery().get('tab')).toBe('output');
     expect(await screen.findByText(`${at + 2} of ${ids.length}`)).toBeTruthy();
     await user.keyboard('k');
     await waitFor(() => expect(hashQuery().get('peek')).toBe(AGENT_TRACE));
@@ -230,19 +233,19 @@ describe('trace peek', () => {
     const tags = step.querySelector<HTMLElement>('.sd-tags')!;
     expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1']);
     expect(within(step).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
-    const input = within(step).getByRole('region', { name: 'Input' });
+    const input = pane(step, 'input');
     expect((await within(input).findByText('Where is order 1234?')).closest('article')!.getAttribute('aria-label')).toBe('User message');
-    expect(within(step).getByRole('region', { name: 'Output' })).toBeTruthy();
+    expect(pane(step, 'output').hidden).toBe(true);   // one panel at a time
     await user.click(within(within(input).getByRole('group', { name: 'Input format' })).getByRole('button', { name: 'JSON' }));
     // The JSON side is the request as it was sent: its own keys, lowercase roles, nothing around it.
     await waitFor(() => expect(input.textContent).toContain('"text": "Where is order 1234?"'));
     expect(input.textContent).toContain('"role": "user"');
     expect(input.textContent).toContain('"system": [');
-    // Attributes and Feedback start folded beside the list; a tab opens one and is kept in the address.
-    expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('false');
-    await user.click(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
+    // A tab shows its panel in the place of the last one, and is kept in the address.
+    expect(pane(step, 'attributes').hidden).toBe(true);
+    await user.click(stepTab(step, 'Attributes'));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
-    expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('true');
+    expect([pane(step, 'attributes').hidden, input.hidden]).toEqual([false, true]);
     // Picking another step drops the tab.
     await user.click(stepRow(list, 2));
     await waitFor(() => expect(hashQuery().get('tab')).toBeNull());
@@ -256,8 +259,8 @@ describe('trace peek', () => {
     const p = await peek();
     const step = await within(p).findByRole('region', { name: 'Step' });
     expect(await within(step).findByRole('heading', { name: S5.name, level: 2 })).toBeTruthy();
-    expect(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
-    expect(within(step).getByRole('button', { name: 'Feedback' }).getAttribute('aria-expanded')).toBe('true');
+    expect(stepTab(step, 'Feedback').getAttribute('aria-selected')).toBe('true');
+    expect(pane(step, 'feedback').hidden).toBe(false);
     expect(stepRow(await steps(), 4).getAttribute('aria-pressed')).toBe('true');
     expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}?span=${S5.span_id}`);
   });
@@ -368,7 +371,7 @@ describe('trace peek', () => {
     await user.click(within(ledger).getByRole('button', { name: 'Attempts' })); // folded while the call answered
     expect(within(ledger).getByText('Attempt 1, tier 0')).toBeTruthy();
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' })).toBeTruthy();
-    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
+    expect(within(step).getByRole('tablist', { name: 'Step sections' })).toBeTruthy();
   });
 
   it('shows the steps as a timeline, with the same step picked', async () => {

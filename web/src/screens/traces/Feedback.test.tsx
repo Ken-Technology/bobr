@@ -47,6 +47,8 @@ async function open(user: ReturnType<typeof renderWithApp>['user'], i: number) {
   const s = AGENT_SPANS[i];
   const step = await screen.findByRole('region', { name: 'Step' });
   await within(step).findByRole('heading', { name: s.model ? `${s.name} ${s.model}` : s.name, level: 2 });
+  // The scores and the comments are the Feedback tab's panel.
+  await user.click(within(step).getByRole('tab', { name: /^Feedback/ }));
   return step;
 }
 const region = (panel: HTMLElement, name: 'Scores' | 'Comments') => within(panel).findByRole('region', { name });
@@ -417,6 +419,7 @@ describe('span panel: Add to dataset on a call node', () => {
     await user.click(within(list).getAllByRole('listitem')[5].querySelector<HTMLButtonElement>('button.tv-main')!);
     const step = await screen.findByRole('region', { name: 'Step' });
     await within(step).findByRole('heading', { name: 'chat large-1', level: 2 });
+    await user.click(await within(step).findByRole('tab', { name: /^Feedback/ }));
     return step;
   };
 
