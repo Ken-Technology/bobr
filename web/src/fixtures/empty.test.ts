@@ -252,7 +252,8 @@ describe('fixtureTransport under ?fixture=empty', () => {
   it('shows the first key a person makes on the keys page', async () => {
     const { user } = await renderSettled({ routes: [...agentFixtures(), ...analyticsFixtures()], hash: '#/keys', search: '?fixture=empty' });
     expect(screen.queryByText('ci-deploy')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'New key' }));
+    // The emptied tab offers New key too, in its empty state: this is the header's.
+    await user.click(within(document.querySelector('header.hdr') as HTMLElement).getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Name'), 'first-key');
     await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
