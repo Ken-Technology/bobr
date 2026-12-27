@@ -1,10 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The filter grammar the spend, registry and calls screens share. The text is tokens separated by
-// spaces. key:value, where key is a facet's key, is a filter; a value in double quotes may hold
-// spaces. A word before a colon that is no facet's key is an error. Any other token is free text, and so is
-// every token when there is no facet: a list filtered by text alone finds a name with a colon in it.
+// Two filter grammars. The first is the client's, which the spend, registry and calls screens share: the
+// text is tokens separated by spaces. key:value, where key is a facet's key, is a filter; a value in double
+// quotes may hold spaces. A word before a colon that is no facet's key is an error. Any other token is free
+// text, and so is every token when there is no facet: a list filtered by text alone finds a name with a colon
+// in it. The second, at the end of the file, is the server's term form (internal/analytics/where.go), which
+// the filter builder reads and writes: key:value, key:a,b, -key:value, key:prefix*, key:>=n.
+import type { components } from '../api/schema';
 
 export interface Facet {
   key: string; // the word before the colon, and the hash query parameter: "model"
@@ -107,4 +110,134 @@ export function filterHref(path: string, filters: Filters): string {
   }
   const s = q.toString();
   return `#/${path}` + (s ? `?${s}` : '');
+}
+
+// The server's term form.
+
+export type Filter = components['schemas']['Filter'];
+
+const OP: Record<Filter['op'], string> = { eq: '', prefix: '', gt: '>', gte: '>=', lt: '<', lte: '<=' };
+// The signs a comparison starts with, the two-character ones first, as where.go tests them.
+const SIGNS: [string, Filter['op']][] = [['>=', 'gte'], ['<=', 'lte'], ['>', 'gt'], ['<', 'lt']];
+const NUMBER = /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$/;
+
+// quote writes a value as the parser (internal/analytics/where.go) reads it back: in double quotes when
+// it is empty or holds a space, a comma or a quote, ends in * or starts with > or <, with \ and " escaped
+// by a backslash inside them. Outside quotes a backslash is a plain character.
+export function quote(v: string): string {
+  return v === '' || /[\s,"]|^[<>]|\*$/.test(v) ? `"${v.replace(/[\\"]/g, '\\$&')}"` : v;
+}
+
+// termOf writes a filter as one term: "-status:ok", "cost:>0.01", "operation:support.*".
+export function termOf(f: Filter): string {
+  const star = f.op === 'prefix' ? '*' : '';
+  return (f.negate ? '-' : '') + f.key + ':' + OP[f.op] + f.values.map((v) => quote(v) + star).join(',');
+}
+
+// isFilterNumber is the server's check of a number a filter compares with: 40 characters at most.
+export function isFilterNumber(v: string): boolean {
+  return v.length <= 40 && NUMBER.test(v);
+}
+
+// splitTerms cuts filter text into its terms as the server does: at spaces and tabs outside double quotes,
+// where a backslash inside quotes takes the next character with it. Quotes and backslashes stay in the term.
+// The server refuses a text with a quote left open; here the rest of the text is the last term, so a chip
+// can show it as typed.
+export function splitTerms(text: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quoted = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted && (ch === ' ' || ch === '\t')) {
+      if (cur) out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+interface Item { text: string; prefix: boolean; empty: boolean }
+
+// splitItems cuts a term's value at its unquoted commas, as where.go's splitItems does. Inside quotes only
+// \" and \\ are escapes; any other backslash is kept as written. An item that ends in an unquoted * is a
+// prefix, without the star. undefined when a quote stays open.
+function splitItems(value: string): Item[] | undefined {
+  const out: Item[] = [];
+  let cur = '';
+  let quoted = false;
+  let escaped = false;
+  let written = false;
+  let star = false;
+  const flush = () => {
+    out.push({ text: star ? cur.slice(0, -1) : cur, prefix: star, empty: !written });
+    cur = '';
+    written = false;
+    star = false;
+  };
+  for (const ch of value) {
+    if (escaped) {
+      escaped = false;
+      cur += ch === '"' || ch === '\\' ? ch : '\\' + ch;
+      star = false;
+    } else if (quoted && ch === '\\') {
+      escaped = true;
+    } else if (ch === '"') {
+      quoted = !quoted;
+      written = true;
+      star = false;
+    } else if (!quoted && ch === ',') {
+      flush();
+    } else {
+      cur += ch;
+      written = true;
+      star = !quoted && ch === '*';
+    }
+  }
+  if (quoted) return undefined;
+  flush();
+  return out;
+}
+
+// parseTerm reads one term as the server does, or answers undefined when it is no term. It resolves no alias
+// and knows no key list: which keys exist, which are numbers and which take true or false is the server's.
+export function parseTerm(token: string): Filter | undefined {
+  const negate = token.startsWith('-');
+  const body = negate ? token.slice(1) : token;
+  const colon = body.indexOf(':');
+  if (colon < 1) return undefined;
+  const key = body.slice(0, colon);
+  const value = body.slice(colon + 1);
+  if (key.includes('"') || value === '') return undefined;
+  const made = (op: Filter['op'], values: string[]): Filter => (negate ? { key, op, values, negate } : { key, op, values });
+  for (const [sign, op] of SIGNS) {
+    if (!value.startsWith(sign)) continue;
+    const n = value.slice(sign.length);
+    return isFilterNumber(n) ? made(op, [n]) : undefined;
+  }
+  const items = splitItems(value);
+  if (!items || items.some((it) => it.empty)) return undefined;
+  const prefixes = items.filter((it) => it.prefix).length;
+  if (prefixes > 0 && prefixes < items.length) return undefined;
+  return made(prefixes ? 'prefix' : 'eq', items.map((it) => it.text));
+}
+
+// withTerm writes f into text: in place of the term at index at, else at the end. The other terms stay as
+// typed, one space apart.
+export function withTerm(text: string, f: Filter, at?: number): string {
+  const terms = splitTerms(text);
+  if (at !== undefined && at >= 0 && at < terms.length) terms[at] = termOf(f);
+  else terms.push(termOf(f));
+  return terms.join(' ');
+}
+
+// withoutTerm drops the term at index at.
+export function withoutTerm(text: string, at: number): string {
+  return splitTerms(text).filter((_, i) => i !== at).join(' ');
 }
