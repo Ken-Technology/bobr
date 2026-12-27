@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { statusOf } from '../../ui/status';
 import { renderWithApp } from '../../test/render';
 import { runHref } from '../evals/RunState';
 import { pageFixtures } from './fixtures.page';
@@ -52,8 +53,8 @@ function patched<T>(method: string, path: string, edit: (body: T) => T): Fixture
 
 const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ routes: [...routes, ...pageFixtures], hash });
 
-// panel is the open action form.
-const panel = (title: string) => screen.getByRole('complementary', { name: title });
+// panel is the open action dialog, or the replay sheet.
+const panel = (title: string) => screen.getByRole('dialog', { name: title });
 
 // suiteObject is a stored suite of operation.
 const suiteObject = (name: string, operation: string) => ({
@@ -68,10 +69,22 @@ describe('experiment page', () => {
     const title = await screen.findByRole('heading', { level: 1, name: 'draft-concise' });
     const header = title.closest('header') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Experiments' }).getAttribute('href')).toBe('#/experiments');
-    expect(await screen.findByText('support.draft')).toBeTruthy();
+    // The name is plain text, and the line starts at the project.
+    expect(title.querySelector('.mono')).toBeNull();
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').map((a) => a.textContent);
+    expect(crumbs.slice(-2)).toEqual(['Operations', 'Experiments']);
+    // The operation is a tag under the header.
+    const tag = await screen.findByRole('link', { name: 'support.draft' });
+    expect(tag.getAttribute('href')).toBe('#/operations/support.draft');
+    expect(tag.className.split(' ')).toContain('chip');
     expect(screen.getByText('Control default')).toBeTruthy();
     expect(screen.getByText('Split by unit')).toBeTruthy();
-    expect(screen.getByText('concluded').className.split(' ')).toContain('ol');
+    // The state is said once, in the header, in a word beside its mark; no chip says it again.
+    const said = within(header).getByText('Concluded').closest('.si-w') as HTMLElement;
+    expect(said.getAttribute('data-tone')).toBe(statusOf('concluded').tone);
+    expect(screen.queryByText('concluded')).toBeNull();
+    expect(within(header).getByRole('link', { name: 'Results' })).toBeTruthy();
+    expect(within(header).getByRole('link', { name: 'History' })).toBeTruthy();
     expect(screen.getByText('shipped default')).toBeTruthy();
     // bobr's guardrail stop ended it; the conclude after it keeps that end and its reason.
     expect(screen.getByText(/^Ended .*, guardrail error_rate$/)).toBeTruthy();
@@ -83,8 +96,8 @@ describe('experiment page', () => {
     }));
     open('#/experiments/reply-thinking', [concluded]);
     expect(await screen.findByText('shipped low-thinking')).toBeTruthy();
-    const info = screen.getByText('support.reply').parentElement as HTMLElement;
-    expect(within(info).getAllByText(/concluded/)).toHaveLength(1);
+    const info = document.querySelector('.exp-info') as HTMLElement;
+    expect(within(info).queryByText(/concluded/)).toBeNull();
     expect(within(info).getByText(/^Ended \w+ \d+$/)).toBeTruthy();
   });
 
@@ -93,7 +106,7 @@ describe('experiment page', () => {
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     // The line under the header names the operation; the draft's body names it too, in what Start does.
     expect(within(document.querySelector('.exp-info') as HTMLElement).getByText('support.classify')).toBeTruthy();
-    expect(screen.getByText('draft').className).toContain('nt');
+    expect(screen.getByText('Draft').closest('.si-w')).toBeTruthy();
     expect(screen.queryByText(/does not exist/)).toBeNull();
     expect(reports(calls)).toEqual([]);
   });
@@ -149,7 +162,7 @@ describe('experiment page', () => {
     expect(within(split).getByText('Crossovers').nextElementSibling?.textContent).toBe('0');
     expect(within(split).getByText('Calls without a unit key').nextElementSibling?.textContent).toBe('4');
     const chip = within(split).getByText('Shares off plan');
-    expect(chip.className).toContain('exp-red');
+    expect(chip.className.split(' ')).toContain('fail');
     expect(chip.getAttribute('title')).toBe('Units per arm do not match the weights');
     expect(within(split).getByText('Evidence against the planned shares: 1,920. At 1,000 or more the shares count as off plan.')).toBeTruthy();
   });
@@ -159,14 +172,16 @@ describe('experiment page', () => {
     const row = await metricRow('cost_per_call');
     const rows = within(row.closest('table')!).getAllByRole('row');
     expect(rows[1]).toBe(row); // the first row under the column names
-    expect(within(row).getByText('primary')).toBeTruthy();
+    // "primary" is a neutral chip: violet is for selection.
+    expect(within(row).getByText('primary').className).toBe('chip');
+    expect(document.querySelector('.exp-page .pill')).toBeNull();
     expect(within(row).getByText('$0.00422')).toBeTruthy();
     expect(within(row).getByText('$0.00036')).toBeTruthy();
     expect(within(row).getByText('n=1,194')).toBeTruthy();
     expect(within(row).getByText('-$0.00386')).toBeTruthy();
     expect(within(row).getByText('\u221291.5%')).toBeTruthy();
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
-    expect(within(row).getByText('better').className).toContain('gr');
+    expect(within(row).getByText('better').className.split(' ')).toContain('ok');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
 
@@ -226,10 +241,10 @@ describe('experiment page', () => {
   it('marks advisory and descriptive rows', async () => {
     open('#/experiments/draft-concise?phase=2');
     const advisory = await metricRow('score:helpful');
-    expect(within(advisory).getByText('advisory')).toBeTruthy();
+    expect(within(advisory).getByText('advisory').className.split(' ')).toContain('ol');
     const chip = within(advisory).getByText('undecided');
     expect(chip.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
-    expect(chip.className).toContain('exp-muted');
+    expect(chip.className.split(' ')).toContain('ol');
     const descriptive = await metricRow('latency_p95');
     expect(within(descriptive).getByText('descriptive')).toBeTruthy();
     expect(within(descriptive).queryByRole('img')).toBeNull();
@@ -305,7 +320,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('[+13.0%, +37.0%]')).toBeTruthy();
     // The same change as the metrics table's.
     expect(within(await metricRow('error_rate')).getByText('+25.0%')).toBeTruthy();
-    expect(within(row).getByText('broken').className).toContain('exp-red');
+    expect(within(row).getByText('broken').className.split(' ')).toContain('fail');
   });
 
   it('writes a relative guardrail in percent, holding', async () => {
@@ -315,7 +330,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('+25.0%')).toBeTruthy();
     expect(within(row).getByText('+4.0%')).toBeTruthy();
     expect(within(row).getByText('[\u221230.0%, +38.0%]')).toBeTruthy();
-    expect(within(row).getByText('holding').className).toContain('gr');
+    expect(within(row).getByText('holding').className.split(' ')).toContain('ok');
   });
 
   it('writes guardrail numbers in the metric\'s unit, or in percent when relative', async () => {
@@ -359,7 +374,7 @@ describe('experiment page', () => {
     const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
     expect(within(diff).getByText('[-1.4, -0.60]')).toBeTruthy();
-    expect(within(replay).getByText('Got worse').className).toContain('exp-red');
+    expect(within(replay).getByText('Got worse').className.split(' ')).toContain('fail');
     expect(within(replay).getByText('helpful: concise -1.0 [-1.4, -0.6] below default')).toBeTruthy();
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
   });
@@ -409,11 +424,18 @@ describe('experiment page', () => {
     const before = reports(calls).length;
     await user.type(within(form).getByLabelText('Note (optional)'), 'quality check');
     await user.click(within(form).getByRole('button', { name: 'Start replay' }));
-    const run = await within(form).findByRole('link', { name: /^run-new-\d+$/ });
-    expect(run.getAttribute('href')).toBe(runHref(run.textContent!));
+    // The sheet closes, and a toast that stays says the run and is the way to it.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Replay phase 1 of reply-thinking' })).toBeNull());
+    const said = (await screen.findByText(/^Started the replay run run-new-\d+ on the dataset .+\. Its result shows on the Replay card when the run is done\.$/))
+      .closest('[role="status"]') as HTMLElement;
+    expect(said.closest('.toasts')).toBeTruthy();
+    const id = /run (run-new-\d+) /.exec(said.textContent!)![1];
     expect(replays(calls)[1].query.get('dry_run')).toBeNull();
     expect(replays(calls)[1].headers['X-Bobr-Reason']).toBe('quality check');
     await waitFor(() => expect(reports(calls).length).toBeGreaterThan(before));
+    // Last in the test: it leaves the page (the run's page has no fixture here and shows its own error).
+    await user.click(within(said).getByRole('button', { name: 'Open run' }));
+    expect(window.location.hash).toBe(runHref(id));
   });
 
   it('says when no suite tests the operation, and links to Suites', async () => {
@@ -433,6 +455,8 @@ describe('experiment page', () => {
     await waitFor(() => expect((within(first).getByLabelText('Suite') as HTMLSelectElement).value).toBe('draft-quality'));
     await user.click(within(first).getByRole('button', { name: 'Review' }));
     expect(await within(first).findByText(/^Takes calls captured in phase 1/)).toBeTruthy();
+    // The page behind a sheet is not usable: the sheet closes first.
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Phase 2' }));
     await waitFor(() => expect(reports(calls).at(-1)!.query.get('phase')).toBe('2'));
     const replay = await card('Replay');
@@ -443,18 +467,6 @@ describe('experiment page', () => {
     expect(within(second).queryByRole('button', { name: 'Start replay' })).toBeNull();
     expect(within(second).getByRole('button', { name: 'Review' })).toBeTruthy();
     expect(replays(calls).filter((c) => c.query.get('dry_run') !== 'true')).toEqual([]);
-  });
-
-  it('opens one side panel at a time: Replay closes Ramp, and Ramp closes Replay', async () => {
-    const { user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
-    await user.click(await screen.findByRole('button', { name: 'Ramp' }));
-    expect(panel('Ramp reply-thinking')).toBeTruthy();
-    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
-    expect(panel('Replay phase 1 of reply-thinking')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Ramp' }));
-    expect(panel('Ramp reply-thinking')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Replay phase 1 of reply-thinking' })).toBeNull();
   });
 
   it("says the server's sentence when a replay cannot start, and keeps the panel open", async () => {
@@ -474,7 +486,8 @@ describe('experiment page', () => {
     await user.click(within(form).getByRole('button', { name: 'Review' }));
     await user.click(await within(form).findByRole('button', { name: 'Start replay' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('phase 1 of experiment reply-thinking has no captured calls to replay');
-    expect(within(form).queryByRole('link', { name: /^run-new-/ })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Replay phase 1 of reply-thinking' })).toBe(form);
+    expect(screen.queryByText(/^Started the replay run/)).toBeNull();
   });
 
   it('says a leaked split, too few units and a passed replay gate in words', async () => {
@@ -487,9 +500,9 @@ describe('experiment page', () => {
     const b = await banner(/^Untrustworthy:/);
     expect(b.textContent).toBe('Untrustworthy: units reached an arm of weight 0, or more than one arm. Do not read the metrics until the cause is found.');
     const chip = within(await card('Split check')).getByText('Units leaked');
-    expect(chip.className).toContain('exp-red');
+    expect(chip.className.split(' ')).toContain('fail');
     expect(chip.getAttribute('title')).toBe('Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm');
-    expect(within(await card('Replay')).getByText('Passed').className).toBe('pill gr');
+    expect(within(await card('Replay')).getByText('Passed').className).toBe('chip ok');
     cleanup();
     const few = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
       ...r,
@@ -526,6 +539,9 @@ describe('experiment page', () => {
   it('hides actions below change', async () => {
     open('#/experiments/reply-thinking', [signedInAs('read')]);
     await screen.findByRole('heading', { name: 'Metrics' });
+    // A running experiment's mark is the spinner, so its words say since when.
+    const said = screen.getByText(/^Running since \w+ \d+$/).closest('.si-w') as HTMLElement;
+    expect(said.getAttribute('data-tone')).toBe('run');
     for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
@@ -562,7 +578,7 @@ describe('experiment page', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     // A stopped experiment is not edited: Conclude is all its header offers.
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    expect(screen.getByText('stopped').className).toContain('am');
+    expect(screen.getByText('Stopped').closest('.si-w')!.getAttribute('data-tone')).toBe('warn');
   });
 
   it('leaves no empty actions box on a concluded experiment', async () => {
@@ -585,7 +601,8 @@ describe('experiment page', () => {
     expect(sent.headers).not.toHaveProperty('X-Bobr-Reason');
     expect(sent.body).toBeUndefined();
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
-    expect(screen.queryByRole('complementary', { name: 'Stop reply-thinking' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Stop reply-thinking' })).toBeNull();
+    expect(await screen.findByText('Stopped the experiment reply-thinking.')).toBeTruthy();
   });
 
   it('refuses a reason a header cannot carry', async () => {
@@ -596,6 +613,7 @@ describe('experiment page', () => {
     await user.click(within(form).getByRole('button', { name: 'Stop' }));
     expect(within(form).getByRole('alert').textContent).toContain('A request header cannot carry');
     expect(posts(calls)).toEqual([]);
+    expect(screen.queryByText(/^(Ramped|Stopped|Concluded) the experiment/)).toBeNull();
   });
 
   it('ramps with the weights given', async () => {
@@ -636,6 +654,7 @@ describe('experiment page', () => {
     expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/ramp');
     expect(JSON.parse(sent.body!)).toEqual({ weights: { default: 50, 'low-thinking': 50 } });
     expect(sent.headers['X-Bobr-Reason']).toBe('ramp');
+    expect(await screen.findByText('Ramped the experiment reply-thinking.')).toBeTruthy();
   });
 
   // warned answers a ramp of reply-thinking as an advisory eval gate does: applied, with one failed check.
@@ -666,9 +685,11 @@ describe('experiment page', () => {
     const line = await within(form).findByRole('status');
     expect(line.textContent).toBe(`Warning: ${gateMessage}`);
     expect(within(form).queryByLabelText('Note (optional)')).toBeNull();
+    // The write was applied: the toast says so while the warnings stay until Done.
+    expect(screen.getByText('Ramped the experiment reply-thinking.')).toBeTruthy();
     const before = reads(calls, 'reply-thinking').length;
     await user.click(within(form).getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ramp reply-thinking' })).toBeNull();
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
   });
 
@@ -678,7 +699,7 @@ describe('experiment page', () => {
     await within(form).findByRole('status');
     const before = reads(calls, 'reply-thinking').length;
     await user.click(within(form).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ramp reply-thinking' })).toBeNull();
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
   });
 
@@ -688,7 +709,7 @@ describe('experiment page', () => {
     const form = panel('Ramp reply-thinking');
     await user.type(within(form).getByLabelText('Note (optional)'), 'ramp');
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('complementary', { name: 'Ramp reply-thinking' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Ramp reply-thinking' })).toBeNull();
     expect(posts(calls)).toEqual([]);
   });
 
@@ -724,6 +745,7 @@ describe('experiment page', () => {
     expect(sent.path).toBe('/admin/v1/experiments/reply-thinking/conclude');
     expect(JSON.parse(sent.body!)).toEqual({ ship: 'default' });
     expect(sent.headers['X-Bobr-Reason']).toBe('done');
+    expect(await screen.findByText('Concluded the experiment reply-thinking.')).toBeTruthy();
   });
 
   it("shows the server's refusal", async () => {
@@ -738,6 +760,19 @@ describe('experiment page', () => {
     await user.click(within(form).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(within(form).getByRole('alert').textContent).toBe('concluded: experiment reply-thinking is concluded'));
     expect(panel('Stop reply-thinking')).toBe(form);
+    expect(screen.queryByText(/^(Ramped|Stopped|Concluded) the experiment/)).toBeNull();
+  });
+
+  it('asks Stop in a small dialog and Ramp in a larger one, over a page that is not usable meanwhile', async () => {
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    const stop = panel('Stop reply-thinking');
+    expect(stop.getAttribute('aria-modal')).toBe('true');
+    expect(stop.classList.contains('dlg-sm')).toBe(true);
+    expect(within(stop).getAllByRole('button').map((b) => b.textContent)).toEqual(['', 'Cancel', 'Stop']);
+    await user.click(within(stop).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Ramp' }));
+    expect(panel('Ramp reply-thinking').classList.contains('dlg-sm')).toBe(false);
   });
 
   it('switches to the History tab', async () => {
@@ -767,13 +802,30 @@ describe('experiment page', () => {
     const { calls } = open('#/experiments/reply-long', [signedInAs('admin'), draft]);
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     expect(screen.getByText('Split by tenant')).toBeTruthy();
-    expect(screen.getByText('draft').className).toContain('nt');
+    expect(screen.getByText('Draft').closest('.si-w')).toBeTruthy();
     expect(document.body.textContent).toContain("Start sends support.reply's live calls to its variants at the shares you pick.");
     expect(screen.queryByText(/bobr ab start/)).toBeNull();
     expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'History' })).toBeNull();
     for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(reports(calls)).toEqual([]);
+  });
+
+  it('offers Start in a draft\'s empty state to the change role, and to a reader no button', async () => {
+    const { user } = open('#/experiments/classify-small', [signedInAs('change')]);
+    const box = (await screen.findByText('Not started yet')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    // The header's Start is the page's one filled button; the empty state's is an outline one.
+    const header = screen.getByRole('heading', { level: 1, name: 'classify-small' }).closest('header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Start' }).classList.contains('pri')).toBe(true);
+    expect(within(box).getByRole('button', { name: 'Start' }).classList.contains('pri')).toBe(false);
+    await user.click(within(box).getByRole('button', { name: 'Start' }));
+    expect(await screen.findByRole('dialog', { name: /^Start / })).toBeTruthy();
+    cleanup();
+
+    open('#/experiments/classify-small', [signedInAs('read')]);
+    const read = (await screen.findByText('Not started yet')).closest('.empty') as HTMLElement;
+    expect(within(read).queryByRole('button')).toBeNull();
   });
 
   it('says when no experiment has the name', async () => {

@@ -19,6 +19,15 @@ export function withQuery(to: string, q: URLSearchParams): string {
 }
 
 export const MOVES: Move[] = [
+  // Connect an agent was a panel over the keys; it is a flow of its own now.
+  {
+    path: 'keys', rest: 'connect',
+    to: (r) => {
+      const q = new URLSearchParams(r.query);
+      if (!q.has('connect')) q.set('connect', '');
+      return withQuery('#/agents', q);
+    },
+  },
   { path: 'observability', rest: 'channels', to: (r) => withQuery('#/channels', r.query) },
   // Capacity's load is on the model and vendor pages now. A model wins over a vendor.
   {

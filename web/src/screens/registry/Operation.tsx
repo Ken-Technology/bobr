@@ -12,7 +12,9 @@ import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
+import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
+import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
@@ -37,6 +39,7 @@ import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import './operation-page.css';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -54,7 +57,7 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   if (!list.length) return null;
   const links = list.map((e) => (
     <span key={e.name} className="rg-exp">
-      Experiment <a className="ent mono" href={href('experiments', e.name)} aria-label={`Experiment ${e.name}`}>{e.name}</a>
+      Experiment <EntityLink kind="experiment" name={e.name} preview={false} aria-label={`Experiment ${e.name}`} />
     </span>
   ));
   return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
@@ -108,11 +111,11 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
           <div className="model">
             {run.family ? (
               <span>
-                Family <a className="ent mono" href={href('families', run.family)}>{run.family}</a>, on{' '}
-                <a className="ent mono" href={href('models', name)}>{name}</a>
+                Family <EntityLink kind="family" name={run.family} preview={false} />, on{' '}
+                <EntityLink kind="model" name={name} preview={false} />
               </span>
             ) : (
-              <a className="ent mono" href={href('models', name)}>{name}</a>
+              <EntityLink kind="model" name={name} preview={false} />
             )}
             {m && <FromNote source={m.source} group={v.spec.group} />}
           </div>
@@ -123,7 +126,7 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
         {model && !missing && by && (
           <div className="foot">
             {model.family && !run.family
-              ? <>Family <a className="ent mono" href={href('families', model.family)}>{model.family}</a>, served</>
+              ? <>Family <EntityLink kind="family" name={model.family} preview={false} />, served</>
               : 'Served'}
             {' by '}
             {tiers.map((t, i) => (
@@ -164,7 +167,7 @@ function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpe
     <Card>
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
-        <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : 'Not set'}</span>
+        <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : NOT_SET}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
@@ -209,7 +212,7 @@ function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onCh
     <Card>
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
-        <span className="rg-level">{level ? cap(level) : 'Not set'}</span>
+        <span className="rg-level">{level ? cap(level) : NOT_SET}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
@@ -252,7 +255,7 @@ function PickNames({ model, policy }: { model: string | undefined; policy: PickP
 function ScopeName({ scope }: { scope: string }) {
   const m = /^(operation|variant) (([^/\s]+)(\/\S+)?)$/.exec(scope);
   if (!m) return <>{scope}</>;
-  return <>{m[1]} <a className="ent mono" href={href('operations', m[3])}>{m[2]}</a></>;
+  return <>{m[1]} <EntityLink kind="operation" name={m[3]} preview={false}>{m[2]}</EntityLink></>;
 }
 
 // CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
@@ -287,7 +290,7 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
               <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
             )}
             {u.override && onEditOverride && (
-              <button type="button" className="link rg-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</button>
+              <Button size="xs" className="op-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</Button>
             )}
           </div>
         </div>
@@ -330,7 +333,7 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span>{use.source ? keys : `${keys} (the default)`}</span>
+              <span>{use.source ? keys : `${NOT_SET}: ${keys.toLowerCase()}`}</span>
               {use.source && from(use.source)}
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
@@ -347,8 +350,9 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
   );
 }
 
-// UNSET says what an unset setting means where "Not set" alone would not.
-const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the model's route", eval_gate: 'Not set (off)' };
+// UNSET says what a call runs with when no level sets the setting, after NOT_SET and a colon, as the forms say it.
+// A setting not listed here says NOT_SET alone.
+const UNSET: Partial<Record<SettingKey, string>> = { vendors: `${NOT_SET}: the model's route`, eval_gate: `${NOT_SET}: off` };
 
 // settingValue is a setting in words as settingWords says it, with each vendor's and the prompt's name a link.
 function settingValue(k: SettingKey, v: unknown): ReactNode {
@@ -378,7 +382,7 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
             <dd className={e ? undefined : 'faint'}>
-              {e ? settingValue(k, e.value) : UNSET[k] ?? 'Not set'}
+              {e ? settingValue(k, e.value) : UNSET[k] ?? NOT_SET}
               {e && <FromNote source={e.source} group={group} />}
             </dd>
           </div>
@@ -453,7 +457,7 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
       {name && run.spec && (
         <p className="rg-order">
           Set on <EntityLink kind="model" name={name} preview={false} />
-          {run.family && <>, the current model of family <a className="ent mono" href={href('families', run.family)}>{run.family}</a></>}
+          {run.family && <>, the current model of family <EntityLink kind="family" name={run.family} preview={false} /></>}
         </p>
       )}
       {run.spec ? (
@@ -484,17 +488,12 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
-  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
+  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants. A save from
+  // it, or from the privacy drawer, is said once, by the editor's toast.
   const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
-  // said is what the last save of the privacy drawer did, in the status line. Opening a drawer clears it.
-  // A save of the operation itself is said once, by the editor's toast.
-  const [said, setSaid] = useState('');
   const canEdit = can(session, editRole('operation'));
-  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => {
-    setSaid('');
-    setEditor({ focus });
-  };
+  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
@@ -531,19 +530,25 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
+  // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
+  // chip that opens the Changes tab, the tabs, and for an editor Rename and the page's one filled button, Edit.
   const header = (
     <PageHeader
       icon="ops"
       crumbs={[{ label: 'Operations', href: href('operations') }]}
-      title={<span className="mono">{name}</span>}
-      tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
+      title={name}
+      label={name}
+      status={o && (
+        <Chip mono href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
+          title={`Version ${o.version}, open its changes`}>
+          v{o.version}
+        </Chip>
+      )}
+      tabs={o && <Tabs value={tab} tabs={tabs} />}
       actions={o && canEdit && (
         <>
-          <Button size="sm" onClick={() => {
-            setSaid('');
-            setRenaming(true);
-          }}>Rename</Button>
-          <Button size="sm" onClick={() => openEditor()}>Edit</Button>
+          <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
+          <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
     />
@@ -554,7 +559,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     return (
       <>
         {header}
-        <EmptyState title={`No operation named ${name}.`} action={<a className="link" href={href('operations')}>All operations</a>} />
+        <EmptyState icon="ops" title={`No operation named ${name}.`}
+          action={<Button variant="primary" href={href('operations')}>All operations</Button>}>
+          It may have been deleted, or the address is mistyped.
+        </EmptyState>
       </>
     );
   }
@@ -562,10 +570,8 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   return (
     <>
       {header}
-      <Tabs className="subtabs" value={tab} tabs={tabs} />
       <div className="scroll">
         <div className="content">
-          <p className="rg-done" role="status">{said}</p>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <dl className="props">
             <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
@@ -580,10 +586,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
               r={r}
               v={v}
               onOperation={canEdit ? openEditor : undefined}
-              onTenancy={canEdit ? () => {
-                setSaid('');
-                setTenancy(true);
-              } : undefined}
+              onTenancy={canEdit ? () => setTenancy(true) : undefined}
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
@@ -595,10 +598,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       </div>
       {tenancy && (
         <PrivacyEditor r={r} object={o} onClose={() => setTenancy(false)}
-          onSaved={() => {
-            setSaid(`Saved the privacy and picks of ${name}.`);
-            r.reload();
-          }} />
+          onSaved={() => r.reload()} />
       )}
       {editor && (
         <OperationEditor r={r} object={o} focus={editor.focus} onClose={() => setEditor(null)}

@@ -72,10 +72,14 @@ describe('experiment result', () => {
       ['large-1', 'Medium', 'support/reply-system v2', '18% of calls 610 calls'],
     ]);
     expect(rows('low-thinking')).toEqual([['large-1', 'Low', 'support/reply-system v3', '100% of calls 842 calls']]);
-    expect(within(arm('default')).getByText('control')).toBeTruthy();
+    expect(within(arm('default')).getByText('control').className).toBe('chip ol');
     expect(within(arm('default')).getByText('3,390 calls')).toBeTruthy();
     expect(within(arm('low-thinking')).queryByText('control')).toBeNull();
-    expect(within(arm('low-thinking')).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    // A model and a prompt are outlined tags, each the link to its page.
+    const model = within(arm('low-thinking')).getByRole('link', { name: 'large-1' });
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    expect(model.className.split(' ')).toEqual(expect.arrayContaining(['chip', 'ol']));
+    expect(within(arm('low-thinking')).getByRole('link', { name: 'support/reply-system' }).className.split(' ')).toContain('chip');
   });
 
   it("names each cell's column, for the phone, where the rows stack", async () => {

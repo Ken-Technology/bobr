@@ -9,7 +9,8 @@ import type { components } from '../../api/schema';
 import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useRoute } from '../../shell/route';
-import { Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import './history.css';
 import { fixed, places } from './places';
 
@@ -40,7 +41,7 @@ export function History({ name }: { name: string }) {
       <>
         <Card className="exh-card">
           <CardHeader title={metric ? <>Primary metric <span className="mono">{metric}</span></> : 'Primary metric'}>
-            <Pill tone="neutral">Phase {shown}</Pill>
+            <Chip>Phase {shown}</Chip>
           </CardHeader>
           <div className="exh-body">
             {!metric ? (

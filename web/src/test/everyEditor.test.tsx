@@ -196,7 +196,8 @@ const PATHS: Path[] = [
   { screen: 'dashboards', name: 'new dashboard', route: '#/dashboards', open: (u) => pressThen(u, 'New dashboard', 'New dashboard') },
 
   // Alerts: web/src/screens/alerts.
-  { screen: 'alerts', name: 'new alert', route: '#/alerts', open: (u) => editor(u, 'New alert', /^New alert/) },
+  { screen: 'alerts', name: 'new alert, a custom rule', route: '#/alerts?new=custom', open: () => drawn(/^New alert/) },
+  { screen: 'alerts', name: 'new alert, from a template', route: '#/alerts?new', open: (u) => editor(u, 'Cost per hour over an amount', /^New alert/) },
   { screen: 'alerts', name: 'edit an alert', route: '#/alerts/support-errors',
     open: async (u) => editor(u, 'Edit', /^alert support-errors/, await aside('support-errors')) },
 
@@ -224,6 +225,8 @@ const PATHS: Path[] = [
   // Experiments: web/src/screens/experiments (ExperimentForm).
   { screen: 'experiments', name: 'new experiment', route: '#/experiments', open: (u) => editor(u, 'New experiment', /^New experiment/) },
   { screen: 'experiments', name: 'edit an experiment, from its page', route: '#/experiments/classify-small', open: (u) => editor(u, 'Edit', /^experiment classify-small/) },
+  { screen: 'experiments', name: 'start a draft', route: '#/experiments/classify-small', open: (u) => pressThen(u, 'Start', /^Start classify-small/) },
+  { screen: 'experiments', name: 'replay a phase', route: '#/experiments/reply-thinking', open: (u) => pressThen(u, 'Replay', /^Replay phase \d+ of reply-thinking/) },
 
   // Settings > History: web/src/screens/history (RevertChangeDialog), once its dry run has drawn the review.
   { screen: 'history', name: 'revert a change made alone', route: '#/history',
@@ -238,6 +241,9 @@ const PATHS: Path[] = [
 
   // New key: web/src/screens/keys.
   { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },
+
+  // Connect an agent, a client's sheet over the grid: web/src/screens/agents.
+  { screen: 'agents', name: 'connect an agent', route: '#/agents?connect=claude-code', open: () => dialog('Connect Claude Code') },
 ];
 
 describe('every create and edit path opens on a form', () => {

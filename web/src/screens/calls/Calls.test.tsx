@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
-import type { ApiRequest } from '../../api/client';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type ApiRequest, setTransport } from '../../api/client';
+import { baseFixtures } from '../../fixtures/base';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { SessionProvider } from '../../session/session';
+import { CallPanel, CallStep } from './CallPanel';
+import { StepHolder } from './CallParts';
 import { parseRequest, parseResponse } from './capture';
 
 // The parsers run as they are; the spies count the runs.
@@ -769,7 +773,7 @@ describe('call panel: trace', () => {
     expect(within(line()).getByText(TRACE)).toBeTruthy();
     expect(within(line()).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`#/traces/t/${TRACE}`);
     expect(screen.queryByText('The settings store is not reachable.')).toBeNull();
-    expect(screen.getAllByRole('link', { name: /support\.reply|agents\.plan/ })).toHaveLength(2); // the list still works
+    expect(within(table()).getAllByRole('link', { name: /support\.reply|agents\.plan/ })).toHaveLength(2); // the list still works
   });
 });
 
@@ -789,8 +793,9 @@ describe('call panel', () => {
     expect(screen.getByText('Answer in one short paragraph.')).toBeTruthy();
     expect(screen.getByText('Order 1042 left the warehouse today.').closest('details')).toBeNull();
     expect(screen.getByText('The order number is in the question.').closest('details')).toBeTruthy(); // thinking, apart
-    expect(screen.getByText('Empty answer after 180 ms')).toBeTruthy();  // the failed first attempt
-    expect(screen.getByText('Tier 1, fallback')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
+    const ledger = within(screen.getByRole('region', { name: 'Attempts' }));
+    expect(within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement).getByText('Empty answer')).toBeTruthy();   // the failed first attempt
+    expect(ledger.getByText('Attempt 2, tier 1')).toBeTruthy();      // the second attempt's tier, counted from 0 as the list counts it
     expect(screen.getByText('Nov 23, 11:58:00 UTC')).toBeTruthy(); // the call's start
     expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
@@ -904,10 +909,10 @@ describe('call panel', () => {
 
   it('draws no thinking line for an attempt that asked no level', async () => {
     const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
-    expect(await screen.findByText('Answered in 1.5 s')).toBeTruthy();
+    expect(within(await screen.findByRole('region', { name: 'Attempts' })).getByText('1.5 s')).toBeTruthy();
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/thinking/levels')).toBe(true));
     expect(screen.queryByText(/^Thinking:/)).toBeNull();
-    expect(document.querySelector('.cpanel .th')).toBeNull();
+    expect(document.querySelector('.cpanel .sd-at-th')).toBeNull();
   });
 });
 
@@ -946,9 +951,12 @@ describe('call panel details', () => {
   it('shows each attempt, the stats, the tokens, and tool calls as boxes', async () => {
     renderWithApp({ routes: detail, hash: `#/calls/${D}` });
     expect(await screen.findByText('lookup_order')).toBeTruthy();
-    expect(screen.getByText('Rate limit (429) after 180 ms')).toBeTruthy();
+    const ledger = within(screen.getByRole('region', { name: 'Attempts' }));
+    const first = within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement);
+    expect(first.getByText('Rate limit (429)').classList.contains('fail')).toBe(true);
+    expect(first.getByText('180 ms')).toBeTruthy();
     expect(screen.getByText('Slow down, please.')).toBeTruthy();
-    expect(screen.getByText('Answered in 1.1 s')).toBeTruthy();
+    expect(within(ledger.getByText('Attempt 2, tier 1').nextElementSibling as HTMLElement).getByText('1.1 s')).toBeTruthy();
     expect(screen.getByText('$0.02', { selector: '.pstats b' })).toBeTruthy();
     expect(screen.getByText('1.5 s', { selector: '.pstats b' })).toBeTruthy();  // 400 ms to the second attempt, then 1.1 s
     expect(screen.getByText('prompt reply v8')).toBeTruthy();
@@ -968,9 +976,11 @@ describe('call panel details', () => {
     const result = screen.getByText('Tool result').closest('article')!;
     expect(within(result).getByText('status', { selector: 'dt' }).nextElementSibling!.textContent).toBe('lost');
     expect(result.querySelector('pre')).toBeNull();
-    // The step's tabs and its four sections, all open in the call panel.
+    // The step's tabs and its four sections, all open in the call panel. A tab says how much its section holds:
+    // three messages; an answer that is no messages has none to count; thirteen facts (when, the id, the tenant,
+    // the entity, who paid, the cost, the latency, the variant and five kinds of tokens); no score.
     const panel = document.querySelector<HTMLElement>('.cpanel')!;
-    expect(within(within(panel).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes', 'Feedback']);
+    await waitFor(() => expect(within(within(panel).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes 13', 'Feedback 0']));
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
       expect(within(panel).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
     }
@@ -1020,7 +1030,9 @@ describe('call panel details', () => {
 
   it('shows a refused call', async () => {
     renderWithApp({ routes: detail, hash: `#/calls/${R1.id}` });
-    expect(await screen.findByText("Refused: Over bobr's limit")).toBeTruthy();
+    const row1 = within(await screen.findByRole('region', { name: 'Attempts' })).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement;
+    expect(within(row1).getByText('Refused').getAttribute('data-tone')).toBe('warn');
+    expect(within(row1).getByText("Over bobr's limit").classList.contains('warn')).toBe(true);
     expect(screen.getByText('No text was kept')).toBeTruthy();
     expect(screen.getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
     expect(screen.queryByText('Capture was off for this call.')).toBeNull();
@@ -1085,5 +1097,244 @@ describe('call panel details', () => {
     renderWithApp({ routes: [failing, ...detail], hash: `#/calls/${D}` });
     expect(await screen.findByText(shown)).toBeTruthy();
     expect(screen.queryByText('Request')).toBeNull();
+  });
+});
+
+describe('call peek', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-23T12:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const layout = () => document.querySelector<HTMLElement>('.calls-page .peek-layout')!;
+  // The peek is a child of the layout's own element: beside the list, not over it.
+  const peek = () => document.querySelector<HTMLElement>('.calls-page .peek-layout > .peek.cpanel')!;
+
+  it("opens a call beside the list, with the trace peek's bar", async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls' });
+    const a = await rowOf(/support\.reply/);
+    expect(layout().hasAttribute('data-peek')).toBe(false);
+    atEnd();
+    const steps = history.length;
+    await user.click(within(a).getByRole('link', { name: 'support.reply' }));
+    await screen.findByText('Where is my order 1042?');
+    expect(location.hash).toBe(`#/calls/${A}`);
+    expect(history.length).toBe(steps + 1);                          // opening is a step: Back closes the peek
+    expect(layout().hasAttribute('data-peek')).toBe(true);
+    expect(a.getAttribute('aria-current')).toBe('true');
+    // The bar: the status mark, the name as the row says it, the id to copy, the start time, Copy link.
+    const head = within(peek().querySelector<HTMLElement>('.ph')!);
+    expect(head.getByRole('img', { name: 'Success' })).toBeTruthy();
+    const title = peek().querySelector<HTMLElement>('.cp-t')!;
+    expect(title.textContent).toBe('support.reply');
+    expect(title.querySelector('.mono')).toBeNull();                 // plain text, as the row
+    expect(screen.getByRole('complementary', { name: 'support.reply' })).toBe(peek());
+    expect(head.getByRole('button', { name: `Copy the call id ${A}` })).toBeTruthy();
+    expect(head.getByTitle('Started, UTC').textContent).toBe('11:58:00');
+    expect(head.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+    expect(head.queryByRole('link', { name: 'Open full page' })).toBeNull();   // a call has no full page
+    expect(head.queryByText('Esc')).toBeNull();
+    // Previous and Next over the loaded calls, and where this one is among them.
+    expect((head.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((head.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(peek().querySelector('.pk-pos')!.textContent).toBe('1 of 3');
+  });
+
+  it('moves through the loaded calls with J, K and the buttons, in place of the address', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}?q=project%3Ademo` });
+    await screen.findByText('Where is my order 1042?');
+    await rowOf(/support\.reply/);
+    atEnd();
+    const steps = history.length;
+    const panel = peek();
+    await user.keyboard('j');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${B}?q=project%3Ademo`));
+    expect((await rowOf(/support\.classify/)).getAttribute('aria-current')).toBe('true');
+    expect(peek().querySelector('.pk-pos')!.textContent).toBe('2 of 3');
+    expect(await within(peek()).findByText('No call with this id.')).toBeTruthy();   // call B has no detail route
+    expect(peek()).toBe(panel);                                      // one panel while the call changes
+    await user.keyboard('j');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${C}?q=project%3Ademo`));
+    expect((within(peek()).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);   // the last loaded call
+    await user.keyboard('j');
+    expect(location.hash).toBe(`#/calls/${C}?q=project%3Ademo`);
+    await user.click(within(peek()).getByRole('button', { name: 'Previous' }));
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${B}?q=project%3Ademo`));
+    await user.keyboard('k');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${A}?q=project%3Ademo`));
+    expect(history.length).toBe(steps);                              // every move replaced the address
+    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    expect(peek()).toBe(panel);
+  });
+
+  it('opens a call that is not among the loaded rows with no Previous, Next or position', async () => {
+    renderWithApp({ routes: [only([B1]), ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await rowOf(/support\.classify/);
+    expect(within(peek()).queryByRole('button', { name: 'Previous' })).toBeNull();
+    expect(within(peek()).queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(peek().querySelector('.pk-pos')).toBeNull();
+  });
+
+  it('folds the toolbar to one line that closes the call', async () => {
+    const { user } = renderWithApp({ routes: [...routes, viewsRoute()], hash: `#/calls/${A}?range=7d` });
+    await screen.findByText('Where is my order 1042?');
+    await user.click(within(bar()).getByRole('button', { name: 'All calls · Last 7 days' }));
+    expect(location.hash).toBe('#/calls?range=7d');
+    expect(layout().hasAttribute('data-peek')).toBe(false);
+    expect(peek()).toBeNull();
+  });
+
+  it('copies the link to the call and says so', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await user.click(within(peek()).getByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe(location.href);
+    expect(await screen.findByText('Copied the link to this call.')).toBeTruthy();
+  });
+
+  it('says it could not copy the link when the browser refuses', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    const refuse = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    try {
+      await user.click(within(peek()).getByRole('button', { name: 'Copy link' }));
+      const said = await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Could not copy the link. Copy it from the address bar.');
+      expect(said.closest('[role="alert"]')).toBeTruthy();           // a failure: it stays until it is read
+      expect(screen.queryByText('Copied the link to this call.')).toBeNull();
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
+  it('shows the attempts once, in a section that leads the call', async () => {
+    renderWithApp({ routes, hash: `#/calls/${A}` });
+    const ledger = await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(peek()).getAllByText('Attempts')).toHaveLength(1);
+    expect(within(ledger).getByRole('button', { name: 'Attempts' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(ledger).getByText('2 attempts')).toBeTruthy();
+    const first = within(ledger).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement;   // the failed first attempt
+    expect(within(first).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(first).getByText('a-large')).toBeTruthy();
+    expect(within(first).getByText('Empty answer').classList.contains('fail')).toBe(true);
+    expect(within(first).getByText('180 ms').classList.contains('fail')).toBe(true);
+    const second = within(ledger).getByText('Attempt 2, tier 1').nextElementSibling as HTMLElement;   // tiers count from 0, as the list counts them
+    expect(within(second).getByText('Success')).toBeTruthy();
+    expect(within(second).getByText('Cut off at the token limit.')).toBeTruthy();
+    // It leads the step: before the tabs, not under Attributes.
+    const tabs = within(peek()).getByRole('tablist', { name: 'Step' });
+    expect(ledger.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const attributes = within(peek()).getByRole('region', { name: 'Attributes' });
+    expect(within(attributes).queryByRole('heading', { name: /^Attempt/ })).toBeNull();
+    expect(attributes.querySelector('.att, .at')).toBeNull();
+  });
+
+  it('links the records the call ran for, as tags under its measures', async () => {
+    renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    const tags = peek().querySelector<HTMLElement>('.sd-tags')!;
+    expect([...tags.querySelectorAll('a')].map((t) => [t.textContent, t.getAttribute('href'), t.classList.contains('chip')])).toEqual([
+      ['support.reply', '#/operations/support.reply', true], ['large-1', '#/models/large-1', true], ['fake-b', '#/vendors/fake-b', true],
+    ]);
+  });
+
+  it('counts what each of the four sections holds, in its tab', async () => {
+    const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ body: { scores: [{ id: 's1', name: 'helpful', value: 0.9, source: 'api' }] } }) };
+    renderWithApp({ routes: [scores, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    const tabs = () => within(within(peek()).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent);
+    // Input: the system line and the question. Output: the answer (the thinking is folded away). Attributes: when,
+    // the id, who paid, the cost, the latency, the variant and four kinds of tokens. Feedback: the one score.
+    await waitFor(() => expect(tabs()).toEqual(['Input 2', 'Output 1', 'Attributes 10', 'Feedback 1']));
+    expect(within(within(peek()).getByRole('region', { name: 'Attributes' })).getByText('10').classList.contains('sd-n')).toBe(true);
+  });
+
+  it('prints the request as it was sent on the JSON side', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    const input = within(peek()).getByRole('region', { name: 'Input' });
+    await user.click(within(within(input).getByRole('group', { name: 'Input format' })).getByRole('button', { name: 'JSON' }));
+    const cards = within(input).getAllByRole('article');
+    expect(cards).toHaveLength(1);                                   // the request whole, not one card a turn
+    expect(JSON.parse(cards[0].querySelector('pre.msg-code')!.textContent!)).toEqual(JSON.parse(CAPTURE.request));
+  });
+
+  it('says once why a call kept no text, and one word in each section', async () => {
+    renderWithApp({ routes, hash: `#/calls/${C}` });
+    await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(peek()).getByText('Not stored')).toBeTruthy();     // the note that leads the step
+    expect(within(peek()).getAllByText('Not stored.')).toHaveLength(2);   // Input and Output
+    expect(screen.queryByText('No input text.')).toBeNull();
+    expect(screen.queryByText('No output text.')).toBeNull();
+  });
+
+  it('says "Not kept." in each section of a call that failed', async () => {
+    const failed: FixtureRoute[] = [only([F2, F1]), { method: 'GET', path: `/admin/v1/calls/${F}`, reply: () => ({ body: { call_id: F, attempts: [F1, F2] } }) }];
+    renderWithApp({ routes: failed, hash: `#/calls/${F}` });
+    expect(await screen.findByText('The call failed: Timeout.')).toBeTruthy();
+    expect(within(peek()).getAllByText('Not kept.')).toHaveLength(2);
+    expect(screen.queryByText('No input text.')).toBeNull();
+  });
+
+  it('says "Expired." in each section of a call whose text is past its days', async () => {
+    const gone: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/capture`, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'no capture' } } }) };
+    renderWithApp({ routes: [gone, ...routes], hash: `#/calls/${A}` });
+    expect(await screen.findByText('The text has expired')).toBeTruthy();
+    expect(within(peek()).getAllByText('Expired.')).toHaveLength(2);
+    expect(screen.queryByText('No output text.')).toBeNull();
+  });
+});
+
+// A trace's step that went through bobr draws the call under a StepHolder: the trace gives the step's name and
+// leads it with its own Attempts section (traces/StepDetail.tsx).
+describe('call under a holder', () => {
+  const D = '0193a1b2-0000-7000-8000-00000000000d';
+  const D1 = row({ id: D, call_id: D, status: 'error', error_kind: 'rate_limit', http_status: 429, error_message: 'Slow down, please.', finish_reason: '', latency_ms: 180, cost_usd: 0, thinking_asked: 'max', thinking_sent: 'high' });
+  const D2 = row({ id: '0193a1b2-0000-7000-8000-0000000000d2', call_id: D, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b', vendor_model: 'b-large', latency_ms: 1100 });
+  const held = { title: 'chat large-1', lead: <p>the trace's attempts</p> };
+  const answer = (...attempts: unknown[]) => {
+    const one: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${D}`, reply: () => ({ body: { call_id: D, attempts } }) };
+    setTransport(fixtureTransport([one, ...baseFixtures()]));
+  };
+
+  it("adds no second list of attempts, and keeps the attempts' own lines under Attributes", async () => {
+    answer(D1, D2);
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    expect(screen.getByText("the trace's attempts")).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Attempts' })).toBeNull();
+    expect(within(attributes).getByRole('heading', { name: 'Attempt notes' })).toBeTruthy();
+    // Only an attempt that has a line of its own has a row: the first asked a thinking level and failed with a message.
+    const notes = attributes.querySelector<HTMLElement>('.sd-at-notes')!;
+    expect([...notes.querySelectorAll('dt')].map((t) => t.textContent)).toEqual(['Attempt 1']);
+    expect(within(notes).getByText('Thinking: asked Max, sent High')).toBeTruthy();
+    expect(within(notes).getByText('Slow down, please.')).toBeTruthy();
+    // No status, vendor or chip there: those are the trace's section's.
+    expect(notes.querySelector('.chip, .si-w, a')).toBeNull();
+  });
+
+  it('draws no notes when no attempt has a line of its own', async () => {
+    answer(D2);
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    expect(within(attributes).getByText('Tokens')).toBeTruthy();
+    expect(within(attributes).queryByRole('heading', { name: /Attempt/ })).toBeNull();
+  });
+
+  it("is a peek named as the holder names the step, with no moves, where a page draws it alone", async () => {
+    answer(D1, D2);
+    const onClose = vi.fn();
+    render(<SessionProvider><div className="calls-page"><StepHolder.Provider value={held}><CallPanel id={D} onClose={onClose} /></StepHolder.Provider></div></SessionProvider>);
+    const panel = await screen.findByRole('complementary', { name: 'chat large-1' });
+    expect(panel.classList.contains('cpanel')).toBe(true);
+    expect(panel.querySelector('.cp-t')!.textContent).toBe('chat large-1');
+    await within(panel).findByRole('region', { name: 'Attributes' });
+    expect(within(panel).getByRole('img', { name: 'Success' })).toBeTruthy();      // the last attempt's status
+    expect(within(panel).queryByRole('button', { name: 'Previous' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(panel.querySelector('.pk-pos, .pk-keys')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Back to the list' })).toBeNull();   // it floats: no list under it
   });
 });

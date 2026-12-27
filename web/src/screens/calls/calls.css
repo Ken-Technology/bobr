@@ -35,12 +35,15 @@
 /* the trace line of the call panel */
 .calls-page .ptrace{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
 .calls-page .ptrace .mono{color:var(--text-2);overflow-wrap:anywhere}
-.calls-page .ptrace a{color:var(--violet);font-weight:500}
-.calls-page .ptrace a:hover{text-decoration:underline}
+.calls-page .ptrace .link{font-size:inherit}
 
-/* the call panel */
-.calls-page .cp-t{display:flex;align-items:center;gap:10px;min-width:0}
-.calls-page .cp-t .mono{overflow:hidden;text-overflow:ellipsis}
+/* the open call's id in the peek's bar is its first letters, so its name and when it started stay in view; the
+   whole id is what a press copies. On a phone the id has a line of its own, and is whole. */
+@media (min-width:768px){
+  .calls-page .calls-id{max-width:96px}
+}
+
+/* the call's attributes */
 .calls-page .pmeta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
 .calls-page .pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:22px}
 .calls-page .pstats > div{padding:10px 12px;min-width:0}
@@ -51,19 +54,6 @@
 .calls-page .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
 .calls-page .cr-now{margin:0 0 4px;font-size:12.5px}
 .calls-page .rv{margin:0 -14px 18px}
-.calls-page .att{position:relative;margin-bottom:22px}
-.calls-page .at{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;padding:8px 0;align-items:start}
-.calls-page .at .nd{width:20px;height:20px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
-.calls-page .at .nd.x{background:var(--red-bg);color:var(--red)}
-.calls-page .at .nd.ok{background:var(--green-bg);color:var(--green)}
-.calls-page .at .t1{font-weight:500}
-.calls-page .at .t1 .vm{font-weight:400;font-size:12px}
-.calls-page .at .tr{margin-left:4px;font-size:12px;font-weight:400;color:var(--muted)}
-.calls-page .at .t2{font-size:12.5px;color:var(--muted)}
-.calls-page .at .em{color:var(--faint);overflow-wrap:anywhere}
-.calls-page .at .fn{color:var(--amber)}
-.calls-page .at .t3{font-size:12.5px;text-align:right;color:var(--muted)}
-.calls-page .at:not(:last-child)::after{content:"";position:absolute;left:9.5px;top:31px;bottom:-9px;width:1px;background:var(--line)}
 .calls-page .tk{margin-bottom:22px}
 .calls-page .toks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .calls-page .toks div{padding:8px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
@@ -98,9 +88,13 @@
    band of their own color above them covers that padding, and what sits before the tabs is drawn over the band. */
 .sd-top{position:relative;z-index:3;display:flex;flex-direction:column;min-width:0}
 .sd-tabs.btabs{position:sticky;top:0;z-index:2;flex:none;background:var(--sd-bg,var(--surface));box-shadow:inset 0 -1px 0 var(--line),0 -24px 0 var(--sd-bg,var(--surface))}
+/* the call's peek floats over another page on the sheet's color, and sits beside the call list on the page's */
 .cpanel .sd{--sd-bg:var(--sheet)}
-/* a note that leads a call (no text is kept) sits between the chips and the tabs */
-.sd .sd-top > .ns{margin:6px 0 10px}
+.calls-page .peek-layout > .cpanel .sd{--sd-bg:var(--surface)}
+/* a note that leads a call (no text is kept) sits between the chips and the tabs, and is small there, its title
+   on the line of its sentence: the tabs and the text under them are what the step is opened for */
+.sd .sd-top > .ns{margin:4px 0 8px;padding:8px 12px;font-size:12.5px;line-height:1.45}
+.sd .sd-top > .ns b{display:inline;margin-right:6px}
 /* a tab is an anchor of the one box that scrolls the sections, and says how much its section holds */
 .sd-tabs .tab{gap:6px}
 .sd-tabs .n{font-size:12.5px;font-weight:400;color:var(--faint)}
@@ -120,6 +114,11 @@
 .sd .sd-atts{padding:4px 0 6px;border-top:0}
 .sd .sd-at-rows{grid-template-columns:minmax(0,132px) minmax(0,1fr)}
 .sd-at{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;white-space:normal}
+/* An attempt's own lines, under its row: the thinking level, then how it ended. */
+.sd .sd-at-l{flex:1 1 100%;min-width:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.sd .sd-at-fn{color:var(--amber)}
+.sd .sd-at-em{color:var(--faint)}
+.calls-page .sd-at-notes{margin-bottom:22px}
 .sd-empty{margin:0;font-size:12.5px;color:var(--muted)}
 .sd-wait{min-height:96px}
 .sd-rows{padding:10px 12px;max-height:420px;overflow:auto;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}

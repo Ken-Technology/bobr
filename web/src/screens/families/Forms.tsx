@@ -10,6 +10,7 @@ import { api, ApiError, type WriteOptions } from '../../api/client';
 import { can, useSession } from '../../session/session';
 import { Button, Field, Panel, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { toast } from '../../ui/Toast';
 import { headerProblem } from '../registry/registry';
 import { editRole, familyPath, familySpec, followOf, objectPath } from './families';
 import type { ApiObject, CheckResult, FamilyMoveResult, FamilySpec, Follow, Move, MoveList, NoChange, WriteResult } from './types';
@@ -35,12 +36,13 @@ export function FollowSwitch({ name, spec, onPick }: { name: string; spec: Famil
 }
 
 // WritePanel is a panel with a form: the fields in children, then the note and On behalf of, and
-// the button. run sends the write; a text it returns stays in the panel, else the panel closes
-// and onDone runs. check returns false when one of the children's fields is wrong. An answer
-// shows only while subject is what it was when the button was pressed.
-function WritePanel({ title, label, children, check, run, conflict, subject = '', onClose, onDone }: {
+// the button. run sends the write; a text it returns stays in the panel, else the panel closes,
+// onDone runs and a toast says done. check returns false when one of the children's fields is wrong.
+// An answer shows only while subject is what it was when the button was pressed.
+function WritePanel({ title, label, done, children, check, run, conflict, subject = '', onClose, onDone }: {
   title: string;
   label: string;
+  done: string; // the toast after the write: one sentence, verb first, with a period
   children?: ReactNode;
   check?(): boolean;
   run(opts: WriteOptions): Promise<string | undefined>;
@@ -67,6 +69,7 @@ function WritePanel({ title, label, children, check, run, conflict, subject = ''
       if (said === undefined) {
         onDone();
         onClose();
+        toast(done);
         return;
       }
       setAnswer({ text: said, error: false, subject });
@@ -110,6 +113,7 @@ export function FollowPanel({ object, follow, onClose, onDone }: { object: ApiOb
     <WritePanel
       title={title}
       label="Save"
+      done={follow === 'latest' ? `Turned following on for the family ${object.name}.` : `Turned following off for the family ${object.name}.`}
       conflict={CONFLICT}
       onClose={onClose}
       onDone={onDone}
@@ -155,6 +159,7 @@ export function MovePanel({ name, onClose, onDone }: { name: string; onClose(): 
     <WritePanel
       title={`Move ${name}`}
       label={ready ? 'Move' : 'Review move'}
+      done={`Moved the family ${name} to ${target}.`}
       subject={target}
       onClose={onClose}
       onDone={onDone}
@@ -215,6 +220,7 @@ export function RevertPanel({ name, last, onClose, onDone }: { name: string; las
     <WritePanel
       title={`Revert the last move of ${name}`}
       label="Revert"
+      done={`Reverted the family ${name} to ${last.from_model}.`}
       onClose={onClose}
       onDone={onDone}
       run={async (opts) => {

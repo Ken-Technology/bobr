@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byMove, changeText, editRole, evalText, familyNotices, followOf, signedMoney } from './families';
+import { byMove, changeText, editRole, evalText, familyNotices, familyState, followOf, signedMoney } from './families';
 import { move, notice } from './fixtures';
-import type { Notice } from './types';
+import type { FamilySpec, FamilyStatus, Notice } from './types';
 
 describe('familyNotices', () => {
   it("keeps the family's own notices, newest first", () => {
@@ -89,5 +89,18 @@ describe('evalText', () => {
     expect(evalText({ operation: 'support.reply', done: true, error: 'no test set' })).toBe('support.reply: failed: no test set');
     expect(evalText({ id: 'r-1' })).toBe('id: r-1');
     expect(evalText({ note: 'x'.repeat(200) })).toHaveLength(80);
+  });
+});
+
+describe('familyState', () => {
+  it("says a family's state as its status mark shows it", () => {
+    const spec = { catalog_family: 'acme/swift', current: 'large-1', follow: 'latest' } as FamilySpec;
+    expect(familyState(spec)).toEqual({ tone: 'ok', label: 'Following the latest release' });
+    expect(familyState({ ...spec, follow: 'off' })).toEqual({ tone: 'off', label: 'Not following' });
+    expect(familyState({ ...spec, follow: '' } as FamilySpec)).toEqual({ tone: 'off', label: 'Not following' });
+    // A member that waits wins: it is what a person must look at.
+    const waiting = { waiting: { model: 'acme/swift-4', reason: 'lacks tools' } } as FamilyStatus;
+    expect(familyState(spec, waiting)).toEqual({ tone: 'warn', label: 'Waiting for acme/swift-4' });
+    expect(familyState({ ...spec, follow: 'off' }, waiting).tone).toBe('warn');
   });
 });

@@ -191,10 +191,10 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, { ...REPLY, no_batch: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
-    // The save is said once, by the toast: the page's own status line stays empty.
+    // The save is said once, by the toast: the page has no status line of its own.
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.reply.']);
     expect(screen.getByText('support.reply', { selector: '.toast .mono, .toast code' })).toBeTruthy();
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
+    expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
 
@@ -810,7 +810,7 @@ describe('operation page in words', () => {
     // The model and the thinking level are the cards above; every other row is said in words.
     expect([...settings.querySelectorAll('.rg-kvr')].map((row) => row.textContent)).toEqual([
       'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
-      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
+      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set: off',
     ]);
     // Each vendor is its name, plain, a link to its page.
     expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a')].map((a) => [a.className, a.textContent])).toEqual([['ent', 'fake-a'], ['ent', 'fake-b']]);

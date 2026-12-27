@@ -3,13 +3,13 @@
 
 // Agents, API keys and People, the three tabs of the Agents section: each is one list of what can spend
 // (KeysTable.tsx, and its bulk actions, KeysBulk.tsx). The header holds the two ways to add a caller: Connect an
-// agent, a panel over the API keys at #/keys/connect, and New key, a sheet for an admin (NewKey.tsx).
+// agent, a flow of its own at #/agents?connect= (screens/agents/Connect.tsx), and New key, a sheet for an admin
+// (NewKey.tsx).
 import { type ReactElement, useState } from 'react';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button } from '../../ui/kit';
-import { ConnectPanel } from '../agents/Agents';
 import { KeysTable, type TabCounts } from './KeysTable';
 import { NewKeyDialog } from './NewKey';
 
@@ -21,11 +21,13 @@ export function keysHref(tab: KeysTab, f: { revoked?: boolean } = {}): string {
   return href(tab) + (f.revoked ? '?show=revoked' : '');
 }
 
-// connectHref is Connect an agent's address. Every link to the flow calls it, so the task that moves the flow
-// changes one line.
-export const connectHref = (): string => href('keys', 'connect');
+// connectHref is Connect an agent's address: the grid of clients, or with a client its sheet over the grid.
+// Every link to the flow calls it.
+export function connectHref(client = ''): string {
+  return `${href('agents')}?connect=${encodeURIComponent(client)}`;
+}
 
-export function Keys({ tab, query, connect = false }: { tab: KeysTab; query: URLSearchParams; connect?: boolean }): ReactElement {
+export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): ReactElement {
   const admin = can(useSession(), 'admin');
   const [newKey, setNewKey] = useState(false);
   // round counts the keys made here; each one reads the table again.
@@ -43,7 +45,6 @@ export function Keys({ tab, query, connect = false }: { tab: KeysTab; query: URL
       <SectionHeader tab={tab} counts={counts} actions={tab === 'agents' ? <>{newKeyButton}{connectLink}</> : <>{connectLink}{newKeyButton}</>} />
       <KeysTable tab={tab} query={query} round={round} onNewKey={admin ? () => setNewKey(true) : undefined} onCounts={setCounts} />
       {newKey && <NewKeyDialog onClose={() => setNewKey(false)} onCreated={made} />}
-      {connect && <ConnectPanel onClose={() => navigate(href('keys'))} onCreated={made} />}
     </div>
   );
 }

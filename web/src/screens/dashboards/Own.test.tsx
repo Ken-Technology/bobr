@@ -102,8 +102,10 @@ describe("the project's own dashboards", () => {
     expect(await preview.findByRole('heading', { level: 3, name: 'Error rate by operation' })).toBeTruthy();
     expect(preview.getByText('By operation, per day')).toBeTruthy();
     expect(queries(calls).at(-1)).toMatchObject({ grain: 'calls', measures: ['calls', 'error_rate'], by: ['operation'], interval: 'day' });
-    // The preview is a picture: nothing in it takes a press or the focus.
-    expect(preview.getByRole('heading', { level: 3, name: 'Error rate by operation' }).closest('[inert]')).toBeTruthy();
+    // The preview draws the chart with no link: a press would leave the sheet and lose the form. Its values still read.
+    expect(preview.getByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(preview.queryAllByRole('link')).toEqual([]);
+    expect(preview.getByRole('heading', { level: 3, name: 'Error rate by operation' }).closest('[inert]')).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
     const added = { title: 'Error rate by operation', type: 'line', span: 1, query: { measures: ['error_rate'], by: ['operation'] } };

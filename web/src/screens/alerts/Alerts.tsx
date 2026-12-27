@@ -10,15 +10,16 @@
 //   ListBody       the skeleton, the error, the empty and filtered-empty states and the count.
 //   DataTable      the rows: the status mark first, the name, then the rule, the scope, the value and the channels.
 // A person who may change alerts ticks rows to edit, rename or delete them together, and creates one with
-// New alert, in the alert form's sheet; a saved alert opens beside the list.
-import { type ReactNode, useMemo, useState } from 'react';
+// New alert, which opens the template page (the list's address with ?new) and then the alert's sheet
+// (?new=<key>); a saved alert opens beside the list.
+import { type ReactNode, useMemo } from 'react';
 import type { ApiObject } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate, parseHash, replaceHash } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { Chip } from '../../ui/Chip';
@@ -37,11 +38,13 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
+import { AlertTemplates } from './AlertTemplates';
 import {
-  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, ruleText, scopeOne, sortAlerts, stateKey, stateOf, stateTally,
+  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, scopeOne, sentence, sortAlerts, stateKey, stateOf, stateTally,
   valueText, worstSeries,
 } from './alerts';
 import { alertActions } from './AlertsBulk';
+import { CUSTOM, newHref, templateOf } from './templates';
 import './alerts.css';
 
 // Where the empty list sends a person to read how alerts work. The chapter is outside the app, so it opens in a
@@ -94,8 +97,14 @@ function channelsCell(a: AlertStatus, now: Date): ReactNode {
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
-  const [creating, setCreating] = useState(false);
-  const newButton = may && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New alert</Button>;
+  // new on the list's address is the template page, and new=<key> the sheet from that template ("custom" from
+  // the starting rule), for the role that may edit alerts. A key with no rule behind it (the budget card's, a
+  // mistyped one) is the template page.
+  const route = useRoute();
+  const fresh = may ? route.query.get('new') : null;
+  const template = fresh ? templateOf(fresh) : undefined;
+  const writing = fresh !== null && (fresh === CUSTOM || template?.spec !== undefined);
+  const picking = fresh !== null && !writing;
   const now = new Date();
   const alerts = useMemo(() => sortAlerts(list.data?.alerts ?? [], new Date()), [list.data]);
   const [density, setDensity] = useDensity('alerts');
@@ -113,6 +122,8 @@ export function Alerts({ openName }: { openName?: string }) {
     const query = parseHash(window.location.hash).query;
     return filterHref(pathOf(name), { ...filtersFrom(query, fields), q: query.get('q') ?? '' });
   };
+  // New alert opens the template page on the list's own address, so the filter is still there on the way back.
+  const newButton = may && <Button variant="primary" icon="plus" onClick={() => navigate(newHref(hrefOf()))}>New alert</Button>;
 
   // A new filter starts the selection from nothing.
   const sel = useSelection(tools.scope, shown.map((a) => a.name));
@@ -133,7 +144,7 @@ export function Alerts({ openName }: { openName?: string }) {
       },
     },
     { key: 'name', header: 'Name', keep: true, hideable: false, cell: (a) => a.name },
-    { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cell: (a) => <span className="al-rule">{ruleText(a.spec)}</span> },
+    { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cell: (a) => <span className="al-rule">{sentence(a.spec)}</span> },
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: scopeCell },
     { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => valueCell(a, now) },
     { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now) },
@@ -175,7 +186,7 @@ export function Alerts({ openName }: { openName?: string }) {
   // filter leaves out still opens, with neither. Opening is a step of the history; Previous and Next replace
   // the address, so one Back leaves the peek.
   const at = openName ? shown.findIndex((a) => a.name === openName) : -1;
-  const peek = openName && !creating ? (
+  const peek = openName && !writing ? (
     <AlertPanel
       key={openName}
       name={openName}
@@ -188,6 +199,15 @@ export function Alerts({ openName }: { openName?: string }) {
       onChanged={list.reload}
     />
   ) : undefined;
+
+  // The template page stands in place of the list. A pick goes to the sheet's address, or where the card leaves for.
+  if (picking) {
+    return (
+      <div className="al">
+        <AlertTemplates onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => navigate(hrefOf())} />
+      </div>
+    );
+  }
 
   return (
     <div className="al">
@@ -216,8 +236,13 @@ export function Alerts({ openName }: { openName?: string }) {
             {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         </ListBody>
       </PeekLayout>
-      {creating && (
-        <AlertEditor onClose={() => setCreating(false)}
+      {/* Cancel, Close and Escape leave new: back to the list as its filter has it. After a save the address is
+          already the new alert's (the editor calls onSaved first), so onClose has nothing left to leave. */}
+      {writing && (
+        <AlertEditor key={fresh} template={template}
+          onClose={() => {
+            if (parseHash(window.location.hash).query.has('new')) navigate(hrefOf());
+          }}
           onSaved={(saved: ApiObject) => {
             list.reload();
             // Without the filter: the new alert may not match it.

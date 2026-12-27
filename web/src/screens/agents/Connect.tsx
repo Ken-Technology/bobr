@@ -1,0 +1,143 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Connect an agent: #/agents?connect= is a grid of clients, and #/agents?connect=<client> that client's sheet
+// over it: its role, a key made in place and shown once, the client's config with the address and the key
+// filled in, the skills, and a wait until the agent is seen.
+import { type ReactElement, useEffect, useState } from 'react';
+import { api } from '../../api/client';
+import type { APIKey, Role4Key } from '../../api/types';
+import { can, useSession } from '../../session/session';
+import { href, navigate } from '../../shell/route';
+import { Section } from '../../ui/form';
+import { Button, Icon, PageHeader } from '../../ui/kit';
+import { RadioCards } from '../../ui/RadioCards';
+import { Sheet } from '../../ui/Sheet';
+import { Snippet } from '../../ui/Snippet';
+import { StatusMark } from '../../ui/StatusIcon';
+import { TemplateGrid } from '../../ui/TemplateGrid';
+import { toast } from '../../ui/Toast';
+import { connectHref } from '../keys/Keys';
+import { ROLES } from '../keys/NewKey';
+import { FirstCall } from '../quickstart/FirstCall';
+import { KeyStep, type MadeKey } from '../quickstart/KeyStep';
+import { POLL_MS, useFirstCall } from '../quickstart/useFirstCall';
+import { Skills } from './Agents';
+import { clientOf, CLIENTS, type ConnectClient, ENV_TAB, JUST_A_KEY, suggestName } from './clients';
+import './agents.css';
+
+const CRUMBS = [{ label: 'Agents', href: href('agents') }];
+const ROLE_CARDS = ROLES.map((r) => ({ value: r.role, title: r.role, hint: r.text }));
+
+// useKeyUsed says when the key of that name was first used: it reads the key list at once and then every
+// POLL_MS until the key has a last use. An MCP client connects without making an AI call, so this is the
+// sheet's sign that the agent reached bobr; the wait for a call stands beside it.
+function useKeyUsed(name: string | undefined): string | undefined {
+  const [usedAt, setUsedAt] = useState<string>();
+  useEffect(() => {
+    if (!name || usedAt !== undefined) return;
+    let live = true;
+    const ask = () => api.get<APIKey[]>('/admin/v1/keys').then(
+      (keys) => {
+        const at = keys.find((k) => k.name === name && !k.revoked_at)?.last_used_at;
+        if (live && at) setUsedAt(at);
+      },
+      () => undefined, // a read that failed is asked again
+    );
+    void ask();
+    const t = setInterval(() => void ask(), POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [name, usedAt]);
+  return usedAt;
+}
+
+// Made is the key this sheet made, with the role it was made with: the role cards are gone once it exists.
+interface Made extends MadeKey { role: Role4Key }
+
+function ConnectSheet({ client: c, onClose }: { client: ConnectClient; onClose(): void }) {
+  const session = useSession();
+  const admin = can(session, 'admin');
+  const [role, setRole] = useState<Role4Key>(c.role);
+  // The key lives only in this state: it is shown once, and gone when the sheet closes.
+  const [made, setMade] = useState<Made>();
+  const [tab, setTab] = useState<string>(ENV_TAB.value);
+  const wait = useFirstCall({ caller: made?.name, off: !made });
+  const usedAt = useKeyUsed(made?.name);
+  const client = c === JUST_A_KEY ? undefined : c.slug;
+  const done = () => {
+    if (!made) return;
+    // The list that holds the key: a key made for a client, or one that may do more than call, is an agent's.
+    navigate(href(client || made.role !== 'call' ? 'agents' : 'keys'));
+    toast(`Saved the key ${made.name}. It lists as active after its first call.`);
+  };
+  const values = { mcp: `${location.origin}/mcp`, base: location.origin, key: made?.secret ?? '<your key>' };
+  return (
+    // Nothing is made yet, so the outline button cancels; once the key exists there is nothing to cancel, and it closes.
+    <Sheet title={c.sheet} onClose={onClose} cancelLabel={made ? 'Close' : 'Cancel'} className="ag cn"
+      primary={made && <Button variant="primary" onClick={done}>Done</Button>}>
+      {/* Each section is a numbered step. The kit counts them, so one a client has not leaves no gap. */}
+      {admin && (
+        <Section number title="Role" hint="What the agent's key may do.">
+          {made ? <p className="cn-plain">This key's role is <span className="mono">{made.role}</span>.</p>
+            : <RadioCards<Role4Key> label="Role" layout="row" value={role} onChange={setRole} options={ROLE_CARDS} />}
+        </Section>
+      )}
+      <Section number title="Name and key" hint="Made here, for this agent. bobr keeps only its hash.">
+        <KeyStep made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client}
+          onMade={(key) => setMade({ ...key, role })} />
+      </Section>
+      {c.where && (
+        <Section number title="Config" hint={c.where}>
+          {/* The key is in the Shell tab alone, so only that tab says "Shown once". */}
+          <Snippet label="Config" tabs={[ENV_TAB, ...c.tabs]} value={tab} onChange={setTab} values={values} once={made && tab === ENV_TAB.value ? 'key' : undefined} />
+        </Section>
+      )}
+      {c.skills && (
+        <Section number title="Skills" hint="What the server teaches an agent, and the command that installs it.">
+          <Skills preset={c.skills} />
+        </Section>
+      )}
+      {admin && (
+        <Section number title="First call" hint={c.start}>
+          {!made ? <p className="cn-plain">The wait starts once the key is made.</p> : (
+            <div>
+              {/* A live line, on the page before its words: a screen reader hears "Connected" when it arrives. */}
+              <p className="cn-live" role="status">
+                {usedAt !== undefined && <StatusMark value="ok" word label="Connected. The key was used." size={14} />}
+              </p>
+              <FirstCall wait={wait} hint={`Checks every 3 seconds for a call from ${made.name}.`} />
+            </div>
+          )}
+        </Section>
+      )}
+    </Sheet>
+  );
+}
+
+export function ConnectPage({ client }: { client: string }): ReactElement {
+  const picked = clientOf(client);
+  return (
+    <>
+      <PageHeader icon="bot" title="Connect an agent" crumbs={CRUMBS} actions={<Button size="sm" href={href('agents')}>Cancel</Button>} />
+      <div className="scroll">
+        <div className="content cn">
+          <div className="cn-intro">
+            <span className="cn-kind" aria-hidden="true"><Icon name="plug" size={18} /></span>
+            <div>
+              <h2>What is connecting?</h2>
+              <p>Pick the client. bobr makes its key, fills in its config and waits for its first call.</p>
+            </div>
+          </div>
+          <TemplateGrid label="Start from a client" templates={CLIENTS.map((c) => ({ key: c.slug, title: c.title, hint: c.hint, icon: c.icon }))}
+            onPick={(slug) => navigate(connectHref(slug))}
+            scratch={{ label: JUST_A_KEY.title, hint: JUST_A_KEY.hint, icon: JUST_A_KEY.icon, onPick: () => navigate(connectHref(JUST_A_KEY.slug)) }} />
+        </div>
+      </div>
+      {/* A sheet per client: another client's sheet starts with its own name and role, and never shows this one's key. */}
+      {picked && <ConnectSheet key={picked.slug} client={picked} onClose={() => navigate(href('agents'))} />}
+    </>
+  );
+}

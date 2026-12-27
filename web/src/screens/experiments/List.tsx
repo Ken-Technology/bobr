@@ -1,56 +1,61 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The experiment list: every experiment of the project, newest started first and drafts last, with
-// its current phase and the summary of its newest stored report. Filters by state and operation sit
-// in the hash query and go to the API as the same queries. New experiment, for the change role, opens
-// the experiment form (ExperimentForm.tsx) over the list, on the operation the list is filtered by; a
-// created draft opens its page.
-import { Fragment, useEffect, useState } from 'react';
+// The experiment list, built as every list of the app is: the section header, one toolbar (the search, the filters,
+// the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
+// row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
+// of its newest stored report. The list asks once, for every experiment, and filters in the browser (useListTools):
+// the state and the operation sit in the address under their keys, the plain words of the search under q. New
+// experiment, for the change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation
+// the address names; a created draft opens its page.
+import { Fragment, useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { useColumns, useDensity } from '../../ui/columns';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { Toolbar } from '../../ui/Toolbar';
 import { ExperimentForm } from './ExperimentForm';
 import './list.css';
 
 type S = components['schemas'];
 type Summary = S['ExperimentSummary'];
 type Comparison = S['Comparison'];
-type Tone = 'outline' | 'amber' | 'green' | 'neutral' | 'red';
+// A chip's tone is the kit's: neutral unless the word passes (ok), warns (warn) or is the row's problem (fail).
+type Tone = 'neutral' | 'ok' | 'warn' | 'fail';
 
 const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
 const DAY = 86400e3;
-// FILTER_KEYS are the hash query keys the list reads; the bar's facets add their values.
-const FILTER_KEYS: Facet[] = [{ key: 'state', label: 'state' }, { key: 'operation', label: 'operation' }];
 
-// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
-// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
+// What the split check and a verdict say on their chips. An experiment's state is not here: the status mark draws
+// it, from ui/status.ts.
 const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
-  ok: { tone: 'green', word: 'ok', title: 'Units per arm match the weights' },
+  ok: { tone: 'ok', word: 'ok', title: 'Units per arm match the weights' },
   too_few: { tone: 'neutral', word: 'too few', title: 'Too few units to check the split yet' },
-  mismatch: { tone: 'red', word: 'split mismatch', title: 'Units per arm do not match the weights' },
-  leak: { tone: 'red', word: 'split leak', title: 'Some units reached more than one arm' },
+  mismatch: { tone: 'fail', word: 'split mismatch', title: 'Units per arm do not match the weights' },
+  leak: { tone: 'fail', word: 'split leak', title: 'Some units reached more than one arm' },
 };
 const VERDICT_TONE: Record<string, Tone> = {
-  better: 'green', worse: 'red', equivalent: 'neutral', undecided: 'neutral', untrustworthy: 'red', guardrail: 'red',
+  better: 'ok', worse: 'fail', equivalent: 'neutral', undecided: 'neutral', untrustworthy: 'fail', guardrail: 'fail',
 };
 const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',
   guardrail: 'An arm broke a guardrail',
 };
-
-// Chip is a word on a pill. The kit has no red pill, so red is the kit's outline pill under exl-red.
-function Chip({ tone, title, children }: { tone: Tone; title?: string; children: string }) {
-  return tone === 'red' ? <Pill className="exl-red" title={title}>{children}</Pill> : <Pill tone={tone} title={title}>{children}</Pill>;
-}
 
 const stateOf = (e: Summary) => e.spec.state ?? 'draft';
 
@@ -120,125 +125,101 @@ function Primary({ e }: { e: Summary }) {
   );
 }
 
-function Row({ e, now }: { e: Summary; now: number }) {
-  const state = stateOf(e);
-  const reported = e.computed_at !== undefined || e.split !== undefined || e.verdict !== undefined;
-  const split = e.split ? (SPLIT[e.split] ?? { tone: 'neutral' as const, word: e.split, title: '' }) : undefined;
-  return (
-    <div className="exl-tr">
-      <span className="exl-name">
-        <a className="ent mono exl-link" href={href('experiments', e.name)}>{e.name}</a>
-        <span className="mono exl-sub">{e.spec.operation}</span>
-      </span>
-      <span className="exl-state">
-        <Chip tone={STATE_TONE[state] ?? 'neutral'}>{state}</Chip>
-      </span>
-      <span className="exl-phase">
-        {e.phase ? (
-          <>
-            <span>{`Phase ${e.phase.number}`}</span>
-            {/* Each arm and its weight stay on one line; a long list wraps between arms. */}
-            <span className="mono exl-sub exl-w">
-              {e.phase.arms.map((a, i) => (
-                <Fragment key={a}>
-                  {i > 0 && ' / '}
-                  <span className="exl-nw">{`${a} ${e.phase!.weights[a] ?? 0}`}</span>
-                </Fragment>
-              ))}
-            </span>
-          </>
-        ) : (
-          <span className="faint">Not started</span>
-        )}
-      </span>
-      <span className="exl-days">{daysRunning(e, now)}</span>
-      <span className="exl-split">
-        <span className="exl-lab">Split</span>
-        {!reported ? <span className="faint">No report yet</span> : split && <Chip tone={split.tone} title={split.title}>{split.word}</Chip>}
-      </span>
-      <span className="exl-metric">{reported ? <Primary e={e} /> : <span className="faint">No report yet</span>}</span>
-    </div>
-  );
-}
+// reported says whether an experiment has a report to show: a draft, and a phase too young, have none.
+const reported = (e: Summary) => e.computed_at !== undefined || e.split !== undefined || e.verdict !== undefined;
 
-// useOperations is the operations of every experiment, read once from the unfiltered list: the
-// list's own answer when no filter is set, else one more request without filters.
-function useOperations(filtered: boolean, own: S['ExperimentList'] | undefined): string[] | undefined {
-  const [ops, setOps] = useState<string[]>();
-  const all = useApi<S['ExperimentList']>(filtered && !ops ? PATH : null);
-  const source = filtered ? all.data : own;
-  useEffect(() => {
-    if (!ops && source) setOps([...new Set(source.experiments.map((e) => e.spec.operation))].sort());
-  }, [ops, source]);
-  return ops;
-}
+// What the toolbar filters by. The state's words are the status mark's own; the operations are read off the rows.
+const STATE_FIELD: ListField<Summary> = {
+  key: 'state', label: 'State', values: STATES, words: Object.fromEntries(STATES.map((s) => [s, statusOf(s).word])),
+  first: 'running', negatable: true, many: true, get: stateOf,
+};
+// What the plain words of the search look in: an experiment's name and its operation.
+const searched = (e: Summary) => [e.name, e.spec.operation];
+
+// The list's columns. The state is the status mark first in the row, its word the mark's name. An empty cell
+// answers nothing and the table draws its dash. Each column says where its cell goes in a phone's two lines.
+const COLUMNS: Column<Summary>[] = [
+  {
+    key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
+    cell: (e) => <StatusMark value={stateOf(e)} />,
+  },
+  { key: 'name', header: 'Experiment', cell: (e) => e.name },
+  {
+    key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false,
+    cell: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" />,
+  },
+  {
+    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: false,
+    cell: (e) => (e.phase ? (
+      <span className="exl-phase">
+        <span>{`Phase ${e.phase.number}`}</span>
+        {/* Each arm and its weight stay on one line; a long list wraps between arms. */}
+        <span className="mono exl-sub exl-w">
+          {e.phase.arms.map((a, i) => (
+            <Fragment key={a}>
+              {i > 0 && ' / '}
+              <span className="exl-nw">{`${a} ${e.phase!.weights[a] ?? 0}`}</span>
+            </Fragment>
+          ))}
+        </span>
+      </span>
+    ) : <span className="muted">Not started</span>),
+  },
+  { key: 'days', header: 'Running', phone: 'end', cell: (e) => daysRunning(e, Date.now()) },
+  {
+    key: 'split', header: 'Split', phone: 'line', phoneLabel: true,
+    cell: (e) => {
+      const split = e.split ? (SPLIT[e.split] ?? { tone: 'neutral' as const, word: e.split, title: '' }) : undefined;
+      return reported(e) && split ? <Chip tone={split.tone} title={split.title}>{split.word}</Chip> : null;
+    },
+  },
+  {
+    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: false,
+    cell: (e) => (reported(e) ? <span className="exl-metric"><Primary e={e} /></span> : <span className="muted">No report yet</span>),
+  },
+];
 
 export function List({ query }: { query: URLSearchParams }) {
-  const filters = filtersFrom(query, FILTER_KEYS);
-  const filtered = Object.keys(filters).length > 0;
-  // A state that is not one of STATES matches no experiment. It is not sent: the API refuses it, and asking
-  // again would never help.
-  const unknownState = filters.state !== undefined && !(STATES as string[]).includes(filters.state);
-  const list = useApi<S['ExperimentList']>(unknownState ? null : PATH, filters);
-  const ops = useOperations(filtered, list.data);
-  const facets: Facet[] = [
-    { key: 'state', label: 'state', values: STATES },
-    { key: 'operation', label: 'operation', values: ops },
-  ];
-  const rows = [...(list.data?.experiments ?? [])].sort(newestFirst);
-  const now = Date.now();
-  // New experiment is for the change role and up; the form opens over the list, and a created draft opens its page.
+  // One request answers every experiment; the toolbar filters them in the browser.
+  const list = useApi<S['ExperimentList']>(PATH);
+  const all = useMemo(() => list.data && [...list.data.experiments].sort(newestFirst), [list.data]);
+  const fields = useMemo<ListField<Summary>[]>(() => {
+    const ops = [...new Set((all ?? []).map((e) => e.spec.operation))].sort();
+    return [STATE_FIELD, { key: 'operation', label: 'Operation', values: ops.length ? ops : undefined, negatable: true, get: (e) => e.spec.operation }];
+  }, [all]);
+  const tools = useListTools({ path: 'experiments', rows: all, fields, text: searched, noun: ['experiment', 'experiments'] });
+  const cols = useColumns('experiments', COLUMNS);
+  const [density, setDensity] = useDensity('experiments');
+  // Creating an experiment takes the change role, as the server asks for the write.
   const creator = can(useSession(), 'change');
   const [creating, setCreating] = useState(false);
+  // No experiment at all yet: the page is its empty state, which holds the one filled button, under no toolbar.
+  // It says so whatever filter the address holds: nothing is there to match.
+  const none = all !== undefined && all.length === 0;
 
-  // Free text is an operation's name, as on the calls screen.
-  const onFilter = (typed: Filters, free: string) => {
-    const text = free.trim();
-    navigate(filterHref('experiments', text && !typed.operation ? { ...typed, operation: text } : typed));
-  };
-
-  const noMatch = <EmptyState title="No experiments match these filters." action={<a className="link" href={href('experiments')}>Clear the filters</a>} />;
-  let body;
-  if (unknownState) {
-    body = noMatch;
-  } else if (list.error) {
-    body = <ErrorState error={list.error} onRetry={list.reload} />;
-  } else if (!list.data) {
-    body = null;
-  } else if (!rows.length && !filtered) {
-    body = (
-      <EmptyState title="No experiments yet">
-        {creator
-          ? 'An experiment compares the variants of one operation on live calls. Create one with New experiment.'
-          : 'An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.'}
-      </EmptyState>
-    );
-  } else if (!rows.length) {
-    body = noMatch;
-  } else {
-    body = (
-      <Card className="exl-list">
-        <div className="exl-tr th">
-          <span>Experiment</span><span>State</span><span>Phase</span><span>Running</span><span>Split</span><span>Primary metric</span>
-        </div>
-        {rows.map((e) => <Row key={e.name} e={e} now={now} />)}
-      </Card>
-    );
-  }
-
-  const empty = list.data && !rows.length && !filtered;
   return (
     <div className="exl">
       <SectionHeader tab="experiments"
-        actions={creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
-      <div className="scroll">
-        <div className="content exl-stack">
-          {!empty && <FilterBar facets={facets} value={filters} placeholder="Filter experiments" onChange={onFilter} />}
-          {body}
-        </div>
-      </div>
+        actions={creator && !none ? <Button variant="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
+      {!none && (
+        <Toolbar label="Experiments" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+          <SearchField {...tools.search} placeholder="Search experiments" help />
+          <FilterBuilder {...tools.builder} />
+        </Toolbar>
+      )}
+      <ListBody label="Experiments" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
+        filtered={tools.body.filtered && !none}
+        empty={{
+          icon: 'flask', title: 'No experiments yet',
+          body: `An experiment compares the variants of one operation on live calls.${creator ? '' : ' Someone with the change role creates one here.'}`,
+          action: creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined,
+        }}>
+        <DataTable label="Experiments" rows={tools.rows} columns={cols.columns} rowKey={(e) => e.name}
+          rowHref={(e) => href('experiments', e.name)} stickyHeader density={density} />
+      </ListBody>
       {creating && (
-        <ExperimentForm operation={filters.operation} onClose={() => setCreating(false)}
+        // The form starts on the operation the address filters by.
+        <ExperimentForm operation={query.get('operation') ?? undefined} onClose={() => setCreating(false)}
           onSaved={(o) => {
             setCreating(false);
             navigate(href('experiments', o.name));

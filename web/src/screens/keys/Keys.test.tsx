@@ -7,10 +7,9 @@ import type { components } from '../../api/schema';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled, renderWithApp } from '../../test/render';
-import { agentFixtures } from '../agents/fixtures';
 import { analyticsFixtures } from '../analytics/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
-import { DEMO_KEY, keyFixtures } from './fixtures';
+import { keyFixtures } from './fixtures';
 import { authors, stamp, stampFull } from './KeysTable';
 
 type APIKey = components['schemas']['APIKey'];
@@ -62,7 +61,7 @@ describe('keys', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Agents' })).getAllByRole('link');
     expect(tabs.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]))
       .toEqual([['Agents', '#/agents', null], ['API keys', '#/keys', 'page'], ['People', '#/people', null]]);
-    expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
     expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
     // No sub-tabs: the list is the whole page.
     expect(screen.getAllByRole('navigation').filter((n) => n.getAttribute('aria-label') === 'Agents')).toHaveLength(1);
@@ -77,7 +76,7 @@ describe('keys', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
       // Someone who is not an admin sees one tab, so the header draws no tab row.
       expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
-      expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+      expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
       expect(within(header).queryByRole('button', { name: 'New key' })).toBeNull();
       expect(reads(calls, '/admin/v1/keys')).toHaveLength(0);
       expect(reads(calls, '/admin/v1/changes')).toHaveLength(0);
@@ -174,30 +173,6 @@ describe('keys', () => {
     await shown();
     expect(within(row('admin')).getByText('you').className).toBe('pill ol');
     expect(within(row('ci-deploy')).queryByText('you')).toBeNull();
-  });
-
-  it('lists a key made on Connect an agent under Agents', async () => {
-    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
-    await user.type(await screen.findByLabelText('Name'), 'release-bot');
-    await user.type(screen.getByLabelText('Note (optional)'), 'for the release agent');
-    const before = reads(calls, '/admin/v1/keys').length;
-    await user.click(screen.getByRole('button', { name: 'Create key' }));
-    expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    // The list under the panel reads the keys again at once.
-    await waitFor(() => expect(reads(calls, '/admin/v1/keys').length).toBeGreaterThan(before));
-    // No link leaves the shown-once key: the hint to the keys is back with the form after Done.
-    expect(screen.queryByText(/when its agent is done\.$/)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'API keys' }));
-    expect(window.location.hash).toBe('#/keys');
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
-    // A key that may change the project is an agent's: it lists under Agents, not among the API keys.
-    expect(names('API keys')).not.toContain('release-bot');
-    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^Agents/ }));
-    await waitFor(() => expect(names()).toContain('release-bot'));
-    expect(within(row('release-bot')).getByText('release-bot').getAttribute('title')).toBe('release-bot, bobr_DEMOdem…');
-    // Leaving Connect an agent dropped the key: the lists show its first 12 characters only.
-    expect(document.body.innerHTML).not.toContain(DEMO_KEY);
   });
 
   it('says it is loading until the keys come', async () => {
@@ -478,7 +453,7 @@ describe('the three tabs', () => {
     await renderSettled({ routes: all(), hash: '#/agents', search: '?fixture=empty' });
     expect(screen.getByText('No agents yet')).toBeTruthy();
     expect(screen.getByText('An agent is a key made for a client such as Claude Code, or any key that may read or change the project.')).toBeTruthy();
-    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
     expect(empty().querySelector('.btn.pri')).toBeNull();
     cleanup();
     const { user } = await renderSettled({ routes: all(), hash: '#/keys', search: '?fixture=empty' });
