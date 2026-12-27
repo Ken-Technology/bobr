@@ -24,14 +24,13 @@
 .spend .spend-unpriced{display:flex;align-items:center;gap:6px;margin:-8px 0 20px;font-size:13px;color:var(--muted)}
 
 /* budgets near a limit, under the month's figures: a row each, as a row of the Budgets list reads (the rows sit in
-   .bud for its bar and its scope): the state's mark first, the name, what it counts, when it starts again and its
-   bar with what it spent; then a link to that list */
+   .bud for its bar, its scope and its window): the state's mark first, the name, what it counts, its window with
+   when it starts again and its bar with what it spent; then a link to that list */
 .spend .sp-near{margin-bottom:16px}
 .spend .sp-near-list{display:block}
-.spend .sp-near-row{display:grid;grid-template-columns:16px minmax(0,1.2fr) minmax(0,1fr) 120px minmax(0,260px);gap:12px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.spend .sp-near-row{display:grid;grid-template-columns:16px minmax(0,1.2fr) minmax(0,1fr) 100px minmax(0,300px);gap:12px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
 .spend .sp-near-name{overflow-wrap:anywhere}
-.spend .sp-near-row .bud-scope{min-width:0;max-width:none}
-.spend .sp-near-resets{color:var(--text-2);white-space:nowrap}
+.spend .sp-near-row .bud-scope{width:auto}
 .spend .sp-near-used{display:flex;flex-direction:column;gap:5px;min-width:0}
 .spend .sp-near-foot{padding:10px 16px 12px;border-top:1px solid var(--line)}
 
@@ -45,8 +44,10 @@
    the chart (sp-on, through the table's rowClass) is a selection: the violet tint and the violet edge, as the
    kit's open row has. */
 .spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
-/* the list body ends the card: its footer and its last row keep inside the card's corners */
+/* the list body ends the card: its footer and its last row keep inside the card's corners. The footer starts where
+   the card's rows do, 16px in: the kit's is drawn for a list at the page's edge, which starts at 20px */
 .spend .sp-bd{border-radius:0 0 10px 10px}
+.spend .sp-bd .lbody-foot{padding-left:16px}
 .spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the button's padding hangs over the column's edges, so its icon ends where the header's word does */
 .spend .sp-pick{margin-inline:-10px}
@@ -55,6 +56,10 @@
 .spend .sp-bd .sp-on{background:var(--violet-row)}
 .spend .sp-bd .sp-on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
 .spend .sp-share{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}
+/* the share's number has a width of its own, so the bars of a column start on one line whether a row reads "95%"
+   or "<0.1%"; a change written in words ("over 1,000%") keeps to one line */
+.spend .sp-share-n{min-width:42px;text-align:right}
+.spend .sp-chg{white-space:nowrap}
 .spend .sp-bar{width:44px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
 .spend .sp-bar i{display:block;height:100%;background:var(--text-2);border-radius:4px}
 
@@ -70,13 +75,12 @@
   .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
   .spend .sp-bd .sp-on > :first-child{box-shadow:none}
   .spend .sp-bar{display:none}
+  .spend .sp-share-n{min-width:0}
   /* a card's header wraps, and it and a budget's row start where a table row does here, at 16px. In the Breakdown's
      header the two menus end the title's line and the select takes the next one whole. */
   .spend .card-h{flex-wrap:wrap;padding:12px 16px 4px}
   .spend .sp-by{order:1}
-  /* the mark, the name and the reset on the first line, what it counts and the bar under the name */
-  .spend .sp-near-row{grid-template-columns:16px minmax(0,1fr) auto;gap:6px 10px;padding:10px 16px}
-  .spend .sp-near-name{grid-area:1 / 2}
-  .spend .sp-near-resets{grid-area:1 / 3}
-  .spend .sp-near-row .bud-scope,.spend .sp-near-used{grid-column:2 / -1}
+  /* the mark and the name on the first line; what it counts, its window and the bar under the name, a line each */
+  .spend .sp-near-row{grid-template-columns:16px minmax(0,1fr);gap:6px 10px;padding:10px 16px}
+  .spend .sp-near-row .bud-scope,.spend .sp-near-row .bud-win,.spend .sp-near-used{grid-column:2}
 }

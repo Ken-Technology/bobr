@@ -313,8 +313,12 @@ describe('spend', () => {
     // Then what the budget counts, the operation a link to its page, and when its window starts again.
     expect(within(rows[0]).getByRole('link', { name: 'support.classify' }).getAttribute('href')).toBe('#/operations/support.classify');
     expect(rows[0].querySelector('.bud-scope')!.textContent).toBe('operation support.classify');
-    expect(rows[0].querySelector('.sp-near-resets')!.textContent).toBe('Resets Dec 1');
-    expect(rows[2].querySelector('.sp-near-resets')!.textContent).toBe('Resets Nov 30'); // watch counts by the week
+    // It is the Budgets list's window cell: how often, and under it when next.
+    expect([...rows[0].querySelector('.bud-win')!.children].map((c) => [c.className, c.textContent])).toEqual([['bud-win-w', 'Each month'], ['bud-when', 'Resets Dec 1']]);
+    expect(rows[2].querySelector('.bud-when')!.textContent).toBe('Resets Nov 30'); // watch counts by the week
+    // The percent is written beside the bar, and a bar past its limit marks where the limit was passed.
+    expect(rows.map((r) => r.querySelector('.bud-pct')!.textContent)).toEqual(['129%', '100%', '100%']);
+    expect(rows.map((r) => r.querySelector('.bud-limit') !== null)).toEqual([true, false, false]);
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
     const all = within(card).getByRole('link', { name: 'See all 6 budgets' });
@@ -503,6 +507,33 @@ describe('spend', () => {
     };
     renderWithApp({ routes: [dec], hash: '#/spend' });
     expect(await screen.findByText(/against \$100\.00 on Nov 1\u201330/)).toBeTruthy();
+  });
+
+  it('writes a change over 1,000% in words with the number in its tooltip, and a share under 0.1% as "<0.1%"', async () => {
+    // docs cost a cent in October's first 23 days and $30 in November's; scraps spent 4 cents of $1,030.04.
+    const routes = [{
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req: { query: URLSearchParams }) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11')
+        ? [row('agents', '2026-11-03', 1000), row('docs', '2026-11-03', 30), row('scraps', '2026-11-04', 0.04), row('idle', '2026-11-04', 0)]
+        : [row('agents', '2026-10-03', 900), row('docs', '2026-10-03', 0.01)] } }),
+    } as FixtureRoute];
+    renderWithApp({ routes, hash: '#/spend' });
+    const tr = (key: string) => rowOf(screen.getByRole('button', { name: `Show ${key} on the chart` }));
+    await screen.findByRole('button', { name: 'Show docs on the chart' });
+    expect(valueOf(tr('agents'), 4)).toBe('+11.1%');
+    expect(valueOf(tr('docs'), 4)).toBe('over 1,000%');
+    expect(tr('docs').children[4].querySelector('.sp-chg')!.getAttribute('title')).toBe('+299,900%');
+    expect(document.body.textContent).not.toMatch(/\+\d{4,}/);
+    // A share that rounds to nothing is not written as nothing.
+    expect(valueOf(tr('scraps'), 3)).toBe('<0.1%');
+    expect(valueOf(tr('idle'), 3)).toBe('0%');
+    expect(valueOf(tr('docs'), 3)).toBe('2.9%');
+  });
+
+  it("starts the breakdown's footer where its rows start", async () => {
+    const css = await cssOf('spend.css');
+    // A row of a table in a card starts 16px in; the list body's footer is drawn for a list at the page's edge, 20px.
+    expect(css).toMatch(/\.spend \.sp-bd \.lbody-foot\{padding-left:16px\}/);
   });
 
   it('writes a fall with a real minus sign, in the headline and in the vs column', async () => {
