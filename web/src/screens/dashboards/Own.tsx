@@ -146,14 +146,19 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
   // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
   const leave = () => replaceHash(closed);
   // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts
-  // there. follow is that chart and the place it was moved to.
-  const follow = useRef<{ chart: DashboardChart; to: number } | undefined>(undefined);
+  // there. follow is that chart, the place it was moved to and the change that moves it. The focus goes when that
+  // change's own save is drawn (landed counts those), not when the charts are next drawn: that may be the answer
+  // to an earlier move, or the list read again, with the chart still at its old place. A move pressed after it
+  // takes follow over, so the focus goes once, with the last one.
+  const follow = useRef<{ chart: DashboardChart; to: number; change: Change } | undefined>(undefined);
+  const [landed, setLanded] = useState(0);
   useEffect(() => {
-    if (follow.current === undefined) return;
+    if (landed === 0 || follow.current === undefined) return;
     const place = placeOf(stored.charts, follow.current.chart, follow.current.to);
     document.querySelector<HTMLElement>(`.dash-menu[data-place="${place}"] [aria-haspopup]`)?.focus();
     follow.current = undefined;
-  }, [stored.charts]);
+    // Only a move's own save moves the focus: the charts are read as that save drew them.
+  }, [landed]);
 
   // put makes one change to the charts, draws what was stored, reads the list again and says what happened. When
   // someone else stored the dashboard first, changeDashboard makes the change on what it holds now, and the person
@@ -167,19 +172,21 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
       throw e;
     }
     setSaved(held.current);
+    if (follow.current?.change === change) setLanded((n) => n + 1);
     onChanged();
     toast(undo ? { message: done, action: { label: 'Undo', run: () => press(undo.change, undo.done) } } : done);
   }
   // press is put for a press with no form to show a refusal in: a toast says what did not happen.
   function press(change: Change, done: string, undo?: { change: Change; done: string }): void {
     void put(change, done, undo).catch((e: unknown) => {
-      follow.current = undefined;
+      if (follow.current?.change === change) follow.current = undefined;
       toast({ message: said(e, 'The dashboard was not saved.'), tone: 'fail' });
     });
   }
   const move = (chart: DashboardChart, from: number, by: -1 | 1) => {
-    follow.current = { chart, to: from + by };
-    press(shifted(chart, from, by), `Moved the chart ${chart.title} ${by < 0 ? 'earlier' : 'later'}.`);
+    const change = shifted(chart, from, by);
+    follow.current = { chart, to: from + by, change };
+    press(change, `Moved the chart ${chart.title} ${by < 0 ? 'earlier' : 'later'}.`);
   };
   // keyed() names a chart c1, c2, ... by its place.
   const at = (c: ChartDef) => Number(c.key.slice(1)) - 1;
