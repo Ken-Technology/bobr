@@ -8,11 +8,11 @@
 // status" on its step and "error" on its page.
 //   <StatusIcon {...statusOf(span.status, { ended: span.end_time !== undefined })} />   (label is the word)
 // The tones follow the design system: green is running or passing, amber a warning or stale, red failing, and
-// grey what is off (the slash) or neutral (the empty ring). A state a screen works out itself (an agent is stale
+// grey what is off (the slash) or neutral (a dash in a ring). A state a screen works out itself (an agent is stale
 // by its last call) uses the same words: statusOf('stale'), or StatusMark's tone and word.
 
 // StatusTone is what the mark looks like: ok a green check, fail a red cross, warn an amber dash, run a
-// spinning ring, off a grey slash (revoked, paused, disabled) and none an empty ring.
+// spinning ring, off a grey slash (revoked, paused, disabled) and none a grey dash in a ring.
 export type StatusTone = 'ok' | 'fail' | 'warn' | 'run' | 'off' | 'none';
 
 export interface StatusRead {
@@ -164,7 +164,7 @@ function sentence(value: string): string {
 // statusOf reads value in any case. A status that was set wins. One that was not ("unset", "", undefined)
 // is read from ended: an ended step that set no status passed (Success), one still going is Running, and
 // with ended left out nothing is known (No status). A word this file does not list keeps its own text
-// with the empty ring, so nothing the API says is hidden. of says what the status belongs to, for the
+// with the neutral ring, so nothing the API says is hidden. of says what the status belongs to, for the
 // few words that read differently there: statusOf(alert.state, { of: 'alert' }) reads ok as "OK".
 export function statusOf(value: string | undefined, opts?: { ended?: boolean; of?: StatusKind }): StatusRead {
   const key = (value ?? '').trim().toLowerCase();

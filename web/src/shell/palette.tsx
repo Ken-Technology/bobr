@@ -72,7 +72,7 @@ const OBJECTS: Record<string, { one: string; icon: IconName }> = {
   budget: { one: 'Budget', icon: 'budget' },
   tenants: { one: 'Tenant', icon: 'users' },
   datasets: { one: 'Dataset', icon: 'table' },
-  experiments: { one: 'Experiment', icon: 'flask' },
+  experiments: { one: 'Experiment', icon: 'experiment' },
   judges: { one: 'Judge', icon: 'scale' },
   alerts: { one: 'Alert', icon: 'bell' },
   dashboards: { one: 'Dashboard', icon: 'chart' },

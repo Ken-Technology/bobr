@@ -112,8 +112,8 @@ const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant'
 // KIND_ICON is the icon of each kind: in a tag, and in the tile of its card.
 const KIND_ICON: Record<EntityKind, IconName> = {
   operation: 'ops', group: 'layers', model: 'model', vendor: 'vendor', tenant: 'users', prompt: 'prompt', budget: 'budget',
-  experiment: 'flask', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
-  agent: 'bot', user: 'user', session: 'timeline', suite: 'check-circle', family: 'graph', catalog: 'book',
+  experiment: 'experiment', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
+  agent: 'bot', user: 'user', session: 'timeline', suite: 'suite', family: 'graph', catalog: 'book',
   key: 'key', caller: 'terminal', channel: 'send', dashboard: 'chart',
 };
 

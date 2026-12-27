@@ -9,6 +9,7 @@ import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
 import { callsHref, EntityLink, entityHref } from './EntityLink';
 import { HoverCard } from './HoverCard';
+import { ICONS } from './icons';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -499,6 +500,21 @@ describe('EntityLink as a tag', () => {
     };
     const drawn = (['operation', 'model', 'vendor', 'trace', 'alert'] as const).map(icon);
     expect(new Set(drawn).size).toBe(5);
+  });
+
+  it('draws a suite as a list of checks and an experiment as a split, not as the passed mark and the Evals flask', () => {
+    const icon = (kind: 'suite' | 'experiment' | 'run') => {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      // As icons.ts writes a drawing: each part closed in its own tag.
+      const html = container.querySelector('svg')!.innerHTML.replace(/><\/(path|circle|rect|ellipse)>/g, '/>');
+      unmount();
+      return html;
+    };
+    // A check in a circle is how a passed status looks, and the flask is the Evals section's and an eval run's.
+    expect(icon('suite')).toBe(ICONS.suite);
+    expect(icon('suite')).not.toContain('<circle');
+    expect(icon('experiment')).toBe(ICONS.experiment);
+    expect([ICONS.flask as string, ICONS.eval as string, icon('run')]).not.toContain(icon('experiment'));
   });
 
   it('draws the new kinds as a name or a tag with their own icon, sends nothing for a kind with no card, and names an agent by its children', async () => {
