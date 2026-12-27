@@ -192,7 +192,7 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   const add = (size: 'md' | 'sm') => <Button variant="primary" size={size} href={href('catalog')}>Add a model</Button>;
   return (
     <>
-      <SectionHeader tab="models" actions={canEdit && !none ? add('sm') : undefined} />
+      <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }} actions={canEdit && !none ? add('sm') : undefined} />
       {bulk.banner}
       {!none && (
         <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>

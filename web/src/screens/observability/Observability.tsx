@@ -32,12 +32,14 @@ export function Observability({ tab }: { tab?: string }) {
   else if (value === 'ingest') body = <Ingest o={o} />;
   else body = <Exporters o={o} edit={edit} onEdit={setEdit} />;
   const loaded = !o.loading && !o.error;
+  // With no exporter yet the empty state holds New exporter, filled: the header draws no second one.
+  const none = Object.keys(o.obs.exporters ?? {}).length === 0;
   return (
     <div className="obs">
       <SectionHeader
         tab="observability"
         tabs={<Tabs className="sec-tabs" role="navigation" aria-label="Observability" value={value} tabs={TABS} />}
-        actions={admin && loaded && value === 'exporters' && <Button variant="primary" onClick={() => setEdit({})}>New exporter</Button>}
+        actions={admin && loaded && value === 'exporters' && !none && <Button variant="primary" onClick={() => setEdit({})}>New exporter</Button>}
       />
       {body}
     </div>

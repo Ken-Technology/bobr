@@ -18,11 +18,13 @@ export function ChannelsPage() {
   let body: ReactNode = null;
   if (o.error) body = <ErrorState error={o.error} onRetry={o.reload} />;
   else if (!o.loading) body = <Channels o={o} edit={edit} onEdit={setEdit} />;
+  // With no channel yet the empty state holds New channel, filled: the header draws no second one.
+  const none = Object.keys(o.obs.channels ?? {}).length === 0;
   return (
     <div className="obs">
       <SectionHeader
         tab="channels"
-        actions={admin && !o.loading && !o.error && <Button variant="primary" onClick={() => setEdit({})}>New channel</Button>}
+        actions={admin && !o.loading && !o.error && !none && <Button variant="primary" onClick={() => setEdit({})}>New channel</Button>}
       />
       {body}
     </div>

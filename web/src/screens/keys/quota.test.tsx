@@ -34,7 +34,7 @@ describe('a quota in words', () => {
     expect(container.querySelector('.qt')!.classList.contains('over')).toBe(true);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
     expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('100%');
-    expect(container.querySelector('.qt-over')!.textContent).toBe('Blocked');
+    expect(container.querySelector('.qt-over')!.textContent).toBe('Blocking');
     rerender(<QuotaCell q={q({ share: 1, spent_usd: 1000, at_limit: 'switch', switch_to: 'small-1' })} />);
     expect(container.querySelector('.qt-over')!.textContent).toBe('Switched to small-1');
     rerender(<QuotaCell q={q({ share: 2, spent_usd: 2000, at_limit: 'alert' })} />);

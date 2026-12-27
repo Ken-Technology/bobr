@@ -12,6 +12,10 @@
 // the axis reaches it. marks flag points: an amber ring on the point of a bucket (x, as buckets names it), of
 // the series named or of the first one with a value there, with its label in the tooltip and the keyboard
 // reading. The hidden table has both: the band in its caption, the flags in a last column.
+// A series may have a band of its own (its band: a low and a high per point), drawn in its color behind the
+// lines, on an axis that reaches it: a vendor's daily value over its own baseline. bandsLabel says what those
+// bands are, as a last line of the legend. A series that names its color (color, a place in the series colors)
+// keeps it whatever its place in the chart.
 // Plot has the rest: the reading of a bucket (tooltip, pinned on a touch screen, by keyboard), its links
 // (tooltipHref, tooltipLabel and a series' href; links false draws none, for a preview in a form), and the
 // hidden table of the values.

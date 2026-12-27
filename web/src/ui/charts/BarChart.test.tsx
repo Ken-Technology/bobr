@@ -24,6 +24,14 @@ const hit = () => plot().querySelector('rect.ch-hit')!;
 describe('BarChart', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('draws no band for a series that has one: a band is a line\'s, and the axis stays the bars\' own', () => {
+    const { container } = draw({ series: [{ ...SERIES[0], band: DAYS.map(() => [0, 5000] as [number, number]) }, SERIES[1]], bandsLabel: 'Baseline' });
+    expect(plot().querySelector('.ch-rib')).toBeNull();
+    expect([...plot().querySelectorAll('g > text')].map((t) => t.textContent)).toEqual(['0', '400', '800', '1,200']);
+    expect(container.querySelector('.ch-key')).toBeNull();
+    expect(container.querySelector('caption')!.textContent).toBe('Calls per day');
+  });
+
   it('draws a bar per bucket, the series stacked from the first up, each in its color', () => {
     draw();
     expect([...plot().querySelectorAll('g[data-series]')].map((g) => g.getAttribute('class'))).toEqual(['ch-bars ch-s1', 'ch-bars ch-fail']);

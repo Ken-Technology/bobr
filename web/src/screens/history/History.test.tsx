@@ -175,11 +175,11 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'wrong group');
     await user.click(within(dialog).getByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Undid 2 changes. One entry in history.')).toBeTruthy();
     const undos = calls.filter((c) => c.path === '/admin/v1/change-sets/12/revert');
     expect(undos.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(undos[1].headers['X-Bobr-Reason']).toBe('wrong group');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/changes').length).toBe(lists + 1));
-    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Undid 2 changes. One entry in history.')).toBeTruthy();
     expect(location.hash).toBe('#/history?set=15');
   });
 
@@ -268,10 +268,10 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'too early');
     await user.click(within(dialog).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Reverted the change to the model small-1.')).toBeTruthy();
     expect(reverts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(reverts(calls)[1].headers['X-Bobr-Reason']).toBe('too early');
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/changes')).toHaveLength(2));
-    expect(document.querySelector('.toasts')!.textContent).toContain('Reverted the change to the model small-1.');
   });
 
   it("reverts from the peek too, with the peek's outline button", async () => {

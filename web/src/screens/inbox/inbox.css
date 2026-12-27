@@ -7,8 +7,9 @@
    The two rules that start elsewhere say why: a part drawn outside .ib, on any page. */
 .ib{display:flex;flex-direction:column;flex:1;min-height:0}
 
-/* a count beside a label of the switch. A tab's count is the shell's (shell/shell.css). */
-.ib .ib-n{margin-left:6px;font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+/* a count beside a label of the switch, one space after it, as the Budgets switch draws its own (budgets.css): the
+   kit's Segmented has no count of its own yet. A tab's count is the shell's (shell/shell.css). */
+.ib .ib-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .ib .seg button.on .ib-n{color:var(--muted)}
 
 /* the lines between the toolbar and the list: what the tab holds, and what could not be read */
@@ -39,15 +40,9 @@
    own line is over it, or at the foot of the page under the empty state, with a line of its own */
 .ib .ib-unrouted{flex:none;margin:0;padding:10px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--muted)}
 .ib .ib-list .ib-unrouted{border-top:0}
+/* why the bar's Apply is off, right over the bar docked at the foot: a phone shows no tooltip */
+.ib .ib-why{flex:none;margin:0;padding:8px 20px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--muted)}
 
-/* An item's first action is drawn filled by its own file. In a box that asks for outlines (ItemActions outline: the
-   Inbox, which has no filled button, and Home, whose one filled button is another's) it reads as the outline button
-   it stands beside: the values of .btn.out at rest, on hover, held and off (styles/kit.css). Not under .ib: Home
-   draws the box too. An action's dialog is drawn outside the box, so the dialog's own filled button stays. */
-.ib-outline > .btn.pri{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
-.ib-outline > .btn.pri:hover{background:var(--hover)}
-.ib-outline > .btn.pri:disabled,.ib-outline > .btn.pri[aria-disabled="true"]{opacity:1;color:color-mix(in srgb,var(--text) 40%,transparent)}
-.ib-outline > .btn.pri:disabled:hover,.ib-outline > .btn.pri[aria-disabled="true"]:hover{background:var(--surface)}
 /* the link a toast's sentence leads on with, beside its Undo. A toast is drawn outside .ib. */
 .ib-next{color:inherit;font-weight:500;text-decoration:underline;text-underline-offset:3px}
 
@@ -78,4 +73,5 @@
      first line (21px), not at the middle of its lines */
   .ib .ib-list .dtbl-ck + .dtbl-ic{align-self:flex-start;height:21px}
   .ib .ib-unrouted{padding:10px 16px}
+  .ib .ib-why{padding:8px 16px}
 }

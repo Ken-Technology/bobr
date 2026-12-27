@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useColumns, useDensity } from './columns';
-import type { Column } from './DataTable';
+import { ColumnsMenu } from './ColumnsMenu';
+import { type Column, DataTable } from './DataTable';
 
 interface Row { name: string }
 
@@ -185,6 +187,62 @@ describe('useColumns, columns that start hidden', () => {
     expect(keys(result.current.columns)).toEqual(['name', 'cost', 'model']);
     expect([...result.current.menu.hidden]).toEqual([]);
     expect(renderHook(() => useColumns('t-first-again', COLS)).result.current.menu.changed).toBe(false);
+  });
+});
+
+describe('a list sorted by a column a person hides', () => {
+  interface Op { name: string; calls: number }
+  const OPS: Op[] = [{ name: 'b', calls: 2 }, { name: 'a', calls: 1 }, { name: 'c', calls: 3 }];
+  const OP_COLS: Column<Op>[] = [
+    { key: 'name', header: 'Name', cell: (o) => o.name, sort: (a, b) => a.name.localeCompare(b.name) },
+    { key: 'calls', header: 'Calls', cell: (o) => o.calls, sort: (a, b) => a.calls - b.calls },
+  ];
+  function List({ id, server }: { id: string; server?: boolean }) {
+    const cols = useColumns(id, OP_COLS);
+    return (
+      <>
+        <ColumnsMenu {...cols.menu} />
+        <DataTable label="Operations" rows={OPS} columns={cols.columns} rowKey={(o) => o.name} serverSort={server} />
+      </>
+    );
+  }
+  const order = () => screen.getAllByRole('rowheader').map((r) => r.textContent);
+  const tick = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByRole('button', { name: /^Columns/ }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name }));
+    await user.keyboard('{Escape}');
+  };
+
+  it('keeps the rows in that order, and shows the sort again when the column is back', async () => {
+    const user = userEvent.setup();
+    render(<List id="t-sorted" />);
+    expect(order()).toEqual(['b', 'a', 'c']);
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(order()).toEqual(['a', 'b', 'c']);
+    await tick(user, 'Calls');
+    expect(screen.queryByRole('columnheader', { name: 'Calls' })).toBeNull();
+    expect(order()).toEqual(['a', 'b', 'c']);
+    // no header claims a sort that is not its own
+    expect(screen.getByRole('columnheader', { name: 'Name' }).getAttribute('aria-sort')).toBeNull();
+    await tick(user, 'Calls');
+    expect(screen.getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('ascending');
+    expect(order()).toEqual(['a', 'b', 'c']);
+    // a press on its header goes on from there: highest first
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(order()).toEqual(['c', 'b', 'a']);
+  });
+
+  it('sorts by another column from a press on its header while the first is hidden', async () => {
+    const user = userEvent.setup();
+    render(<List id="t-sorted-other" />);
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(order()).toEqual(['c', 'b', 'a']);
+    await tick(user, 'Calls');
+    expect(order()).toEqual(['c', 'b', 'a']);
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(order()).toEqual(['a', 'b', 'c']);
+    expect(screen.getByRole('columnheader', { name: 'Name' }).getAttribute('aria-sort')).toBe('ascending');
   });
 });
 
