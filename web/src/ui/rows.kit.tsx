@@ -500,11 +500,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'A link in a sentence, and hidden text',
     render: () => (
       <div className="kit-row">
-        <It grow note="link: the color and weight of the text, underlined under the pointer and on keyboard focus only; never violet">
+        <It grow note="link: the color and weight of the text, with a thin grey underline at rest that takes the text color under the pointer and on keyboard focus; never violet">
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '60ch' }}>
             API keys and connected agents are under <a className="link" href="#/kit/rows">Agents &gt; API keys</a>. Revoke a key there when its agent is done,
             or <button type="button" className="link" style={{ padding: 0, border: 0, background: 'none' }}>edit its quota</button>.
           </p>
+        </It>
+        <It note="a link alone, as an action under a card or in a cell: the same line says it opens something">
+          <a className="link" href="#/kit/rows">See its calls</a>
         </It>
         <It note="sr: text only a screen reader gets, here the name of a column of marks">
           <span className="chips"><StatusIcon tone="ok" label="Success" /><span className="sr">Status</span><span className="muted" style={{ fontSize: 12.5 }}>"Status" is in the page, and not drawn</span></span>

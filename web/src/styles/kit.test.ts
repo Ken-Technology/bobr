@@ -381,15 +381,25 @@ describe('kit.css: the page column, the sentence link and hidden text', () => {
     expect(await phoneRules()).toContain('.content{padding:18px 16px 40px}');
   });
 
-  it('draws a link in a sentence in the color and weight of the text, underlined under the pointer and on keyboard focus only, never in violet', async () => {
+  it('draws a link in a sentence in the color and weight of the text with a thin quiet underline at rest, which takes the text color under the pointer and on keyboard focus, never in violet', async () => {
     const css = await sheet('kit.css');
-    // Regular weight, and no underline at rest: a page of links read as bold, underlined words. Violet is for
-    // selection, focus and the active tab only.
+    // Regular weight and the text's own color: a page of links read as bold words. The underline is what says it is
+    // a link, so it is there at rest, 1px in the strong line color, 3px under the text; with none a person could not
+    // tell a link from the sentence around it. Violet is for selection, focus and the active tab only.
     const link = /\.link\{([^}]*)\}/.exec(css)![1];
-    expect(link).toBe('color:var(--text);font-size:13px;text-decoration-thickness:1px;text-underline-offset:3px');
+    expect(link).toBe('color:var(--text);font-size:13px;text-decoration-line:underline;text-decoration-thickness:1px;text-decoration-color:var(--line-strong);text-underline-offset:3px');
     expect(link).not.toContain('font-weight');
-    expect(css).toContain('.link:hover,.link:focus-visible{text-decoration:underline}');
+    // Under the pointer and on keyboard focus the line takes the color of the text; nothing else about it moves.
+    expect(css).toContain('.link:hover,.link:focus-visible{text-decoration-color:var(--text)}');
     expect(css).not.toMatch(/\.link[^{]*\{[^}]*var\(--violet\)/);
+    // Only these two rules set the look of .link in the kit's sheet.
+    expect([...css.matchAll(/([^{}]*)\{[^}]*\}/g)].map((m) => m[1].trim()).filter((sel) => /\.link(?![\w-])/.test(sel))).toEqual(['.link', '.link:hover,.link:focus-visible']);
+  });
+
+  it('leaves a linked name plain at rest: its place in a column or a header says it is a link, and the underline shows under the pointer, on focus and while its card is open', async () => {
+    const css = await sheet('kit.css');
+    expect(/\.ent\{([^}]*)\}/.exec(css)![1]).toBe('color:inherit');
+    expect(css).toContain('a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
   });
 
   it('keeps the look of a sentence link on every screen: no screen sheet underlines it at rest, takes its underline off or colors it', async () => {
