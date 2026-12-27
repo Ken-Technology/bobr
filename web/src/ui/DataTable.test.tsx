@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -35,6 +35,28 @@ const ICON: Column<Op> = {
 function names(): string[] {
   return screen.getAllByRole('rowheader').map((c) => c.textContent ?? '');
 }
+
+// sheet reads datatable.css without its comments: jsdom applies no stylesheet, so a test of the look reads the rules.
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+// PEEK is a table beside an open peek that has a kept column; HIDE is what the stylesheet hides in it, and TOP the
+// header cells it gives the top line back to. The tests below run the selectors themselves against a drawn table.
+const PEEK = '.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep])';
+const HIDE = `${PEEK} > * > col:not([data-keep]),${PEEK} > * > tr > :not([data-keep])`;
+const TOP = `${PEEK} > thead > .dtbl-grp:not(:has(> [data-keep])) + .dtbl-hd > *`;
+
+// BesidePeek draws its children as the list beside an open peek.
+function BesidePeek({ children }: { children: ReactNode }) {
+  return <div className="peek-layout" data-peek=""><div className="peek-list">{children}</div></div>;
+}
+
+// tags reads elements as their tag and text, to say which cells a selector reached.
+const tags = (els: Iterable<Element>) => [...els].map((el) => `${el.tagName} ${el.textContent}`.trim());
 
 // Selectable keeps the selection the way a screen does, and reports each change.
 function Selectable({ rows = OPS, onSelect, canSelect }: { rows?: Op[]; onSelect?: (keys: Set<string>) => void; canSelect?: (r: Op) => boolean }) {
@@ -404,7 +426,7 @@ describe('DataTable', () => {
     render(<DataTable rows={OPS.slice(0, 3)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined}
       subRows={(r) => (r.name === 'support.reply' ? <p>2 child calls</p> : undefined)} />);
     const rows = screen.getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.className)).toEqual(['dtbl-row', 'dtbl-sub', 'dtbl-row', 'dtbl-row']);
+    expect(rows.map((r) => r.className)).toEqual(['dtbl-row click', 'dtbl-sub', 'dtbl-row click', 'dtbl-row click']);
     const cell = within(rows[1]).getByRole('cell');
     expect([cell.getAttribute('colspan'), cell.textContent]).toEqual(['3', '2 child calls']);
     rows[0].focus();
@@ -516,11 +538,218 @@ describe('DataTable', () => {
     // In a card the first cell keeps the card's 16px, on a wide screen only: on a phone a card's cells have no padding.
     expect(css).toContain('@media (min-width:768px){');
     expect(css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'))).toContain('.card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}');
-    expect(css).toContain('.peek-layout[data-peek] .peek-list .dtbl:has([data-keep]) :is(th,td,col):not([data-keep]){display:none}');
+    expect(css).toContain(`${HIDE}{display:none}`);
     // A status icon sits in a phone card's left gutter, after the checkbox when the table has one.
     expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}');
     expect(phone).toContain('.dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}');
     expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{padding-left:0}');
     expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}');
+  });
+
+  it.each([false, true, '', 0, null, undefined])('draws no sub-row when subRows gives %j', (nothing) => {
+    // A caller writes subRows={(r) => cond && <X />}: what React would draw as nothing is no row at all.
+    const { container } = render(<DataTable rows={OPS.slice(0, 3)} columns={COLUMNS} rowKey={key} label="Operations" subRows={() => nothing} />);
+    expect(container.querySelectorAll('tr.dtbl-sub')).toHaveLength(0);
+    expect(screen.getAllByRole('row')).toHaveLength(4);
+  });
+
+  it.each([
+    ['Operations', 'No operations'],
+    ['Load now', 'No load now'],
+    ['API keys', 'No API keys'],
+    ['iOS builds', 'No iOS builds'],
+    ['A/B runs', 'No A/B runs'],
+    ['traces', 'No traces'],
+    ['', 'Nothing here yet'],
+    ['  ', 'Nothing here yet'],
+  ])('says nothing is there without mangling the label: %j reads %j', (label, line) => {
+    render(<DataTable rows={[]} columns={COLUMNS} rowKey={key} label={label} />);
+    expect(document.querySelector('.dtbl-empty .empty-t')!.textContent).toBe(line);
+  });
+
+  it('gives the pointer and the hover only to the rows that open: every row with onRowClick, else the rows rowHref gives an address', () => {
+    const cls = () => screen.getAllByRole('row').slice(1).map((r) => r.className);
+    const a = render(<DataTable rows={OPS.slice(0, 3)} columns={COLUMNS} rowKey={key} label="Operations"
+      rowHref={(r) => (r.name === 'support.reply' ? '#/operations/support.reply' : r.name === 'docs.summarize' ? '' : undefined)} />);
+    expect(cls()).toEqual(['dtbl-row click', 'dtbl-row', 'dtbl-row']);
+    a.unmount();
+    const b = render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined} rowHref={() => undefined} />);
+    expect(cls()).toEqual(['dtbl-row click', 'dtbl-row click']);
+    b.unmount();
+    render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations" />);
+    expect(cls()).toEqual(['dtbl-row', 'dtbl-row']);
+  });
+
+  it('styles the pointer and the hover by the row, not by the table', async () => {
+    const css = await sheet();
+    expect(css).toContain('.dtbl .dtbl-row.click{cursor:pointer}');
+    expect(css).toContain('.dtbl .dtbl-row.click:hover{background:var(--hover)}');
+    expect(css).not.toContain('.dtbl.click');
+  });
+
+  it('treats an empty address from rowHref as no link: no anchor, and a click on the row leaves the page where it is', async () => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/operations');
+    render(<DataTable rows={OPS.slice(0, 1)} columns={COLUMNS} rowKey={key} label="Operations" rowHref={() => ''} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('rowheader').textContent).toBe('support.reply');
+    await user.click(screen.getByText('120'));
+    expect(location.hash).toBe('#/operations');
+    history.replaceState(null, '', '/');
+  });
+
+  it.each(['Shift', 'Meta', 'Alt', 'Control'])('leaves a %s click on the row\'s link to the browser, and the row stands down', async (mod) => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/operations');
+    const onRowClick = vi.fn();
+    // prevented is whether the table took each click from the browser, read where the click ends, at the document.
+    const prevented: boolean[] = [];
+    const seen = (e: MouseEvent) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault(); // jsdom would follow the link
+    };
+    document.addEventListener('click', seen);
+    const a = render(<DataTable rows={OPS.slice(0, 1)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={onRowClick}
+      rowHref={(r) => `#/operations/${r.name}`} />);
+    await user.keyboard(`{${mod}>}`);
+    await user.click(screen.getByRole('link', { name: 'support.reply' }));
+    await user.keyboard(`{/${mod}}`);
+    expect(onRowClick).not.toHaveBeenCalled();
+    expect(prevented).toEqual([false]);
+    // Without the key the same click opens the row in place.
+    await user.click(screen.getByRole('link', { name: 'support.reply' }));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(prevented).toEqual([false, true]);
+    a.unmount();
+
+    // With rowHref alone the row goes to the address on a plain click, and with the key held it does not.
+    render(<DataTable rows={OPS.slice(0, 1)} columns={COLUMNS} rowKey={key} label="Operations" rowHref={(r) => `#/operations/${r.name}`} />);
+    await user.keyboard(`{${mod}>}`);
+    await user.click(screen.getByText('120'));
+    await user.click(screen.getByRole('link', { name: 'support.reply' }));
+    await user.keyboard(`{/${mod}}`);
+    expect(location.hash).toBe('#/operations');
+    expect(prevented.slice(2)).toEqual([false, false]);
+    document.removeEventListener('click', seen);
+    history.replaceState(null, '', '/');
+  });
+
+  it('beside a peek hides only its own cells: not a table inside a cell or a sub-row, and not for a kept column of a table inside', async () => {
+    expect(await sheet()).toContain(`${HIDE}{display:none}`);
+    const inner = <table><tbody><tr><td>inner cell</td></tr></tbody></table>;
+    const cols: Column<Op>[] = [
+      { ...COLUMNS[0], cell: (r) => <>{r.name}{inner}</> },
+      { ...COLUMNS[1], keep: true },
+      COLUMNS[2],
+    ];
+    const a = render(
+      <BesidePeek>
+        <DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations"
+          subRows={() => <DataTable rows={OPS.slice(1, 2)} columns={COLUMNS} rowKey={key} label="Children" />} />
+      </BesidePeek>,
+    );
+    // The table's own Group column goes: its col, its header, its cell. Nothing of the two tables inside it does.
+    expect(tags(a.container.querySelectorAll(HIDE))).toEqual(['COL', 'TH Group', 'TD Groupsupport']);
+    a.unmount();
+
+    // A table that keeps every column stays whole when a table inside it has a kept column; the inner one hides its own.
+    const b = render(
+      <BesidePeek>
+        <DataTable rows={OPS.slice(0, 1)} columns={COLUMNS} rowKey={key} label="Operations"
+          subRows={() => <DataTable rows={OPS.slice(1, 2)} columns={cols.map((c, i) => (i ? c : COLUMNS[0]))} rowKey={key} label="Children" />} />
+      </BesidePeek>,
+    );
+    expect(tags(b.container.querySelectorAll(HIDE))).toEqual(['COL', 'TH Group', 'TD Groupdocs']);
+    b.unmount();
+
+    // Away from a peek nothing is hidden.
+    const c = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    expect(c.container.querySelectorAll(HIDE)).toHaveLength(0);
+  });
+
+  it('beside a peek keeps a group\'s header when one of its columns is kept, and the header row never loses its top line', async () => {
+    const grouped = (keep: string): Column<Op>[] => [
+      { key: 'name', header: 'Operation', cell: (r) => r.name },
+      { key: 'calls', header: 'Calls', cell: (r) => r.calls, keep: keep === 'calls' },
+      { key: 'on', header: 'On', cell: () => 'yes', group: 'Response cache', keep: keep === 'on' },
+      { key: 'hit', header: 'Hit rate', cell: () => '22%', group: 'Response cache' },
+      { key: 'pon', header: 'Prompt', cell: () => 'no', group: 'Prompt cache' },
+    ];
+    const marks = (c: HTMLElement) => [...c.querySelectorAll('.dtbl-grp > *')].map((el) => el.getAttribute('data-keep'));
+    const css = await sheet();
+    expect(css).toContain(`${TOP}{border-top:1px solid var(--line)}`);
+
+    // A kept column in a group: the box, the cell over the title and that group's header stay; the cell over Calls
+    // and the other group's header go.
+    const a = render(<BesidePeek><DataTable rows={OPS.slice(0, 1)} columns={grouped('on')} rowKey={key} label="Cache" selected={new Set()} onSelect={() => undefined} /></BesidePeek>);
+    expect(marks(a.container)).toEqual(['', '', null, '', null]);
+    expect(tags(a.container.querySelectorAll(`.dtbl-grp > :not(${HIDE})`))).toEqual(['TD', 'TD', 'TH Response cache']);
+    expect(a.container.querySelectorAll(TOP)).toHaveLength(0);
+    a.unmount();
+
+    // No kept column in any group: the group row has nothing to show, so none of it stays and the header row under
+    // it takes the top line back.
+    const b = render(<BesidePeek><DataTable rows={OPS.slice(0, 1)} columns={grouped('calls')} rowKey={key} label="Cache" /></BesidePeek>);
+    expect(marks(b.container)).toEqual([null, null, null, null]);
+    expect(tags(b.container.querySelectorAll(TOP))).toEqual(['TH Operation', 'TH Calls', 'TH On', 'TH Hit rate', 'TH Prompt']);
+    b.unmount();
+
+    // A grouped table that keeps every column is left alone: its group row shows, so the header row has no line of its own.
+    const c = render(<BesidePeek><DataTable rows={OPS.slice(0, 1)} columns={grouped('')} rowKey={key} label="Cache" /></BesidePeek>);
+    expect(c.container.querySelectorAll(`${TOP},${HIDE}`)).toHaveLength(0);
+  });
+
+  it('holds the full name in the title cell\'s tooltip when it is text, for the name a peek cuts short', async () => {
+    const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], keep: true }];
+    const a = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" rowHref={(r) => `#/operations/${r.name}`} />);
+    expect(screen.getByRole('rowheader').getAttribute('title')).toBe('support.reply');
+    // Only the title cell: a value cell has no tooltip of its own.
+    expect(a.container.querySelectorAll('tbody [title]')).toHaveLength(1);
+    a.unmount();
+    // A name that is not plain text, or an empty one, has none.
+    const drawn: Column<Op>[] = [{ ...COLUMNS[0], cell: (r) => (r.calls > 100 ? <b>{r.name}</b> : '') }, COLUMNS[1]];
+    render(<DataTable rows={OPS.slice(0, 2)} columns={drawn} rowKey={key} label="Operations" />);
+    expect(screen.getAllByRole('rowheader').map((h) => h.hasAttribute('title'))).toEqual([false, false]);
+  });
+
+  it('cuts a long name with an ellipsis beside a peek at the room the list has, on a wide screen only: a phone card\'s name still wraps', async () => {
+    // The name takes what the kept columns leave (width:100% over a max-width of 0), so it never widens the table
+    // past the list; a fixed 320px would, in a list narrower than that plus its kept columns.
+    const css = await sheet();
+    const wide = css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'));
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const rules = [
+      `${PEEK} > tbody > .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+      // the kept values stay on one line, and the box and the icon keep their widths
+      `${PEEK} > tbody > .dtbl-row > td{white-space:nowrap}`,
+      `${PEEK} > * > tr > .dtbl-ck{min-width:36px}`,
+      `${PEEK} > * > tr > .dtbl-ck + .dtbl-ic{min-width:30px}`,
+    ];
+    for (const rule of rules) {
+      expect(wide).toContain(rule);
+      expect(css.split(rule)).toHaveLength(2);
+    }
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-title{display:block;margin-bottom:2px;font-size:14px;font-weight:500;overflow-wrap:anywhere}');
+    expect(phone).not.toContain('ellipsis');
+
+    // The rule reaches the name and the kept values of the table's own rows only.
+    const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], keep: true }, COLUMNS[2]];
+    const { container } = render(
+      <BesidePeek>
+        <DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations"
+          subRows={() => <DataTable rows={OPS.slice(1, 2)} columns={COLUMNS} rowKey={key} label="Children" />} />
+      </BesidePeek>,
+    );
+    expect(tags(container.querySelectorAll(`${PEEK} > tbody > .dtbl-row > .dtbl-title`))).toEqual(['TH support.reply']);
+  });
+
+  it('puts the box, the icon and the name where the design has them: a 36px checkbox column, then a 30px icon column', async () => {
+    // Border-box cells: the box sits 20px in, the icon at 36 + 8 = 44px, and the name at 36 + 30 + 10 = 76px.
+    const css = await sheet();
+    expect(css).toContain('.dtbl .dtbl-ckcol{width:36px}');
+    expect(css).toContain('.dtbl .dtbl-ck{width:36px;padding-right:0;cursor:pointer;user-select:none}');
+    expect(css).toContain('.dtbl .dtbl-ck + .dtbl-ic{width:30px;padding-left:8px}');
+    // Without a checkbox the icon column is as narrow as its icon, as before.
+    expect(css).toContain('.dtbl .dtbl-ic{width:1px;padding-right:0}');
   });
 });
