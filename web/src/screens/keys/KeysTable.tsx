@@ -378,7 +378,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
     <>
       <Toolbar label={t.label} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {scoped && <Segmented<'live' | 'revoked'> label="Show" value={revokedShown ? 'revoked' : 'live'} options={SHOW} onChange={show} />}
-        <SearchField {...tools.search} placeholder={t.search} help />
+        <SearchField {...tools.search} keys={fields} placeholder={t.search} help />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       <ListBody label={t.label} density={density} loading={waiting} error={failure} onRetry={error !== undefined ? onRetry : again}

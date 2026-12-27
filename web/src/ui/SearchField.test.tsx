@@ -55,6 +55,89 @@ describe('SearchField', () => {
     expect(screen.getByRole('textbox', { name: 'Search traces' })).toBeTruthy();
   });
 
+  describe('the picker of a filter key', () => {
+    const KEYS = [{ key: 'role', label: 'Role' }, { key: 'client', label: 'Client' }, { key: 'status', label: 'Status' }];
+    function Keyed({ start = '', onChange, onCommit }: { start?: string; onChange?(t: string): void; onCommit?(t: string): void }) {
+      const [text, setText] = useState(start);
+      return <SearchField value={text} placeholder="Search agents" keys={KEYS} onCommit={onCommit} onChange={(t) => { setText(t); onChange?.(t); }} />;
+    }
+
+    it('is a small menu before the field that writes the chosen key and a colon into it, and leaves the caret after them', async () => {
+      const onChange = vi.fn();
+      const onCommit = vi.fn();
+      const user = userEvent.setup();
+      const { container } = render(<Keyed onChange={onChange} onCommit={onCommit} />);
+      const button = screen.getByRole('button', { name: 'Filter by a field' });
+      // Before the field, inside the box, and gone beside a peek as the other picker is.
+      expect(button.className).toBe('srch-key');
+      expect(button.closest('.pop-wrap')!.className).toContain('pk-hide');
+      const input = screen.getByRole('textbox', { name: 'Search agents' }) as HTMLInputElement;
+      expect(button.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(container.querySelector('.srch')!.contains(button)).toBe(true);
+      expect(screen.queryByRole('menu')).toBeNull();
+      await user.click(button);
+      const menu = screen.getByRole('menu', { name: 'Filter by a field' });
+      // Each row says the field in words and shows what it writes.
+      expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Rolerole:', 'Clientclient:', 'Statusstatus:']);
+      await user.click(within(menu).getByRole('menuitem', { name: /Client/ }));
+      expect(onChange).toHaveBeenLastCalledWith('client:');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(input.value).toBe('client:');
+      expect(document.activeElement).toBe(input);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([7, 7]);
+      // The key alone is half a term: nothing is committed until the person settles the text.
+      expect(onCommit).not.toHaveBeenCalled();
+      await user.keyboard('fake-a{Enter}');
+      expect(onCommit).toHaveBeenLastCalledWith('client:fake-a');
+    });
+
+    it('adds the key after the words already typed, a space apart, and not twice', async () => {
+      const user = userEvent.setup();
+      render(<Keyed start="support" />);
+      const input = screen.getByRole('textbox', { name: 'Search agents' }) as HTMLInputElement;
+      const pick = async (name: RegExp) => {
+        await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+        await user.click(screen.getByRole('menuitem', { name }));
+      };
+      await pick(/Role/);
+      expect(input.value).toBe('support role:');
+      await pick(/Role/);
+      expect(input.value).toBe('support role:');
+      await user.keyboard('admin ');
+      await pick(/Status/);
+      expect(input.value).toBe('support role:admin status:');
+    });
+
+    it('writes a key the last word only ends in: "subrole:" is not "role:"', async () => {
+      const user = userEvent.setup();
+      render(<Keyed start="subrole:" />);
+      await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+      await user.click(screen.getByRole('menuitem', { name: /Role/ }));
+      expect((screen.getByRole('textbox', { name: 'Search agents' }) as HTMLInputElement).value).toBe('subrole: role:');
+    });
+
+    it('opens and picks by keyboard, and Escape gives the focus back to its button', async () => {
+      const user = userEvent.setup();
+      render(<Keyed />);
+      const button = screen.getByRole('button', { name: 'Filter by a field' });
+      button.focus();
+      await user.keyboard('{Enter}');
+      expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Role/ }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+      await user.keyboard('{Enter}{ArrowDown}{Enter}');
+      expect((screen.getByRole('textbox', { name: 'Search agents' }) as HTMLInputElement).value).toBe('client:');
+    });
+
+    it('is drawn only for a list that passes keys', () => {
+      render(<SearchField value="" onChange={() => {}} placeholder="Search traces" />);
+      expect(screen.queryByRole('button', { name: 'Filter by a field' })).toBeNull();
+      render(<SearchField value="" onChange={() => {}} placeholder="Search calls" keys={[]} />);
+      expect(screen.queryByRole('button', { name: 'Filter by a field' })).toBeNull();
+    });
+  });
+
   it('turns red and reads the error under it', () => {
     render(<Bound error="status takes ok, error or running." />);
     const input = screen.getByRole('textbox', { name: 'Search traces' });

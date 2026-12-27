@@ -66,7 +66,7 @@ function Steps({ q }: { q: Quick }): ReactElement {
     <div className="qs-steps">
       <Section title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
         <div className="qs-picks">
-          <RadioCards<How> label="How you call" value={q.how} onChange={q.setHow} options={HOWS} />
+          <RadioCards<How> label="How you call" layout="row" pill value={q.how} onChange={q.setHow} options={HOWS} />
           <Button className="qs-agent" href={CONNECT} icon="bot" title="Opens Connect an agent">
             An agent<Icon name="arrow" size={14} />
           </Button>

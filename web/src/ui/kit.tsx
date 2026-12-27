@@ -237,6 +237,10 @@ export const HeaderRoot = createContext<{
 // after a prompt's name); without it the name is the title's text. A page with no name yet ends its line at the
 // last link. facts is one line of chips under the bar, for what the page is in numbers (a trace's time, tokens,
 // cost and steps): it is no part of the page's name, and a header without facts has no such line.
+// On a phone the bar is the same line: the icon, the title and the actions. A title too long for what the actions
+// leave is cut with an ellipsis, so the More button stays where a thumb looks for it: the title claims its own
+// width or half the bar, whichever is less, and what does not fit beside that (an id chip, a row of buttons)
+// takes the next line, as before (styles/kit.css). The h1 carries its text's length (--title-ch) for that.
 export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
@@ -255,6 +259,9 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   // A title that is not text (a name in the code font, a name with a pill) is read from the h1 once it is drawn.
   useLayoutEffect(() => {
     if (given === undefined) setRead(h1.current?.textContent ?? '');
+    // How long the title's text is, for the phone's bar (kit.css): CSS cannot ask, and the bar must know roughly
+    // how wide the title is before it decides what shares its line.
+    h1.current?.style.setProperty('--title-ch', String(h1.current.textContent?.length ?? 0));
   });
   const label = given ?? read;
   const deep = !!crumbs?.length;
@@ -293,7 +300,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
         </nav>
       )}
       <div className="hdr-bar">
-        {icon && <Icon name={icon} size={18} className="hide-phone" />}
+        {icon && <Icon name={icon} size={18} />}
         <h1 className="title" ref={h1}>{title}</h1>
         {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}
         {status}

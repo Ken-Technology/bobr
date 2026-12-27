@@ -8,6 +8,8 @@
 .more-list.flip{top:auto;right:auto;bottom:calc(100% + 6px);left:0}
 .more-list .menu-row{height:auto;min-height:36px;padding:6px 10px;align-items:flex-start}
 .more-list .menu-row svg{flex:none;margin-top:2px}
+/* a row without an icon in a menu that has icons: a gap as wide as one, so its label starts where the others do */
+.more-noi{flex:none;width:14px}
 .more-list .menu-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .more-t{display:flex;flex-direction:column;line-height:1.35;white-space:nowrap}
 .more-t small{font-size:12px;color:var(--muted);white-space:normal}

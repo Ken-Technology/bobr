@@ -7,6 +7,7 @@
 import {
   type HTMLAttributes,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -694,8 +695,11 @@ export function RowList<T>({ rows, onChange, render, blank, addLabel, label, reo
 // one-line explanation; Escape hides it. The hover is a pointer moving over the word itself: a word drawn
 // under a pointer that has not moved (a drawer opening where Edit was clicked) gets a mouseenter from the
 // browser, and its tip would cover the field below. The explanation sits beside the word, not in it, so a
-// screen reader says it once, as the word's description. With href the word is a link to that address (a
-// page header's link to a report), which a Term cannot sit inside.
+// screen reader says it once, as the word's description. A press on the word shows it too, as a phone has no
+// pointer to move: the press is the word's own, so a row that opens on a press stays where it is, and the
+// explanation hides when the focus or the pointer leaves, on Escape and on a scroll. With href the word is a
+// link to that address (a page header's link to a report), which a Term cannot sit inside; a press there
+// follows the link.
 export function Term({ help, href, children, className, ...rest }: { help: string; href?: string; children: ReactNode } & HTMLAttributes<HTMLSpanElement>): ReactElement {
   const id = useId();
   const word = useRef<HTMLElement>(null);
@@ -720,6 +724,11 @@ export function Term({ help, href, children, className, ...rest }: { help: strin
         onMouseMove: () => !open && setOpen(true),
         onMouseLeave: () => document.activeElement !== word.current && setOpen(false),
         onFocus: () => setOpen(true), onBlur: () => setOpen(false),
+        onClick: href ? undefined : (e: MouseEvent) => {
+          // Inside a button or a link the press is that control's: it goes on, and the word explains itself too.
+          if (!(e.currentTarget as Element).closest('a,button,summary')) e.stopPropagation();
+          setOpen(true);
+        },
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key !== 'Escape' || !open) return;
           e.preventDefault();
