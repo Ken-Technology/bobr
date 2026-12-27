@@ -55,7 +55,8 @@ function useKeyUsed(name: string | undefined): string | undefined {
 // says its snippet does.
 const OWN_KEY = 'A key you already have works too: the config reads it from $BOBR_KEY.';
 
-// Made is the key this sheet made, with the role it was made with: the role cards are gone once it exists.
+// Made is the key this sheet made, with the role it was made with: the server's answer, else the role the request
+// was sent with. The role cards are gone once it exists.
 interface Made extends MadeKey { role: Role4Key }
 
 // The sheet leaves for the list by putting the list's address in its own place, so Back from the list goes to the
@@ -89,7 +90,8 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
       {/* Each section is a numbered step. The kit counts them, so one a client has not leaves no gap. */}
       {admin && (
         <Section number title="Role" hint={agent ? "What the agent's key may do." : 'What the key may do.'}>
-          <RolePicker value={role} onChange={setRole} made={made?.role} />
+          {/* Off while the create runs: the picked card stays the role that was sent. */}
+          <RolePicker value={role} onChange={setRole} made={made?.role} off={step.busy} />
         </Section>
       )}
       <Section number title="Name and key" hint={agent ? 'Made here, for this agent. bobr keeps only its hash.' : 'Made here. bobr keeps only its hash.'}>
@@ -97,7 +99,7 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
             A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). The note
             typed under the name is the reason the key's history keeps. */}
         <KeyStep form={form} onState={setStep} made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
-          ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role })} />
+          ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role: key.role ?? role })} />
       </Section>
       {c.where && (
         <Section number title="Config" hint={c.where}>

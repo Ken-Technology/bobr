@@ -13,6 +13,9 @@ import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
 import { releaseDay } from './Models';
 
+// The tests run in Node; the app's types leave Node's out, so name the one global they set.
+declare const process: { env: Record<string, string | undefined> };
+
 const all = [...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 // facts is the header's line of facts, the kit's PageHeader facts; the Catalog facts card has a Released of its own.
@@ -58,6 +61,22 @@ describe('model page', () => {
     expect(releaseDay('2026-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20');
     expect(releaseDay('2025-11-20', new Date('2026-12-27T10:00:00Z'))).toBe('Nov 20, 2025');
     expect(releaseDay('2026-11-20', new Date('2027-06-01T10:00:00Z'))).toBe('Nov 20, 2026');
+  });
+
+  // Twelve and fourteen hours east of UTC, where noon UTC is the next day, and eleven west.
+  it.each(['Pacific/Auckland', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])('writes the stored release day, and its year, wherever the browser is: %s', (zone) => {
+    const tz = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      const now = new Date('2026-12-27T10:00:00Z');
+      expect(releaseDay('2026-11-20', now)).toBe('Nov 20');
+      // The last day of a year stays in its year: it is no Jan 1 of the next.
+      expect(releaseDay('2025-12-31', now)).toBe('Dec 31, 2025');
+      expect(releaseDay('2026-01-01', now)).toBe('Jan 1');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('shows the catalog facts and a week of use as chips in its header, with no strip of its own under it', async () => {
@@ -399,12 +418,55 @@ describe("Delete in the model page's More menu", () => {
     const confirm = await screen.findByRole('dialog', { name: 'Delete model large-1?' });
     await user.click(within(confirm).getByRole('button', { name: 'Delete model' }));
     expect((await within(confirm).findByRole('alert')).textContent).toBe('model large-1 is still used by operation support.reply');
+    // A refusal is a 409 as a changed version is: the dialog read the model again, and it is the version the page shows.
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/model/large-1')).toHaveLength(1);
     expect(window.location.hash).toBe('#/models/large-1');
     expect(document.querySelector('.toasts .toast-m')).toBeNull();
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Delete model large-1?' })).toBeNull();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'large-1' })).toBeTruthy();
+  });
+
+  it('reads the model again when it was changed since the page read it, says so, and deletes the version now stored on the next press', async () => {
+    // The model was saved somewhere else after this page read its lists: the server holds version 9, and refuses a
+    // delete that names another, in the words internal/store writes.
+    const NOW = 9;
+    const stored = {
+      project: 'demo', kind: 'model', name: 'embed-1', version: NOW, spec: { types: ['embedding'] }, updated_at: '2026-12-01T00:00:00Z', updated_by: 'bo@example.com',
+    };
+    const one: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model/embed-1', reply: () => ({ body: stored }) };
+    const versioned: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/model/embed-1',
+      reply: (req, m) => (req.query.get('expected_version') === String(NOW)
+        ? deleted('model', 'embed-1').reply(req, m)
+        : { status: 409, body: { error: { code: 'conflict', message: `model embed-1 is at version ${NOW}; the write expected version ${req.query.get('expected_version')}` } } }),
+    };
+    const { user, calls } = await renderSettled({ routes: [one, versioned, ...all], hash: '#/models/embed-1' });
+    const lists = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/model').length;
+    const before = lists();
+    await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete model embed-1?' });
+    const go = within(confirm).getByRole('button', { name: 'Delete model' }) as HTMLButtonElement;
+    await user.click(go);
+    // The dialog read the model again, and says what it found in place of the server's sentence about versions.
+    expect((await within(confirm).findByRole('alert')).textContent)
+      .toBe('This model changed since the page read it, and is at version 9 now. Delete model deletes that version.');
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/model/embed-1')).toHaveLength(1);
+    // The page under it reads its lists again too, and nothing was deleted yet.
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(window.location.hash).toBe('#/models/embed-1');
+    expect(document.querySelector('.toasts .toast-m')).toBeNull();
+    // The button is ready: the next press names the version now stored.
+    expect([go.disabled, go.getAttribute('aria-disabled')]).toEqual([false, null]);
+    await user.click(go);
+    await waitFor(() => expect(window.location.hash).toBe('#/models'));
+    const sent = calls.filter((c) => c.method === 'DELETE').map((c) => c.query.get('expected_version'));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toBe(String(NOW));
+    expect(sent[1]).toBe(String(NOW));
+    expect([...document.querySelectorAll('.toasts .toast-m')].map((t) => t.textContent)).toEqual(['Deleted the model embed-1.']);
   });
 
   it('refuses a note that cannot travel in a header before it sends anything', async () => {

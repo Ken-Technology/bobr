@@ -1152,3 +1152,24 @@ fixtures.push({
     return { body: { references: findReferences(objs, kind, name) } satisfies ReferenceList };
   },
 });
+
+// ---- The demo's routes of this screen. This file answers any kind of object from its store, but a kind with a
+// screen of its own is that screen's fixture's: ELSEWHERE names, route by route, the kinds another folder's
+// fixture answers, and the demo's routes here leave them out. The keys fixture owns the list of changes there
+// and the observability fixture a revert: each answers its own and calls this file's route for the rest.
+const ONE = /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)$/;
+const ELSEWHERE: [method: string, path: RegExp, kinds: string[]][] = [
+  ['GET', /^\/admin\/v1\/objects\/([a-z_]+)$/, ['alert', 'budget', 'family', 'judge', 'rubric', 'settings', 'suite']],
+  ['GET', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'rubric', 'settings', 'suite']],
+  ['PUT', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'prompt', 'rubric', 'settings', 'suite']],
+  ['DELETE', ONE, ['alert', 'budget', 'experiment', 'family', 'judge', 'rubric', 'suite']],
+  ['POST', /^\/admin\/v1\/objects\/([a-z_]+)\/([^/]+)\/rename$/, ['alert', 'budget', 'judge', 'prompt', 'suite']],
+];
+export const demo: FixtureRoute[] = fixtures
+  .filter((r) => r.path !== '/admin/v1/changes' && !(typeof r.path !== 'string' && r.path.test('/admin/v1/changes/1/revert')))
+  .map((r) => {
+    if (typeof r.path === 'string') return r;
+    const source = r.path.source;
+    const kinds = ELSEWHERE.find(([method, path]) => method === r.method && path.source === source)?.[2];
+    return kinds ? { ...r, path: new RegExp(source.replace('([a-z_]+)', `(?!(?:${kinds.join('|')})(?:\\/|$))([a-z_]+)`)) } : r;
+  });

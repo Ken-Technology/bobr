@@ -148,6 +148,14 @@ describe('families', () => {
     expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
   });
 
+  it('keeps New family on a project with no family, whatever filter the address holds', async () => {
+    renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families?q=swift' });
+    // Nothing is there to match: the list says there is no family, not that none matches, and holds the button.
+    const empty = (await screen.findByText('No families yet')).closest('.empty') as HTMLElement;
+    expect(screen.queryByText('No families match')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'New family' })).toEqual([within(empty).getByRole('button', { name: 'New family' })]);
+  });
+
   it('creates a family in a form: a dry run, then the write with version 0', async () => {
     const data = { ...familyData(), objects: [] };
     const writes: ApiRequest[] = [];
@@ -764,6 +772,90 @@ describe('families', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Delete family' }));
     expect((await within(confirm).findByRole('alert')).textContent).toBe('family swift is still used by operation support.reply');
     expect(window.location.hash).toBe('#/families/swift');
+  });
+
+  it('deletes a family that changed since the page read it on the second press: the dialog reads it again and says so', async () => {
+    const data = familyData();
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes(data, writes)], hash: '#/families/swift' });
+    await screen.findByText('Moved by a person');
+    // Someone else saves the family: the server holds version 5, the page shows 4.
+    const at = data.objects.findIndex((o) => o.name === 'swift');
+    data.objects[at] = { ...data.objects[at], version: 5 };
+    await user.click((await more(user))[1]);
+    const confirm = panelOf('Delete family swift?');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete family' }));
+    expect((await within(confirm).findByRole('alert')).textContent)
+      .toBe('This family changed since the page read it, and is at version 5 now. Delete family deletes that version.');
+    // The page reads the family again: its header shows the version that is stored.
+    expect(await within(document.querySelector('header.hdr') as HTMLElement).findByLabelText('Version 5')).toBeTruthy();
+    await user.click(within(confirm).getByRole('button', { name: 'Delete family' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/families'));
+    expect(writes.filter((w) => w.method === 'DELETE').map((w) => w.query.get('expected_version'))).toEqual(['4', '5']);
+    await toastOf('Deleted the family swift.');
+  });
+
+  it('says why Revert is off while the moves are being read, and when they could not be read', async () => {
+    const data = familyData();
+    let answer!: () => void;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/families/swift/moves',
+      reply: async () => {
+        await held;
+        return { body: { moves: data.moves.swift } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), slow, ...familyRoutes(data)], hash: '#/families/swift' });
+    // The menu is there as soon as the family is read. The family has a move that stands: the row does not say it has none.
+    const [reading] = await more(user);
+    expect(reading.getAttribute('aria-disabled')).toBe('true');
+    expect(reading.textContent).toContain('Reading the moves.');
+    expect(reading.textContent).not.toContain('The family has no move to revert.');
+    await user.keyboard('{Escape}');
+    answer();
+    await screen.findByText('Moved by a person');
+    const [revert] = await more(user);
+    expect(revert.getAttribute('aria-disabled')).toBeNull();
+    expect(revert.textContent).toContain('Back to swift-2');
+    cleanup();
+
+    const down = error('GET', '/admin/v1/families/swift/moves', 500, 'internal', 'The store is down.');
+    const failed = renderWithApp({ routes: [signedInAs('admin'), down, ...familyRoutes()], hash: '#/families/swift' });
+    // The Moves card says the read failed, and the row says the same: it does not say there is no move.
+    expect((await screen.findByRole('alert')).textContent).toBe('The store is down.');
+    const [off] = await more(failed.user);
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    expect(off.textContent).toContain('The moves were not read: The store is down.');
+    expect(off.textContent).not.toContain('The family has no move to revert.');
+  });
+
+  it.each([
+    ['Move swift', 'Review move'],
+    ['Stop following for swift', 'Save'],
+    ['Revert the last move of swift', 'Revert'],
+  ])('sends the write on Enter in On behalf of, as in the note: %s', async (title) => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
+    await screen.findByText('Moved by a person');
+    if (title === 'Move swift') {
+      await user.click(screen.getByRole('button', { name: 'Move' }));
+      await user.type(within(panelOf(title)).getByLabelText('To'), 'swift-3');
+    } else if (title === 'Stop following for swift') {
+      await user.click(within(screen.getByRole('group', { name: 'Follow swift' })).getByRole('button', { name: 'Off' }));
+    } else await openRevert(user);
+    const panel = panelOf(title);
+    // What the dialog sent by itself when it opened: Revert's dry run.
+    await waitFor(() => expect(writes).toHaveLength(title.startsWith('Revert') ? 1 : 0));
+    const opened = writes.length;
+    await user.type(within(panel).getByLabelText('On behalf of'), 'TICKET-12{Enter}');
+    await waitFor(() => expect(writes).toHaveLength(opened + 1));
+    expect(writes[opened].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+    // Move's first press is its review, which stays in the dialog; the other two write and close.
+    if (title === 'Move swift') expect(await within(panel).findByText(/^Checked: no setting asks swift-3/)).toBeTruthy();
+    else await waitFor(() => expect(screen.queryByRole('dialog', { name: title })).toBeNull());
   });
 
   it('keeps Revert in the More menu, off with its reason while no move stands', async () => {

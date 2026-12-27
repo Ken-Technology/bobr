@@ -51,10 +51,11 @@ function columnBody(c: ColumnState): RunRequest['columns'][number] {
 }
 
 // runBody builds the playground run's body: one column per state, values as given, the messages
-// with empty ones left out.
+// with empty ones left out. A value that is "" is sent as it is: the gateway counts it as given, so
+// the screen leaves out the ones that are to take their default.
 export function runBody(columns: ColumnState[], values: Record<string, string>, messages: MessageRow[]): RunRequest {
   return {
-    variables: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')),
+    variables: { ...values },
     messages: messages.filter((m) => m.text !== '').map((m) => ({ role: m.role, content: [{ type: 'text', text: m.text }] })),
     columns: columns.map(columnBody),
   };

@@ -209,21 +209,22 @@ export function Alerts({ openName }: { openName?: string }) {
       onClose={() => navigate(hrefOf())}
       onChanged={list.reload}
       editing={editing}
-      // Edit is a step of the history, as New alert is, and Cancel, Close and Escape leave it. A save replaces
-      // the address instead (settled), so Back does not open the sheet again over what was just saved; so does
-      // an alert that could not be read.
-      onEditing={(open, settled) => {
+      // Edit is a step of the history, as New alert is. Leaving the sheet is none, by Cancel, Close or Escape, by
+      // a save, or for an alert that could not be read: the alert's address takes the sheet's entry, so Back never
+      // opens the sheet again.
+      onEditing={(open) => {
         if (open) navigate(editHref(openName));
-        else if (parseHash(window.location.hash).query.has('edit')) (settled ? replaceHash : navigate)(hrefOf(openName));
+        else if (parseHash(window.location.hash).query.has('edit')) replaceHash(hrefOf(openName));
       }}
     />
   ) : undefined;
 
   // The template page stands in place of the list. A pick goes to the sheet's address, or where the card leaves for.
+  // Cancel puts the list's address in the place of the page's entry of the history: Back does not return to it.
   if (picking) {
     return (
       <div className="al">
-        <AlertTemplates unknown={unknown} onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => navigate(hrefOf())} />
+        <AlertTemplates unknown={unknown} onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => replaceHash(hrefOf())} />
       </div>
     );
   }
@@ -255,12 +256,13 @@ export function Alerts({ openName }: { openName?: string }) {
             {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         </ListBody>
       </PeekLayout>
-      {/* Cancel, Close and Escape leave new: back to the list as its filter has it. After a save the address is
+      {/* Cancel, Close and Escape leave new: back to the list as its filter has it, in the place of the sheet's entry
+          of the history, so Back goes to the templates and never to the sheet again. After a save the address is
           already the new alert's (the editor calls onSaved first), so onClose has nothing left to leave. */}
       {writing && (
         <AlertEditor key={fresh} template={template}
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('new')) navigate(hrefOf());
+            if (parseHash(window.location.hash).query.has('new')) replaceHash(hrefOf());
           }}
           onSaved={(saved: ApiObject) => {
             list.reload();

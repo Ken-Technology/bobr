@@ -9,6 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -499,6 +500,8 @@ describe('the operations list', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'support.summarize' })).toBeTruthy();
     // The list waited for the new operation, so its page knows it.
     expect(screen.queryByText(/^No operation named/)).toBeNull();
+    // A page that said its object is not there is dropped from Recently viewed; this one never said it.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: '#/operations/support.summarize', label: 'support.summarize' }));
     expect(toasts()).toEqual(['Created the operation support.summarize.']);
     expect(puts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
   });

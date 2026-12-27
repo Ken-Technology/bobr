@@ -41,7 +41,8 @@ export function FollowSwitch({ name, spec, onPick }: { name: string; spec: Famil
 // the one filled button at its foot. run sends the write; a text it returns stays in the dialog, else the dialog
 // closes, onDone runs and a toast says done. check returns false when one of the children's fields is wrong.
 // An answer shows only while subject is what it was when the button was pressed. While the request runs the
-// button is held, not disabled, so it keeps the focus. Enter in the note presses the button.
+// button is held, not disabled, so it keeps the focus. Enter in the note or in On behalf of presses the button,
+// as Enter in a form's field sends the form.
 function WritePanel({ title, label, done, children, check, run, conflict, subject = '', onClose, onDone }: {
   title: string;
   label: string;
@@ -101,7 +102,12 @@ function WritePanel({ title, label, done, children, check, run, conflict, subjec
       {typeof children === 'function' ? children(() => void submit()) : children}
       <NoteField value={reason} onChange={setReason} error={errors.reason} onEnter={() => void submit()} />
       <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
-        <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
+        <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            void submit();
+          }} />
       </Field>
       {said && (said.error
         ? <div className="dlg-err" role="alert">{said.text}</div>

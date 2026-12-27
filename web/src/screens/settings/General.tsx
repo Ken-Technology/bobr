@@ -53,6 +53,8 @@ interface FieldError { field: string; message: string; shown?: boolean }
 interface Review { draft: SettingsSpec; lines: string[]; warnings: ApiCheck[] }
 
 const messageOf = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Nothing changed.');
+// readError is why a read failed, as a sentence: the server's message with its period.
+const readError = (err: unknown) => (err instanceof ApiError ? `${err.message.replace(/\.$/, '')}.` : 'Something went wrong.');
 const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409 && err.code === 'conflict';
 const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
 // refused is a refused write in one line: the server's message, then each check that failed.
@@ -99,7 +101,12 @@ export function GeneralSettings({ r }: { r: Registry }) {
   const session = useSession();
   const admin = can(session, editRole('settings'));
   const me = session.principal?.kind === 'user' ? session.principal.name : undefined;
-  if (r.error || r.loading) {
+  // Once the settings were read the form stays, whatever a later read answers: it holds the person's edits, and a
+  // read that fails after a save was refused (someone else saved meanwhile) must not drop them. The form says
+  // that read failed itself (unread), with the retry.
+  const read = useRef(false);
+  if (!r.error && !r.loading) read.current = true;
+  if (!read.current) {
     return (
       <>
         <SectionHeader tab="settings" />
@@ -107,10 +114,11 @@ export function GeneralSettings({ r }: { r: Registry }) {
       </>
     );
   }
-  return <GeneralForm object={r.settings} admin={admin} me={me} reload={r.reload} />;
+  return <GeneralForm object={r.settings} admin={admin} me={me} reload={r.reload} unread={r.error} />;
 }
 
-function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin: boolean; me?: string; reload(): void }) {
+// unread is why the last read of the stored settings failed, when it did: the form keeps what it has and says so.
+function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject; admin: boolean; me?: string; reload(): void; unread?: unknown }) {
   // start is the stored settings the draft is based on, at version seen: the ones the page opened on, the ones a
   // save here answered, or the latest ones read after someone else's save.
   const [start, setStart] = useState<SettingsSpec>(() => (object?.spec ?? {}) as SettingsSpec);
@@ -358,7 +366,13 @@ function GeneralForm({ object, admin, me, reload }: { object?: ApiObject; admin:
       />
       <div className="scroll">
         <div className="content">
-          {note ? (
+          {unread !== undefined ? (
+            // The read of the latest version failed: what the form says about that version waits for it.
+            <div className="stg-note err stale" role="alert">
+              <span>The latest version of the project settings did not load: {readError(unread)} {unsaved ? 'Your changes are still here.' : 'The page shows the last version it has.'}</span>
+              <Button size="sm" onClick={reload}>Try again</Button>
+            </div>
+          ) : note ? (
             <div className={note.tone === 'err' ? 'stg-note err' : 'stg-note'} role={note.tone === 'err' ? 'alert' : 'status'}>
               <span>{note.text}</span>
               {note.more && note.more.length > 0 && <ul>{note.more.map((m, i) => <li key={i}>{m}</li>)}</ul>}

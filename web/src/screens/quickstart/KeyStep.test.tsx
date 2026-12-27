@@ -74,7 +74,7 @@ describe('KeyStep', () => {
     expect(posts()).toHaveLength(1);
     // No client key at all, never client: ''.
     expect(JSON.parse(posts()[0].body!)).toEqual({ name: 'quickstart', role: 'call' });
-    expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET });
+    expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'call' });
     expect(screen.getByRole('img', { name: 'Created' })).toBeTruthy();
     // The name stays in its field, read-only and in the text font; the secret is in the code font.
     const named = screen.getByLabelText('Key name') as HTMLInputElement;
@@ -251,6 +251,45 @@ describe('KeyStep', () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it('turns the name off while the request runs, and on again when the server refuses', async () => {
+    let answer: (() => void) | undefined;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: () => new Promise((r) => { answer = () => r(refuse('key "quickstart" already exists')); }),
+    };
+    const { user, posts } = mount({}, [held]);
+    const field = await nameField();
+    expect(field.readOnly).toBe(false);
+    field.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(answer).toBeDefined());
+    // Read-only, not disabled: the field keeps the focus, so the refusal lands under the field the person is in.
+    expect([field.readOnly, field.disabled]).toEqual([true, false]);
+    await user.keyboard('-2');
+    expect(field.value).toBe('quickstart');
+    await act(async () => answer!());
+    expect(await screen.findByText('A key named quickstart already exists. Choose another name.')).toBeTruthy();
+    expect(field.readOnly).toBe(false);
+    expect(document.activeElement).toBe(field);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('hands over the role the server answered for the key, not the one its caller holds now', async () => {
+    // A server that made the key with another role than the one asked for.
+    const asRead: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: (req) => ({
+        status: 201,
+        body: { key: SECRET, api_key: { id: 'key-9', project: 'demo', name: (JSON.parse(req.body!) as { name: string }).name, role: 'read', prefix: 'bobr_demo_ke', created_at: '2026-11-23T12:00:00Z' } },
+      }),
+    };
+    const { user, onMade, posts } = mount({ role: 'admin' }, [asRead]);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'read' }));
+    expect(JSON.parse(posts()[0].body!)).toEqual({ name: 'quickstart', role: 'admin' });
+  });
+
   it("says its caller's line for a key the person already has, and none when its caller has none", async () => {
     const first = mount({ ownKeyLine: 'A key you already have works too: the config reads it from $BOBR_KEY.' });
     await nameField();
@@ -309,7 +348,7 @@ describe('KeyStep', () => {
     render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} /></SessionProvider>);
     await nameField();
     await user.click(screen.getByRole('button', { name: 'Create a key' }));
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET }));
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET, role: 'call' }));
     expect(onCreated.mock.calls).toEqual([['quickstart']]);
   });
 

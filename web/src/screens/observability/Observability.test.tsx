@@ -961,6 +961,53 @@ describe('observability', () => {
     expect(screen.queryByRole('button', { name: 'Pick a channel' })).toBeNull();
   });
 
+  // Opening a sheet is a step of the history, so Back closes it. Closing it is none: the page's address takes the
+  // sheet's entry, so Back never opens the sheet again.
+  it('closes a sheet in place of its entry of the history, on Cancel and on a save', async () => {
+    // closed says what closing did to the address and to the number of entries, counted with the sheet open.
+    const closed = async (entries: number) => {
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return [window.location.hash, history.length - entries];
+    };
+    // A new exporter, cancelled.
+    const exporters = renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    await exporters.user.click(await inHeader('New exporter'));
+    let entries = history.length;
+    await exporters.user.click(within(await sheet('New exporter')).getByRole('button', { name: 'Cancel' }));
+    expect(await closed(entries)).toEqual(['#/observability', 0]);
+    cleanup();
+
+    // A new channel, saved.
+    const s = server();
+    const channels = renderWithApp({ routes: routes(s), hash: '#/channels' });
+    await channels.user.click(await inHeader('New channel'));
+    entries = history.length;
+    const form = await sheet('New channel');
+    await channels.user.type(within(form).getByLabelText('Name'), 'pager');
+    await channels.user.type(within(form).getByLabelText('URL'), 'https://hooks.example.com/pager');
+    await channels.user.click(within(form).getByRole('button', { name: 'Create channel' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(await closed(entries)).toEqual(['#/channels', 0]);
+    cleanup();
+
+    // The ingest settings, closed by Escape. The registry holds no operation, so the one ingest saw can be registered.
+    const none: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/objects\/(operation|model|vendor|group|override|family|settings)$/, reply: () => ({ body: [] }) };
+    const ingest = renderWithApp({ routes: [none, ...routes(server())], hash: '#/observability/ingest' });
+    const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
+    await ingest.user.click(within(card).getByRole('button', { name: 'Edit' }));
+    entries = history.length;
+    await sheet('Ingest settings');
+    await ingest.user.keyboard('{Escape}');
+    expect(await closed(entries)).toEqual(['#/observability/ingest', 0]);
+    // And the form that registers an operation ingest saw, cancelled.
+    const li = (await screen.findByRole('link', { name: 'notes.summarize' })).closest('li') as HTMLElement;
+    await ingest.user.click(within(li).getByRole('button', { name: 'Register notes.summarize' }));
+    expect(window.location.hash).toBe('#/observability/ingest?register=notes.summarize');
+    entries = history.length;
+    await ingest.user.click(within(await screen.findByRole('dialog', { name: /^New operation notes\.summarize/ })).getByRole('button', { name: 'Cancel' }));
+    expect(await closed(entries)).toEqual(['#/observability/ingest', 0]);
+  });
+
   it('keeps an open sheet in the address: a reload draws it again, and closing it leaves the address', async () => {
     // A new exporter, as a reload of #/observability?new finds it.
     const first = renderWithApp({ routes: routes(server()), hash: '#/observability?new' });

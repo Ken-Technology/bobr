@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { ADAPTERS, PRESETS } from './fixtures';
 import { buildSpec, presetCard, type PresetForm } from './VendorPreset';
@@ -20,11 +21,15 @@ const admin: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ana@example.com', kind: 'user', role: 'admin' } }),
 };
 
-// routes answer the registry's lists (vendors only), the presets and adapters, and record each vendor write.
-function routes(writes: ApiRequest[], vendors = VENDORS, put?: FixtureRoute['reply']): FixtureRoute[] {
+// routes answer the registry's lists (vendors only), the presets and adapters, and record each vendor write. The
+// vendor list follows the writes, as the server's does: a vendor that was created is in the next read of it. first
+// are routes asked before these.
+function routes(writes: ApiRequest[], vendors = VENDORS, put?: FixtureRoute['reply'], first: FixtureRoute[] = []): FixtureRoute[] {
+  const stored = [...vendors];
   return [
+    ...first,
     admin,
-    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: m![1] === 'vendor' ? vendors : [] }) },
+    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z]+)$/, reply: (_req, m) => ({ body: m![1] === 'vendor' ? [...stored] : [] }) },
     { method: 'GET', path: '/admin/v1/presets', reply: () => ({ body: PRESETS }) },
     { method: 'GET', path: '/admin/v1/adapters', reply: () => ({ body: ADAPTERS }) },
     {
@@ -34,6 +39,7 @@ function routes(writes: ApiRequest[], vendors = VENDORS, put?: FixtureRoute['rep
         writes.push(req);
         if (put) return put(req, m);
         const body = JSON.parse(req.body!);
+        if (req.query.get('dry_run') !== 'true') stored.push(obj(m![1], body.spec));
         return {
           body: {
             object: obj(m![1], body.spec),
@@ -54,8 +60,8 @@ const sheet = () => screen.findByRole('dialog', { name: 'New vendor' });
 
 // open renders the Vendors screen as an admin, presses "New vendor" and then the card of preset (the first preset
 // when none is named), which shows that preset's fields.
-async function open(writes: ApiRequest[] = [], preset?: string, put?: FixtureRoute['reply']) {
-  const app = renderWithApp({ routes: routes(writes, VENDORS, put), hash: '#/vendors' });
+async function open(writes: ApiRequest[] = [], preset?: string, put?: FixtureRoute['reply'], first: FixtureRoute[] = []) {
+  const app = renderWithApp({ routes: routes(writes, VENDORS, put, first), hash: '#/vendors' });
   await app.user.click(await screen.findByRole('button', { name: 'New vendor' }));
   await app.user.click(await within(await sheet()).findByRole('button', { name: preset ?? PRESETS[0].name }));
   await screen.findByLabelText('Preset');
@@ -166,6 +172,57 @@ describe('vendors: add from a preset', () => {
     // A created vendor opens its page, as a created operation does, and the toast says what was made.
     await waitFor(() => expect(location.hash).toBe('#/vendors/my-groq'));
     expect(document.querySelector('.toasts')?.textContent).toContain('Created the vendor my-groq.');
+  });
+
+  it("opens the new vendor's page once the list holds it: the page never says there is no such vendor, and it is kept as viewed", async () => {
+    const writes: ApiRequest[] = [];
+    // created is what the writes stored. The list read after the create answers when the test lets it.
+    const created = () => writes.filter((w) => w.query.get('dry_run') !== 'true').map((w) => obj(w.path.split('/').pop()!, specOf(w)));
+    let answer!: () => void;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    const list: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/vendor',
+      reply: async () => {
+        if (created().length) await held;
+        return { body: [...VENDORS, ...created()] };
+      },
+    };
+    const { user, calls } = await open(writes, 'groq', undefined, [list]);
+    await user.type(screen.getByLabelText('Name'), 'my-groq');
+    const drawer = await reviewed(user, 'my-groq', writes);
+    const reads = () => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length;
+    const before = reads();
+    await user.click(within(drawer).getByRole('button', { name: 'Create vendor' }));
+    await waitFor(() => expect(drawer.isConnected).toBe(false));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    // The list is being read again and does not hold the vendor yet: its page waits for it.
+    expect(location.hash).toBe('#/vendors');
+    expect(screen.queryByText('No vendor named my-groq')).toBeNull();
+    answer();
+    await waitFor(() => expect(location.hash).toBe('#/vendors/my-groq'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'my-groq' })).toBeTruthy();
+    expect(screen.queryByText('No vendor named my-groq')).toBeNull();
+    // A page that said its object is not there is dropped from Recently viewed; this one never said it.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: '#/vendors/my-groq', label: 'my-groq' }));
+  });
+
+  it("opens the new vendor's page also when the list cannot be read again: the page offers Try again", async () => {
+    const writes: ApiRequest[] = [];
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/vendor',
+      reply: () => (writes.some((w) => w.query.get('dry_run') !== 'true')
+        ? { status: 500, body: { error: { code: 'internal', message: 'The registry is down.' } } }
+        : { body: VENDORS }),
+    };
+    const { user } = await open(writes, 'groq', undefined, [down]);
+    await user.type(screen.getByLabelText('Name'), 'my-groq');
+    const drawer = await reviewed(user, 'my-groq', writes);
+    await user.click(within(drawer).getByRole('button', { name: 'Create vendor' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/my-groq'));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No vendor named my-groq')).toBeNull();
   });
 
   it('needs a valid name before it continues', async () => {

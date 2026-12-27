@@ -11,6 +11,7 @@ import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Icon } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
+import { localNoon } from '../catalog/catalog';
 import { inboxHref } from '../inbox/links';
 import { replaceHref } from '../replace/replace';
 
@@ -23,9 +24,6 @@ export function useUpstreamStates(): Map<string, ModelState> | undefined {
   return useMemo(() => data && new Map(data.models.map((m) => [m.model, m])), [data]);
 }
 
-// A date-only "2027-01-04" read as UTC midnight shows the day before west of UTC: read it at noon.
-const day = (d: string) => `${d}T12:00:00Z`;
-
 // retired: the retire date, a UTC day, has passed. The server lists those as retiring too.
 const retired = (s: ModelState, now: Date) => s.retires_at < now.toISOString().slice(0, 10);
 
@@ -35,7 +33,7 @@ export function stateText(s: ModelState, now = new Date()): string {
     case 'price_changed': return 'Price changed';
     case 'retiring':
       if (!s.retires_at) return 'Retiring';
-      return `${retired(s, now) ? 'Retired' : 'Retiring'} ${dateShort(day(s.retires_at))}`;
+      return `${retired(s, now) ? 'Retired' : 'Retiring'} ${dateShort(localNoon(s.retires_at))}`;
     default: return 'Up to date';
   }
 }
@@ -97,7 +95,7 @@ function noticeText(name: string, s: ModelState, now = new Date()): string {
     case 'price_changed': return `A vendor changed the price calls to ${m} bill.`;
     default:
       if (!s.retires_at) return `${m} is retiring.`;
-      return `${m} ${retired(s, now) ? 'retired' : 'retires'} on ${dateShort(day(s.retires_at))}.`;
+      return `${m} ${retired(s, now) ? 'retired' : 'retires'} on ${dateShort(localNoon(s.retires_at))}.`;
   }
 }
 

@@ -905,7 +905,8 @@ describe("the demo fixture's values that are missing", () => {
   const ask = (spec: Parameters<typeof answer>[0]) => answer({ since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', ...spec }, now).body as QueryResult;
 
   it('answers no time to first token for a model that streams nothing, ranked as the server ranks it', () => {
-    const rows = ask({ measures: ['ttft_p95_ms', 'calls'], by: ['model'], compare: 'previous' }).rows;
+    // The calls through the gateway: an app that calls its vendor itself streams on any model.
+    const rows = ask({ measures: ['ttft_p95_ms', 'calls'], by: ['model'], compare: 'previous', where: 'source:gateway' }).rows;
     const of = Object.fromEntries(rows.map((r) => [r.keys[0], r]));
     // Only large-1 streams: the other models made calls, and have no time to first token to say.
     expect(Object.keys(of).sort()).toEqual(['embed-1', 'large-1', 'small-1', 'small-2']);
@@ -916,7 +917,8 @@ describe("the demo fixture's values that are missing", () => {
     }
     // The highest first puts the keys with no value first, as Postgres does; the lowest first puts them last.
     expect(rows.map((r) => r.keys[0])).toEqual(['embed-1', 'small-1', 'small-2', 'large-1']);
-    expect(ask({ measures: ['ttft_p95_ms'], by: ['model'], order: 'ttft_p95_ms' }).rows.map((r) => r.keys[0])).toEqual(['large-1', 'embed-1', 'small-1', 'small-2']);
+    expect(ask({ measures: ['ttft_p95_ms'], by: ['model'], order: 'ttft_p95_ms', where: 'source:gateway' }).rows.map((r) => r.keys[0]))
+      .toEqual(['large-1', 'embed-1', 'small-1', 'small-2']);
     // The total is over what streamed, so it has a value.
     expect(ask({ measures: ['ttft_p50_ms'] }).totals.values[0]).toBeGreaterThan(0);
     expect(ask({ measures: ['ttft_p50_ms'], where: 'model:embed-1' }).totals.values).toEqual([null]);

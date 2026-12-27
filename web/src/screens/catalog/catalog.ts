@@ -46,15 +46,23 @@ export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before'
   return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
 }
 
+// localNoon is noon of a day stored without a time ("2026-11-20"), where the browser is: the time a stored day is
+// read at, so it is written as that day, and in its year, in every zone. Midnight UTC is the evening before west
+// of UTC, and noon UTC the day after twelve hours east of it; noon with no zone is the same day everywhere. Every
+// screen that writes a stored day reads it here: the catalog's, a model's release, the day a model retires.
+export function localNoon(day: string): string {
+  return `${day}T12:00:00`;
+}
+
 // dayText is a day the catalog stores as 2026-11-20, written as the app writes a date with its year (lib/format.ts
 // dateYear): "Nov 20", and "May 13, 2024" when the year is not this one, as a release may be years back.
 // A year and a month alone (a knowledge cutoff, "2026-03") is the month and its year, "Mar 2026"; anything else
 // reads as stored. The stored day goes in the hover of the place that draws it.
 export function dayText(day: string, now: Date = new Date()): string {
-  // Noon UTC, mid-month for a month alone, is the same day in every zone a browser is in.
-  if (/^\d{4}-\d{2}$/.test(day)) return `${dateShort(`${day}-15T12:00:00Z`).split(' ')[0]} ${day.slice(0, 4)}`;
+  // A month alone is read mid-month.
+  if (/^\d{4}-\d{2}$/.test(day)) return `${dateShort(localNoon(`${day}-15`)).split(' ')[0]} ${day.slice(0, 4)}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
-  return dateYear(`${day}T12:00:00Z`, now);
+  return dateYear(localNoon(day), now);
 }
 
 // priceCell is a price per million tokens, as priceUsd writes it, or "-" when there is none.

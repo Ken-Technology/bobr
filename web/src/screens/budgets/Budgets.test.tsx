@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -23,6 +23,13 @@ async function cssOf(file: string): Promise<string> {
 // signedInAs answers /admin/v1/me with a person of role.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// back is the browser's Back, waited for until the tab is on the entry before.
+const back = () => act(async () => {
+  const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+  history.back();
+  await landed;
 });
 
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
@@ -431,6 +438,60 @@ describe('budgets screen', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
     expect(window.location.hash).toBe('#/budgets');
     expect(await screen.findByRole('link', { name: 'from-the-address' })).toBeTruthy();
+  });
+
+  // New budget is one step of the history, its template step and its form together: a pick puts the form's address
+  // in the place of the template step's. Closing the sheet is no step: the list's address takes the sheet's entry,
+  // so Back after it never opens the sheet again and the next Back leaves the list.
+  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes New budget in place of its entry on %s, so Back never reopens it', async (leave) => {
+    // From a budget's page to the list: the history holds the page, then the list.
+    const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [...budgetDetailFixtures(), ...budgetFixtures(), channelSettings()] });
+    await user.click(await screen.findByRole('link', { name: 'Budgets', current: false }));
+    await user.click(await screen.findByRole('button', { name: 'New budget' }));
+    expect(window.location.hash).toBe('#/budgets?new');
+    const entries = history.length;
+    await user.click(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Empty budget' }));
+    expect(window.location.hash).toBe('#/budgets?new=empty');
+    expect(history.length).toBe(entries);
+    const form = await screen.findByRole('dialog', { name: 'New budget' });
+    const limit = await within(form).findByRole('spinbutton', { name: 'Limit' });
+    if (leave === 'a save') {
+      await user.type(limit, '50');
+      await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'made-here');
+      await user.click(within(form).getByRole('button', { name: 'Review and create' }));
+      await user.click(await within(form).findByRole('button', { name: 'Create budget' }));
+    } else if (leave === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(form).getByRole('button', { name: leave }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect(window.location.hash).toBe('#/budgets');
+    expect(history.length).toBe(entries);
+    await back();
+    expect(window.location.hash).toBe('#/budgets');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await back();
+    expect(window.location.hash).toBe('#/budget/fake-a-monthly');
+  });
+
+  it('closes the template step in place of its entry too, and Back closes the open sheet at either step', async () => {
+    const { user } = renderWithApp({ hash: '#/budgets?state=over', routes: budgetFixtures() });
+    await user.click(await screen.findByRole('button', { name: 'New budget' }));
+    const entries = history.length;
+    await user.click(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect([window.location.hash, history.length]).toEqual(['#/budgets?state=over', entries]);
+    // Back from the template step.
+    await user.click(screen.getByRole('button', { name: 'New budget' }));
+    await screen.findByRole('dialog', { name: 'New budget' });
+    await back();
+    expect(window.location.hash).toBe('#/budgets?state=over');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Back from the form: the sheet is one entry, so it closes and does not return to the templates.
+    await user.click(screen.getByRole('button', { name: 'New budget' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Empty budget' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await back();
+    expect(window.location.hash).toBe('#/budgets?state=over');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows a list that did not load, with a retry', async () => {

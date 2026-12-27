@@ -100,7 +100,8 @@ describe("the project's own dashboards", () => {
       [undefined, ['calls'], ['vendor'], 'operation:support.*', undefined],
       [undefined, ['calls', 'ttft_p95_ms'], ['operation'], 'operation:support.*', undefined],
     ]);
-    expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(3);
+    // The support operations' models route to two vendors.
+    expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(2);
     // support.classify streams nothing: its row says it has no time to first token, and draws a dash, not 0 ms.
     const ttft = within(screen.getByRole('list', { name: 'TTFT p95 by operation' }));
     expect(ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([
@@ -116,6 +117,20 @@ describe("the project's own dashboards", () => {
     // A card's menu sits in the card's own slot, after its total.
     expect(within(box('Cost by model')).getByRole('button', { name: 'More for Cost by model' }).closest('.cc-a')).toBeTruthy();
     expect(box('Cost by model').querySelector('a.cc-v')).toBeTruthy();
+  });
+
+  // Add chart is a step of the history, so Back closes the sheet. Leaving it is none: the dashboard's address takes
+  // the sheet's entry, so Back never opens the form again.
+  it.each(['Cancel', 'Close', 'Escape'])('closes the Add chart sheet in place of its entry of the history on %s', async (leave) => {
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Add chart' });
+    expect(location.hash).toBe('#/dashboards/support-costs?add');
+    const entries = history.length;
+    if (leave === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(sheet).getByRole('button', { name: leave }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    expect([location.hash, history.length - entries]).toEqual(['#/dashboards/support-costs', 0]);
   });
 
   it('add a chart from a metric, a grouping and a type, with the chart drawn before it is saved', async () => {
@@ -672,6 +687,67 @@ describe("the project's own dashboards", () => {
     held = false;
     await act(async () => waiting.splice(0).forEach((go) => go()));
     await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+  });
+
+  // Each save's answer draws the charts again. The focus goes with a moved chart when its own save is drawn, not
+  // with the first answer that comes: that one may be an earlier move's, with the chart still at its old place.
+  it('keep the focus on the chart moved last when a second move is pressed before the first is stored', async () => {
+    const chart = (title: string, measure: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: [measure] } });
+    const fixtures = withViews(shared('team', [calls1, chart('Cost', 'cost_usd'), chart('Errors', 'errors'), chart('Tokens', 'input_tokens')]));
+    // Every save waits to be let go, in the order it was sent.
+    const put = fixtures.find((r) => r.method === 'PUT')!;
+    const waiting: (() => void)[] = [];
+    const slow: FixtureRoute = {
+      ...put,
+      reply: async (req, match) => {
+        await new Promise<void>((go) => waiting.push(go));
+        return put.reply(req, match);
+      },
+    };
+    const letGo = async () => {
+      await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+      await act(async () => waiting.shift()!());
+    };
+    const { calls, user } = await renderSettled({ routes: [slow, ...fixtures], hash: '#/dashboards/team' });
+    await menu(user, 'More for Calls', 'Move later');
+    await menu(user, 'More for Errors', 'Move later');
+    // The first move is stored and drawn: Errors has not moved yet.
+    await letGo();
+    await waitFor(() => expect(cards()).toEqual(['Cost', 'Calls', 'Errors', 'Tokens']));
+    // The second named what the page read before the first: refused, read again, made on what is stored now.
+    await letGo();
+    await letGo();
+    await waitFor(() => expect(cards()).toEqual(['Cost', 'Calls', 'Tokens', 'Errors']));
+    expect(writes(calls).map((w) => w[3]!.map((c) => c.title))).toEqual([
+      ['Cost', 'Calls', 'Errors', 'Tokens'], ['Calls', 'Cost', 'Tokens', 'Errors'], ['Cost', 'Calls', 'Tokens', 'Errors'],
+    ]);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Errors' })));
+  });
+
+  // A move that is refused leaves the focus of the one pressed after it alone.
+  it('follow the second move with the focus when the first one is refused', async () => {
+    const chart = (title: string, measure: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: [measure] } });
+    const fixtures = withViews(shared('team', [calls1, chart('Cost', 'cost_usd'), chart('Errors', 'errors'), chart('Tokens', 'input_tokens')]));
+    const put = fixtures.find((r) => r.method === 'PUT')!;
+    const waiting: (() => void)[] = [];
+    let sent = 0;
+    const slow: FixtureRoute = {
+      ...put,
+      reply: async (req, match) => {
+        const first = sent++ === 0;
+        await new Promise<void>((go) => waiting.push(go));
+        return first ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } } : put.reply(req, match);
+      },
+    };
+    const { user } = await renderSettled({ routes: [slow, ...fixtures], hash: '#/dashboards/team' });
+    await menu(user, 'More for Calls', 'Move later');
+    await menu(user, 'More for Errors', 'Move later');
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    await act(async () => waiting.shift()!());
+    expect((await screen.findByText('the store did not answer')).closest('.toast')!.className).toContain('err');
+    await act(async () => waiting.shift()!());
+    await waitFor(() => expect(cards()).toEqual(['Calls', 'Cost', 'Tokens', 'Errors']));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Errors' })));
   });
 
   it('make a new dashboard under a name of its own, and start it empty', async () => {

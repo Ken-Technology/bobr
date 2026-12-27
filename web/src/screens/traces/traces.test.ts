@@ -199,7 +199,8 @@ describe('demo fixtures', () => {
   // A call's panel links to its trace in bobr: every trace id a call carries opens, as bobr opens a
   // trace from its ledger rows, and a trace with a sensitive row is sensitive, the agent run included.
   it("every call's trace opens, with each of its calls, and is sensitive when a call is", async () => {
-    const { body } = await get<{ calls: CallRow[] }>(callFixtures, '/admin/v1/calls', 'limit=500');
+    // The newest two hours: a longer list could end between the two rows of one trace.
+    const { body } = await get<{ calls: CallRow[] }>(callFixtures, '/admin/v1/calls', `limit=500&since=${new Date(Date.now() - 2 * 3_600_000).toISOString()}`);
     const byTrace = new Map<string, CallRow[]>();
     for (const r of body.calls) byTrace.set(r.trace_id!, [...(byTrace.get(r.trace_id!) ?? []), r]);
     expect(byTrace.size).toBeGreaterThan(30);
@@ -212,12 +213,14 @@ describe('demo fixtures', () => {
       for (const r of rows) expect(shown).toContain(r.call_id);
       const g = await get<{ nodes: { span_ids: string[] }[] }>(fixtures, `/admin/v1/traces/${id}/graph`, 'mode=expanded');
       expect(g.status).toBe(200);
-      if (id === AGENT_TRACE) continue; // a stored run, whose first model call is not in the calls fixtures
+      if (id === AGENT_TRACE) continue; // a stored run: its summary is the list's row
       expect(d.trace.calls).toBe(new Set(rows.map((r) => r.call_id)).size);
       expect(d.trace.cost_usd).toBeCloseTo(rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0), 9);
       expect(g.body.nodes).toHaveLength(d.spans.length + d.calls.length);
     }
-    expect(byTrace.get(AGENT_TRACE)!.every((r) => r.call_id === AGENT_CALL.call_id)).toBe(true);
+    // The agent run's rows: its gateway call, and the model call it made itself, which its span names.
+    expect(byTrace.get(AGENT_TRACE)!.filter((r) => r.source === 'gateway').every((r) => r.call_id === AGENT_CALL.call_id)).toBe(true);
+    expect(byTrace.get(AGENT_TRACE)!.filter((r) => r.source !== 'gateway').map((r) => r.call_id)).toEqual([AGENT_SPANS[1].call_id]);
     expect(AGENT_DETAIL.trace.sensitive).toBe(true);
   });
 

@@ -63,6 +63,27 @@ describe('a new alert from a template', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  // New alert is a step of the history, and so is a pick: Back goes from the sheet to the templates and from them
+  // to the list. Cancel is none: the list's address takes the entry it leaves, so Back never opens the sheet, or
+  // the templates, a second time over.
+  it('cancels the template page and the sheet in place of their entry of the history', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=firing' });
+    await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
+    expect(window.location.hash).toBe('#/alerts?state=firing&new');
+    let steps = history.length;
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=firing'));
+    expect(history.length).toBe(steps);
+
+    await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Cost per hour over an amount' }));
+    expect(window.location.hash).toBe('#/alerts?state=firing&new=cost');
+    steps = history.length;
+    await user.click(within(await sheet()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect([window.location.hash, history.length - steps]).toEqual(['#/alerts?state=firing', 0]);
+  });
+
   it('cost per hour over an amount: set 5, read the sentence, see the line, create it', async () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
