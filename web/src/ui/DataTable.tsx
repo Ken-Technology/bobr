@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { count, NONE } from '../lib/format';
 import { navigate } from '../shell/route';
+import { allColumns } from './columns';
 import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
@@ -181,9 +182,10 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
-// The table always orders the rows by the sort's column. sort alone is where it starts; with onSort as well
-// the caller keeps the sort (in the URL, say) and passes each change back. "Shown" rows are the ones drawn:
-// the header checkbox adds or removes those and leaves every other key in selected as it is.
+// The table always orders the rows by the sort's column, also while the list's columns menu hides that column.
+// sort alone is where it starts; with onSort as well the caller keeps the sort (in the URL, say) and passes each
+// change back. "Shown" rows are the ones drawn: the header checkbox adds or removes those and leaves every other
+// key in selected as it is.
 //
 // serverSort is for rows the server ordered: the table shows the sort and calls onSort, and never reorders. A column
 // is sortable when it has sort; with serverSort that function is not called. subRows draws what it returns in a row
@@ -218,7 +220,8 @@ export function DataTable<R>(p: {
   const last = p.range?.anchor ?? anchor;
   const id = useId();
 
-  const sortCol = columns.find((c) => c.key === sort?.key && c.sort);
+  // The sort's column may be one a person hid in the list's columns menu (ui/columns.ts): the rows keep its order.
+  const sortCol = allColumns(columns).find((c) => c.key === sort?.key && c.sort);
   // Rows the server ordered are drawn as they came.
   const by = p.serverSort ? undefined : sortCol?.sort;
   const desc = sort?.dir === 'desc';
