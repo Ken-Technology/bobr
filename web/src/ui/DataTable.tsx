@@ -1,10 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// DataTable is the shared list table, styled by styles/datatable.css. It sorts, selects and opens rows, draws
+// DataTable is the shared list table, styled by styles/datatable.css. It sorts (or shows the server's order), selects and opens rows, draws
 // 200 rows at a time so 5,000 stay smooth, and turns each row into a card on a phone. Callers filter and page.
 import {
   type ChangeEvent,
+  Fragment,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -16,7 +17,8 @@ import {
   useState,
 } from 'react';
 import { count, NONE } from '../lib/format';
-import { Button, Icon } from './kit';
+import { navigate } from '../shell/route';
+import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
 // cellOrNone is a cell as drawn: an empty cell (nothing, '', or a lone '-') is the faint en dash every list
@@ -30,6 +32,10 @@ export interface Column<R> {
   hidePhone?: boolean;           // left out of the phone layout
   phoneAside?: boolean;          // on a phone, drawn at the right of the card's title line as the value and its header: "10 cases"
   group?: string;                // columns with the same group share a header above them
+  label?: string;                // the column's name in a columns menu, for a header that is not text
+  keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
+  hideable?: boolean;            // false: a columns menu cannot hide it (it never hides the title)
+  icon?: boolean;                // a narrow column of one icon (the row's status), before the title; one per table
 }
 
 export interface Sort { key: string; dir: 'asc' | 'desc' }
@@ -65,6 +71,14 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // The table always orders the rows by the sort's column. sort alone is where it starts; with onSort as well
 // the caller keeps the sort (in the URL, say) and passes each change back. "Shown" rows are the ones drawn:
 // the header checkbox adds or removes those and leaves every other key in selected as it is.
+//
+// serverSort is for rows the server ordered: the table shows the sort and calls onSort, and never reorders. A column
+// is sortable when it has sort; with serverSort that function is not called. subRows draws what it returns in a row
+// of its own under the row, across the table. rowHref makes the row's title a real link, so the browser can open it
+// in a new tab, and a plain click on the row goes there; with onRowClick as well, a plain click on the row or on its
+// link opens it in place (a peek) and the link's address is for a new tab. The title is the first column that is
+// not an icon column. Beside an open peek (styles: [data-peek]) a table with a kept column keeps only what it marks
+// with data-keep: the kept columns, the title, the icon, the checkbox and the lines that span the table.
 export function DataTable<R>(p: {
   rows: R[]; columns: Column<R>[]; rowKey(row: R): string; label: string;
   sort?: Sort; onSort?(s: Sort): void;
@@ -74,8 +88,9 @@ export function DataTable<R>(p: {
   range?: { keys: readonly string[]; anchor: { current: string | undefined } };
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
+  serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
 }): ReactElement {
-  const { rows, columns, rowKey, onSelect, onRowClick, activeKey } = p;
+  const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
   const [ownSort, setOwnSort] = useState<Sort | undefined>(p.sort);
   const sort = p.sort && p.onSort ? p.sort : ownSort;
@@ -86,7 +101,8 @@ export function DataTable<R>(p: {
   const id = useId();
 
   const sortCol = columns.find((c) => c.key === sort?.key && c.sort);
-  const by = sortCol?.sort;
+  // Rows the server ordered are drawn as they came.
+  const by = p.serverSort ? undefined : sortCol?.sort;
   const desc = sort?.dir === 'desc';
   const sorted = useMemo(() => {
     if (!by) return rows;
@@ -113,6 +129,12 @@ export function DataTable<R>(p: {
   const phoneSort = columns.some((c) => c.sort && !c.hidePhone);
   // a phone card names a value by its group as well only where two columns share a header ("On" and "On")
   const twice = new Set(columns.map((c) => c.header).filter((h, i, all) => typeof h === 'string' && all.indexOf(h) !== i));
+  // The title is the first column that is not an icon: the row's header, a phone card's title, the checkbox's name.
+  const titleAt = Math.max(0, columns.findIndex((c) => !c.icon));
+  // Beside an open peek a table with a kept column keeps what it marks; with none it marks nothing and keeps all.
+  const keeps = columns.some((c) => c.keep);
+  const whole = keeps ? '' : undefined; // the checkbox, and a cell that spans the table
+  const kept = (c: Column<R>) => (keeps && (c.keep || c.icon || c === columns[titleAt]) ? '' : undefined);
 
   function sortBy(c: Column<R>) {
     const next: Sort = sort?.key === c.key ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'asc' };
@@ -151,24 +173,37 @@ export function DataTable<R>(p: {
   }
 
   function rowClick(e: ReactMouseEvent<HTMLTableRowElement>, row: R) {
-    if (!onRowClick) return;
+    const to = onRowClick ? undefined : rowHref?.(row);
+    if (!onRowClick && to === undefined) return;
     const own = (e.target as Element).closest(OWN_CLICK);
     if (own && e.currentTarget.contains(own)) return;
     // a drag that selected text in the row is not a click
     const text = window.getSelection();
     if (text && !text.isCollapsed && e.currentTarget.contains(text.anchorNode)) return;
+    if (onRowClick) onRowClick(row);
+    // with a modifier key the row stands down: the link in its title is what opens a new tab
+    else if (to !== undefined && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) navigate(to);
+  }
+
+  // A plain click on the row's link opens the row in place when the table has onRowClick; with a modifier key the
+  // browser opens the link's address.
+  function linkClick(e: ReactMouseEvent<HTMLAnchorElement>, row: R) {
+    if (!onRowClick || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
     onRowClick(row);
   }
 
-  // Enter and Space open the focused row; the up and down arrows move to the row above or below.
+  // Enter and Space open the focused row; the up and down arrows move to the row above or below, over a sub-row.
   function rowKeyDown(e: KeyboardEvent<HTMLTableRowElement>, row: R) {
     if (!onRowClick || e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onRowClick(row);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const to = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
-      if (to instanceof HTMLElement && to.classList.contains('dtbl-row')) {
+      const step = e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
+      let to = e.currentTarget[step];
+      while (to && !to.classList.contains('dtbl-row')) to = to[step];
+      if (to instanceof HTMLElement) {
         e.preventDefault();
         to.focus();
       }
@@ -180,15 +215,15 @@ export function DataTable<R>(p: {
 
   return (
     <div className={cx('dtbl-wrap', !p.stickyHeader && 'x')}>
-      <table className={cx('dtbl', p.stickyHeader && 'sticky', selectable && 'can-sel', onRowClick && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
+      <table className={cx('dtbl', p.stickyHeader && 'sticky', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
         {selectable && (
           <colgroup>
-            <col className="dtbl-ckcol" />
+            <col className="dtbl-ckcol" data-keep={whole} />
           </colgroup>
         )}
         {(groups ?? [{ columns }]).map((g, i) => (
           <colgroup key={i}>
-            {g.columns.map((c) => <col key={c.key} style={c.width ? { width: c.width } : undefined} />)}
+            {g.columns.map((c) => <col key={c.key} data-keep={kept(c)} className={c.icon ? 'dtbl-iccol' : undefined} style={c.width ? { width: c.width } : undefined} />)}
           </colgroup>
         ))}
         <thead>
@@ -208,7 +243,7 @@ export function DataTable<R>(p: {
           )}
           <tr className="dtbl-hd">
             {selectable && (
-              <th className="dtbl-ck">
+              <th className="dtbl-ck" data-keep={whole}>
                 <span id={selId} hidden>Select</span>
                 <input
                   ref={allBox}
@@ -226,13 +261,14 @@ export function DataTable<R>(p: {
                 <th
                   key={c.key}
                   scope="col"
-                  className={cx(c.align === 'right' && 'r', c.sort && 'can-sort', c.hidePhone && 'hide-phone')}
+                  data-keep={kept(c)}
+                  className={cx(c.align === 'right' && 'r', c.sort && 'can-sort', c.hidePhone && 'hide-phone', c.icon && 'dtbl-ic')}
                   aria-sort={on ? (desc ? 'descending' : 'ascending') : undefined}
                 >
                   {c.sort ? (
                     <button type="button" className={cx('dtbl-sort', on && 'on')} onClick={() => sortBy(c)}>
                       {c.header}
-                      <Icon name="chev" size={12} />
+                      <Icon name="down" size={12} />
                     </button>
                   ) : (
                     c.header
@@ -247,56 +283,68 @@ export function DataTable<R>(p: {
             const key = keys[i];
             const isSel = !!selected?.has(key);
             const titleId = `${id}-t${i}`;
+            const sub = p.subRows?.(row);
+            const to = rowHref?.(row);
             return (
-              <tr
-                key={key}
-                className={cx('dtbl-row', isSel && 'sel', key === activeKey && 'on')}
-                aria-current={key === activeKey ? 'true' : undefined}
-                tabIndex={onRowClick ? 0 : undefined}
-                onClick={onRowClick && ((e) => rowClick(e, row))}
-                onKeyDown={onRowClick && ((e) => rowKeyDown(e, row))}
-              >
-                {selectable && (
-                  <td className="dtbl-ck" onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>
-                    <input
-                      type="checkbox"
-                      aria-labelledby={`${selId} ${titleId}`}
-                      checked={isSel}
-                      disabled={refused.has(key)}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => toggle(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
-                    />
-                  </td>
-                )}
-                {columns.map((c, j) => {
-                  const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.hidePhone && 'hide-phone', j > 0 && c.phoneAside && 'dtbl-aside');
-                  if (j === 0) {
-                    return (
-                      <th key={c.key} id={titleId} scope="row" className={cx('dtbl-title', cls)}>
-                        {cellOrNone(c.cell(row))}
-                      </th>
-                    );
-                  }
-                  return (
-                    <td key={c.key} className={cls || undefined}>
-                      <span className="dtbl-lbl">
-                        {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
-                        {c.header}
-                      </span>
-                      <div className="dtbl-v">{cellOrNone(c.cell(row))}</div>
+              <Fragment key={key}>
+                <tr
+                  className={cx('dtbl-row', isSel && 'sel', key === activeKey && 'on')}
+                  aria-current={key === activeKey ? 'true' : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
+                  onKeyDown={onRowClick && ((e) => rowKeyDown(e, row))}
+                >
+                  {selectable && (
+                    <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>
+                      <input
+                        type="checkbox"
+                        aria-labelledby={`${selId} ${titleId}`}
+                        checked={isSel}
+                        disabled={refused.has(key)}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => toggle(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
+                      />
                     </td>
-                  );
-                })}
-              </tr>
+                  )}
+                  {columns.map((c, j) => {
+                    const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.hidePhone && 'hide-phone', j !== titleAt && c.phoneAside && 'dtbl-aside');
+                    if (j === titleAt) {
+                      const name = cellOrNone(c.cell(row));
+                      return (
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls)}>
+                          {to === undefined ? name : (
+                            <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                          )}
+                        </th>
+                      );
+                    }
+                    if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
+                    return (
+                      <td key={c.key} data-keep={kept(c)} className={cls || undefined}>
+                        <span className="dtbl-lbl">
+                          {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
+                          {c.header}
+                        </span>
+                        <div className="dtbl-v">{cellOrNone(c.cell(row))}</div>
+                      </td>
+                    );
+                  })}
+                </tr>
+                {sub !== undefined && sub !== null && (
+                  <tr className="dtbl-sub">
+                    <td colSpan={span} data-keep={whole}>{sub}</td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
           {sorted.length === 0 && (
             <tr className="dtbl-empty">
-              <td colSpan={span}>{p.empty ?? 'Nothing to show.'}</td>
+              <td colSpan={span} data-keep={whole}>{p.empty ?? <EmptyState title={`No ${p.label.charAt(0).toLowerCase()}${p.label.slice(1)}`} />}</td>
             </tr>
           )}
           {left > 0 && (
             <tr className="dtbl-more">
-              <td colSpan={span}>
+              <td colSpan={span} data-keep={whole}>
                 <div>
                   <span>{count(shown.length)} of {count(sorted.length)} shown</span>
                   <Button size="xs" onClick={() => setLimit((n) => n + PAGE)}>Show {count(Math.min(PAGE, left))} more</Button>
@@ -308,7 +356,7 @@ export function DataTable<R>(p: {
         {p.footer !== undefined && (
           <tfoot>
             <tr>
-              <td colSpan={span}>{p.footer}</td>
+              <td colSpan={span} data-keep={whole}>{p.footer}</td>
             </tr>
           </tfoot>
         )}
