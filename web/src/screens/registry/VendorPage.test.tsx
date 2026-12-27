@@ -19,7 +19,12 @@ const card = (title: string) => screen.getByRole('heading', { name: title }).clo
 const rowsOf = (label: string) => within(screen.getByRole('table', { name: label })).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
 // header is the page's header bar.
 const header = () => document.querySelector('header.hdr') as HTMLElement;
-const propOf = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+// factOf is a chip of the header's line of facts: its value, after the label in grey.
+const factChip = (label: string) => [...header().querySelectorAll('.hdr-facts .chip')].find((c) => c.querySelector('.faint')?.textContent === label);
+const factOf = (label: string) => factChip(label)?.textContent?.slice(label.length);
+
+// toasts is what the toasts on screen say.
+const toasts = () => [...document.querySelectorAll('.toasts [role="status"]')].map((t) => t.textContent);
 
 // signedInAs answers /admin/v1/me with a person of role.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -63,17 +68,22 @@ describe('vendor page', () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     expect(within(header()).getByRole('link', { name: 'Vendors' }).getAttribute('href')).toBe('#/vendors');
     expect(within(header()).getByRole('heading', { level: 1 }).textContent).toBe('fake-a');
-    expect(propOf('Calls, 7 days')).toMatch(/^[\d,]+$/);
-    expect(screen.getByText('Calls, 7 days', { selector: 'dt' }).nextElementSibling?.querySelector('a')?.getAttribute('href')).toMatch(/^#\/calls\?vendor=fake-a&since=/);
-    expect(propOf('Spend, 7 days')).toMatch(/^\$/);
-    expect(propOf('Models')).toBe('5 in this project');
+    // The facts are the kit's line of chips under the header's bar, not a list of the page's own.
+    expect(document.querySelector('dl.props')).toBeNull();
+    expect([...header().querySelectorAll('.hdr-facts .chip .faint')].map((l) => l.textContent)).toEqual(['Last 7 days', 'Models', 'Version', 'Updated']);
+    expect(factOf('Last 7 days')).toMatch(/^[\d,]+ calls?, \$[\d,.]+$/);
+    // The chip of the calls and spend opens those calls.
+    expect(factChip('Last 7 days')?.getAttribute('href')).toMatch(/^#\/calls\?vendor=fake-a&since=/);
+    expect(factOf('Models')).toBe('5 in this project');
+    expect(factOf('Version')).toMatch(/^v\d+$/);
+    expect(factOf('Updated')).toMatch(/^\S+, .+ ago$/);
   });
 
   it('says the calls and spend could not be read when the report fails', async () => {
     const failing: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
     await renderSettled({ routes: [failing, ...all], hash: '#/vendors/fake-a' });
-    expect(propOf('Calls and spend, 7 days')).toBe('Could not be read');
-    expect(screen.queryByText('Calls, 7 days')).toBeNull();
+    expect(factOf('Calls and spend, 7 days')).toBe('Could not be read');
+    expect(factChip('Last 7 days')).toBeUndefined();
   });
 
   it('shows how bobr connects, without the key', async () => {
@@ -169,6 +179,8 @@ describe('vendor page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The card reads capacity again, and the released hold is gone.
     await waitFor(() => expect(within(card('Limits and load')).queryByRole('list', { name: 'Holds' })).toBeNull());
+    // The write ends with a toast: a sentence, verb first, with a period.
+    expect(toasts()).toEqual(['Released the hold on fake-c.']);
   });
 
   it('opens from an old Capacity link that names the vendor, with its hold', async () => {
@@ -199,6 +211,7 @@ describe('vendor page', () => {
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/capacity/release');
     expect(JSON.parse(sent!.body!)).toEqual({ vendor: 'fake-a', key_id: TENANT_B_KEY });
     expect(sent?.headers['X-Bobr-Reason']).toBe('paid the invoice');
+    await waitFor(() => expect(toasts()).toEqual([`Released the hold on fake-a for the tenant key ${TENANT_B_KEY}.`]));
   });
 
   it('refuses a note over 1,000 bytes or with a control character, before sending', async () => {
@@ -226,6 +239,7 @@ describe('vendor page', () => {
     const dialog = screen.getByRole('dialog', { name: 'Release the hold on fake-c?' });
     await user.click(within(dialog).getByRole('button', { name: 'Release' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('No hold on fake-c.');
+    expect(toasts()).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' })).toBeTruthy();
   });
@@ -247,8 +261,8 @@ describe('vendor page', () => {
 
   it('says so when no model routes to the vendor', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    expect(within(card('Limits and load')).getByText('No model in this project routes to fake-j.')).toBeTruthy();
-    expect(propOf('Models')).toBe('None in this project');
+    expect(within(card('Limits and load')).getByText('No model in this project routes to fake-j')).toBeTruthy();
+    expect(factOf('Models')).toBe('None in this project');
   });
 
   it('lists the models the vendor lists, with what is new', async () => {
@@ -280,6 +294,15 @@ describe('vendor page', () => {
       "This vendor's adapter cannot list its models. To list them, set Lister under Catalog in its settings to an adapter it serves, such as openai.",
     )).toBeTruthy();
     expect(card('Models fake-j lists').textContent).not.toContain('catalog.list');
+    // A card with no list is the kit's empty state, as the Limits and load card over it: an icon, a title with no
+    // period, the reason as its sentence, and one way on.
+    const empty = card('Models fake-j lists').querySelector('.empty') as HTMLElement;
+    expect(empty.classList.contains('sm')).toBe(true);
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-t')?.textContent).toBe('No model list from fake-j');
+    const on = within(empty).getByRole('link', { name: 'Where bobr looks' });
+    expect([on.getAttribute('href'), on.className]).toEqual(['#/upstream', 'btn out sm']);
+    expect(card('Models fake-j lists').querySelector('.rg-note')).toBeNull();
     expect(screen.queryByRole('table', { name: 'Models fake-j lists' })).toBeNull();
   });
 
@@ -322,7 +345,9 @@ describe('vendor page', () => {
 
   it('says so for a vendor with no catalog settings', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
-    expect(within(card('Prices')).getByText('This vendor has no catalog settings.')).toBeTruthy();
+    // Said once, by the line that says what happens on a price change, not twice in one card.
+    expect(card('Prices').textContent).toMatch(/^PricesWhen fake-c changes a price: Nothing happensbobr never writes a price for this vendor: it has no catalog settings\./);
+    expect(card('Prices').textContent?.match(/no catalog settings/g)).toHaveLength(1);
   });
 
   it('gives an admin the vendor list\'s editors', async () => {
@@ -379,7 +404,7 @@ describe('vendor page', () => {
 
   it('says so for an unknown vendor', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-x' });
-    expect(screen.getByText('No vendor named fake-x.')).toBeTruthy();
+    expect(screen.getByText('No vendor named fake-x')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All vendors' }).getAttribute('href')).toBe('#/vendors');
   });
 
@@ -393,7 +418,7 @@ describe('vendor page', () => {
     const rows = rowsOf('Limits and load');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatch(/^lim-1.*4 at once, 600 a minute/);
-    expect(propOf('Models')).toBe('1 in this project');
+    expect(factOf('Models')).toBe('1 in this project');
   });
 
   it('links each id a model sends to that model, and filters by where the project stands', async () => {
@@ -426,7 +451,7 @@ describe("a vendor's header, its column and its empty states", () => {
   // more is the button of the header's More menu.
   const more = (name: string) => within(header()).getByRole('button', { name: `More for vendor ${name}` });
 
-  it('draws the crumb line, the name as plain text, and Edit vendor as the one filled button, last', async () => {
+  it('draws the crumb line, the name as plain text, and Edit as the one filled button, last', async () => {
     const { user } = await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
     const crumbs = within(header()).getByRole('navigation', { name: 'Breadcrumb' });
     const links = [...crumbs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]);
@@ -438,7 +463,8 @@ describe("a vendor's header, its column and its empty states", () => {
     const buttons = [...header().querySelectorAll('.acts button')];
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for vendor fake-j', 'Edit vendor fake-j']);
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
-    expect(buttons[1].textContent).toBe('Edit vendor');
+    // The button reads Edit, as on the operation's and the model's pages; a screen reader hears which vendor.
+    expect(buttons[1].textContent).toBe('Edit');
     // The rarer actions are one menu: Privacy, Mapping for a mapped vendor, Rotate key, Rename.
     await user.click(more('fake-j'));
     expect(screen.getAllByRole('menuitem').map((i) => i.querySelector('.more-t > span')?.textContent)).toEqual(['Privacy', 'Mapping', 'Rotate key', 'Rename']);
@@ -474,7 +500,8 @@ describe("a vendor's header, its column and its empty states", () => {
 
   it('says a name no vendor has with an icon, one sentence and the way back', async () => {
     await renderSettled({ routes: checked, hash: '#/vendors/fake-x' });
-    const empty = screen.getByText('No vendor named fake-x.').closest('.empty') as HTMLElement;
+    // The title is a name, with no period; the sentence under it has one.
+    const empty = screen.getByText('No vendor named fake-x').closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
     const back = within(empty).getByRole('link', { name: 'All vendors' });
@@ -485,12 +512,12 @@ describe("a vendor's header, its column and its empty states", () => {
 
   it('shows the same missing page for a vendor of the emptied demo', async () => {
     await renderSettled({ routes: checked, hash: '#/vendors/fake-a', search: '?fixture=empty' });
-    expect(within(screen.getByText('No vendor named fake-a.').closest('.empty') as HTMLElement).getByRole('link', { name: 'All vendors' })).toBeTruthy();
+    expect(within(screen.getByText('No vendor named fake-a').closest('.empty') as HTMLElement).getByRole('link', { name: 'All vendors' })).toBeTruthy();
   });
 
   it('gives the empty Limits and load table an icon, a sentence and the way to the models', async () => {
     await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
-    const empty = within(card('Limits and load')).getByText('No model in this project routes to fake-j.').closest('.empty') as HTMLElement;
+    const empty = within(card('Limits and load')).getByText('No model in this project routes to fake-j').closest('.empty') as HTMLElement;
     expect(empty.classList.contains('sm')).toBe(true);
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe("Add this vendor to a model's route, and its limits and load show here.");
@@ -510,12 +537,29 @@ describe("a vendor's header, its column and its empty states", () => {
     };
     const { user } = await renderSettled({ routes: [one, ...checked], hash: '#/vendors/fake-a' });
     await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'Gone' }));
-    const empty = within(card('Models fake-a lists')).getByText('No listed model matches this filter.').closest('.empty') as HTMLElement;
+    // The switch is in the address, so a reload and a copied link keep it.
+    expect(window.location.hash).toBe('#/vendors/fake-a?show=gone');
+    const empty = within(card('Models fake-a lists')).getByText('No listed model matches this filter').closest('.empty') as HTMLElement;
     expect(empty.classList.contains('sm')).toBe(true);
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe("The rest of this vendor's list is under All.");
     await user.click(within(empty).getByRole('button', { name: 'Show all' }));
     expect(rowsOf('Models fake-a lists')).toHaveLength(1);
+    // All is the card's first state: no parameter.
+    expect(window.location.hash).toBe('#/vendors/fake-a');
+  });
+
+  it('opens with the Show switch the address names, and with All for one it does not know', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a?show=used' });
+    const show = () => within(card('Models fake-a lists')).getByRole('group', { name: 'Show' });
+    const on = () => [...show().querySelectorAll('button')].filter((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true').map((b) => b.textContent);
+    expect(on()).toEqual(['In this project']);
+    // Only ids a model of the project sends: none of them is new.
+    expect(rowsOf('Models fake-a lists').length).toBeGreaterThan(0);
+    expect(rowsOf('Models fake-a lists').some((r) => r.endsWith('New'))).toBe(false);
+    cleanup();
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a?show=nope' });
+    expect(on()).toEqual(['All']);
   });
 
   it("draws a listed id's state with the kit's status mark and words", async () => {

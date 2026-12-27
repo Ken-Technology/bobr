@@ -73,7 +73,7 @@ describe('labels', () => {
     expect(screen.getByText('Judge agrees with you').classList.contains('hide-phone')).toBe(true);
     // A phone, too narrow for the whole label, says it short instead of leaving the pill alone.
     expect(screen.getByText('Judge agrees').classList.contains('only-phone')).toBe(true);
-    expect(pill().textContent).toBe('-');
+    expect(pill().textContent).toBe('–');
     expect(pill().getAttribute('title')).toBe('No marks yet');
 
     expect(posts(calls, NEXT)).toHaveLength(1);
@@ -188,7 +188,7 @@ describe('labels', () => {
 
     // Capital S skips too; the Skip button does the same.
     await user.keyboard('S');
-    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(await screen.findByText('Nothing left to label in helpful')).toBeTruthy();
     expect(posts(calls, '/admin/v1/eval/labels/li-2/skip')).toHaveLength(1);
     expect(submits(calls)).toHaveLength(0);
   });
@@ -205,7 +205,7 @@ describe('labels', () => {
     expect(await screen.findByText('Judge: no')).toBeTruthy();
     expect(body(posts(calls, '/admin/v1/eval/labels/li-2/submit')[0])).toEqual({ choices: { helpful: 'no' } });
     await user.click(screen.getByRole('button', { name: /Next/ }));
-    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(await screen.findByText('Nothing left to label in helpful')).toBeTruthy();
   });
 
   it('ignores keys with a modifier', async () => {
@@ -256,16 +256,30 @@ describe('labels', () => {
 
   it('folds a long system prompt, and folds it again on the next item', async () => {
     const { user } = await open();
-    const folded = () => document.querySelector('.lb-sys .lb-text')!.classList.contains('lb-fold');
+    // The system prompt is the message card the trace page draws, folded to one line.
+    const system = () => screen.getByRole('article', { name: 'System message' });
+    const folded = () => system().classList.contains('one');
     expect(folded()).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Show all' }));
+    await user.click(screen.getByRole('button', { name: 'Show the whole System message' }));
     expect(folded()).toBe(false);
-    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show less of the System message' })).toBeTruthy();
 
     await user.keyboard('s');
     expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(folded()).toBe(true);
-    expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show the whole System message' })).toBeTruthy();
+  });
+
+  it('draws the input and the output as the message cards a trace page uses', async () => {
+    await open();
+    const input = document.querySelector('.lb-in') as HTMLElement;
+    expect(within(input).getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['System message', 'User message']);
+    expect(within(within(input).getByRole('article', { name: 'User message' })).getByText('Where is my order 4417? I placed it last Monday.')).toBeTruthy();
+    const output = within(document.querySelector('.lb-out') as HTMLElement).getByRole('article', { name: 'Assistant message' });
+    expect(within(output).getByText(FIRST)).toBeTruthy();
+    expect(output.classList.contains('msg')).toBe(true);
+    // No hand-written turn blocks are left beside them.
+    expect(document.querySelector('.lb-turn, .lb-role, .lb-text')).toBeNull();
   });
 
   it('shows no answer on every line when the judge gave none', async () => {
@@ -274,7 +288,7 @@ describe('labels', () => {
     await user.keyboard('31{Enter}');
     expect(await within(group('warmth')).findByText('Judge: no answer')).toBeTruthy();
     expect(within(group('clarity')).getByText('Judge: no answer')).toBeTruthy();
-    expect(pill().textContent).toBe('-');
+    expect(pill().textContent).toBe('–');
   });
 
   it('reads a criterion named like an object property as one the judge did not answer', async () => {
@@ -291,7 +305,7 @@ describe('labels', () => {
     });
     await user.keyboard('1{Enter}');
     expect(await within(group('constructor')).findByText('Judge: no answer')).toBeTruthy();
-    expect(pill().textContent).toBe('-');
+    expect(pill().textContent).toBe('–');
   });
 
   it('moves through criteria and lets a click change a mark', async () => {
@@ -340,8 +354,12 @@ describe('labels', () => {
       await screen.findByText(out);
       await user.keyboard('{Enter}');
     }
-    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Labels' }).getAttribute('href')).toBe('#/labels');
+    expect(await screen.findByText('Nothing left to label in helpful')).toBeTruthy();
+    // The way back is the empty state's button, as on every other list, not a link in a sentence.
+    const back = screen.getByRole('link', { name: 'All label queues' });
+    expect(back.getAttribute('href')).toBe('#/labels');
+    expect(back.classList.contains('btn')).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Back to Labels' })).toBeNull();
     expect(posts(calls, NEXT)).toHaveLength(3);
     await user.keyboard('{Enter}');
     expect(posts(calls, NEXT)).toHaveLength(3);
@@ -349,7 +367,7 @@ describe('labels', () => {
 
   it('explains the people-only rule', async () => {
     renderWithApp({ routes: [refuse('POST', NEXT, 403, 'forbidden'), ...labelRoutes()], hash: '#/labels/helpful' });
-    expect(await screen.findByText('Only people label.')).toBeTruthy();
+    expect(await screen.findByText('Only people label')).toBeTruthy();
     expect(screen.getByText('Sign in as a person with change rights. On a server with no sign-in, use an admin key.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'helpful' })).toBeNull();
   });
@@ -367,10 +385,10 @@ describe('labels', () => {
     expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, NEXT)).toHaveLength(2);
     expect(screen.queryByText(/Judge:/)).toBeNull();
-    expect(pill().textContent).toBe('-');
+    expect(pill().textContent).toBe('–');
 
     await user.keyboard('s');
-    expect(await screen.findByText('Nothing left to label in helpful.')).toBeTruthy();
+    expect(await screen.findByText('Nothing left to label in helpful')).toBeTruthy();
     expect(screen.getByText("This item's lock ran out.")).toBeTruthy();
   });
 
@@ -430,7 +448,8 @@ describe('labels', () => {
     const helpful = await queueRow('helpful');
     const link = within(helpful).getByRole('link', { name: 'helpful' });
     expect(link.getAttribute('href')).toBe('#/labels/helpful');
-    expect(link.className).toBe('ent lb-qname');
+    // The name is the table's own title link, and the whole row opens the queue with it.
+    expect(link.className).toBe('dtbl-link');
     // The name's cell is the row's first: a queue has no status to draw, so no mark and no icon column.
     expect(helpful.firstElementChild).toBe(link.closest('th'));
     expect(link.closest('th')!.className).toContain('dtbl-title');
@@ -477,7 +496,7 @@ describe('labels', () => {
     expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
-    const names = () => [...document.querySelectorAll('tbody a.lb-qname')].map((a) => a.textContent);
+    const names = () => [...document.querySelectorAll('tbody th.dtbl-title a.dtbl-link')].map((a) => a.textContent);
     await user.type(within(bar).getByLabelText('Search label queues'), 'ton');
     await waitFor(() => expect(names()).toEqual(['tone']));
     await user.clear(within(bar).getByLabelText('Search label queues'));
@@ -504,8 +523,27 @@ describe('labels', () => {
     const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     await queueRow('helpful');
     expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New rubric']);
+    // In the header it is the small button every list's header has.
+    expect(screen.getByRole('button', { name: 'New rubric' }).classList.contains('sm')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'New rubric' }));
     expect(await screen.findByRole('dialog', { name: /^New rubric/ })).toBeTruthy();
+  });
+
+  it('keeps New rubric on the list: a labeling session has no filled button in its header', async () => {
+    await open();
+    expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
+    expect(document.querySelector('.page-h .btn.pri, .sec-h .btn.pri')).toBeNull();
+  });
+
+  it('marks the picked choice as a selection, whatever its score', async () => {
+    const { user } = await open();
+    for (const key of ['1', '2']) {
+      await user.keyboard(key);
+      const picked = [...group('helpful').querySelectorAll('.lb-choice')].filter((b) => b.getAttribute('aria-pressed') === 'true');
+      expect(picked.map((b) => b.className)).toEqual(['lb-choice on']);
+    }
+    // No choice is drawn green or red: a pick is not a verdict.
+    expect(document.querySelector('.lb-good, .lb-bad, .lb-mid')).toBeNull();
   });
 
   it("says a judge's need above the item, one label in the singular", async () => {
@@ -518,7 +556,7 @@ describe('labels', () => {
     await user.keyboard('s');
     await screen.findByText(SECOND);
     await user.keyboard('s');
-    const done = (await screen.findByText('Nothing left to label in helpful.')).closest('.empty') as HTMLElement;
+    const done = (await screen.findByText('Nothing left to label in helpful')).closest('.empty') as HTMLElement;
     expect(done.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
   });
 
@@ -557,6 +595,7 @@ describe('labels', () => {
     const empty = (await screen.findByText('No label queues yet')).closest('.empty') as HTMLElement;
     expect(empty.textContent).toContain('A rubric says what people and judges mark, and its queue shows here once answers are sent to it to label.');
     expect(within(empty).getByRole('button', { name: 'New rubric' }).className).toContain('pri');
+    expect(within(empty).getByRole('button', { name: 'New rubric' }).classList.contains('sm')).toBe(false);
     expect(screen.getAllByRole('button', { name: 'New rubric' })).toHaveLength(1);
     // An empty list says nothing about rubrics, so the one action is New rubric, with no link to the eval runs.
     expect(within(empty).queryByRole('link', { name: 'Open eval runs' })).toBeNull();
@@ -567,7 +606,7 @@ describe('labels', () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     renderWithApp({ routes: [reader, queueList([]), ...labelRoutes()], hash: '#/labels' });
     const empty = (await screen.findByText('No label queues yet')).closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain('Someone with the change role creates a rubric here.');
+    expect(empty.textContent).toContain('A person with the change role creates a rubric here.');
     expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
   });
 
@@ -598,7 +637,7 @@ describe('labels', () => {
 
   it('gives the states of a queue an icon, and a way back from one only people label', async () => {
     await renderSettled({ routes: [refuse('POST', NEXT, 403, 'forbidden'), ...labelRoutes()], hash: '#/labels/helpful' });
-    const empty = (await screen.findByText('Only people label.')).closest('.empty') as HTMLElement;
+    const empty = (await screen.findByText('Only people label')).closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i')).toBeTruthy();
     expect(within(empty).getByRole('link', { name: 'All label queues' }).getAttribute('href')).toBe('#/labels');
   });
@@ -608,7 +647,7 @@ describe('labels', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/labels.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const violet = [...css.matchAll(/([^{}]+)\{[^}]*--violet[^}]*\}/g)].map((m) => m[1].trim());
-    expect(violet).toEqual(['.lb-row.lb-current', '.lb-choice.lb-mid,.lb-code.on']);
+    expect(violet).toEqual(['.lb-row.lb-current', '.lb-choice.on,.lb-code.on']);
     expect(css).toMatch(/\.lb-bar i\{[^}]*background:var\(--text\)/);
   });
 
@@ -658,7 +697,7 @@ describe('labels: trace tasks', () => {
     // The transcript takes the Input card's place; the Output card stays.
     expect(document.querySelector('.lb-in .card-h')?.textContent).toBe('Run');
     expect(screen.getByText('Where is order 1234?', { selector: '.tr pre' })).toBeTruthy();
-    expect(screen.getByText('Order 1234 ships today.', { selector: '.lb-output' })).toBeTruthy();
+    expect(within(document.querySelector('.lb-output') as HTMLElement).getByText('Order 1234 ships today.')).toBeTruthy();
     expect(screen.queryByText(/Judge:/)).toBeNull();
 
     await user.keyboard('1');

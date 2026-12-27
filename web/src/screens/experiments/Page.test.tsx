@@ -148,6 +148,35 @@ describe('experiment page', () => {
     expect(screen.queryByText(/^Untrustworthy:/)).toBeNull();
   });
 
+  it("draws its numbers in the kit's table, a card each, and no table of its own", async () => {
+    open('#/experiments/draft-concise?phase=2');
+    await card('Split check');
+    for (const [title, label] of [['Split check', 'Split check'], ['Metrics', 'Metrics'], ['Guardrails', 'Guardrails'], ['Replay', 'Replay, arm by arm']]) {
+      const table = within(await card(title)).getByRole('table', { name: label });
+      expect(table.classList.contains('dtbl')).toBe(true);
+    }
+    expect(document.querySelector('.exp-table, .exp-wrap, td[data-label]')).toBeNull();
+    // A number sits at the right of its column, under its header.
+    const split = within(await card('Split check')).getByRole('table', { name: 'Split check' });
+    expect(within(split).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Arm', 'Units', 'Observed', 'Expected']);
+    expect(within(split).getByText('1,194').closest('td')!.classList.contains('r')).toBe(true);
+    // The metric's row starts with its name, then what it is for.
+    const cost = await metricRow('cost_per_call');
+    expect(cost.querySelector('th.dtbl-title')!.textContent).toContain('cost_per_call');
+  });
+
+  it('has one dialog open at a time: the replay sheet, then an action', async () => {
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change')]);
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    expect(await screen.findAllByRole('dialog')).toHaveLength(1);
+    expect(panel('Replay phase 1 of reply-thinking')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Ramp' }));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(panel('Ramp reply-thinking')).toBeTruthy();
+  });
+
   it('shows the split check against expected shares', async () => {
     open('#/experiments/draft-concise?phase=2');
     const split = await card('Split check');
@@ -178,9 +207,9 @@ describe('experiment page', () => {
     expect(within(row).getByText('$0.00422')).toBeTruthy();
     expect(within(row).getByText('$0.00036')).toBeTruthy();
     expect(within(row).getByText('n=1,194')).toBeTruthy();
-    expect(within(row).getByText('-$0.00386')).toBeTruthy();
+    expect(within(row).getByText('\u2212$0.00386')).toBeTruthy();
     expect(within(row).getByText('\u221291.5%')).toBeTruthy();
-    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change \u2212$0.00386, interval \u2212$0.00396 to \u2212$0.00376');
     expect(within(row).getByText('Better').className.split(' ')).toContain('ok');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
@@ -189,7 +218,7 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2');
     const latency = await metricRow('latency_ms');
     expect(within(latency).getByText('1.8 s')).toBeTruthy();
-    expect(within(latency).getByText('-200 ms')).toBeTruthy();
+    expect(within(latency).getByText('\u2212200 ms')).toBeTruthy();
     const reply = await metricRow('outcome:reply');
     expect(within(reply).getByText('20.3%')).toBeTruthy();
     expect(within(reply).getByText('34.0%')).toBeTruthy();
@@ -214,7 +243,7 @@ describe('experiment page', () => {
     const cost = await metricRow('cost_per_call');
     expect(within(cost).getByText('$0.00423')).toBeTruthy();
     expect(within(cost).getByText('$0.00041')).toBeTruthy();
-    expect(within(cost).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00382, interval -$0.00399 to -$0.00365');
+    expect(within(cost).getByRole('img').getAttribute('aria-label')).toBe('change \u2212$0.00382, interval \u2212$0.00399 to \u2212$0.00365');
   });
 
   it("writes a row's comparison with decimals of its own", async () => {
@@ -222,8 +251,8 @@ describe('experiment page', () => {
     // A judge's scores near 3.9 have two decimals; their change, under 0.21, keeps three.
     const helpful = await metricRow('score:helpful');
     expect(within(helpful).getByText('3.87')).toBeTruthy();
-    expect(within(helpful).getByText('-0.038')).toBeTruthy();
-    expect(within(helpful).getByRole('img').getAttribute('aria-label')).toBe('change -0.038, interval -0.210 to +0.134');
+    expect(within(helpful).getByText('\u22120.038')).toBeTruthy();
+    expect(within(helpful).getByRole('img').getAttribute('aria-label')).toBe('change \u22120.038, interval \u22120.210 to +0.134');
   });
 
   it('writes a cost guardrail with the decimals of its row', async () => {
@@ -234,8 +263,8 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=3', [guarded]);
     const row = within(await card('Guardrails')).getByText('cost_per_call').closest('tr') as HTMLElement;
     expect(within(row).getByText('+$0.00050')).toBeTruthy();
-    expect(within(row).getByText('-$0.00382')).toBeTruthy();
-    expect(within(row).getByText('[-$0.00399, -$0.00365]')).toBeTruthy();
+    expect(within(row).getByText('\u2212$0.00382')).toBeTruthy();
+    expect(within(row).getByText('[\u2212$0.00399, \u2212$0.00365]')).toBeTruthy();
   });
 
   it('marks advisory and descriptive rows', async () => {
@@ -279,7 +308,7 @@ describe('experiment page', () => {
     const row = await metricRow('latency_ms');
     expect(within(row).getByText('0 ms')).toBeTruthy();
     expect(within(row).queryByText('-0 ms')).toBeNull();
-    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval -180 ms to +60 ms');
+    expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval \u2212180 ms to +60 ms');
   });
 
   it('draws one scale per row, with the bar colored by the verdict', async () => {
@@ -320,7 +349,8 @@ describe('experiment page', () => {
     expect(within(row).getByText('[+13.0%, +37.0%]')).toBeTruthy();
     // The same change as the metrics table's.
     expect(within(await metricRow('error_rate')).getByText('+25.0%')).toBeTruthy();
-    expect(within(row).getByText('broken').className.split(' ')).toContain('fail');
+    // Whether it holds is a status mark with its word, as every status of the app is.
+    expect(within(row).getByText('Broken').closest('.si-w')!.getAttribute('data-tone')).toBe('fail');
   });
 
   it('writes a relative guardrail in percent, holding', async () => {
@@ -330,7 +360,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('+25.0%')).toBeTruthy();
     expect(within(row).getByText('+4.0%')).toBeTruthy();
     expect(within(row).getByText('[\u221230.0%, +38.0%]')).toBeTruthy();
-    expect(within(row).getByText('holding').className.split(' ')).toContain('ok');
+    expect(within(row).getByText('Holding').closest('.si-w')!.getAttribute('data-tone')).toBe('ok');
   });
 
   it('writes guardrail numbers in the metric\'s unit, or in percent when relative', async () => {
@@ -368,14 +398,17 @@ describe('experiment page', () => {
   it('shows the newest replay', async () => {
     open('#/experiments/draft-concise?phase=2');
     const replay = await card('Replay');
-    expect(within(replay).getByText('run_7f3k2m9q').className).toContain('mono');
+    // The run is a link to its page, not only a name: the toast that said the replay started is long gone.
+    const run = within(replay).getByRole('link', { name: 'run_7f3k2m9q' });
+    expect(run.className).toContain('mono');
+    expect(run.getAttribute('href')).toBe('#/evals/runs/run_7f3k2m9q');
     expect(within(replay).getByText('support-draft-phase-2')).toBeTruthy();
     expect(within(replay).getByText('done')).toBeTruthy();
-    const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
+    const diff = within(replay).getByText('\u22121.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
-    expect(within(diff).getByText('[-1.4, -0.60]')).toBeTruthy();
+    expect(within(diff).getByText('[\u22121.4, \u22120.60]')).toBeTruthy();
     expect(within(replay).getByText('Got worse').className.split(' ')).toContain('fail');
-    expect(within(replay).getByText('helpful: concise -1.0 [-1.4, -0.6] below default')).toBeTruthy();
+    expect(within(replay).getByText('helpful: concise \u22121.0 [\u22121.4, \u22120.6] below default')).toBeTruthy();
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
   });
 
@@ -385,7 +418,7 @@ describe('experiment page', () => {
     }));
     open('#/experiments/draft-concise?phase=2', [evals]);
     const replay = await card('Replay');
-    const diff = within(replay).getByText('-1.0').closest('tr') as HTMLElement;
+    const diff = within(replay).getByText('\u22121.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
     expect(within(replay).queryByText('variant:concise')).toBeNull();
     expect(within(replay).queryByText('Status')).toBeNull();
@@ -837,10 +870,13 @@ describe('experiment page', () => {
     const { user } = open('#/experiments/classify-small', [signedInAs('change')]);
     const box = (await screen.findByText('Not started yet')).closest('.empty') as HTMLElement;
     expect(box.querySelector('.empty-i')).toBeTruthy();
-    // The header's Start is the page's one filled button; the empty state's is an outline one.
+    // One Start on the page: the empty state's, the page's one filled button. The header keeps Edit.
     const header = screen.getByRole('heading', { level: 1, name: 'classify-small' }).closest('header') as HTMLElement;
-    expect(within(header).getByRole('button', { name: 'Start' }).classList.contains('pri')).toBe(true);
-    expect(within(box).getByRole('button', { name: 'Start' }).classList.contains('pri')).toBe(false);
+    expect(within(header).queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(within(header).getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(1);
+    expect(within(box).getByRole('button', { name: 'Start' }).classList.contains('pri')).toBe(true);
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Start']);
     await user.click(within(box).getByRole('button', { name: 'Start' }));
     expect(await screen.findByRole('dialog', { name: /^Start / })).toBeTruthy();
     cleanup();

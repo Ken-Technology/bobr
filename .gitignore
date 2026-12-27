@@ -40,6 +40,8 @@ go.work.sum
 
 # The web app: its packages, and the build make web embeds
 web/node_modules/
+# A test run started inside web/src leaves its cache there.
+web/**/node_modules/
 web/static/app/
 
 # What the OpenTelemetry Collector of deploy/compose.otel.yaml writes

@@ -8,7 +8,6 @@
 
 /* the queues: the kit's toolbar, list body and table in a column with a height, so the list scrolls inside it */
 .lb-page{display:flex;flex-direction:column;flex:1;min-height:0}
-.lb-qname{min-width:0;overflow-wrap:anywhere}
 .lb-needs{font-size:12.5px}
 /* New rubric's editor, drawn inside the empty state: .empty mutes its text (styles/kit.css) */
 .lb-host{color:var(--text)}
@@ -20,16 +19,9 @@
 .lb-bar{flex:1;height:4px;border-radius:2px;background:var(--track);overflow:hidden}
 .lb-bar i{display:block;height:100%;border-radius:2px;background:var(--text);transition:width 150ms var(--ease)}
 
-/* the input and the output */
-.lb-turns{display:flex;flex-direction:column;gap:12px;margin:8px 16px 16px;padding:12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-.lb-turn{display:flex;flex-direction:column;gap:3px;min-width:0}
-.lb-role{font-size:11.5px;font-weight:500;color:var(--muted)}
-.lb-text{font-size:13.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
-.lb-sys .lb-text{color:var(--muted)}
-.lb-fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
-.lb-more{align-self:flex-start;padding:0;border:0;background:transparent;color:var(--text-2);font-size:12.5px;font-weight:500;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.lb-more:hover{color:var(--text)}
-.lb-output{padding:8px 16px 0}
+/* the input and the output: the kit's message cards, one under the other inside their card */
+.lb-turns{display:flex;flex-direction:column;gap:8px;padding:8px 16px 16px;min-width:0}
+.lb-turns.lb-output{padding-bottom:0}
 .lb-meta{display:flex;flex-wrap:wrap;gap:4px 14px;padding:10px 16px 14px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .lb-meta a{color:inherit}
 .lb-meta a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
@@ -45,9 +37,8 @@
 .lb-choice:hover:not(:disabled),.lb-code:hover:not(:disabled){background:var(--hover)}
 .lb-choice:disabled,.lb-code:disabled{cursor:default}
 .lb-choice:disabled:not([aria-pressed="true"]),.lb-code:disabled:not([aria-pressed="true"]){opacity:.55}
-.lb-choice.lb-good{background:var(--green-bg);box-shadow:inset 0 0 0 1px var(--green);color:var(--green)}
-.lb-choice.lb-bad{background:var(--red-bg);box-shadow:inset 0 0 0 1px var(--red);color:var(--red)}
-.lb-choice.lb-mid,.lb-code.on{background:var(--violet-tint);box-shadow:inset 0 0 0 1px var(--violet);color:var(--violet)}
+/* a picked choice and a picked code are selections: violet, whatever the choice scores */
+.lb-choice.on,.lb-code.on{background:var(--violet-tint);box-shadow:inset 0 0 0 1px var(--violet);color:var(--violet)}
 .lb-choice[aria-pressed="true"] .kbd{border-color:currentColor;color:inherit}
 .lb-judge{font-size:12.5px}
 

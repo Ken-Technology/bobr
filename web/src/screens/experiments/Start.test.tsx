@@ -96,9 +96,9 @@ const plans = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' &&
 const header = async () => (await screen.findByRole('heading', { level: 1, name: NAME })).closest('header') as HTMLElement;
 const button = (in_: HTMLElement, name: string) => within(in_).getByRole('button', { name }) as HTMLButtonElement;
 
-// openStart clicks Start in the header and waits for the shares.
+// openStart clicks Start, the draft's one filled button, and waits for the shares.
 async function openStart(user: UserEvent): Promise<HTMLElement> {
-  await user.click(await within(await header()).findByRole('button', { name: 'Start' }));
+  await user.click(await screen.findByRole('button', { name: 'Start' }));
   const dialog = await screen.findByRole('dialog', { name: `Start ${NAME}` });
   await within(dialog).findByRole('spinbutton', { name: 'default share' });
   return dialog;
@@ -121,10 +121,11 @@ describe('start a draft', () => {
   it('a draft offers Start to the change role and not to a reader', async () => {
     open(world(), signedInAs('change', 'key'));
     const h = await header();
-    await within(h).findByRole('button', { name: 'Start' });
-    expect(within(h).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Start']);
-    expect(button(h, 'Start').className).toContain('pri');
-    expect(await screen.findByText('Not started yet')).toBeTruthy();
+    // One Start: the empty state's, filled. The header keeps Edit alone.
+    const box = (await screen.findByText('Not started yet')).closest('.empty') as HTMLElement;
+    expect(button(box, 'Start').className).toContain('pri');
+    expect(within(h).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit']);
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(1);
     expect(document.body.textContent).toContain(`Start sends ${OP}'s live calls to its variants at the shares you pick. Until then nothing changes for users.`);
     expect(document.body.textContent).not.toMatch(/bobr ab start|terminal/);
     cleanup();
@@ -133,14 +134,14 @@ describe('start a draft', () => {
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(document.body.textContent).toContain(
-      `Starting it sends ${OP}'s live calls to its variants at the shares picked then. Until then nothing changes for users. Someone with the change role starts it here.`,
+      `Starting it sends ${OP}'s live calls to its variants at the shares picked then. Until then nothing changes for users. A person with the change role starts it here.`,
     );
     expect(document.body.textContent).not.toMatch(/bobr ab start|you pick/);
   });
 
-  it("the header's Start opens the panel at an even split", async () => {
+  it('Start opens the panel at an even split', async () => {
     const { user } = open(world());
-    await user.click(await within(await header()).findByRole('button', { name: 'Start' }));
+    await user.click(await screen.findByRole('button', { name: 'Start' }));
     const dialog = await screen.findByRole('dialog', { name: `Start ${NAME}` });
     expect(textOf(dialog)).toContain(`Starting sends ${OP}'s live calls to its variants at these shares. Each unit keeps its variant for the whole test.`);
     // It starts from an even split.
@@ -390,7 +391,7 @@ describe('start a draft', () => {
     // Closing Start gives the focus back to the Start that opened it.
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.activeElement).toBe(button(await header(), 'Start'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start' }));
   });
 
   it('an outcome primary or a failed plan shows no plan line', async () => {
