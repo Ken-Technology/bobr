@@ -293,7 +293,7 @@ describe('prompt editor', () => {
     await editorOf('Template');
     const row = within(screen.getByRole('table', { name: 'Variables' })).getAllByRole('row')[2];
     const word = () => row.querySelector('.swt-t label')?.textContent;
-    expect(word()).toBe(needWord({ name: 'customer_name' }));
+    expect(word()).toBe(needWord({}));
     expect(word()).toBe('Required');
     await user.click(screen.getByRole('switch', { name: 'Variable 2 required' }));
     expect(word()).toBe('Optional');

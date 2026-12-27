@@ -218,6 +218,25 @@ export function Playground({ query }: { query: URLSearchParams }) {
     }
   }
 
+  // Ctrl+Enter, and Cmd+Enter on a Mac, is a press on Run from any field of the page, a template's editor too: the
+  // key is taken before the field sees it, so it writes no line there. It does nothing while Run is off, and a
+  // dialog open over the page keeps its own keys.
+  const press = useRef<() => void>(() => undefined);
+  press.current = () => {
+    if (allowed && !busy && ready) void runAll();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      press.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
   // Why a header button is off, in words beside it: who may not run, the column that cannot, the limit of columns.
   const full = entries.length >= MAX_COLUMNS;
   const runWhy = !allowed ? NO_ROLE : busy ? undefined : held;

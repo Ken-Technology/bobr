@@ -80,7 +80,7 @@ describe('variables and includes of a spec', () => {
 
 describe('needWord', () => {
   it('says Required unless the variable says it is not, the one word of every screen that lists variables', () => {
-    expect([needWord({ name: 'a' }), needWord({ name: 'a', required: true }), needWord({ name: 'a', required: false })]).toEqual(['Required', 'Required', 'Optional']);
+    expect([needWord({}), needWord({ required: true }), needWord({ required: false })]).toEqual(['Required', 'Required', 'Optional']);
   });
 });
 
