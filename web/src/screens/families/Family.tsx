@@ -14,11 +14,11 @@ import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { KeyValues } from '../../ui/ValueRows';
 import {
   byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, familyState, objectPath,
 } from './families';
 import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
-import { KeyValues } from '../../ui/ValueRows';
 import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
 
 const PAGE = 100;
