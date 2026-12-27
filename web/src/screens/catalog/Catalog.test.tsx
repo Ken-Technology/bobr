@@ -192,6 +192,23 @@ describe('catalog list', () => {
     expect(asks.at(-1)!.get('cursor')).toBe(asks.at(-2)!.get('cursor'));
   });
 
+  it('reads a status as the whole app does: a retired identity is off, not a warning', async () => {
+    const retired: FixtureRoute = {
+      method: 'GET', path: MODELS,
+      reply: (req) => {
+        const answer = modelsAnswer(req.query);
+        return { body: { ...answer, models: answer.models.map((m) => (m.id === 'acme/swift-1' ? { ...m, status: 'retired' } : m)) } };
+      },
+    };
+    renderWithApp({ routes: [retired, ...fixtures], hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    const tone = (id: string, word: string) => within(rowOf(id)).getByRole('img', { name: word }).getAttribute('data-tone');
+    expect(tone('acme/swift-1', 'Retired')).toBe('off');
+    expect(within(rowOf('acme/swift-1')).getByText('Retired')).toBeTruthy();
+    expect(tone('acme/swift-2', 'Available')).toBe('ok');
+    expect(tone('nimbus/cirrus-1', 'Preview')).toBe('warn');
+  });
+
   it('loads more with the cursor', async () => {
     const paged: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 2) }) };
     const { calls, user } = renderWithApp({ routes: [paged, ...fixtures], hash: '#/catalog' });
@@ -320,6 +337,47 @@ describe("the week's changes", () => {
 });
 
 describe('one identity', () => {
+  it('opens under Models / Catalog, with its status beside the id', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
+    const nav = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByRole('link', { name: 'Catalog' }).getAttribute('href')).toBe('#/catalog');
+    expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('acme/swift-3');
+    const header = screen.getByRole('heading', { level: 1, name: 'acme/swift-3' }).closest('header')!;
+    // The one status mark with its word, the status as stored on hover.
+    expect((await within(header).findByText('Available')).getAttribute('title')).toBe('ga');
+    expect(within(header).getByText('Available').querySelector('.si')?.getAttribute('data-tone')).toBe('ok');
+  });
+
+  it('draws every status as the mark, never as a dot, and no link in violet', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-2' });
+    const table = await screen.findByRole('table', { name: 'Offers' });
+    expect(within(table).getAllByText('Deprecated').every((s) => s.querySelector('.si[data-tone="warn"]'))).toBe(true);
+    const main = screen.getByRole('main');
+    expect(main.querySelector('.st')).toBeNull();
+    expect(main.querySelector('.link, .ct-link, .pill.vi')).toBeNull();
+    expect(within(table).getByRole('link', { name: 'fake-b' }).className).toBe('ent');
+  });
+
+  it('gives an identity without offers a way forward', async () => {
+    const bare: FixtureRoute = {
+      method: 'GET', path: `${MODELS}/acme/swift-3`,
+      reply: () => ({ body: { ...identityAnswer('acme/swift-3')!, offers: [] } }),
+    };
+    renderWithApp({ routes: [bare, ...fixtures], hash: '#/catalog/acme/swift-3' });
+    const box = (await screen.findByText('No offers')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('No vendor offers this model in the catalog.');
+    expect(within(box).getByRole('link', { name: 'Open Upstream changes' }).getAttribute('href')).toBe('#/upstream');
+  });
+
+  it('says what an address that is no identity should be', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme' });
+    const box = (await screen.findByText('Not a catalog identity')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('A catalog model is <lab>/<model>, such as acme/swift-3.');
+    expect(within(box).getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+  });
+
   it("shows an identity's offers side by side", async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
     const table = await screen.findByRole('table', { name: 'Offers' });
@@ -393,7 +451,10 @@ describe('one identity', () => {
 
   it("links the project's models that are this identity", async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
-    expect((await screen.findByRole('link', { name: 'large-1' })).getAttribute('href')).toBe('#/models/large-1');
+    const model = await screen.findByRole('link', { name: 'large-1' });
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    // A model of the project is an entity tag, not a bare link in the code font.
+    expect(model.classList.contains('chip')).toBe(true);
     expect(screen.queryByText(/bobr model import/)).toBeNull();
 
     await user.click(within(screen.getByRole('list', { name: 'Family timeline' })).getByRole('link', { name: 'acme/swift-4' }));

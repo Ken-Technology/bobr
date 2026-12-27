@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One catalog identity: its facts, every vendor's offer of it side by side, its family in release
-// order, and the project's models that are it.
+// order, and the project's models that are it. Its header holds the status and, for someone who may change
+// models, "Add to project", the page's one filled button, which opens a sheet.
 import { type ReactNode, useState } from 'react';
 import { tokens } from '../../lib/format';
 import { editRole, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
-import { AddModelDialog } from './AddModel';
+import { AddModelSheet } from './AddModel';
 import { fromWord, identityHref, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
-import type { CatalogModel, CatalogModelDetail, ListingList, Offer } from './types';
+import type { CatalogModel, CatalogModelDetail, Listing, ListingList, Offer } from './types';
 
 const size = (n?: number) => (n ? tokens(n) : '-');
 const list = (xs?: string[]) => (xs?.length ? xs.join(', ') : '-');
@@ -64,7 +66,13 @@ function retires(o: Offer): string {
 
 // Offers is a table, one row per offer; on a phone each row is a card, its cells labelled.
 function Offers({ offers }: { offers: Offer[] }) {
-  if (!offers.length) return <p className="ct-note">No vendor offers this model in the catalog.</p>;
+  if (!offers.length) {
+    return (
+      <EmptyState className="sm" icon="vendor" title="No offers" action={<Button size="sm" href={href('upstream')}>Open Upstream changes</Button>}>
+        No vendor offers this model in the catalog.
+      </EmptyState>
+    );
+  }
   return (
     <div className="ct-offers" role="table" aria-label="Offers">
       <div className="ct-tr ct-offer th" role="row">
@@ -73,7 +81,7 @@ function Offers({ offers }: { offers: Offer[] }) {
       {offers.map((o) => {
         const cells: ReactNode[] = [
           webLink(o.source_url)
-            ? <a className="ct-link" href={o.source_url} target="_blank" rel="noreferrer">{o.provider}</a>
+            ? <a className="ent" href={o.source_url} target="_blank" rel="noreferrer">{o.provider}</a>
             : o.provider,
           <span className="mono">{o.provider_model}</span>,
           priceCell(o.price?.input),
@@ -107,7 +115,7 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
             <i aria-hidden="true" />
             <a className="ent mono ct-name" href={identityHref(m.id)}>{m.id}</a>
             <span className="ct-tl-end">
-              {here && <Pill tone="violet">this model</Pill>}
+              {here && <Pill tone="neutral">this model</Pill>}
               <StatusText status={m.status} />
             </span>
           </li>
@@ -117,45 +125,41 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
   );
 }
 
-// InProject is the project's models that are this identity and, for someone who may change models, the
-// button that adds it.
-function InProject({ id, names }: { id: string; names: string[] }) {
-  const mayAdd = can(useSession(), editRole('model'));
+// Adding is what "Add to project" can offer: the project's vendors that list the identity now, and the sentence
+// that says why there is none.
+interface Adding { vendors: Listing[]; why?: ReactNode }
+
+// InProject is the project's models that are this identity, each a tag that opens the model, and why the
+// identity cannot be added when it cannot.
+function InProject({ names, why }: { names: string[]; why?: ReactNode }) {
   return (
     <div className="ct-note">
       {names.length ? (
         <ul className="ct-names">
-          {names.map((n) => <li key={n}><a className="ent mono" href={href('models', n)}>{n}</a></li>)}
+          {names.map((n) => <li key={n}><EntityLink kind="model" name={n} variant="tag" /></li>)}
         </ul>
       ) : (
         <p>None of this project's models is this identity.</p>
       )}
-      {mayAdd && <AddToProject id={id} />}
+      {why && <div className="ct-add">{why}</div>}
     </div>
   );
 }
 
-// AddToProject is the button that adds the identity id. The vendors offered are the project's vendors whose
-// own list has it now: a deleted vendor's listings stay on the server, so a listing counts only while its
-// vendor is still one of the project's.
-function AddToProject({ id }: { id: string }) {
+// Addable reads what "Add to project" needs and hands it to the page. The vendors offered are the project's vendors
+// whose own list has the identity now: a deleted vendor's listings stay on the server, so a listing counts only
+// while its vendor is still one of the project's. Only someone who may change models mounts it, so a reader reads
+// no listing.
+function Addable({ id, children }: { id: string; children(a: Adding): ReactNode }) {
   const listings = useApi<ListingList>('/admin/v1/catalog/listings', { matched: 'true' });
   const objects = useObjects('vendor');
-  const [adding, setAdding] = useState(false);
   const project = new Set((objects.data ?? []).map((o) => o.name));
   const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since && project.has(l.vendor));
   const read = listings.data !== undefined && objects.data !== undefined;
   const failed = listings.error !== undefined || objects.error !== undefined;
-  return (
-    <>
-      <div className="ct-add">
-        <Button size="sm" icon="plus" disabled={!vendors.length} onClick={() => setAdding(true)}>Add to project</Button>
-        {read && !failed && !vendors.length && <span>No vendor in this project lists <span className="mono">{id}</span>.</span>}
-        {failed && <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>}
-      </div>
-      {adding && <AddModelDialog id={id} vendors={vendors} onClose={() => setAdding(false)} />}
-    </>
-  );
+  const why = failed ? <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>
+    : read && !vendors.length ? <span>No vendor in this project lists <span className="mono">{id}</span>.</span> : undefined;
+  return <>{children({ vendors, why })}</>;
 }
 
 export function IdentityPage({ id }: { id: string }) {
@@ -164,40 +168,64 @@ export function IdentityPage({ id }: { id: string }) {
   const model = id.slice(slash + 1);
   const valid = slash > 0 && model !== '';
   const r = useApi<CatalogModelDetail>(valid ? `/admin/v1/catalog/models/${encodeURIComponent(lab)}/${encodeURIComponent(model)}` : null);
-  const back = <a className="link" href={href('catalog')}>All of the catalog</a>;
-  const header = (
-    <PageHeader
-      icon="book"
-      crumbs={[{ label: 'Catalog', href: href('catalog') }]}
-      title={<span className="mono">{id}</span>}
-    />
-  );
-  if (!valid) return <>{header}<EmptyState title="A catalog model is <lab>/<model>, such as acme/swift-3." action={back} /></>;
-  if (r.error) return <>{header}<ErrorState error={r.error} onRetry={retryable(r.error) ? r.reload : undefined}>{back}</ErrorState></>;
-  if (!r.data) return header;
+  const mayAdd = can(useSession(), editRole('model'));
+  // The vendors the open "Add to project" sheet offers; null while it is closed. The sheet is drawn here, beside
+  // the scroll area: a sheet sits where it is drawn, and inside a card it would take the card's muted text.
+  const [adding, setAdding] = useState<Listing[] | null>(null);
+  const back = <Button href={href('catalog')}>All of the catalog</Button>;
   const d = r.data;
-  return (
-    <>
-      {header}
-      <div className="scroll">
-        <div className="content ct-stack">
-          <Facts m={d.model} />
-          <Card>
-            <CardHeader title="Offers"><span className="muted ct-hint">USD per 1M tokens</span></CardHeader>
-            <Offers offers={d.offers ?? []} />
-          </Card>
-          <div className="ct-two">
+  // The page in each of its states, with what Add to project offers for someone who may add, and without it for
+  // a reader. Every state is the header and then its body, so the header keeps its place while the identity loads.
+  const page = (add?: Adding) => {
+    let body: ReactNode = null;
+    if (!valid) {
+      body = (
+        <EmptyState icon="book" title="Not a catalog identity" action={back}>
+          A catalog model is &lt;lab&gt;/&lt;model&gt;, such as acme/swift-3.
+        </EmptyState>
+      );
+    } else if (r.error) {
+      body = <ErrorState error={r.error} onRetry={retryable(r.error) ? r.reload : undefined}>{back}</ErrorState>;
+    } else if (d) {
+      body = (
+        <div className="scroll">
+          <div className="content ct-stack">
+            <Facts m={d.model} />
             <Card>
-              <CardHeader title="Family timeline" />
-              <Timeline id={d.model.id} members={d.members ?? []} />
+              <CardHeader title="Offers"><span className="muted ct-hint">USD per 1M tokens</span></CardHeader>
+              <Offers offers={d.offers ?? []} />
             </Card>
-            <Card>
-              <CardHeader title="In this project" />
-              <InProject id={d.model.id} names={d.registry_models ?? []} />
-            </Card>
+            <div className="ct-two">
+              <Card>
+                <CardHeader title="Family timeline" />
+                <Timeline id={d.model.id} members={d.members ?? []} />
+              </Card>
+              <Card>
+                <CardHeader title="In this project" />
+                <InProject names={d.registry_models ?? []} why={add?.why} />
+              </Card>
+            </div>
           </div>
         </div>
-      </div>
-    </>
-  );
+      );
+    }
+    return (
+      <>
+        <PageHeader
+          icon="book"
+          crumbs={[{ label: 'Catalog', href: href('catalog') }]}
+          label={id}
+          title={<span className="mono">{id}</span>}
+          status={d && <StatusText status={d.model.status} />}
+          actions={d && add && (
+            <Button variant="primary" size="sm" disabled={!add.vendors.length} onClick={() => setAdding(add.vendors)}>Add to project</Button>
+          )}
+        />
+        {body}
+        {d && adding && <AddModelSheet id={d.model.id} vendors={adding} onClose={() => setAdding(null)} />}
+      </>
+    );
+  };
+  // The listings are read beside the identity, not after it, and only for an address that can be one.
+  return mayAdd && valid ? <Addable id={d?.model.id ?? id}>{page}</Addable> : page();
 }

@@ -140,6 +140,8 @@ const PATHS: Path[] = [
 
   // Families: web/src/screens/families (FamilyEditor). Register: the operation form, opened from Settings > Integrations > Ingest.
   { screen: 'families', name: 'new family', route: '#/families', open: (u) => editor(u, 'New family', /^New family/) },
+  { screen: 'catalog', name: 'add a catalog model to the project', route: '#/catalog/acme/swift-4',
+    open: (u) => pressThen(u, 'Add to project', 'Add acme/swift-4 to the project') },
   { screen: 'observability', name: 'register an operation ingest saw', route: '#/observability/ingest',
     open: (u) => editor(u, 'Register shop-api.chat', /^New operation shop-api\.chat/) },
 

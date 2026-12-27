@@ -18,7 +18,7 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { filterHref, termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Icon, Segmented } from '../../ui/kit';
+import { Button, Icon, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, readListText, toAddress } from '../../ui/listTools';
@@ -210,7 +210,7 @@ export function CatalogList() {
         empty={{
           icon: 'book', title: 'The catalog is empty',
           body: 'The catalog fills when bobr checks its sources, and someone with the change role can check them now.',
-          action: <a className="btn out" href={href('upstream')}>Open Upstream changes</a>,
+          action: <Button href={href('upstream')}>Open Upstream changes</Button>,
         }}
         onMore={next ? () => void loadMore() : undefined} busy={busy}>
         <DataTable label="Identities" rows={models} columns={cols.columns} rowKey={(m) => m.id} stickyHeader density={density}
