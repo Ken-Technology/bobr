@@ -6,10 +6,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
-import { alertProblem, durationWords } from './AlertForm';
+import { alertProblem, durationWords, reviewLines } from './AlertForm';
 import { type AlertSpec, type AlertStatus, seconds } from './alerts';
 
 const NOW = new Date('2026-11-25T12:00:00Z');
@@ -94,9 +93,9 @@ const spin = (drawer: HTMLElement, name: string) => within(drawer).getByRole('sp
 const select = (drawer: HTMLElement, name: string) => within(drawer).getByRole('combobox', { name }) as HTMLSelectElement;
 // linesOf is the review's lines as the drawer shows them.
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
-// wordsFor is what the review says for a change from before (null for a new alert) to after: the shared
-// sentences, with the backticks the drawer draws as code gone.
-const wordsFor = (before: unknown, after: unknown) => describeChange('alert', before, after).map((l) => l.replaceAll('`', ''));
+// wordsFor is what the review says for a change from before (null for a new alert) to after: the form's
+// sentences (the shared ones, with the measure by its label), with the backticks the drawer draws as code gone.
+const wordsFor = (before: AlertSpec | null, after: AlertSpec) => reviewLines(before ?? undefined, after).map((l) => l.replaceAll('`', ''));
 const live = (drawer: HTMLElement) => drawer.querySelector('.al-live')!.textContent;
 // moreMetrics is the last choice of the Metric switch. The sheet's bar has a menu button named More too.
 const moreMetrics = (drawer: HTMLElement) => within(within(drawer).getByRole('group', { name: 'Metric' })).getByRole('button', { name: 'More' });
@@ -145,8 +144,19 @@ describe('alert form', () => {
     expect((d.getByRole('radio', { name: 'Inbox only' }) as HTMLInputElement).checked).toBe(true);
     expect(spin(drawer, 'Value').value).toBe('5');
     expect(drawer.querySelector('[data-field="condition"] .numf-u')!.textContent).toBe('%');
+    // The window is a number and its unit, minutes or hours.
     expect(spin(drawer, 'Over the last').value).toBe('10');
-    expect(drawer.querySelector('[data-field="window"] .numf-u')!.textContent).toBe('minutes');
+    expect(select(drawer, 'Over the last, unit').value).toBe('m');
+    expect([...select(drawer, 'Over the last, unit').options].map((o) => o.textContent)).toEqual(['minutes', 'hours']);
+    // Compare is one line: a select of its three choices, on the value itself.
+    expect(select(drawer, 'Compare').value).toBe('value');
+    expect([...select(drawer, 'Compare').options].map((o) => o.textContent)).toEqual(['The value', 'Change from the window before', 'Change from a week ago']);
+    // The scope's filter is named for the pages that use it: the Analytics page is gone.
+    await user.click(d.getByRole('radio', { name: 'A filter' }));
+    expect(d.getByText('The calls a filter matches.')).toBeTruthy();
+    expect(d.getByText('The filter Calls and Dashboards use, like operation:support.* status:error.')).toBeTruthy();
+    expect(drawer.textContent).not.toContain('Analytics');
+    await user.click(d.getByRole('radio', { name: 'The whole project' }));
     expect(spin(drawer, 'For at least').placeholder).toBe('at once');
     expect(spin(drawer, 'Only with at least').placeholder).toBe('20 (default)');
     expect(spin(drawer, 'Remind every').placeholder).toBe('never');
@@ -168,6 +178,9 @@ describe('alert form', () => {
 
     await review(user, drawer);
     expect(linesOf(drawer)).toEqual(wordsFor(null, specOf(dryRuns(calls).at(-1)!)));
+    // The review names the measure as the form does, not by its identifier.
+    expect(linesOf(drawer)).toContain('Set the measure to Error rate.');
+    expect(linesOf(drawer).join(' ')).not.toContain('error_rate');
     await user.type(d.getByLabelText('Note (optional)'), 'page on checkout errors');
     await user.click(d.getByRole('button', { name: 'Create alert' }));
 
@@ -176,7 +189,7 @@ describe('alert form', () => {
     const panel = within(await screen.findByRole('complementary', { name: 'demo-errors' }));
     expect(await panel.findByText('Error rate is over 5.0% in the last 10 minutes')).toBeTruthy();
     expect(await panel.findByLabelText('Threshold 5.0%')).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: /New alert|Review changes/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /New alert|Review (changes|the alert)/ })).toBeNull();
     const put = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
     expect(put).toHaveLength(1);
     expect(put[0].path).toBe('/admin/v1/objects/alert/demo-errors');
@@ -197,7 +210,7 @@ describe('alert form', () => {
     expect(specOf(dryRuns(calls).at(-1)!).condition).toEqual({ op: '>', value: 0.2 });
 
     await user.click(d.getByRole('button', { name: 'Back' }));
-    await user.click(d.getByRole('button', { name: 'Change from the window before' }));
+    await user.selectOptions(select(drawer, 'Compare'), 'Change from the window before');
     expect(drawer.querySelector('[data-field="condition"] .numf-u')!.textContent).toBe('% change');
     await setNumber(user, spin(drawer, 'Value'), '50');
     await user.selectOptions(select(drawer, 'Comparison'), 'at or over');
@@ -209,7 +222,7 @@ describe('alert form', () => {
 
     // The value removes compare again.
     await user.click(d.getByRole('button', { name: 'Back' }));
-    await user.click(d.getByRole('button', { name: 'The value' }));
+    await user.selectOptions(select(drawer, 'Compare'), 'The value');
     await review(user, drawer);
     expect(Object.hasOwn(specOf(dryRuns(calls).at(-1)!), 'compare')).toBe(false);
   });
@@ -220,6 +233,7 @@ describe('alert form', () => {
     expectFormFirst(edit);
     // 1h30m is not a whole number of hours, so it reads as 90 minutes.
     expect(spin(edit, 'Over the last').value).toBe('90');
+    expect(select(edit, 'Over the last, unit').value).toBe('m');
     await user.click(within(edit).getByRole('button', { name: 'Cancel' }));
 
     window.location.hash = '#/alerts';
@@ -234,7 +248,20 @@ describe('alert form', () => {
     expect(spec.for).toBe('90s');
     expect(linesOf(drawer)).toEqual(wordsFor(null, spec));
 
+    // The window takes hours too: the number stays, the sentence reads in hours and the spec is written in them.
     await user.click(within(drawer).getByRole('button', { name: 'Back' }));
+    await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
+    expect(spin(drawer, 'Over the last').value).toBe('120');
+    await setNumber(user, spin(drawer, 'Over the last'), '2');
+    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 2 hours, for at least 90 seconds. Checked every minute.');
+    await review(user, drawer);
+    expect(specOf(dryRuns(calls).at(-1)!).window).toBe('2h');
+    // The unit picked stays while the number is empty, and minutes write minutes again.
+    await user.click(within(drawer).getByRole('button', { name: 'Back' }));
+    await setNumber(user, spin(drawer, 'Over the last'), '');
+    expect(select(drawer, 'Over the last, unit').value).toBe('h');
+    await user.selectOptions(select(drawer, 'Over the last, unit'), 'minutes');
+
     await setNumber(user, spin(drawer, 'Over the last'), '1500');
     const before = puts(calls).length;
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
@@ -358,7 +385,10 @@ describe('alert form', () => {
     expect((d.getByRole('combobox', { name: 'Measure' }) as HTMLInputElement).value).toBe('Wasted cost');
     expect((d.getByRole('radio', { name: 'One operation' }) as HTMLInputElement).checked).toBe(true);
     expect((d.getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.reply');
-    expect(live(drawer)).toBe('Wasted cost is over $2.00 in the last 60 minutes, for the operation support.reply. Checked every minute.');
+    // A window stored in hours opens in hours.
+    expect(spin(drawer, 'Over the last').value).toBe('1');
+    expect(select(drawer, 'Over the last, unit').value).toBe('h');
+    expect(live(drawer)).toBe('Wasted cost is over $2.00 in the last 1 hour, for the operation support.reply. Checked every minute.');
     // A stored alert came from no template: the bar holds its version line alone.
     expect(drawer.querySelector('.sht-sub')!.textContent).toMatch(/^Version 4/);
     expect(drawer.querySelector('.oe-sub')).toBeNull();
@@ -570,6 +600,15 @@ describe('alert form', () => {
 });
 
 describe('alert form helpers', () => {
+  it('says a change with the measure by the name the form gives it', () => {
+    const cost: AlertSpec = { measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 } };
+    expect(reviewLines(undefined, cost).slice(0, 2)).toEqual(['Created the alert.', 'Set the measure to Cost.']);
+    expect(reviewLines(cost, { ...cost, measure: 'latency_p95_ms' })).toEqual(['Changed the measure to Latency p95 (was Cost).']);
+    // A measure the form has no name for stays as it is written, and a line about another field is not touched.
+    expect(reviewLines(cost, { ...cost, measure: 'made_up' })).toEqual(['Changed the measure to `made_up` (was Cost).']);
+    expect(reviewLines(cost, { ...cost, where: 'operation:cost_usd' })).toEqual(['Set the filter to `operation:cost_usd`.']);
+  });
+
   it('reads a Go duration in seconds, and words it in its largest whole unit', () => {
     expect(seconds('90s')).toBe(90);
     expect(seconds('1h30m')).toBe(5400);

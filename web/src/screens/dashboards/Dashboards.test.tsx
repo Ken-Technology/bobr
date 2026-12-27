@@ -7,10 +7,19 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import type { QuerySpec } from '../analytics/analytics';
-import { analyticsFixtures } from '../analytics/fixtures';
+import { analyticsFixtures, answer } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 
-const routes = (): FixtureRoute[] => [...analyticsFixtures(), ...keyFixtures()];
+// ledger answers the call list with one call: the project has sent some. The emptied demo answers none.
+const ledger: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/calls',
+  reply: () => ({ body: { calls: [{ id: 'row-1', call_id: 'call-1', operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', attempt: 1, tier: 0, started_at: '2026-11-24T01:00:00Z' }], next_cursor: '' } }),
+};
+const routes = (): FixtureRoute[] => [ledger, ...analyticsFixtures(), ...keyFixtures()];
+// quiet answers every query over no calls, as a range does that the project sent nothing in.
+const quiet: FixtureRoute = {
+  method: 'POST', path: '/admin/v1/query', reply: (req) => answer(JSON.parse(req.body ?? '{}') as QuerySpec, Date.now(), [], true),
+};
 const reader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rui@example.com', kind: 'user', role: 'read' } }),
 };
@@ -52,7 +61,7 @@ describe('dashboards', () => {
     const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
     expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
     expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
-    expect(tiles[1].getAttribute('href')).toBe(`#/calls?q=&since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
     expect(names('Cost')).toEqual(['Last 7 days', 'Previous 7 days']);
@@ -65,6 +74,19 @@ describe('dashboards', () => {
     expect(legend('Tokens')[0].textContent).toMatch(/^Input tokens, [\d.,]+[kM]?$/);
     // Every chart in a card has the hidden table of its values, named by the card.
     expect(card('Cost').getByRole('table', { name: 'Cost' })).toBeTruthy();
+    // No link to the calls carries a filter that is empty.
+    expect([...document.querySelectorAll('a[href^="#/calls"]')].map((a) => a.getAttribute('href')).filter((h) => /[?&]q=(&|$)/.test(h!))).toEqual([]);
+  });
+
+  it('writes a card\'s total short from a million up, the whole number in its title', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards' });
+    // Tens of millions of tokens beside an axis that reads in millions: four digits and the unit.
+    expect(total('Tokens').textContent).toMatch(/^\d{1,3}(\.\d{1,3})?M$/);
+    expect(total('Tokens').querySelector('span')!.getAttribute('title')).toMatch(/^\d{1,3}(,\d{3}){2}$/);
+    // A total under a million, and an amount of any size, is written whole.
+    expect(total('Calls').textContent).toMatch(/^[\d,]+$/);
+    expect(total('Calls').querySelector('[title]')).toBeNull();
+    expect(total('Cost').textContent).toMatch(/^\$[\d,]+\.\d\d$/);
   });
 
   it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the chart opened large', async () => {
@@ -77,7 +99,7 @@ describe('dashboards', () => {
     expect(box('Cost').querySelector('path[data-series="_before"]')).toBeNull();
     // The total is the card's header value, a link to the calls behind the chart.
     expect(total('Cost').textContent).toMatch(/^\$[\d,.]+$/);
-    expect(total('Cost').getAttribute('href')).toBe(`#/calls?q=&since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
+    expect(total('Cost').getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(total('Wasted cost').getAttribute('href')).toContain(`q=${encodeURIComponent('-status:ok')}`);
     // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
     const links = legend('Cost').map((li) => within(li).getByRole('link'));
@@ -91,7 +113,7 @@ describe('dashboards', () => {
     const day = `since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-19T00:00:00Z')}`;
     const tip = box('Cost').querySelector('.ch-tip.on')!;
     expect(tip.querySelector('a.ch-tip-a')!.textContent).toBe('View calls');
-    expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe(`#/calls?q=&${day}`);
+    expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe(`#/calls?${day}`);
     const rows = [...tip.querySelectorAll('a.r')].map((a) => a.getAttribute('href')!);
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.every((h) => h.includes('operation') && h.endsWith(day))).toBe(true);
@@ -185,14 +207,53 @@ describe('dashboards', () => {
     expect(location.hash).toBe('#/dashboards/latency');
   });
 
-  it('is empty on the empty demo, with a way to ask again', async () => {
-    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/dashboards', search: '?fixture=empty' });
+  it('sends a project with no call at all to its first call', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards', search: '?fixture=empty' });
+    expect(screen.getByText('No calls yet')).toBeTruthy();
+    expect(screen.getByText('Every call that goes through the gateway is counted here within a minute.')).toBeTruthy();
+    // The page's one filled button is the call list's own: it opens the quickstart.
+    const send = screen.getByRole('link', { name: 'Send a call' });
+    expect(send.getAttribute('href')).toBe('#/quickstart');
+    expect(send.classList.contains('pri')).toBe(true);
+    expect(document.querySelectorAll('.dash .btn.pri')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Read the quickstart' }).getAttribute('target')).toBe('_blank');
+    // Asking again is not the way on from a project that has sent nothing.
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    expect(screen.queryByText('No calls in this range')).toBeNull();
+    expect(strip().getAllByRole('link')).toHaveLength(7);
+    // It asked for one call, of any time, to know.
+    const asked = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/calls');
+    expect(asked.map((c) => [...c.query.entries()])).toEqual([[['limit', '1']]]);
+  });
+
+  it('is the same on every preset of a project with no call', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/agents?range=24h', search: '?fixture=empty' });
+    expect(screen.getByText('No calls yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Send a call' })).toBeTruthy();
+  });
+
+  it('says a range has no calls, with a way to ask again, when the project has some', async () => {
+    const { calls, user } = await renderSettled({ routes: [quiet, ...routes()], hash: '#/dashboards?range=24h' });
     expect(screen.getByText('No calls in this range')).toBeTruthy();
     expect(screen.getByText('Calls made through bobr show up here within a minute.')).toBeTruthy();
-    expect(strip().getAllByRole('link')).toHaveLength(7);
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
     const asked = queries(calls).length;
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(queries(calls).length).toBe(asked + 2);
+  });
+
+  it('asks nothing about the first call while a filter is what leaves the page empty', async () => {
+    const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/latency?where=operation%3Anothing.here' });
+    expect(screen.getByText('No calls match this filter')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls')).toBe(false);
+  });
+
+  it('falls back to the range\'s own words when the call list does not answer', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the ledger did not answer' } } }) };
+    await renderSettled({ routes: [down, ...analyticsFixtures()], hash: '#/dashboards', search: '?fixture=empty' });
+    expect(screen.getByText('No calls in this range')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
   });
 
   it('narrows Agents to the agents for who may list the keys', async () => {
@@ -204,6 +265,9 @@ describe('dashboards', () => {
       [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'], [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'],
     ]);
     expect(card('Cost').getByText('By agent, per day')).toBeTruthy();
+    // The bar names the grouping as the cards do: the callers here are the agents.
+    expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support-bot']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,ci-deploy'));
@@ -214,7 +278,20 @@ describe('dashboards', () => {
     expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
     expect(queries(calls).map((q) => [q.by, q.where])).toEqual([[['caller'], undefined], [['caller'], undefined]]);
     expect(card('Cost').getByText('By caller, per day')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Group by: Caller' })).toBeTruthy();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('calls a caller an agent only where the callers are the agents: the menu\'s row, and a card split by caller', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/agents?group=operation' });
+    // Grouped by something else, a card says that, not "By agent".
+    expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Group by: Operation' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Nothing', 'Operation', 'Model', 'Vendor', 'Agent']);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Agent' }));
+    // Caller is the preset's own grouping, so it leaves the address.
+    expect(location.hash).toBe('#/dashboards/agents');
+    expect(await card('Cost').findByText('By agent, per day')).toBeTruthy();
   });
 
   it('says when no dashboard has the name', async () => {

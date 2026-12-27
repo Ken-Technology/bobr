@@ -6,10 +6,11 @@
 // project, one operation or a filter) and who is told, with a test of the picked channels for an admin. The sheet's
 // preview holds the draft's chart of the last 24 hours. Every change goes through patch, so the fields the peek
 // sets (muted_until, mute_reason, disabled) and any the form does not show are kept. The measures and the values a
-// measure splits by are the app's own lists, the ones Analytics offers; the channels come from the settings.
+// measure splits by are the app's own lists, the ones the dashboards offer; the channels come from the settings.
 import { type HTMLAttributes, type ReactElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
+import { code, describeChange } from '../../lib/describeChange';
 import { count } from '../../lib/format';
 import { patch, useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -31,13 +32,14 @@ import './alert-form.css';
 type Condition = AlertSpec['condition'];
 type Compare = 'value' | 'previous' | 'week';
 type DurUnit = 's' | 'm' | 'h';
+type WinUnit = 'm' | 'h';
 type Rest = Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'placeholder'>;
 type Scope = 'all' | 'operation' | 'filter';
 type Tell = 'inbox' | 'channels';
 
 // A new alert from no template reads "Error rate is over 5.0% in the last 10 minutes".
 const INITIAL: AlertSpec = { measure: 'error_rate', window: '10m', condition: { op: '>', value: 0.05 } };
-// MEASURE_OPTIONS are the measures an alert may watch: Analytics' calls measures, then the trace and span ones.
+// MEASURE_OPTIONS are the measures an alert may watch: the calls measures, then the trace and span ones.
 const MEASURE_OPTIONS: Option[] = [
   ...MEASURES.map((m) => ({ value: m.name, label: m.label, group: 'Calls' })),
   ...TRACE_MEASURES.map((m) => ({ value: m.name, label: m.label, group: 'Traces' })),
@@ -71,6 +73,8 @@ const COMPARE_OPTIONS: { value: Compare; label: string }[] = [
 ];
 const DUR_OPTIONS: { value: DurUnit; label: string }[] = [{ value: 's', label: 'seconds' }, { value: 'm', label: 'minutes' }, { value: 'h', label: 'hours' }];
 const DUR_WORDS: Record<DurUnit, string> = { s: 'second', m: 'minute', h: 'hour' };
+// The window is minutes or hours: it runs from 1 minute to 24 hours.
+const WIN_OPTIONS: { value: WinUnit; label: string }[] = [{ value: 'm', label: 'minutes' }, { value: 'h', label: 'hours' }];
 // The unit after the number. An amount has none: its "$" is before the number (NumberField's prefix).
 const UNIT_TEXT: Partial<Record<Unit, string>> = { ratio: '%', ms: 'ms' };
 
@@ -90,6 +94,32 @@ function inUnits(d: string | undefined): Amount {
 }
 
 const written = (a: Amount) => (a.n === null ? undefined : `${a.n}${a.u}`);
+
+interface Span { n: number | null; u: WinUnit }
+
+// spanOf is a window as its field shows it, in the unit it is written in: whole hours written as hours ("2h") are
+// hours, anything else is minutes ("60m" is 60, "1h30m" is 90), as the sentence reads it (lastWords).
+function spanOf(w: string | undefined): Span {
+  if (w && /^\d+h$/.test(w)) return { n: Number(w.slice(0, -1)), u: 'h' };
+  return { n: minutesOf(w) ?? null, u: 'm' };
+}
+
+// An empty window is written as '', which the form's check then asks for.
+const spanText = (a: Span) => (a.n === null ? '' : `${a.n}${a.u}`);
+
+// measureLabel is a measure as the form names it: the label its list shows, "Cost" for cost_usd.
+const measureLabel = (name: string): string | undefined => MEASURE_OPTIONS.find((o) => o.value === name)?.label;
+
+// reviewLines is the change as the review says it: describeChange's sentences, with the measure by the name the
+// form gives it ("Set the measure to Cost.") in place of its identifier. A measure the form has no name for stays
+// as it is written.
+export function reviewLines(before: AlertSpec | undefined, after: AlertSpec): string[] {
+  const named = (line: string, measure: string | undefined) => {
+    const label = measure ? measureLabel(measure) : undefined;
+    return label ? line.replace(code(measure!), label) : line;
+  };
+  return describeChange('alert', before ?? null, after).map((line) => (line.includes(' the measure ') ? named(named(line, after.measure), before?.measure) : line));
+}
 
 // durationWords is a duration in words, "90 minutes"; one that does not read stays as written.
 export function durationWords(d: string): string {
@@ -182,7 +212,7 @@ export function AlertEditor({ object, name, template, onClose, onSaved, onDelete
   // The preview is a component, as the editor calls preview while it draws and a hook may not run there.
   return (
     <ObjectEditor<AlertSpec> kind="alert" noun="alert" object={object} name={name} wide initial={initial} suggestedName={template?.name}
-      sub={template && `From the template ${template.title}`} nameHint={NAME_HINT} problem={problem} ready={whole}
+      sub={template && `From the template ${template.title}`} nameHint={NAME_HINT} problem={problem} ready={whole} describe={reviewLines}
       preview={(draft) => <Preview spec={draft} where={chartWhere} />}
       onClose={onClose}
       onSaved={(saved) => {
@@ -243,12 +273,11 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
       <Section title="Rule" hint="The alert fires when this sentence is true, and clears when it stops being true.">
         <RuleSentence draft={draft} set={set} compare={compare} errorFor={errorFor} />
         <ReadBack s={draft} />
-        <div className="field" data-field="compare">
-          <span className="al-fl">Compare</span>
-          <Segmented<Compare> label="Compare" className="al-seg al-cmp" value={compare} options={COMPARE_OPTIONS}
+        {/* One line: the three choices are too long for a switch beside the preview. */}
+        <Field label="Compare" data-field="compare" hint="The value itself, or how much it changed.">
+          <Select<Compare> value={compare} options={COMPARE_OPTIONS}
             onChange={(v) => set(patch(draft, { compare: v === 'value' ? back(stored, 'compare', (c) => !c) : v }))} />
-          <div className="field-hint">The value itself, or how much it changed.</div>
-        </div>
+        </Field>
         <Field label="For at least" data-field="for" error={errorFor('for')} hint="How long it must hold before it fires. Empty fires at once.">
           <DurationField unitLabel="For at least, unit" value={draft.for} placeholder="at once" onChange={(v) => set(patch(draft, { for: v }))} />
         </Field>
@@ -278,10 +307,10 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
               ),
             },
             {
-              value: 'filter', title: 'A filter', hint: 'The calls a filter of Analytics matches.',
+              value: 'filter', title: 'A filter', hint: 'The calls a filter matches.',
               body: (
                 <Field label="Which calls" data-field="where" error={errorFor('where')}
-                  hint="In the filter language of Analytics, like operation:support.* status:error.">
+                  hint="The filter Calls and Dashboards use, like operation:support.* status:error.">
                   <WhereInput value={draft.where} onChange={(where) => set(patch(draft, { where }))} onApply={() => onChartWhere(draft.where)} />
                 </Field>
               ),
@@ -337,8 +366,9 @@ function WhereInput({ value, onChange, onApply, ...rest }: {
   );
 }
 
-// RuleSentence is the rule as a sentence with its fields in it: "Cost is [over] [$ 5] in the last [60 minutes]".
-// A ratio shows as a percent and a change as a percent change; the window is in minutes and is written as <n>m.
+// RuleSentence is the rule as a sentence with its fields in it: "Cost is [over] [$ 5] in the last [2] [hours]".
+// A ratio shows as a percent and a change as a percent change; the window is a number and its unit, minutes or
+// hours, and is written as <n>m or <n>h.
 // Each control's wrapper carries its path (condition.op, condition.value, window), so a problem focuses the control
 // it is about; the condition's message and the window's each sit in their own wrapper, on a line under the sentence.
 // The words before a field stay on its line when the sentence wraps.
@@ -383,14 +413,33 @@ function RuleSentence({ draft, set, compare, errorFor }: {
         <div className="al-win" data-field="window">
           <span className="al-grp">
             <span className="al-sent-w">{tail}</span>
-            <NumberField aria-label="Over the last" unit="minutes" min={0} value={minutesOf(draft.window) ?? null}
-              aria-describedby={windowError ? `${id}-w` : undefined} aria-invalid={windowError ? true : undefined}
-              onChange={(n) => set(patch(draft, { window: n === null ? '' : `${n}m` }))} />
+            <WindowField value={draft.window} describedBy={windowError ? `${id}-w` : undefined} invalid={Boolean(windowError)}
+              onChange={(window) => set(patch(draft, { window }))} />
           </span>
           {windowError && <div id={`${id}-w`} className="field-err al-sent-e">{windowError}</div>}
         </div>
       </div>
     </div>
+  );
+}
+
+// WindowField is the rule's window as a number and its unit, minutes or hours. It shows the window in the unit it
+// is written in (spanOf) and writes <n>m or <n>h, and '' for an empty number. The unit picked stays while the
+// number is empty.
+function WindowField({ value, onChange, describedBy, invalid }: { value?: string; onChange(v: string): void; describedBy?: string; invalid: boolean }) {
+  const [mine, setMine] = useState<Span>(() => spanOf(value));
+  // What this field last wrote shows as it was typed; anything else (the stored spec, a loaded version) is read again.
+  const shown = spanText(mine) === (value ?? '') ? mine : spanOf(value);
+  const put = (next: Span) => {
+    setMine(next);
+    onChange(spanText(next));
+  };
+  return (
+    <>
+      <NumberField aria-label="Over the last" min={0} value={shown.n} aria-describedby={describedBy} aria-invalid={invalid ? true : undefined}
+        onChange={(n) => put({ n, u: shown.u })} />
+      <Select<WinUnit> aria-label="Over the last, unit" value={shown.u} options={WIN_OPTIONS} onChange={(u) => put({ n: shown.n, u })} />
+    </>
   );
 }
 

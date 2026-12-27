@@ -15,6 +15,8 @@
 // and Enter picks the row. On a "more" row Enter, Space and Right show the steps it holds back, and the focus
 // is on the first of them. Each row says where it is in the tree (TreeRow).
 // traceStatus is the trace's one status, for whatever names the trace: the peek's bar, the page's header.
+// TraceNotes is what to know before trusting a trace's numbers, for the same two: under the page's totals, and
+// under the peek's bar.
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -51,6 +53,20 @@ export function copyLink() {
   const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
   if (!clipboard?.writeText) failed();
   else clipboard.writeText(location.href).then(done, failed);
+}
+
+// TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the
+// summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Nothing for a
+// trace that is whole and summarised.
+export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
+  if (!t.stale && !t.truncated) return null;
+  return (
+    <p className="tv-notes">
+      <span className="tv-notes-i"><Icon name="warn" size={14} /></span>
+      {t.stale && <span>Summary not built yet; numbers may still change</span>}
+      {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
+    </p>
+  );
 }
 
 type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;

@@ -4,8 +4,6 @@
 /* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root. The toolbar, the list's box, the
    table, the chips, the row's menu and the docked bulk bar are the kit's: nothing here names a class of theirs.
    A row is one line, so each cell's own part stays on one line and a long name ends in an ellipsis. */
-/* New suite in the empty state: its editor is drawn here, and must not take the empty state's centered, muted text */
-.ev-page .su-new{display:contents;text-align:left;font-size:14px;color:var(--text)}
 .ev-page .su-link{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* A name or a short phrase stays on one line: a name breaks at its dashes otherwise. */
 .ev-page .su-nw{white-space:nowrap}

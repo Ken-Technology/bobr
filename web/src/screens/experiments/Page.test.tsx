@@ -181,7 +181,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('-$0.00386')).toBeTruthy();
     expect(within(row).getByText('\u221291.5%')).toBeTruthy();
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
-    expect(within(row).getByText('better').className.split(' ')).toContain('ok');
+    expect(within(row).getByText('Better').className.split(' ')).toContain('ok');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
 
@@ -242,13 +242,13 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2');
     const advisory = await metricRow('score:helpful');
     expect(within(advisory).getByText('advisory').className.split(' ')).toContain('ol');
-    const chip = within(advisory).getByText('undecided');
+    const chip = within(advisory).getByText('Undecided');
     expect(chip.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
     expect(chip.className.split(' ')).toContain('ol');
     const descriptive = await metricRow('latency_p95');
     expect(within(descriptive).getByText('descriptive')).toBeTruthy();
     expect(within(descriptive).queryByRole('img')).toBeNull();
-    expect(within(descriptive).queryByText(/^(better|worse|equivalent|undecided)$/)).toBeNull();
+    expect(within(descriptive).queryByText(/^(better|worse|equivalent|undecided)$/i)).toBeNull();
     expect(within(descriptive).queryByText('no interval')).toBeNull();
   });
 
@@ -690,6 +690,28 @@ describe('experiment page', () => {
     const before = reads(calls, 'reply-thinking').length;
     await user.click(within(form).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog', { name: 'Ramp reply-thinking' })).toBeNull();
+    await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
+  });
+
+  it('stays open while a ramp is sent, so the warnings of one closed early are not lost', async () => {
+    // The ramp waits for release, so the test sees the dialog while the request runs.
+    let release = () => {};
+    const slow: FixtureRoute = { ...warned, reply: (req, m) => new Promise((ok) => { release = () => ok(warned.reply(req, m)); }) };
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change'), slow]);
+    const form = await rampTo50(user);
+    const cancel = within(form).getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel.getAttribute('aria-disabled')).toBe('true'));
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    // Neither Cancel, the close button nor Escape closes it: the server may apply the write, and its answer
+    // is said here.
+    await user.click(cancel);
+    await user.click(within(form).getByRole('button', { name: 'Close' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Ramp reply-thinking' })).toBe(form);
+    release();
+    expect((await within(form).findByRole('status')).textContent).toBe(`Warning: ${gateMessage}`);
+    const before = reads(calls, 'reply-thinking').length;
+    await user.click(within(form).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
   });
 

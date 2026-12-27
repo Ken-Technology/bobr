@@ -14,19 +14,20 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { editRole, useObjects, useSharedGet } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Chip } from '../../ui/Chip';
 import { Button } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
@@ -178,7 +179,7 @@ function Judges({ names, reads }: { names: string[]; reads: Record<string, Judge
   const rest = names.slice(JUDGES_SHOWN);
   return (
     <span className="su-js">
-      {names.slice(0, JUDGES_SHOWN).map((j) => <JudgeChip key={j} name={j} read={reads[j]} />)}
+      {names.slice(0, JUDGES_SHOWN).map((j) => <JudgeChip key={j} name={j} read={lookup(reads, j)} />)}
       {rest.length > 0 && <Chip size="sm" title={rest.join(', ')} aria-label={`and ${rest.join(', ')}`}>{`+${count(rest.length)}`}</Chip>}
     </span>
   );
@@ -320,13 +321,13 @@ export function SuitesPage(): ReactElement {
   const cols = useColumns('suites', columns);
   // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.
   const none = !!all && all.length === 0;
-  // A sheet is drawn where its button is, so .su-new gives the editor back the page's alignment, text size and
-  // color, which the empty state would pass down to it.
+  // The editor's sheet is drawn where its button is, inside the empty state. A sheet starts its own text over
+  // (sheet.css), so it takes none of the empty state's centered, muted text.
   const empty: ListEmpty = changer
     ? {
       icon: 'eval', title: 'No suites yet',
       body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
-      action: <span className="su-new"><NewSuiteButton onSaved={suites.reload} /></span>,
+      action: <NewSuiteButton onSaved={suites.reload} />,
       link: HOW,
     }
     : {

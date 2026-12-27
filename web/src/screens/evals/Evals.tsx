@@ -54,12 +54,17 @@ const RUNS = '/admin/v1/eval/runs';
 // PAGE is how many runs one read asks for.
 export const PAGE = 50;
 
-// Older is the pages read past the first for one filter (key).
-interface Older { key: string; runs: RunListItem[]; next?: string; read: boolean; busy: boolean; error?: unknown }
-const fresh = (key: string): Older => ({ key, runs: [], read: false, busy: false });
+// Older is the pages read past the first for one filter (key). list numbers the list they belong to: each start
+// over gets a new number, so the answer to a page asked of an earlier list is told from this one's, also when
+// the filter is the same again.
+interface Older { key: string; list: number; runs: RunListItem[]; next?: string; read: boolean; busy: boolean; error?: unknown }
+let lists = 0;
+const fresh = (key: string): Older => ({ key, list: ++lists, runs: [], read: false, busy: false });
 
 // useRunPages reads the runs the filters match: the newest PAGE, then each older page more() asks for, appended
-// in order. A new filter drops the older pages of the last one and starts over from the newest.
+// in order. A new filter drops the older pages of the last one and starts over from the newest. So does coming
+// back to an earlier filter: a page still being read for it then is dropped when it answers, since it follows
+// pages this list does not hold.
 function useRunPages(filters: Filters) {
   const key = JSON.stringify(filters);
   const first = useApi<RunList>(RUNS, { ...filters, limit: PAGE });
@@ -70,10 +75,11 @@ function useRunPages(filters: Filters) {
   const next = older.read ? older.next : first.data?.next_cursor;
   const more = () => {
     if (!next || older.busy) return;
+    const { list } = older;
     setHeld({ ...older, busy: true, error: undefined });
     api.get<RunList>(RUNS, { ...filters, limit: PAGE, cursor: next }).then(
-      (page) => setHeld((h) => (h.key !== key ? h : { key, runs: [...h.runs, ...page.runs], next: page.next_cursor, read: true, busy: false })),
-      (error: unknown) => setHeld((h) => (h.key !== key ? h : { ...h, busy: false, error })),
+      (page) => setHeld((h) => (h.list !== list ? h : { ...h, runs: [...h.runs, ...page.runs], next: page.next_cursor, read: true, busy: false })),
+      (error: unknown) => setHeld((h) => (h.list !== list ? h : { ...h, busy: false, error })),
     );
   };
   const runs: RunListItem[] | undefined = first.data && [...first.data.runs, ...older.runs];

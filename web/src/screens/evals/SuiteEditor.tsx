@@ -73,9 +73,9 @@ export function NewSuiteButton({ onSaved }: NewSuiteButtonProps): ReactElement |
 }
 
 // EditSuiteButton opens the editor on a stored suite, for a role that may write suites. A delete reaches
-// onSaved too, with the suite marked deleted, so the list reads itself again. The drawer is drawn in the
-// table's right-aligned actions cell (Panel has no portal), so .se-host gives it back the page's alignment
-// and text size, which it would otherwise inherit from the cell.
+// onSaved too, with the suite marked deleted, so the list reads itself again. The sheet is drawn in the
+// table's right-aligned actions cell (Panel has no portal); a sheet starts its own text over (sheet.css), so
+// it takes nothing from the cell.
 export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
@@ -85,17 +85,15 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
     <>
       <Button size="sm" variant="ghost" aria-label={`Edit ${suite.name}`} onClick={() => setOpen(true)}>Edit</Button>
       {open && (
-        <div className="se-host">
-          <SuiteEditor object={suite} onClose={close}
-            onSaved={(o) => {
-              close();
-              onSaved(o);
-            }}
-            onDeleted={() => {
-              close();
-              onSaved({ ...suite, deleted: true });
-            }} />
-        </div>
+        <SuiteEditor object={suite} onClose={close}
+          onSaved={(o) => {
+            close();
+            onSaved(o);
+          }}
+          onDeleted={() => {
+            close();
+            onSaved({ ...suite, deleted: true });
+          }} />
       )}
     </>
   );

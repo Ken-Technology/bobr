@@ -8,8 +8,9 @@ import type { APIKey, SpendReport } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { count, money, percent } from '../../lib/format';
 import { renderSettled } from '../../test/render';
+import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
-import { type BudgetList, shownState, STATE_LABEL, STATE_WORDS, usedText } from '../budgets/budgets';
+import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
 import type { TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, operationRows, tilesOf } from './summary';
@@ -51,8 +52,11 @@ describe("Home's summary on the demo", () => {
     expect(tiles.every((t) => t.href)).toBe(true);
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).getByText('against the 24 hours before')).toBeTruthy();
-    expect(within(block).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
+    expect(within(block.querySelector<HTMLElement>('.tiles')!).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
       tiles.map((t) => [[t.label, t.value, t.delta?.text, t.hint].filter(Boolean).join(', '), t.href]));
+    // The one other link of the block is the quiet way to the sheet that sends a call, at the right of its heading.
+    const send = within(block).getByRole('link', { name: 'Send another call' });
+    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'hm-blk-h']);
     // The page is the kit's column, with the blocks in order.
     const column = document.querySelector('main .content')!;
     expect([...column.querySelectorAll(':scope > section, :scope > .hm-grid > section')].map((s) => s.querySelector('h2')!.textContent)).toEqual(
@@ -114,7 +118,8 @@ describe("Home's summary on the demo", () => {
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), r.querySelector('.hm-used b')!.textContent, r.querySelector('.hm-used small')!.textContent])).toEqual(
       rows.map((b) => {
         const st = shownState(b.spec, b.state);
-        return [STATE_LABEL[st], b.name, percent(b.used), st === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[st]}`];
+        // the mark's name is the kit's word for a budget's state: a budget that is over says it is not blocking
+        return [statusOf(st, { of: 'budget' }).word, b.name, percent(b.used), st === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[st]}`];
       }));
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);
@@ -204,12 +209,30 @@ describe("Home's summary on a project with less", () => {
       ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –, No calls in 24 hours`));
     expect(within(block).queryByText('against the 24 hours before')).toBeNull();
     expect(screen.getByText('Nothing to list yet')).toBeTruthy();
+    // The row above holds the next step, so the block's one way on is quiet: the written quickstart.
     const empty = screen.getByText('Agents, operations, traces and budgets show here after the first call.').closest('.empty')!;
-    expect(empty.querySelector('a,button')).toBeNull();
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.querySelector('.btn')).toBeNull();
+    const links = [...empty.querySelectorAll('a')];
+    expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual(
+      [['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
     expect(screen.getByRole('region', { name: 'Get started' }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The page's one filled thing is the next step: no filled button in the summary.
     expect(document.querySelector('main .btn.pri')).toBeNull();
+  });
+
+  it('offers the first call itself in the block once the steps are dismissed: the page has no other filled button', async () => {
+    const { user } = await renderSettled({ hash: '#/home', routes: nothing });
+    await user.click(within(screen.getByRole('region', { name: 'Get started' })).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull());
+    const empty = screen.getByText('Nothing to list yet').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Agents, operations, traces and budgets show here after the first call.');
+    const action = within(empty as HTMLElement).getByRole('link', { name: 'Send your first call' });
+    expect(action.getAttribute('href')).toBe('#/quickstart');
+    expect(action.classList.contains('pri')).toBe(true);
+    expect(empty.querySelectorAll('a,button')).toHaveLength(1);
+    expect(document.querySelectorAll('main .btn.pri')).toHaveLength(1);
   });
 
   it('gives an empty table its own empty state with one action, when another table has rows', async () => {
@@ -236,7 +259,8 @@ describe("Home's summary on a project with less", () => {
     await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets: [quota] }) });
     const block = screen.getByRole('region', { name: 'Recent traces' });
     expect(within(block).getByText('No traces yet')).toBeTruthy();
-    expect(within(block).getByText('A trace lists once your app sends spans.')).toBeTruthy();
+    // A call sent alone through the gateway has a trace page and is not listed: the block says where it is.
+    expect(within(block).getByText('A trace lists once your app sends spans. A call on its own shows under Calls.')).toBeTruthy();
     expect(within(block).getByRole('link', { name: 'Open Traces' }).getAttribute('href')).toBe('#/traces');
     // The budget that blocks is red, and says so in words.
     const row = rowsOf(TABLES[3])[0];

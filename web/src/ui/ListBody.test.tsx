@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { type Column, DataTable } from './DataTable';
 import { Button } from './kit';
-import { ListBody } from './ListBody';
+import { ListBody, type ListEmpty } from './ListBody';
 
 // sheet reads listbody.css without its comments: jsdom applies no stylesheet.
 async function sheet(): Promise<string> {
@@ -294,8 +294,45 @@ describe('ListBody', () => {
   it('keeps the count on one line in a narrow footer: the reason beside it is what wraps', async () => {
     const css = await sheet();
     expect(css).toContain('.lbody-foot > [role="status"]{flex:none;white-space:nowrap}');
-    expect(css).toContain('.lbody-bad{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}');
+    expect(css).toContain('.lbody-bad{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}');
     expect(css).toContain('.lbody-foot > .btn{flex:none;margin-left:auto}');
+  });
+
+  it('wraps the footer where the count, the page\'s words and Load more do not fit one line: the words go under the count', async () => {
+    // At 390px "1,200 of 3,400 operations", the totals and "Load 200 more" on one line left the totals a column
+    // of 47px, ten lines high. The footer wraps: the words keep 180px beside the count or take the next line.
+    const css = await sheet();
+    expect(css).toMatch(/\.lbody-foot\{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:48px;/);
+    expect(css).toContain('.lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}');
+    // the count is never what gives way
+    expect(css).toContain('.lbody-foot > [role="status"]{flex:none;white-space:nowrap}');
+  });
+
+  it('hands out a ref to the box the list scrolls in, whatever it draws there', () => {
+    const box: { current: HTMLDivElement | null } = { current: null };
+    const { container, rerender } = render(<ListBody label="Traces" count={1} scrollRef={box}>{ROWS}</ListBody>);
+    expect(box.current).toBe(container.querySelector('.lbody'));
+    // loading, failed, filtered to nothing and empty are the same box
+    for (const state of [{ loading: true }, { error: 'No answer.' }, { count: 0, filtered: true }, { count: 0, empty: { title: 'No traces yet' } }]) {
+      rerender(<ListBody label="Traces" scrollRef={box} {...state}>{ROWS}</ListBody>);
+      expect(box.current).toBe(container.querySelector('.lbody'));
+      expect(box.current).not.toBeNull();
+    }
+    // a function is called with the box, and with nothing when the list goes
+    const seen: (HTMLDivElement | null)[] = [];
+    const b = render(<ListBody label="Traces" count={1} scrollRef={(el) => { seen.push(el); }}>{ROWS}</ListBody>);
+    expect(seen.at(-1)).toBe(b.container.querySelector('.lbody'));
+    b.unmount();
+    expect(seen.at(-1)).toBeNull();
+  });
+
+  it('opens the empty state\'s quiet link in a new tab when its link says so', () => {
+    const empty: ListEmpty = { title: 'No traces yet', link: { label: 'Read the docs', href: 'https://example.com/docs', newTab: true } };
+    const { rerender } = render(<ListBody label="Traces" count={0} empty={empty}>{ROWS}</ListBody>);
+    const link = screen.getByRole('link', { name: /Read the docs/ });
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://example.com/docs', '_blank']);
+    rerender(<ListBody label="Traces" count={0} empty={{ title: 'No traces yet', link: { label: 'Read the docs', href: '#/docs' } }}>{ROWS}</ListBody>);
+    expect(screen.getByRole('link', { name: /Read the docs/ }).hasAttribute('target')).toBe(false);
   });
 
   it('loads more from the footer, and holds the button without losing the focus while a page is on its way', async () => {
@@ -376,7 +413,7 @@ describe('ListBody', () => {
     rerender(<ListBody label="Alerts" count={6} footer={false}>{ROWS}</ListBody>);
     expect(foot.querySelector('.lbody-more')).toBeNull();
     const css = await sheet();
-    expect(css).toContain('.lbody-more{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}');
+    expect(css).toContain('.lbody-more{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}');
   });
 
   it('words the no-match state and the error per list, and keeps today\'s words by default', () => {
@@ -447,6 +484,48 @@ describe('ListBody', () => {
       rerender(<><input aria-label="Elsewhere" /><List n={5} open /></>);
       expect(rows()).toHaveLength(5);
       expect(rows().includes(document.activeElement as HTMLElement)).toBe(false);
+    });
+
+    // A list its caller pages draws every row it loaded: the table's own 200 at a time is for a list given whole.
+    const MANY: Run[] = Array.from({ length: 5000 }, (_, i) => ({ id: `r${i}`, name: `run-${i}` }));
+    const Paged = (p: { n: number; more?: boolean; busy?: boolean; body?: boolean }) => {
+      const table = <DataTable rows={MANY.slice(0, p.n)} columns={COLS} rowKey={(r) => r.id} label="Runs" onRowClick={() => undefined} activeKey="r249" />;
+      return p.body === false ? table : <ListBody label="Runs" count={p.n} busy={p.busy} onMore={p.more ? () => undefined : undefined}>{table}</ListBody>;
+    };
+
+    it('draws every row a paged list loaded, past the table\'s own 200: 250 loaded are 250 rows', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Paged n={200} more />);
+      expect(rows()).toHaveLength(200);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      rerender(<Paged n={200} more busy />);
+      rerender(<Paged n={250} more />);
+      expect(screen.getByRole('status').textContent).toBe('250 loaded');
+      expect(rows()).toHaveLength(250);
+      expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+      // the first row the page brought has the focus, and the open row past 200 is drawn and marked
+      expect(document.activeElement).toBe(rows()[200]);
+      expect(rows()[249].getAttribute('aria-current')).toBe('true');
+    });
+
+    it('keeps them all when the last page came and Load more left, with the focus on its first row', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Paged n={200} more />);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      rerender(<Paged n={250} />);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      expect(rows()).toHaveLength(250);
+      expect(document.activeElement).toBe(rows()[200]);
+    });
+
+    it('still draws 200 at a time for a list given whole, in a ListBody or not', () => {
+      const { unmount } = render(<Paged n={5000} />);
+      expect(rows()).toHaveLength(200);
+      expect(screen.getByRole('button', { name: 'Show 200 more' })).toBeTruthy();
+      unmount();
+      render(<Paged n={250} body={false} />);
+      expect(rows()).toHaveLength(200);
+      expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeTruthy();
     });
   });
 });

@@ -388,7 +388,7 @@ describe('whether any vendor follows catalog prices', () => {
     expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
     cleanup();
     renderWithApp({ hash: '#/upstream', routes: routes([], SETTINGS_SPEC, []) });
-    await screen.findByText('No vendors yet.');
+    await screen.findByText('No vendors yet');
     expect(screen.queryByText(/^No vendor follows catalog prices/)).toBeNull();
   });
 
