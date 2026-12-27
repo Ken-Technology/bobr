@@ -95,8 +95,9 @@ describe('budgets screen', () => {
     expect(within(rowOf('new-one')).getByText('Catching up')).toBeTruthy();
     // Catching up is bobr at work: the running ring, as ui/status.ts reads "counting".
     expect([mark('new-one').getAttribute('aria-label'), mark('new-one').getAttribute('data-tone')]).toEqual(['Catching up', 'run']);
-    // Its chip is neutral: catching up is not a warning, and amber is for warning or stale only.
-    expect(chip('new-one')!.className).toBe('chip sm');
+    // Its chip is the green of running, the kit's run chip: catching up is not a warning, and amber is for warning
+    // or stale only.
+    expect(chip('new-one')!.className).toBe('chip run sm');
     expect(rowOf('new-one').querySelector('.bud-out')).toBeNull();
 
     const fakeA = within(rowOf('fake-a-monthly'));
