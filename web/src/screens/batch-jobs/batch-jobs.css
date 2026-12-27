@@ -9,7 +9,9 @@
 .bj .bj-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .bj .bj-unbuilt{padding:12px 0 16px}
 
-/* the kit's tables: above a phone's width a row stays on one line, but for an event's detail, which wraps */
+/* the kit's tables: a header with a tooltip says so; above a phone's width a row stays on one line, but for an
+   event's detail, which wraps */
+.bj .dtbl[aria-label="Batch jobs"] thead [title]{cursor:help}
 @media (min-width:768px){
   .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *,.bj .dtbl[aria-label="Events"] .dtbl-row > :not(:last-child){white-space:nowrap}
   .bj .dtbl[aria-label="Events"] .dtbl-row > :last-child{min-width:240px;color:var(--text-2)}

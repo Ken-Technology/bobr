@@ -20,7 +20,7 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, EmptyState, Segmented } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
-import { SearchField } from '../../ui/SearchField';
+import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
@@ -38,6 +38,8 @@ const JOB_FIELDS: ListField<Job>[] = [
   { key: 'state', label: 'State', values: STATES, words: Object.fromEntries(STATES.map((s) => [s, statusOf(s).word])), get: (j) => j.state },
   { key: 'operation', label: 'Operation', get: (j) => j.operation },
 ];
+// The route takes one exact value per key, so that is the one typed form the help offers.
+const HELP = [SEARCH_FORMS.exact];
 // What the plain words search; the id holds the short id.
 const jobText = (j: Job) => [j.id, j.operation, j.created_by];
 const NOUN = ['batch job', 'batch jobs'] as const;
@@ -168,7 +170,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
       <SectionHeader tab="batch" />
       <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <BatchScope on="jobs" />
-        <SearchField {...tools.search} placeholder="Search jobs" help />
+        <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       <ListBody label="Batch jobs" density={density} loading={!current}

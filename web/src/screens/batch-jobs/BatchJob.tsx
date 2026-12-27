@@ -157,7 +157,7 @@ export function BatchJob({ id }: { id: string }) {
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
           <span>By {j.created_by}</span>
-          <a className="qlink" href={filterHref('calls', { job_id: id })}>Calls of this job</a>
+          <a className="link" href={filterHref('calls', { job_id: id })}>Calls of this job</a>
         </div>
         <MoneyLine job={j} />
         <Counts job={j} />

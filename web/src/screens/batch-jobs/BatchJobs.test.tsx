@@ -136,6 +136,14 @@ describe('batch jobs', () => {
     expect((screen.getByRole('textbox', { name: 'Search jobs' }) as HTMLInputElement).value).toBe('');
   });
 
+  it('the search help offers the one typed form the route takes', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = await screen.findByRole('dialog', { name: 'Search help' });
+    expect([...help.querySelectorAll('dt')].map((t) => t.textContent)).toEqual(['key:value']);
+  });
+
   it('the search narrows the loaded jobs, stays in the address and is not sent to the server', async () => {
     const { calls, user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
     await screen.findByText('38 of 100');
