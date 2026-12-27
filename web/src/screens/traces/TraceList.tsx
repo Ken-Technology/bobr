@@ -31,8 +31,9 @@ import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { splitTerms } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Icon, Segmented } from '../../ui/kit';
+import { Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
 import { RangeChip, shortRange } from '../../ui/RangeChip';
@@ -42,7 +43,8 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
-import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { FIRST_CALL, SendCall } from '../calls/SendCall';
+import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
 import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus, type TraceSummary,
   traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import { TracePeek } from './TracePeek';
@@ -77,9 +79,10 @@ export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }
 // Search is the toolbar's search field over the filter text. The field it searches follows the filter: field
 // is the one whose term q holds, else the person's pick. What is typed applies 300 ms after the last keystroke
 // in place of the address (onApply with commit false), and Enter or leaving the field settles it (commit
-// true): the screen then adds the one step to the history. Words that are terms (status:error) join the
-// filter and leave the field, which settles them at once; the other words are the field's own term. Picking
-// another field moves the term to it.
+// true): the screen then adds the one step to the history. Text that holds a term or the start of one
+// (status:error, status:) waits for the commit, as the call list's does: a term half typed (status:e) is no
+// filter yet, and a pause must not take it out of the field. On the commit the terms join the filter and
+// leave the field; the other words are the field's own term. Picking another field moves the term to it.
 function Search({ q, field, fields, error, onField, onApply }: {
   q: string; field: string; fields: { value: string; label: string }[]; error?: string;
   onField(field: string): void; onApply(q: string, commit: boolean): void;
@@ -101,11 +104,12 @@ function Search({ q, field, fields, error, onField, onApply }: {
       if (commit) onApply(q, true);
       return;
     }
+    if (!commit && splitTerms(text.trim()).some(startsTerm)) return;
     const next = withSearch(q, field, text);
     const kept = searchOf(next, field);
-    // Typed terms are filters now, not the search: they leave the field, and that is settled.
+    // Typed terms are filters now, not the search: they leave the field.
     if (kept !== text.trim()) setText(kept);
-    onApply(next, commit || kept !== text.trim());
+    onApply(next, commit);
   };
   useEffect(() => {
     const t = setTimeout(() => apply.current(false), 300);
@@ -141,8 +145,6 @@ const SEARCH_HELP = (
 const TEXT_OFF = 'Full-text search is off for this project. An admin can turn it on in Settings.';
 // The project's settings say whether its traces' text is indexed.
 const SETTINGS = '/admin/v1/objects/settings/project';
-// Where the empty list sends a person for a first trace.
-const QUICKSTART = 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md';
 // The view the list shows with no saved view open.
 const ALL = 'All traces';
 
@@ -353,7 +355,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
           const other = everyPage.find((v) => v.name === name && v.page !== 'traces');
-          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`}. Pick another name.`;
         }}
         onPick={(name, shared) => {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
@@ -378,14 +380,20 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} field={field} fields={fields} error={refused} onField={setPicked} onApply={search} />
-      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(term) => isSearchTerm(term, field)}
+      {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
+      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', field)}
         onChange={(q) => go({ q: q.trim() || undefined })} />
     </Toolbar>
   );
 
+  // first is the list before any trace: no row and no filter. Its empty state offers "Send a call" itself, so
+  // the header does not offer it a second time; and while the first page loads, or when it failed, the header
+  // waits too. The button comes with the rows.
+  const first = !rows.length && !p.q;
+
   return (
     <div className="tl" ref={root}>
-      <SectionHeader tab="traces" />
+      <SectionHeader tab="traces" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
         <ListBody label="Traces" density={density}
           loading={list.loading && !list.rows.length}
@@ -395,7 +403,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           empty={{
             icon: 'trace', title: 'No traces yet',
             body: `Traces from ${dates ? 'this range' : `the ${range.label.toLowerCase()}`} show here once a call goes through the gateway.`,
-            action: <a className="btn out" href={QUICKSTART} target="_blank" rel="noreferrer"><Icon name="ext" size={14} />Read the quickstart</a>,
+            ...FIRST_CALL,
           }}
           onMore={list.next ? () => {
             moreFrom.current = list.rows.length;

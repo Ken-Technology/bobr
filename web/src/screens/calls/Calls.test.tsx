@@ -376,13 +376,20 @@ describe('calls', () => {
     expect(screen.getByText('Calls made through the gateway are listed here, newest first.')).toBeTruthy();
     const empty = screen.getByText('No calls yet').closest('.empty') as HTMLElement;
     expect(empty.querySelector('svg')).toBeTruthy();
-    const action = within(empty).getByRole('link', { name: 'Connect an agent' });
-    expect(action.getAttribute('href')).toBe('#/keys/connect');
+    // One action, the way to the first call, and the written quickstart quiet beside it, which leaves the app.
     expect(within(empty).queryAllByRole('button')).toHaveLength(0);
+    expect(within(empty).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href'), l.classList.contains('pri'), l.getAttribute('target')])).toEqual([
+      ['Send a call', '#/quickstart', true, null],
+      ['Read the quickstart', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', false, '_blank'],
+    ]);
+    // The empty list offers it, so the header does not offer it a second time.
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
     expect(bar()).toBeTruthy();   // the toolbar stays over an empty list
 
     await user.click(within(bar()).getByRole('button', { name: 'Failed' }));
     expect(await screen.findByText('No failed calls')).toBeTruthy();
+    // Any other empty state leaves the offer to the header.
+    expect(screen.getByRole('link', { name: 'Send a call' }).classList.contains('sm')).toBe(true);
     expect(screen.getByText("None of this project's calls failed.")).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Show all calls' }));
     expect(window.location.hash).toBe('#/calls');
@@ -390,6 +397,7 @@ describe('calls', () => {
     // A filter that matches nothing is the list body's own state.
     await settle(user, 'op:support.reply');
     expect(await screen.findByText('No calls match')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Send a call' }).classList.contains('sm')).toBe(true);
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
     expect(window.location.hash).toBe('#/calls?q=op%3Asupport.reply');
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -399,6 +407,38 @@ describe('calls', () => {
     // A range with no call in it is a filter too.
     window.location.hash = '#/calls?range=1h';
     expect(await screen.findByText('No calls match')).toBeTruthy();
+  });
+
+  it('offers Send a call in the header of a list with calls, as the one filled button of the page', async () => {
+    renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    const send = screen.getByRole('link', { name: 'Send a call' });
+    expect(send.getAttribute('href')).toBe('#/quickstart');
+    expect(['btn', 'pri', 'sm', 'hide-phone'].filter((c) => !send.classList.contains(c))).toEqual([]);
+    expect(send.querySelector('svg')).toBeTruthy();                  // the terminal icon
+    expect(send.closest('.hdr-bar .acts')).toBeTruthy();                 // in the header's actions
+    expect(document.querySelectorAll('.calls-page .btn.pri')).toHaveLength(1);
+  });
+
+  it('has no Send a call in the header while the first page loads or when it failed', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: async () => {
+        await held;
+        return { status: 500, body: { error: { code: 'internal', message: 'The ledger is not reachable.' } } };
+      },
+    };
+    renderWithApp({ routes: [slow], hash: '#/calls' });
+    expect(await screen.findByRole('status', { name: 'Loading calls' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await screen.findByText('Calls did not load')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
   });
 
   it('offers to load more when no call loaded so far failed', async () => {
@@ -574,6 +614,20 @@ describe('calls: the toolbar', () => {
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
   });
 
+  it('a second term of the search\'s shape is a chip: the field shows one term, and every other one can be seen and removed', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls?q=operation%3Asupp*%20operation%3Azzz*%20vendor%3Afake-a&job_id=j1' });
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    expect(search().value).toBe('supp');
+    const labels = () => within(chips()).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Remove filter: Operation starts with zzz', 'Remove filter: Vendor is fake-a', 'Remove filter: Batch job is j1']);
+    await user.click(within(chips()).getByRole('button', { name: 'Remove filter: Operation starts with zzz' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('operation:supp* vendor:fake-a'));
+    expect(search().value).toBe('supp');
+    // Clear all leaves the field's own term, and nothing else.
+    await user.click(within(chips()).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/calls?q=operation%3Asupp*'));
+  });
+
   it('reads old links: one parameter per facet, tier counted from 1, and the drill-through with dates', async () => {
     const { calls } = renderWithApp({ routes, hash: '#/calls?operation=support.reply&tier=2&since=2026-11-20&until=2026-11-21' });
     await rowOf(/support\.reply/);
@@ -622,6 +676,36 @@ describe('calls: the toolbar', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/calls'));
   });
 
+  it('a view in the address that no saved view has is not open: the picker shows the default and the address loses it, in place', async () => {
+    atEnd();
+    const views = [sv('slow', '', 'calls', { measures: ['calls'], where: 'latency:>5000', window: '7d' }), sv('costs', 'ana@example.com', 'dashboard', {})];
+    renderWithApp({ routes: [...routes, viewsRoute(views)], hash: `#/calls/${A}?q=status%3Aerror&view=gone` });
+    const before = history.length;
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    // The rest of the address stays, the open call too, and Back does not return to the unknown name.
+    await waitFor(() => expect(window.location.hash).toBe(`#/calls/${A}?q=status%3Aerror`));
+    expect(history.length).toBe(before);
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(within(bar()).getByRole('button', { name: 'All calls · All time' })).toBeTruthy();
+    expect(screen.queryByText(/Gone/)).toBeNull();
+    // A name only another page's view has is not a view of this list either.
+    window.location.hash = '#/calls?view=costs';
+    await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+    expect(within(bar()).getByRole('button', { name: 'View: All calls' })).toBeTruthy();
+    // A saved view's name stays.
+    window.location.hash = '#/calls?q=latency%3A%3E5000&range=7d&view=slow';
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(hashQuery().get('view')).toBe('slow');
+  });
+
+  it('keeps the view the address names while the saved views cannot be read', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The views did not load.' } } }) };
+    renderWithApp({ routes: [...routes, down], hash: '#/calls?view=slow' });
+    await rowOf(/support\.reply/);
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls?view=slow');
+  });
+
   it('saves the list as a view with its filter and its range, and says so', async () => {
     let views: unknown[] = [];
     const put: FixtureRoute = {
@@ -662,7 +746,7 @@ describe('calls: the toolbar', () => {
     await user.clear(name);
     await user.type(name, 'cost-by-operation');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(form.textContent).toContain('Cost by operation is a view of the analytics page. Pick another name.');
+    expect(form.textContent).toContain('Cost by operation is a saved chart view. Pick another name.');
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 

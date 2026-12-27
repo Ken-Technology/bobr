@@ -8,9 +8,10 @@
    facts, message cards and a table in a card, and this sheet only spaces them. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
 /* the tabs of the header keep the kit's colours, a linked name its look, and an entity's tag in a cell (tl-tag, a
-   kit chip that is a link) the chip's; the trace open beside the list (.trp, TracePeek.tsx) keeps its links as
+   kit chip that is a link) the chip's; a button that is a link (the header's filled "Send a call") and an empty
+   list's quiet link keep the kit's too; the trace open beside the list (.trp, TracePeek.tsx) keeps its links as
    its own page draws them */
-.tl a:not(.tab):not(.ent):not(.tl-tag):not(.trp a){color:inherit;text-decoration:none}
+.tl a:not(.tab):not(.ent):not(.tl-tag):not(.btn):not(.qlink):not(.trp a){color:inherit;text-decoration:none}
 .tl td a:not(.ent):not(.tl-tag):hover{text-decoration:underline}
 .tl .tl-wait{min-height:120px}
 .tl > .empty{padding-bottom:64px}

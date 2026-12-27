@@ -128,9 +128,22 @@ describe('tokens.css', () => {
     const css = await sheet('tokens.css');
     const rules = [...css.matchAll(/\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/g)].map((m) => m[1].split(','));
     expect(rules).toHaveLength(2);
-    expect(rules[1]).toEqual(['.ctr > .r', '.ctr > .c-time', '.pstats', '.spend-bd .tr > :nth-child(n+2)', '.stat', '.cr-tr > :nth-child(n+2)', '.cr-fig .val', '.tn-tr > .tn-r', 'svg text']);
+    expect(rules[1]).toEqual(['.pstats', '.spend-bd .tr > :nth-child(n+2)', '.stat', '.tn-tr > .tn-r', 'svg text']);
     // A name's own cell, the first of a row, keeps its hyphen.
-    for (const sel of rules[1]) expect(sel).not.toMatch(/^\.(ctr|tr|cr-tr|tn-tr)$/);
+    for (const sel of rules[1]) expect(sel).not.toMatch(/^\.(tr|tn-tr)$/);
+    // The rule named four more parts that nothing draws any longer: the old Calls list's grid (.ctr > .r,
+    // .ctr > .c-time), and a card's row and figure (.cr-tr, .cr-fig .val). No sheet and no screen names them now.
+    for (const dead of ['.ctr', '.c-time', '.cr-tr', '.cr-fig']) expect(css, dead).not.toMatch(new RegExp(`\\${dead}(?![\\w-])`));
+  });
+
+  it("styles the heading of a sheet's preview and not the title of a chart card drawn in it", async () => {
+    // The preview beside a form is a heading, a line under it and a card. The card's own title is an h3 too, and
+    // is the card's: the aside's rule reaches its own heading only, as its rule for the line does.
+    const css = await sheet('sheet.css');
+    expect(css).toContain('.sht-aside > h3{margin:0;font-size:14px;font-weight:600}');
+    expect(css).toContain('.sht-aside > p{');
+    expect(css).not.toMatch(/\.sht-aside h3/);
+    expect(await sheet('cards.css')).toMatch(/\.cc-t h3\{/);
   });
 
   it('keeps the dark red of the design, and raises only the failing chip and the red pill', async () => {
@@ -257,7 +270,8 @@ describe('charts.css', () => {
     const css = await sheet('charts.css');
     // One red in a plot: the threshold and a failing series take the same token.
     expect(css).toContain('.ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}');
-    expect(css).toContain('.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}');
+    // The label is ringed in the color under the chart: it ends at the right, where the series cross it.
+    expect(css).toContain('.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500;paint-order:stroke;stroke:var(--ch-ground,var(--surface));stroke-width:3px;stroke-linejoin:round}');
     expect(css).toContain('.ch-fail{--c:var(--series-fail)}');
     expect(css).not.toMatch(/\.ch[\w-]*[^{}]*\{[^}]*var\(--red\)/);
     expect(css).toMatch(/\.hb-t\{[^}]*background:var\(--series-1\)/);
@@ -333,6 +347,8 @@ describe('charts.css', () => {
     expect(css).toContain('.ch i.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}');
     // A long name with no spaces wraps inside the card.
     expect(css).toContain('.ch-legend li > span{min-width:0;overflow-wrap:anywhere}');
+    // The series with no line to see are one muted count at the end.
+    expect(css).toContain('.ch-legend li.ch-fold{color:var(--muted);white-space:nowrap}');
   });
 
   it('hides the table of values and the spoken reading from the eye only', async () => {

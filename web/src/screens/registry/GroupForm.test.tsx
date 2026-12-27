@@ -284,7 +284,8 @@ describe('group form', () => {
     unfold(drawer);
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    const review = await screen.findByRole('dialog', { name: /^Review (changes|and create)$/ });
+    // A new group's review reviews the group: nothing of it changes yet.
+    const review = await screen.findByRole('dialog', { name: 'Review the group' });
     await within(review).findByText(/dry run/);
     await user.click(within(review).getByRole('button', { name: 'Create group' }));
     expect(await screen.findByRole('group', { name: 'Group billing' })).toBeTruthy();
@@ -301,7 +302,7 @@ describe('group form', () => {
     await user.type(within(drawer).getByRole('combobox', { name: 'Owners' }), 'team-billing{Enter}');
     await review(user, drawer);
     await user.click(screen.getByRole('button', { name: 'Save group' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Review (changes|and create)$/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Review (changes|the group)$/ })).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({
       spec: { owners: ['ana@example.com', 'team-billing'], future_top: { tier: 'gold' } },
       expected_version: 2,

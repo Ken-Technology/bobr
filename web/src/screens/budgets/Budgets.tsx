@@ -27,6 +27,7 @@ import { Button, Segmented, Status } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
@@ -69,9 +70,6 @@ const KEEP = ['state'];
 
 // budgetHref is a budget's page, which its row opens.
 const budgetHref = (b: BudgetStatus) => href('budget', b.name);
-
-// stateName is a shown state in sentence case, the words before the colon of its sentence: "Over, not blocking".
-const stateName = (s: ShownState) => STATE_SENTENCE[s].slice(0, STATE_SENTENCE[s].indexOf(':'));
 
 export function Budgets({ query }: { query: URLSearchParams }) {
   const session = useSession();
@@ -172,12 +170,12 @@ export function Budgets({ query }: { query: URLSearchParams }) {
 // BudgetMark is a budget's or a bucket's state as the app's one status mark, the kit's StatusMark: ui/status.ts
 // reads the state as a budget's (of "budget") and gives the tone, red only when it blocks, amber when it is over or
 // past an alert mark, the running ring while bobr catches up, green under its first alert mark. Its name is the
-// state in sentence case ("Over, not blocking", fuller than the kit's "Over") and its tooltip the state's sentence.
+// kit's word for a budget's state ("Over, not blocking") and its tooltip the state's sentence.
 // With word, the state is written beside the mark (a page header, a bucket's row), in span.bud-st, and the mark is
 // decoration.
 export function BudgetMark({ spec, state, word }: { spec: BudgetSpec; state: BudgetLevel; word?: boolean }) {
   const s = shownState(spec, state);
-  return <StatusMark value={s} of="budget" word={word} label={stateName(s)} title={STATE_SENTENCE[s]} className={word ? 'bud-st' : undefined} />;
+  return <StatusMark value={s} of="budget" word={word} title={STATE_SENTENCE[s]} className={word ? 'bud-st' : undefined} />;
 }
 
 // BudgetState is the older dot and words, which the Spend overview's "Near a limit" card still draws
@@ -188,11 +186,14 @@ export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLe
 }
 
 // stateChip is a budget's state as a small chip after its name, when the budget is not OK, so the row says why its
-// mark is not green: red when it blocks, amber when it is over or past an alert mark, neutral while bobr catches
-// up, which is no warning. The chip is for the eye only: the mark in the first cell already names the state.
+// mark is not green: the mark's own tone and word, from ui/status.ts. Red when it blocks, amber when it is over or
+// past an alert mark, the green of running while bobr catches up, which is no warning. The chip is for the eye
+// only: the mark in the first cell already names the state.
 function stateChip(b: BudgetStatus) {
   const s = shownState(b.spec, b.state);
-  return s === 'ok' ? null : <Chip size="sm" tone={s === 'counting' ? 'neutral' : shownTone(s)} aria-hidden="true">{stateName(s)}</Chip>;
+  if (s === 'ok') return null;
+  const { tone, word } = statusOf(s, { of: 'budget' });
+  return <Chip size="sm" tone={tone} aria-hidden="true">{word}</Chip>;
 }
 
 // Used is a budget's bar and amount, when it runs out if the forecast says it does, and for a spent hard budget on
