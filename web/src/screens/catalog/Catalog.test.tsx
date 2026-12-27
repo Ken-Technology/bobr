@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { dayText } from './catalog';
 import { diffAnswer, fixtures, identityAnswer, modelsAnswer } from './fixtures';
@@ -473,6 +474,8 @@ describe('one identity', () => {
     expect(box.querySelector('.empty-i')).toBeTruthy();
     expect(box.textContent).toContain('A catalog model is <lab>/<model>, such as acme/swift-3.');
     expect(within(box).getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+    // An address that is no identity is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
   });
 
   it("shows an identity's offers side by side", async () => {

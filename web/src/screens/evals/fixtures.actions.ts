@@ -5,8 +5,8 @@
 // dry_run=true and a start without it, POST .../stop a stop, and POST .../rescore answers a rescore's preview
 // with dry_run=true, built from the run as the start's preview is, and a started rescore without it (the
 // fixture rescore run-q0). A start keeps the run its preview shows under a new id (run-new-1, run-new-2, ...),
-// running, so the runs list and the page it opens show it; a stop answers the run as stopped and leaves it as
-// it was. A preview on another dataset names it, and keeps support-gold's counts; an experiment's replay passes
+// running, so the runs list and the page it opens show it; a stop keeps too: the run reads stopped from then on,
+// in the list, on its page and in its result. A preview on another dataset names it, and keeps support-gold's counts; an experiment's replay passes
 // the counts of the dataset it made. Every name is invented.
 import type { components } from '../../api/schema';
 import type { ModelSpec } from '../../api/types';
@@ -152,6 +152,24 @@ export function startRun(body: StartBody, counts = CASES): { status?: number; bo
   return { status: 201, body: runs[id] };
 }
 
+// STOP_REASON is why a run a person stopped says it stopped, as the server writes it.
+const STOP_REASON = 'requested';
+
+// stopRun ends a fixture run as the server's stop does, and keeps it: the next read of the run or of the list says
+// stopped, with when and why. Its verdicts stay undecided, and say so as evalgate words a stopped run: the line
+// "the run is still running" becomes the stop's, in each verdict's reasons and in its sentence.
+function stopRun(id: string): EvalRun {
+  runs[id] = { ...runs[id], status: 'stopped', stop_reason: STOP_REASON, finished_at: new Date().toISOString() };
+  runVerdicts[id] = (runVerdicts[id] ?? []).map((v) => ({
+    ...v,
+    sentence: v.sentence.replace('the run is still running.', `the run was stopped (${STOP_REASON}).`),
+    reasons: v.reasons.map((r) => (r.code === 'run_running'
+      ? { code: 'run_stopped' as const, effect: r.effect, text: `the run was stopped: ${STOP_REASON}`, why: STOP_REASON }
+      : r)),
+  }));
+  return runs[id];
+}
+
 // The start's path is a pattern, not the string: these routes come before the runs list's GET on the same
 // path, and a test that looks a route up by its path string finds that one.
 export const actionFixtures: FixtureRoute[] = [
@@ -171,7 +189,7 @@ export const actionFixtures: FixtureRoute[] = [
       const run = runs[id];
       if (!run) return fail(404, 'not_found', `no run ${id}`);
       if (run.status !== 'running' && run.status !== 'paused') return fail(409, 'conflict', `run ${id} is already ${run.status}`);
-      return { body: { ...run, status: 'stopped', stop_reason: 'requested', finished_at: new Date().toISOString() } };
+      return { body: stopRun(id) };
     },
   },
   {

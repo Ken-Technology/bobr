@@ -211,7 +211,7 @@ export function StartRunButton({ suite, variant = 'outline', size = 'sm' }: Star
     <>
       <Button size={size} variant={variant} onClick={() => setOpen(true)}>Start a run</Button>
       {open && (
-        <span className="sr-host" onClick={(e) => e.stopPropagation()}>
+        <span className="srun-host" onClick={(e) => e.stopPropagation()}>
           <StartRun suite={suite} onClose={() => setOpen(false)}
             onStarted={(run) => {
               setOpen(false);
@@ -336,7 +336,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
   const ready = !!preview && preview.answer.items > 0;
   const split = draft.split ?? defaultSplit(spec, info.data);
   const gate = gateSplit(spec);
-  const splitLabel = (label: string, n: number | undefined) => (n === undefined ? label : <>{label} <span className="sr-n">{count(n)}</span></>);
+  const splitLabel = (label: string, n: number | undefined) => (n === undefined ? label : <>{label} <span className="srun-n">{count(n)}</span></>);
 
   return createPortal(
     <Sheet title="Start a run" className="ev-run" onClose={close} aria-busy={busy ? true : undefined}
@@ -350,12 +350,12 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
           </Button>
         </>
       }>
-      <div ref={form} className="sr-sheet">
-        <p className="sr-lede">Runs every case through the setups you pick, scores each answer and compares them. Preview it first: nothing is spent until you start it.</p>
+      <div ref={form} className="srun-sheet">
+        <p className="srun-lede">Runs every case through the setups you pick, scores each answer and compares them. Preview it first: nothing is spent until you start it.</p>
         <Section title="The suite" hint="Its checks score every answer. The cases come from its dataset unless you pick another.">
           {suite ? (
-            <div className="sr-fixed">
-              <span className="sr-lbl">Suite</span>
+            <div className="srun-fixed">
+              <span className="srun-lbl">Suite</span>
               <span className="mono">{suite}</span>
               {spec && <span className="muted">{suiteLine(spec)}</span>}
             </div>
@@ -368,7 +368,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
         </Section>
         {traces ? (
           <Section title="What to test">
-            <p className="sr-rec">The recorded traces of its dataset (<span className="mono">recorded</span>)</p>
+            <p className="srun-rec">The recorded traces of its dataset (<span className="mono">recorded</span>)</p>
           </Section>
         ) : (
           <>
@@ -396,7 +396,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
         )}
         <Section title="Cases and limits">
           <div className="field" data-field="split">
-            <span className="sr-lbl">Which cases</span>
+            <span className="srun-lbl">Which cases</span>
             <Segmented<Split> label="Which cases" value={split} onChange={(s) => set({ split: s })} options={[
               { value: 'dev', label: splitLabel('Dev', info.data?.dev) },
               { value: 'holdout', label: splitLabel('Held out', info.data?.holdout) },
@@ -404,7 +404,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
             ]} />
             <div className="field-hint">{split === gate ? 'Tune on dev. Held out gives the honest score.' : sentence(wrongSplit(split, gate))}</div>
           </div>
-          <div className="sr-grid">
+          <div className="srun-grid">
             <Field label="Only some cases" data-field="sample" error={errorFor('sample')}>
               <NumberField integer min={1} unit="cases, at random" placeholder="All" value={draft.sample} onChange={(v) => set({ sample: v })} />
             </Field>
@@ -422,9 +422,9 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
         </Section>
         {answer && <div className="dlg-err" role="alert">{answer}</div>}
         {preview && (
-          <section ref={shown} className="sr-pv" aria-label="Preview">
-            <h3 className="sr-h">What will be tested</h3>
-            <div className="sr-pvl">{previewLines(preview.answer).map((l) => <p key={l}>{l}</p>)}</div>
+          <section ref={shown} className="srun-pv" aria-label="Preview">
+            <h3 className="srun-h">What will be tested</h3>
+            <div className="srun-pvl">{previewLines(preview.answer).map((l) => <p key={l}>{l}</p>)}</div>
             <TestedCard tested={preview.answer.tested} />
           </section>
         )}
@@ -469,8 +469,8 @@ function CandidateRow({ at, label, value, nothing, operation, errorFor, onChange
 }): ReactElement {
   const f = (key: string) => ({ 'data-field': `${at}.${key}`, error: errorFor(`${at}.${key}`) });
   return (
-    <div className="sr-cand" role="group" aria-label={label}>
-      <div className="sr-cgrid">
+    <div className="srun-cand" role="group" aria-label={label}>
+      <div className="srun-cgrid">
         <Field label="Kind" {...f('kind')}>
           {nothing ? (
             <Select value={value?.kind ?? NOTHING} options={BASELINE_OPTIONS} onChange={(k) => onChange(k === NOTHING ? null : blankCandidate(k))} />
@@ -502,7 +502,7 @@ function CandidateRow({ at, label, value, nothing, operation, errorFor, onChange
         )}
       </div>
       {value && complete(value) && (
-        <div className="sr-sent">
+        <div className="srun-sent">
           {value.kind === 'stable' && 'What the operation serves today. '}The run names it <span className="mono">{candidateString(value)}</span>.
         </div>
       )}

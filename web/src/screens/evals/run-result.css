@@ -8,7 +8,7 @@
 .ev-page .rr-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin-top:1px;border-radius:99px}
 .ev-page .rr-hl.ok .rr-ic{background:var(--green-bg);color:var(--green)}
 .ev-page .rr-hl.fail .rr-ic{background:var(--red-bg);color:var(--red)}
-.ev-page .rr-hl.warn .rr-ic{background:var(--amber-bg);color:var(--amber)}
+.ev-page .rr-hl.neutral .rr-ic{background:var(--well);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--line)}
 .ev-page .rr-tx{min-width:0}
 .ev-page .rr-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere}
 .ev-page .rr-title .mono{font-weight:500}
@@ -31,7 +31,8 @@
 .ev-page .rr-others{display:flex;flex-direction:column;gap:6px;margin:0 0 0 46px;padding:0;list-style:none;font-size:13.5px}
 /* direct children only: a drawer opened from a line (Make it the default) sits in it, with lists of its own */
 .ev-page .rr-others > li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
-.ev-page .rr-others > li > .st{flex:none;font-size:13px}
+/* the line's result, the kit's mark and its word, keeps its width; the sentence beside it wraps */
+.ev-page .rr-others > li > :first-child{flex:none}
 .ev-page .rr-others > li > .rr-line{flex:1 1 0;min-width:0}
 /* the baseline's line is one sentence, not a result and its words: no gap after its name */
 .ev-page .rr-others .rr-base{display:block;color:var(--muted)}

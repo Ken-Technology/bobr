@@ -357,14 +357,49 @@ describe('models list: built as every list is', () => {
       .toEqual([[['fake-a', '#/vendors/fake-a', 'chip ol']], [['fake-c', '#/vendors/fake-c', 'chip ol']]]);
   });
 
-  it('says where each cell goes in a phone row: the types end the first line, the prices carry their labels, the tags and the state need none', async () => {
+  // A phone row is two lines: the mark, the name and the upstream state, then the types and the prices in one
+  // sentence. The route's tags and the Out column would take a third line, so a phone leaves them to the page.
+  it('draws a phone row in two lines: the state ends the first, the types and one price sentence make the second', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
     const cells = [...row.querySelectorAll('td:not(.dtbl-ck):not(.dtbl-ic)')];
-    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-aside'), c.classList.contains('dtbl-named')])).toEqual([
-      ['Types', true, false], ['In, per 1M', false, true], ['Out, per 1M', false, true], ['Route', false, false], ['Upstream', false, false],
+    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-aside'), c.classList.contains('dtbl-named'), c.classList.contains('hide-phone')])).toEqual([
+      ['Types', false, false, false], ['In, per 1M', false, false, false], ['Out, per 1M', false, false, true], ['Route', false, false, true],
+      ['Upstream', true, false, false],
     ]);
-    expect(row.querySelector('.hide-phone')).toBeNull();
+    // The In cell holds the wide screen's figure and, for a phone alone, both prices in words.
+    const price = cells[1];
+    expect(price.querySelector('.mb-price')?.classList.contains('hide-phone')).toBe(true);
+    expect(price.querySelector('.only-phone')?.textContent).toBe('$3.00 in, $15.00 out');
+  });
+
+  it('keeps the sort in the address, as Traces does: a header press writes order, and a reload reads it back', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['embed-1', 'large-1', 'mid-1']);
+    await user.click(within(table()).getByRole('button', { name: /^Model/ }));
+    expect(window.location.hash).toBe('#/models?order=-name');
+    expect(shown()).toEqual(['mid-1', 'large-1', 'embed-1']);
+    // The prices sort too, by the lowest rate a model bills; a model with no rate bills nothing, so it is the cheapest.
+    await user.click(within(table()).getByRole('button', { name: /^In, per 1M/ }));
+    expect(window.location.hash).toBe('#/models?order=in');
+    expect(shown()).toEqual(['embed-1', 'mid-1', 'large-1']);
+    await user.click(within(table()).getByRole('button', { name: /^Out, per 1M/ }));
+    await user.click(within(table()).getByRole('button', { name: /^Out, per 1M/ }));
+    expect(window.location.hash).toBe('#/models?order=-out');
+    expect(shown()).toEqual(['large-1', 'mid-1', 'embed-1']);
+    // The order stays through a change of the filter, and the default order is no parameter.
+    await user.click(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: /^Chat/ }));
+    expect(window.location.hash).toBe('#/models?order=-out&type=chat');
+    await user.click(within(table()).getByRole('button', { name: /^Model/ }));
+    expect(window.location.hash).toBe('#/models?type=chat');
+  });
+
+  it('opens on the order the address names', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models?order=-name' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['mid-1', 'large-1', 'embed-1']);
+    expect(screen.getByRole('columnheader', { name: /^Model/ }).getAttribute('aria-sort')).toBe('descending');
   });
 
   it('adds a vendor with Add filter, beside the type of the switch, and takes it away with its chip', async () => {

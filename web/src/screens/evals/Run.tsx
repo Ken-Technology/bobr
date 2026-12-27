@@ -15,7 +15,7 @@ import { RunCases } from './RunCases';
 import { RunChecks } from './RunChecks';
 import { RunNumbers } from './RunNumbers';
 import { RunResult } from './RunResult';
-import { RunState } from './RunState';
+import { RunState, RunWhy } from './RunState';
 import { RunTested } from './RunTested';
 import { runTotal } from './tested';
 import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
@@ -90,7 +90,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   let body;
   if (gone) {
     body = (
-      <EmptyState icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
+      <EmptyState gone icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
         No run of this project has this id.
       </EmptyState>
     );
@@ -127,6 +127,8 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         label={id}
         idChip={id}
         status={run && <RunState run={run} progress={progress} words />}
+        // Why the run stopped, whole, in the line under the bar: the bar has no room for a sentence.
+        facts={run?.stop_reason ? <RunWhy run={run} whole /> : undefined}
         actions={run && <RunActions run={run} onChanged={runAnswer.reload} />}
       />
       <div className="scroll">{body}</div>

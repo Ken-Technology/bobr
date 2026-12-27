@@ -4,6 +4,7 @@
 // A run's address and its status, which the runs list and a run's page both show.
 import { count } from '../../lib/format';
 import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import type { EvalRun } from './evals';
@@ -16,19 +17,28 @@ export function runHref(id: string, caseId?: string): string {
 
 // RunState is a run's status as the kit's status mark: ui/status.ts reads its word and its tone. In a list it is
 // the mark alone, named by the word and, when the run stopped for a reason, the reason: "Failed: spend cap
-// reached". With words, for a run's header, the word follows the mark, with how far a run that has not ended is
-// ("Running · 9 of 34"), and the stop reason follows in muted text, cut when the header has no room for it.
+// reached"; the row says the same in words (RunWhy). With words, for a run's header, the word follows the mark,
+// with how far a run that has not ended is ("Running · 9 of 34"). Why a run stopped is not in the header's bar,
+// which has no room for a sentence: the page says it whole in the line under the bar (RunWhy, whole).
 export function RunState({ run, progress, words }: {
   run: Pick<EvalRun, 'status' | 'stop_reason'>; progress?: { done: number; total: number }; words?: boolean;
 }) {
   const word = statusOf(run.status).word;
   if (!words) return <StatusMark value={run.status} label={run.stop_reason ? `${word}: ${run.stop_reason}` : undefined} />;
-  return (
-    <span className="rl-hs">
-      <StatusMark value={run.status} word label={progress ? `${word} · ${count(progress.done)} of ${count(progress.total)}` : undefined} />
-      {run.stop_reason && <span className="rl-hw" title={run.stop_reason}>{run.stop_reason}</span>}
-    </span>
-  );
+  return <StatusMark value={run.status} word label={progress ? `${word} · ${count(progress.done)} of ${count(progress.total)}` : undefined} />;
+}
+
+// RunWhy is a run's status in words a person reads without hovering: the kit's word, and after it why the run
+// stopped, "Failed: spend cap reached", as a chip in the status's tone (red for a failed run, amber for a stopped
+// one). A done run has nothing to add to its check mark and draws nothing. whole lets a long reason wrap, for a
+// place with the room (a phone row's second line, the line under a run's header); after a run's id in a table's
+// row it is one line, cut at the chip's width with the rest in its tooltip and on the run's page.
+export function RunWhy({ run, whole }: { run: Pick<EvalRun, 'status' | 'stop_reason'>; whole?: boolean }) {
+  if (run.status === 'done' && !run.stop_reason) return null;
+  const read = statusOf(run.status);
+  const said = run.stop_reason ? `${read.word}: ${run.stop_reason}` : read.word;
+  const tone = read.tone === 'fail' ? 'fail' : read.tone === 'warn' ? 'warn' : 'neutral';
+  return <Chip size={whole ? 'md' : 'sm'} tone={tone} className={whole ? 'rl-why whole' : 'rl-why'} title={whole ? undefined : said}>{said}</Chip>;
 }
 
 export const GATE_TONE = { pass: 'ok', regression: 'fail', undecided: 'warn' } as const;

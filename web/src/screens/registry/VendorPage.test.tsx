@@ -145,7 +145,7 @@ describe('vendor page', () => {
     expect(rows.length).toBeGreaterThan(1);
     for (const r of rows) expect(r).toMatch(/Load now.*Stopped for every model, 3 min left/);
     const chips = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText('Stopped for every model, 3 min left');
-    expect(chips.every((c) => c.classList.contains('fail'))).toBe(true);
+    expect(chips.every((c) => c.getAttribute('data-tone') === 'fail')).toBe(true);
     // Releasing the operator key's hold ends the vendor's circuit, as the server's release does.
     await user.click(within(card('Limits and load')).getByRole('button', { name: 'Release hold' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));

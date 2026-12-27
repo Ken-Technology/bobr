@@ -140,7 +140,7 @@ export function BatchJob({ id }: { id: string }) {
   let body;
   if (gone) {
     body = (
-      <EmptyState icon="stack" title="No batch job with this id" action={<Button href={href('batch')}>All jobs</Button>}>
+      <EmptyState gone icon="stack" title="No batch job with this id" action={<Button href={href('batch')}>All jobs</Button>}>
         The id in the address matches no job on this server.
       </EmptyState>
     );

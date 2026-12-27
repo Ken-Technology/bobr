@@ -123,14 +123,19 @@ func (a *API) getView(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// viewInput is the body of PUT /admin/v1/views/{name}. A dashboard sends charts and no query.
+// viewInput is the body of PUT /admin/v1/views/{name}. A dashboard sends charts and no query. ExpectedUpdatedAt is
+// the updated_at of the view the caller read, when it wants the write refused if the view moved since.
 type viewInput struct {
-	Page   string                `json:"page"`
-	Query  core.QuerySpec        `json:"query"`
-	Charts []core.DashboardChart `json:"charts"`
+	Page              string                `json:"page"`
+	Query             core.QuerySpec        `json:"query"`
+	Charts            []core.DashboardChart `json:"charts"`
+	ExpectedUpdatedAt *time.Time            `json:"expected_updated_at"`
 }
 
 // putView creates or replaces a view: the caller's own, or with shared=true the shared one, which needs change.
+// It answers 409 conflict when the stored view is a dashboard and the body a view of one query, or the reverse,
+// and, with expected_updated_at, when the stored view is no longer the one that was read. A view has no change
+// row, so what such a write replaced could not be brought back.
 func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 	name, shared, ok := viewTarget(w, r)
 	if !ok {
@@ -161,7 +166,13 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 	if shared {
 		v.Owner = ""
 	}
-	if err := a.p.Store.PutView(r.Context(), v); err != nil {
+	var err error
+	if in.ExpectedUpdatedAt != nil {
+		err = a.p.Store.PutViewIfUnchanged(r.Context(), v, *in.ExpectedUpdatedAt)
+	} else {
+		err = a.p.Store.PutView(r.Context(), v)
+	}
+	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
