@@ -45,7 +45,7 @@ export const ROUTES = [...TABS, ...PARTS];
 // NO_LIST is route -> why it has no list to empty. Such a page still says no "Nothing to show." and leaves no table
 // bare.
 export const NO_LIST: Record<string, string> = {
-  '#/settings': "the project's settings are one object, drawn as cards of its values",
+  '#/settings': "the project's settings are one object, drawn as a form of its values",
   '#/observability/ingest': 'the addresses and headers to send spans to, to copy',
 };
 

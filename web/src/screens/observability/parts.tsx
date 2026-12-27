@@ -33,13 +33,21 @@ export function useWrite(o: Obs, onDone: () => void) {
   return { busy, error, run };
 }
 
-// useSendTest posts a test route and keeps its answer as one line.
-export function useSendTest(path: string) {
+// useSendTest posts a test route. A test that went through is said in a toast: sent, the sentence that names where
+// it went, then what answered ("Sent a test to the channel ops-hook. It answered HTTP 200."). One that failed stays
+// as one line in its row, where the person can read it beside what failed. Without sent, both are the row's line.
+export function useSendTest(path: string, sent?: string) {
   const [state, setState] = useState<{ busy?: boolean; ok?: boolean; text?: string }>({});
   async function run() {
     setState({ busy: true });
     try {
-      setState(testAnswer(await api.send<ExportTest | ChannelTest>('POST', path)));
+      const answer = await api.send<ExportTest | ChannelTest>('POST', path);
+      if (answer.ok && sent) {
+        toast(`${sent} It answered HTTP ${answer.status}.`);
+        setState({});
+      } else {
+        setState(testAnswer(answer));
+      }
     } catch (e) {
       setState({ ok: false, text: messageOf(e) });
     }

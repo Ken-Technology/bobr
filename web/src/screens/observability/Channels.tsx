@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The channels page's body: each notification channel with Send test, the sheet that adds and edits one,
-// and where health notifications go. The page above it holds which form is open: its header has "New channel".
+// and where health notifications go. The page above it holds which form is open: its header has "New channel",
+// and says the page's name, so the card repeats no title. With no channel the card is the empty state alone, whose
+// New channel is then the page's filled button.
 import { useState } from 'react';
 import { can, useSession } from '../../session/session';
 import { Chip } from '../../ui/Chip';
-import { Button, Card, CardHeader, EmptyState, Field } from '../../ui/kit';
+import { Button, Card, EmptyState, Field } from '../../ui/kit';
 import { SecretField } from '../../ui/pickers';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { BAD_NAME, channelForm, type ChannelForm, type ChannelSpec, channelSpec, NAME, type Obs } from './observability';
@@ -18,30 +20,37 @@ export function Channels({ o, edit, onEdit }: { o: Obs; edit: { name?: string } 
   const [health, setHealth] = useState(false);
   const channels = o.obs.channels ?? {};
   const names = Object.keys(channels).sort();
-  const hc = o.obs.health_channel;
+  // The health channel the settings name, when it is a channel: a name whose channel is gone names nothing.
+  const stored = o.obs.health_channel;
+  const hc = stored && Object.hasOwn(channels, stored) ? stored : undefined;
   return (
     <>
       <div className="scroll">
         <div className="content obs-stack">
-          <Card>
-            <CardHeader title="Channels" />
-            <p className="obs-note">Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.</p>
-            {names.length ? (
+          {names.length ? (
+            <Card>
+              <p className="obs-note obs-lead">Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.</p>
               <div className="obs-rows">
                 {names.map((n) => (
                   <ChannelRow key={n} name={n} spec={channels[n]} admin={admin} onEdit={() => onEdit({ name: n })} onDelete={() => setRemove(n)} />
                 ))}
               </div>
-            ) : (
-              <EmptyState icon="bell" title="No channels yet" action={admin && <Button onClick={() => onEdit({})}>New channel</Button>}>
+              <div className="obs-note obs-foot obs-health">
+                <span>
+                  {hc ? <>Health notifications go to <span className="mono">{hc}</span>.</>
+                    : stored ? 'Health notifications are not sent anywhere: the channel picked for them is gone.'
+                      : 'Health notifications are not sent anywhere yet.'}
+                </span>
+                {admin && <Button size="xs" variant="ghost" onClick={() => setHealth(true)}>{hc ? 'Change' : 'Pick a channel'}</Button>}
+              </div>
+            </Card>
+          ) : (
+            <Card>
+              <EmptyState icon="bell" title="No channels yet" action={admin && <Button variant="primary" onClick={() => onEdit({})}>New channel</Button>}>
                 Add a webhook or a Slack channel to get notifications.
               </EmptyState>
-            )}
-            <div className="obs-note obs-foot obs-health">
-              <span>{hc ? <>Health notifications go to <span className="mono">{hc}</span>.</> : 'Health notifications are not sent anywhere yet.'}</span>
-              {admin && <Button size="xs" variant="ghost" onClick={() => setHealth(true)}>{hc ? 'Change' : 'Pick a channel'}</Button>}
-            </div>
-          </Card>
+            </Card>
+          )}
         </div>
       </div>
       {edit && <ChannelPanel o={o} name={edit.name} onClose={() => onEdit(null)} />}
@@ -52,7 +61,7 @@ export function Channels({ o, edit, onEdit }: { o: Obs; edit: { name?: string } 
 }
 
 function ChannelRow({ name, spec, admin, onEdit, onDelete }: { name: string; spec: ChannelSpec; admin: boolean; onEdit(): void; onDelete(): void }) {
-  const test = useSendTest(`/admin/v1/channels/${encodeURIComponent(name)}/test`);
+  const test = useSendTest(`/admin/v1/channels/${encodeURIComponent(name)}/test`, `Sent a test to the channel ${name}.`);
   return (
     <article className="obs-row" aria-label={name}>
       <div className="obs-line">

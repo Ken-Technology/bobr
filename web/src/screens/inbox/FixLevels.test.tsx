@@ -75,7 +75,8 @@ describe('fix levels', () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...objects(stored), ...levelRoutes(), ...inboxRoutes()] });
     await findTitle(PLAN);
     const button = within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' });
-    expect(button.classList.contains('pri')).toBe(true);
+    // The Inbox asks its rows for outlines: the item's first action is one too.
+    expect(button.className).toBe('btn out sm');
     await user.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
     expect(await within(dialog).findByText(line('agents.plan: thinking max -> high'))).toBeTruthy();

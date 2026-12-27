@@ -53,6 +53,12 @@ const previews = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST
 // settle lets the answers already on their way land and draw.
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
+// chartRows reads the chart's hidden table, the one a screen reader gets: a row per moment, as [time, spent, forecast].
+function chartRows(chart: HTMLElement): string[][] {
+  const table = chart.closest('.ch')!.querySelector('.ch-sr table') as HTMLTableElement;
+  return [...table.tBodies[0].rows].map((r) => [...r.cells].map((c) => c.textContent ?? ''));
+}
+
 // heldDetail answers the budget detail as routes do, after gate opens when hold(req) is true, and
 // with change(body) applied to its answer.
 function heldDetail(routes: FixtureRoute[], hold: (req: ApiRequest) => boolean, gate: Promise<void>, change = (b: BudgetStatus) => b): FixtureRoute {
@@ -123,7 +129,7 @@ describe('budget detail screen', () => {
     expect(st.querySelector('[role="img"]')).toBeNull();
     // Its tooltip is the state's sentence, as on the list.
     expect(st.getAttribute('title')).toMatch(/^Over, not blocking: spent, but its calls still go through/);
-    expect(screen.getAllByText('Over, not blocking', { selector: '.bdt-s .bud-st' }).length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('table', { name: 'Buckets' })).getAllByText('Over, not blocking', { selector: '.bud-st' })).toHaveLength(2);
     expect(document.querySelector('.bud-fill.fail')).toBeNull();
     expect(document.querySelector('.bdt [data-tone="fail"]')).toBeNull();
   });
@@ -147,9 +153,9 @@ describe('budget detail screen', () => {
     expect(document.querySelector('.bdt .scroll > .content.bdt-page')).not.toBeNull();
     const css = await cssOf('budget.css');
     expect(/\.bdt \.bdt-page\{([^}]*)\}/.exec(css)![1]).not.toMatch(/max-width|padding/);
-    // Violet is left for the open bucket's row alone: the selection.
-    expect(css.match(/var\(--violet\)/g)).toHaveLength(1);
-    expect(css).toMatch(/\.bdt \.g-burn\{[^}]*stroke:var\(--series-1\)/);
+    // The chart, the table and the open bucket's row are the kit's: the sheet draws no plot, no grid of its own and
+    // no violet.
+    expect(css).not.toMatch(/var\(--violet\)|var\(--series|\.g-|bdt-tr|bdt-th|bdt-tip|bdt-legend|summary/);
   });
 
   it('shows all buckets from a link in the color of the text, the kit\'s sentence link', async () => {
@@ -175,18 +181,33 @@ describe('budget detail screen', () => {
     expect(none.querySelector('a,button') ?? calm.querySelector('a,button')).toBeNull();
   });
 
-  it('draws the burn chart with the forecast', async () => {
+  it('draws the burn as the kit\'s line chart in a chart card: the spend, the forecast dashed, the limit and where it alerts', async () => {
     const now = new Date();
     const { calls } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
-    const out = budgetDetails(now).get('fake-a-monthly')!.status.forecast!.runs_out_at!;
+    const status = budgetDetails(now).get('fake-a-monthly')!.status;
+    const out = status.forecast!.runs_out_at!;
     const chart = await screen.findByRole('img', { name: /^Spend \$4\.10 of \$5\.00 so far this month/ });
     expect(chart.getAttribute('aria-label')).toBe(`Spend $4.10 of $5.00 so far this month; at this rate the limit is reached on ${dateShort(out)}.`);
-    expect(chart.querySelectorAll('path.g-burn')).toHaveLength(1);
-    expect(chart.querySelectorAll('path[stroke-dasharray]')).toHaveLength(1);
-    expect(chart.querySelectorAll('path:not([stroke-dasharray]):not(.g-area)')).toHaveLength(1);
-    expect(chart.querySelector('.g-limit-t')?.textContent).toBe('limit');
-    // The preview asks with the budget's own spec, and its days and crossing time join the line.
-    await waitFor(() => expect(chart.querySelector('path.g-burn')!.getAttribute('d')!.split('L').length).toBeGreaterThan(2));
+    // The card is the kit's, titled, with what was spent as its total; the plot and its legend are the kit's too.
+    const cc = chart.closest('section.cc') as HTMLElement;
+    expect(within(cc).getByRole('heading', { name: 'Spend in this window' })).toBeTruthy();
+    expect(cc.querySelector('.cc-v')!.textContent).toBe('$4.10');
+    expect(chart.querySelector('path[data-series="spent"]')!.getAttribute('class')).toBe('ch-line ch-s1');
+    expect(chart.querySelector('path[data-area="spent"]')).not.toBeNull();
+    // The forecast is the dashed, muted line of a comparison.
+    expect(chart.querySelector('path[data-series="forecast"]')!.getAttribute('class')).toBe('ch-line ch-compare');
+    expect(chart.querySelector('.ch-thr text')!.textContent).toBe('Limit $5.00');
+    expect(chart.querySelector('.ch-band-t')!.textContent).toBe('Alerts from 80%');
+    expect([...within(cc).getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Spent', 'Forecast']);
+    expect(document.querySelector('.bdt-legend, .bdt-tip, .bdt-chart')).toBeNull();
+    // A screen reader gets the values as a table, from the kit: the window's start, now, and the limit when it runs out.
+    const rows = chartRows(chart);
+    expect(within(cc).getByRole('table', { name: /^Spend \$4\.10 of \$5\.00 so far this month.*Limit \$5\.00, Alerts from 80% \$4\.00 to \$5\.00$/ })).toBeTruthy();
+    expect(rows[0]).toEqual([dateTime(status.window_start), '$0.00', '']);
+    expect(rows.filter((r) => r[1] === '$4.10' && r[2] === '$4.10')).toHaveLength(1);
+    expect(rows.find((r) => r[2] === '$5.00')).toEqual([dateTime(out), '', '$5.00']);
+    expect(rows.at(-1)).toEqual([dateTime(status.resets_at!), '', '']);
+    // The preview asks with the budget's own spec.
     const preview = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview')!;
     expect(JSON.parse(preview.body!)).toMatchObject({ match: { vendor: ['fake-a'] }, limit: 5 });
   });
@@ -308,24 +329,26 @@ describe('budget detail screen', () => {
     expect((screen.getByRole('button', { name: 'Load more' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('shows the time and amount of the nearest point under the pointer', async () => {
+  it('reads the time and the amounts of the moment under the pointer', async () => {
     const now = new Date();
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
     const chart = await screen.findByRole('img', { name: /^Spend \$4\.10 of \$5\.00/ });
-    const hit = chart.querySelector('rect.bdt-hit') as SVGRectElement;
+    const hit = chart.querySelector('rect.ch-hit') as SVGRectElement;
     // jsdom lays nothing out: give the plot 100 px from x 0, so x 0 is the window's start and x 100 its end.
     hit.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 236, right: 100, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
-    const tip = () => document.querySelector('.bdt-tip.on');
+    const tip = () => chart.closest('.ch')!.querySelector('.ch-tip.on');
     const status = budgetDetails(now).get('fake-a-monthly')!.status;
 
     await user.pointer({ target: hit, coords: { clientX: 0 } });
     expect(tip()!.querySelector('.d')!.textContent).toBe(dateTime(status.window_start));
-    expect(tip()!.querySelector('.r')!.textContent).toBe('Spent$0.00');
+    expect([...tip()!.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['Spent$0.00']);
 
-    // The window's end is nearest the forecast's end: the limit, the day it runs out.
-    await user.pointer({ target: hit, coords: { clientX: 100 } });
+    // The moment the forecast ends: the limit, the day it runs out.
+    const rows = chartRows(chart);
+    const at = rows.findIndex((r) => r[2] === '$5.00');
+    await user.pointer({ target: hit, coords: { clientX: (at / (rows.length - 1)) * 100 } });
     expect(tip()!.querySelector('.d')!.textContent).toBe(dateTime(status.forecast!.runs_out_at!));
-    expect(tip()!.querySelector('.r')!.textContent).toBe('Forecast$5.00');
+    expect([...tip()!.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['Forecast$5.00']);
 
     await user.unhover(hit);
     expect(tip()).toBeNull();
@@ -344,7 +367,9 @@ describe('budget detail screen', () => {
     const watch = await screen.findByRole('list', { name: 'Alert timeline' });
     expect(within(watch).getByText('Spent')).toBeTruthy();
     await waitFor(() => expect(within(watch).getByText('Kept, no channel named')).toBeTruthy()); // watch names no channel
-    expect(within(watch).getByText('observe')).toBeTruthy();
+    // What the budget did then is a chip, worded as its type is everywhere.
+    expect(within(watch).getByText('Observe').className).toBe('chip sm');
+    expect(watch.querySelector('.pill')).toBeNull();
 
     cleanup();
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
@@ -379,12 +404,15 @@ describe('budget detail screen', () => {
     const explain = card('Explain');
     expect(within(explain).queryByText('Counter')).toBeNull();
     expect(within(explain).queryByText('Ledger sum')).toBeNull();
-    const fold = explain.querySelector('details') as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    const summary = fold.querySelector('summary')!;
-    expect(summary.textContent).toBe('The query behind the sum');
-    await user.click(summary);
-    expect(fold.open).toBe(true);
+    // The fold is the kit's: a section whose title is a button, closed until asked for.
+    expect(explain.querySelector('details')).toBeNull();
+    const toggle = within(explain).getByRole('button', { name: 'The query behind the sum' });
+    const fold = toggle.closest('section.fsec.fold') as HTMLElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.classList.contains('closed')).toBe(true);
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(fold.classList.contains('closed')).toBe(false);
     expect(within(fold).getByText('Anyone with read access to the database can run this query.')).toBeTruthy();
     const sql = budgetDetails(now).get('fake-a-monthly')!.explain.sql;
     expect(fold.querySelector('pre.mono')?.textContent).toBe(sql);
@@ -457,8 +485,14 @@ describe('budget detail screen', () => {
     expect(screen.getByText('Limit $5.00 per month')).toBeTruthy();
     // The sentence falls back to the scope and window in words.
     expect(screen.getByText('Counts vendor fake-a, each month')).toBeTruthy();
+    // Without the days the line runs straight from the window's start to now: each step adds the same amount.
     const chart = screen.getByRole('img', { name: /^Spend \$4\.10 of \$5\.00/ });
-    expect(chart.querySelector('path.g-burn')!.getAttribute('d')!.split('L')).toHaveLength(2);
+    expect(chart.querySelector('path[data-series="spent"]')).not.toBeNull();
+    const spent = chartRows(chart).map((r) => r[1]).filter(Boolean).map((v) => Number(v.slice(1)));
+    expect(spent[0]).toBe(0);
+    expect(spent.at(-1)).toBe(4.1);
+    const steps = spent.slice(2).map((v, i) => v - spent[i + 1]);
+    expect(Math.max(...steps) - Math.min(...steps)).toBeLessThan(0.03);
   });
 
   it('shows a failed section with a retry and keeps the rest', async () => {
@@ -490,12 +524,14 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('heading', { name: 'Alerts' })).toBeNull();
   });
 
-  it('asks for nothing at #/budget with no name', async () => {
+  it('goes to the list from #/budget with no name, and asks for no budget', async () => {
     for (const hash of ['#/budget', '#/budget/']) {
       const { calls } = renderWithApp({ hash, routes: routesAt() });
-      expect(await screen.findByText('No budget named')).toBeTruthy();
-      expect(screen.getByRole('link', { name: 'All budgets' }).getAttribute('href')).toBe('#/budgets');
-      expect(calls.filter((c) => c.path.startsWith('/admin/v1/budget')).map((c) => `${c.method} ${c.path}`)).toEqual([]);
+      await waitFor(() => expect(window.location.hash).toBe('#/budgets'));
+      expect(await screen.findByRole('table', { name: 'Budgets' })).toBeTruthy();
+      expect(screen.queryByText(/^No budget named/)).toBeNull();
+      // The list reads the budgets; nothing reads one budget, its alerts or its explain.
+      expect(calls.filter((c) => /^\/admin\/v1\/(budgets\/|budget-)/.test(c.path)).map((c) => `${c.method} ${c.path}`)).toEqual([]);
       cleanup();
     }
   });
@@ -516,6 +552,68 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
     expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('keeps the editor in the address, so a reload keeps the sheet and closing it leaves the address of the page', async () => {
+    const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(window.location.hash).toBe('#/budget/fake-a-monthly?edit');
+    const drawer = await screen.findByRole('dialog', { name: 'budget fake-a-monthly' });
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget fake-a-monthly' })).toBeNull());
+    expect(window.location.hash).toBe('#/budget/fake-a-monthly');
+
+    // The address alone opens it: a reload, a link someone sent.
+    cleanup();
+    renderWithApp({ hash: '#/budget/fake-a-monthly?edit', routes: routesAt() });
+    expect(await screen.findByRole('dialog', { name: 'budget fake-a-monthly' })).toBeTruthy();
+    expect(((await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement).value).toBe('5');
+
+    // With a bucket shown, the bucket stays in the address while the editor is open and after it closes.
+    cleanup();
+    const again = renderWithApp({ hash: '#/budget/tenant-cap?bucket=tenant%3Dt-big', routes: routesAt() });
+    await again.user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(window.location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big&edit');
+    const second = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await again.user.click(within(second).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big'));
+    expect(screen.getByText('Show all buckets')).toBeTruthy();
+
+    // Someone who may not edit gets the page, not the editor, whatever the address says.
+    cleanup();
+    renderWithApp({ hash: '#/budget/fake-a-monthly?edit', routes: [signedInAs('read'), ...routesAt()] });
+    expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
+    expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('draws the buckets as the kit\'s brief table: a row opens its bucket, the open one is marked, and a bar is the color of its state', async () => {
+    renderWithApp({ hash: '#/budget/tenant-cap?bucket=tenant%3Dt-big', routes: routesAt() });
+    const table = await screen.findByRole('table', { name: 'Buckets' });
+    expect(table.className).toContain('dtbl brief');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Bucket', 'Spent', 'Limit', 'Used', 'State']);
+    const row = within(table).getByRole('link', { name: 'tenant t-big' }).closest('tr') as HTMLElement;
+    expect(within(table).getByRole('link', { name: 'tenant t-big' }).getAttribute('href')).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big');
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(within(table).getAllByRole('row').filter((r) => r.getAttribute('aria-current')).length).toBe(1);
+    // t-big spent $2.40 of $3.00: exactly at its 80% mark, a hair under it in floating point. The server says
+    // alert, and the bar is amber as the mark beside it.
+    expect(within(row).getByText('Alert', { selector: '.bud-st' }).querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
+    const meter = within(row).getByRole('meter', { name: 'tenant=t-big used' });
+    expect(meter.getAttribute('aria-valuetext')).toBe('80% used');
+    expect(meter.querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    // The summary's bar, of the bucket shown, says the same.
+    expect(screen.getByRole('meter', { name: 'tenant-cap used' }).querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+    // On a phone a row is one line: the name, what it spent and its state; the limit and the bar are a wide screen's.
+    const cells = [...row.querySelectorAll('td, th')].map((c) => c.className);
+    expect(cells.filter((c) => c.includes('hide-phone'))).toHaveLength(2);
+    expect(cells.at(-1)).toContain('dtbl-aside');
+    // The search is the kit's field, in the text font.
+    const search = screen.getByLabelText('Search buckets');
+    expect(search.closest('.srch')).not.toBeNull();
+    expect(search.className).not.toContain('mono');
   });
 
   it('deletes the budget from its page and goes back to the list', async () => {
@@ -562,7 +660,7 @@ describe('budget detail screen', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
     expect(await within(dialog).findByText(/at version 3, not 2/)).toBeTruthy();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
-    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(window.location.hash).toBe('#/budget/tenant-cap?edit');
     expect(screen.getByRole('dialog', { name: 'budget tenant-cap' })).toBeTruthy();
   });
 });
