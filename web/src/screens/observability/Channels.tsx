@@ -1,91 +1,127 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The channels page's body: each notification channel with Send test, the sheet that adds and edits one,
-// and where health notifications go. The page above it holds which form is open: its header has "New channel",
-// and says the page's name, so the card repeats no title. With no channel the card is the empty state alone, whose
-// New channel is then the page's filled button.
-import { useState } from 'react';
+// The channels page's body: each notification channel as a row of the kit's table with one menu of its actions
+// (Edit, Send test, Delete), the sheet that adds and edits one, and where health notifications go. The page above
+// it holds which form is open, in the address: its header has "New channel", and says the page's name, so the card
+// repeats no title. With no channel the card is the empty state, whose New channel is then the page's filled
+// button; the line that says where health notifications go stays under it, and says they go nowhere.
+import { useId, useState } from 'react';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Select, Switch } from '../../ui/form';
 import { Button, Card, EmptyState, Field } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { SecretField } from '../../ui/pickers';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { BAD_NAME, channelForm, type ChannelForm, type ChannelSpec, channelSpec, NAME, type Obs } from './observability';
-import { DeletePanel, FormDialog, FormSheet, TestLine, useSendTest } from './parts';
+import { DeletePanel, FormDialog, FormSheet, Held, type Open, TestLine, useSendTests } from './parts';
 
-export function Channels({ o, edit, onEdit }: { o: Obs; edit: { name?: string } | null; onEdit(edit: { name?: string } | null): void }) {
+// TYPES are the kinds of channel, in the words the list and the form write.
+const TYPES = [{ value: 'webhook', label: 'Webhook' }, { value: 'slack', label: 'Slack' }];
+const TYPE_WORD: Record<string, string> = Object.fromEntries(TYPES.map((t) => [t.value, t.label]));
+
+interface Row { name: string; spec: ChannelSpec }
+
+// off draws a row that is turned off in the kit's muted row.
+const off = (r: Row) => (r.spec.disabled ? 'dtbl-dim' : undefined);
+
+export function Channels({ o, edit, onEdit, editHref }: {
+  o: Obs;
+  edit: Open;
+  onEdit(edit: Open): void;
+  // editHref is the address of a row's edit sheet: with it the row's name is a link there.
+  editHref?(name: string): string;
+}) {
   const admin = can(useSession(), 'admin');
   const [remove, setRemove] = useState<string | null>(null);
   const [health, setHealth] = useState(false);
   const channels = o.obs.channels ?? {};
   const names = Object.keys(channels).sort();
+  const rows: Row[] = names.map((name) => ({ name, spec: channels[name] }));
+  const tests = useSendTests((n) => `/admin/v1/channels/${encodeURIComponent(n)}/test`, (n) => `Sent a test to the channel ${n}.`);
   // The health channel the settings name, when it is a channel: a name whose channel is gone names nothing.
   const stored = o.obs.health_channel;
   const hc = stored && Object.hasOwn(channels, stored) ? stored : undefined;
+
+  const columns: Column<Row>[] = [
+    // The icon column is as narrow as its icon, so its header is for a screen reader.
+    { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true,
+      cell: (r) => <StatusIcon tone={r.spec.disabled ? 'off' : 'ok'} label={r.spec.disabled ? 'Off' : 'On'} /> },
+    // Off is written beside the name too: the mark alone would say it only to a pointer over it.
+    { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name,
+      after: (r) => (r.spec.disabled ? <Chip size="sm" aria-hidden="true">Off</Chip> : null) },
+    { key: 'type', header: 'Type', phone: 'line', phoneLabel: false, cell: (r) => <Chip>{TYPE_WORD[r.spec.type] ?? r.spec.type}</Chip> },
+    // A long address is cut to one line on a wide screen, all of it in its tooltip and in the row's sheet; a phone
+    // wraps it.
+    { key: 'to', header: 'Sends to', phone: 'line', phoneLabel: false, maxWidth: '420px',
+      cell: (r) => (r.spec.url ? <span className="mono obs-url" title={r.spec.url}>{r.spec.url}</span> : <>URL in secret <span className="mono">{r.spec.url_ref}</span></>) },
+    { key: 'signed', header: 'Signed with', phone: 'line', cell: (r) => (r.spec.secret_ref ? <>Secret <span className="mono">{r.spec.secret_ref}</span></> : '') },
+  ];
+  if (admin) {
+    // One menu a row, at the right, under an empty header. On a phone it ends the row's first line.
+    columns.push({
+      key: 'more', header: '', label: 'Actions', width: '56px', align: 'right', phone: 'end',
+      cell: (r) => (
+        <MoreMenu label={`More for channel ${r.name}`} items={[
+          { key: 'edit', label: 'Edit', run: () => onEdit({ name: r.name }) },
+          { key: 'test', label: 'Send test', disabled: tests.of(r.name).busy, reason: 'A test is on its way.', run: () => void tests.run(r.name) },
+          { key: 'delete', label: 'Delete', danger: true, run: () => setRemove(r.name) },
+        ]} />
+      ),
+    });
+  }
+
+  // A test that failed stays under its row, across the table.
+  const under = (r: Row) => {
+    const test = tests.of(r.name);
+    return test.text ? <div className="obs-under"><TestLine ok={test.ok} text={test.text} /></div> : undefined;
+  };
+
   return (
     <>
       <div className="scroll">
         <div className="content obs-stack">
-          {names.length ? (
-            <Card>
-              <p className="obs-note obs-lead">Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.</p>
-              <div className="obs-rows">
-                {names.map((n) => (
-                  <ChannelRow key={n} name={n} spec={channels[n]} admin={admin} onEdit={() => onEdit({ name: n })} onDelete={() => setRemove(n)} />
-                ))}
-              </div>
-              <div className="obs-note obs-foot obs-health">
-                <span>
-                  {hc ? <>Health notifications go to <span className="mono">{hc}</span>.</>
-                    : stored ? 'Health notifications are not sent anywhere: the channel picked for them is gone.'
-                      : 'Health notifications are not sent anywhere yet.'}
-                </span>
-                {admin && <Button size="xs" variant="ghost" onClick={() => setHealth(true)}>{hc ? 'Change' : 'Pick a channel'}</Button>}
-              </div>
-            </Card>
-          ) : (
-            <Card>
-              <EmptyState icon="bell" title="No channels yet" action={admin && <Button variant="primary" onClick={() => onEdit({})}>New channel</Button>}>
-                Add a webhook or a Slack channel to get notifications.
+          <Card>
+            {names.length ? (
+              <>
+                <p className="obs-note obs-lead">
+                  <span>Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.</span>
+                  {' '}
+                  <a className="link" href={href('alerts')}>Open Alerts</a>
+                </p>
+                <DataTable label="Channels" rows={rows} columns={columns} rowKey={(r) => r.name} subRows={under} rowClass={off}
+                  rowHref={admin && editHref ? (r) => editHref(r.name) : undefined} />
+              </>
+            ) : (
+              <EmptyState
+                icon="bell" title="No channels yet"
+                action={admin
+                  ? <Button variant="primary" icon="plus" onClick={() => onEdit({})}>New channel</Button>
+                  : <Button variant="outline" href={href('alerts')}>Open Alerts</Button>}
+                link={admin ? { label: 'Open Alerts', href: href('alerts') } : undefined}
+              >
+                {admin ? 'Add a webhook or a Slack channel to get notifications.' : 'Alerts and health notifications go to a webhook or a Slack channel. An admin adds one here.'}
               </EmptyState>
-            </Card>
-          )}
+            )}
+            {/* Where health notifications go is said with no channel too: nowhere. There is then none to pick. */}
+            <div className="obs-note obs-foot obs-health">
+              <span>
+                {hc ? <>Health notifications go to <span className="mono">{hc}</span>.</>
+                  : stored ? 'Health notifications are not sent anywhere: the channel picked for them is gone.'
+                    : 'Health notifications are not sent anywhere yet.'}
+              </span>
+              {admin && names.length > 0 && <Button size="xs" variant="ghost" onClick={() => setHealth(true)}>{hc ? 'Change' : 'Pick a channel'}</Button>}
+            </div>
+          </Card>
         </div>
       </div>
-      {edit && <ChannelPanel o={o} name={edit.name} onClose={() => onEdit(null)} />}
+      {edit && <ChannelPanel key={edit.name ?? ''} o={o} name={edit.name} onClose={() => onEdit(null)} />}
       {remove && <DeletePanel o={o} what="channel" name={remove} field="channels" onClose={() => setRemove(null)} />}
       {health && <HealthPanel o={o} names={names} onClose={() => setHealth(false)} />}
     </>
-  );
-}
-
-function ChannelRow({ name, spec, admin, onEdit, onDelete }: { name: string; spec: ChannelSpec; admin: boolean; onEdit(): void; onDelete(): void }) {
-  const test = useSendTest(`/admin/v1/channels/${encodeURIComponent(name)}/test`, `Sent a test to the channel ${name}.`);
-  return (
-    <article className="obs-row" aria-label={name}>
-      <div className="obs-line">
-        <StatusIcon tone={spec.disabled ? 'off' : 'ok'} label={spec.disabled ? 'Off' : 'On'} />
-        <span className="obs-name">{name}</span>
-        <Chip>{spec.type}</Chip>
-        <span className="obs-url">
-          {spec.url ? <span className="mono" title={spec.url}>{spec.url}</span> : <>URL in secret <span className="mono">{spec.url_ref}</span></>}
-        </span>
-        {spec.secret_ref && (
-          <span className="obs-meta">
-            <span>Signed with secret <span className="mono">{spec.secret_ref}</span></span>
-          </span>
-        )}
-        {admin && (
-          <span className="obs-acts">
-            <Button size="xs" disabled={test.busy} onClick={() => void test.run()}>Send test</Button>
-            <Button size="xs" variant="ghost" onClick={onEdit}>Edit</Button>
-            <Button size="xs" variant="ghost" onClick={onDelete}>Delete</Button>
-          </span>
-        )}
-      </div>
-      <TestLine ok={test.ok} text={test.text} />
-    </article>
   );
 }
 
@@ -96,6 +132,9 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
   const [errors, setErrors] = useState<Partial<Record<keyof ChannelForm | 'name', string>>>({});
   const up = <K extends keyof ChannelForm>(k: K, v: ChannelForm[K]) => setF((p) => ({ ...p, [k]: v }));
   const webhook = f.type === 'webhook';
+  // A Slack channel has no URL field to leave empty, so the sheet says under the secret what its button waits for.
+  const heldId = useId();
+  const held = editing === undefined && !webhook && f.url_ref === '' ? channelSpec(f, old).errors?.url_ref : undefined;
 
   function submit() {
     const out = channelSpec(f, old);
@@ -123,6 +162,7 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
       done={editing === undefined ? `Created the channel ${name}.` : `Saved the channel ${editing}.`}
       // A new channel needs its name and where it posts: a webhook's URL, or the secret that holds one.
       ready={editing !== undefined || (name.trim() !== '' && ((webhook && f.url.trim() !== '') || f.url_ref !== ''))}
+      heldBy={held ? heldId : undefined}
     >
       {editing === undefined && (
         <Field label="Name" error={errors.name}>
@@ -130,10 +170,7 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
         </Field>
       )}
       <Field label="Type">
-        <select className="input sel-in" value={f.type} onChange={(e) => up('type', e.target.value)}>
-          <option value="webhook">webhook</option>
-          <option value="slack">slack</option>
-        </select>
+        <Select value={f.type} options={TYPES} onChange={(v) => up('type', v)} />
       </Field>
       {webhook && (
         <Field label="URL" error={errors.url} hint="Where the webhook posts. Or leave it empty and name a URL secret.">
@@ -150,15 +187,13 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
       >
         <SecretField value={f.url_ref || null} suggestedName={`${editing ?? (name || 'channel')}-url`} onChange={(v) => up('url_ref', v ?? '')} />
       </Field>
+      <Held id={heldId} text={held} />
       {webhook && (
         <Field label="Signing secret" hint="The secret whose value signs each body, sent as X-Bobr-Signature.">
           <SecretField value={f.secret_ref || null} suggestedName={`${editing ?? (name || 'channel')}-signing`} onChange={(v) => up('secret_ref', v ?? '')} />
         </Field>
       )}
-      <label className="check">
-        <input type="checkbox" checked={f.disabled} onChange={(e) => up('disabled', e.target.checked)} />
-        Disabled
-      </label>
+      <Switch label="On" hint="While off, nothing is sent to this channel." checked={!f.disabled} onChange={(v) => up('disabled', !v)} />
     </FormSheet>
   );
 }
@@ -176,10 +211,7 @@ function HealthPanel({ o, names, onClose }: { o: Obs; names: string[]; onClose()
         return pick ? { ...rest, health_channel: pick } : rest;
       }}>
       <Field label="Send them to" hint="A bobr process tells this channel when something is wrong with itself: ledger rows spilled or lost, an exporter or a channel that keeps failing, or ingest refusing spans over its limit. Each problem at most once an hour.">
-        <select className="input sel-in" value={pick} onChange={(e) => setPick(e.target.value)}>
-          <option value="">Nowhere</option>
-          {options.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
+        <Select value={pick} options={[{ value: '', label: 'Nowhere' }, ...options.map((n) => ({ value: n, label: n }))]} onChange={setPick} />
       </Field>
     </FormDialog>
   );
