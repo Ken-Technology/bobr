@@ -38,18 +38,22 @@ function when(iso: string, interval: Interval): string {
 }
 
 export function Chart({ buckets, series, unit, interval, selected, open, ariaLabel, onPoint }: ChartProps) {
+  // Nothing to draw is nothing at all, as the plot has it: no empty place for a chart.
+  if (!series.length || !buckets.length) return null;
   return (
-    <LineChart
-      label={ariaLabel}
-      series={series.map((s) => ({ key: s.key, label: labelFor(s.key), points: s.values, tone: s.key === OTHER ? 'other' as const : undefined }))}
-      buckets={buckets}
-      format={(v) => formatValue(v, unit)}
-      axis={(v) => axisText(v, unit)}
-      tick={(b) => tick(b, interval)}
-      when={(b) => when(b, interval)}
-      selected={selected}
-      open={open}
-      onPoint={onPoint}
-    />
+    <div className="an-chart">
+      <LineChart
+        label={ariaLabel}
+        series={series.map((s) => ({ key: s.key, label: labelFor(s.key), points: s.values, tone: s.key === OTHER ? 'other' as const : undefined }))}
+        buckets={buckets}
+        format={(v) => formatValue(v, unit)}
+        axis={(v) => axisText(v, unit)}
+        tick={(b) => tick(b, interval)}
+        when={(b) => when(b, interval)}
+        selected={selected}
+        open={open}
+        onPoint={onPoint}
+      />
+    </div>
   );
 }

@@ -46,8 +46,6 @@
 .al .al-chart.al-wait{height:160px}
 .al .al-chart.al-msg{padding:24px 0;text-align:center}
 .al .al-chart .al-note{margin:8px 0 0}
-/* the legend starts at the panel's edge, under the plot, as the headings do */
-.al .al-chart .ch-legend{padding:8px 0 0}
 
 /* the events */
 .al .al-events{margin:0;padding:0;list-style:none}

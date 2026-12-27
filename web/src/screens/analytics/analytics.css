@@ -59,7 +59,7 @@
 .an .an-stale{opacity:.6}
 
 /* chart: the kit's LineChart (styles/charts.css); here only its place on this screen */
-.an .ch{padding:8px 12px 4px 4px}
+.an .an-chart{padding:8px 12px 4px 4px}
 .an .an-s1{stroke:var(--an-1);--c:var(--an-1)}
 .an .an-s2{stroke:var(--an-2);--c:var(--an-2)}
 .an .an-s3{stroke:var(--an-3);--c:var(--an-3)}
