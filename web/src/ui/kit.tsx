@@ -259,11 +259,18 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
 // dialog opened later is drawn after it in the body, which is not watched, so it stays usable. A modal
 // panel the page draws next to them later (a drawer opened from this one, drawn beside it) is not
 // marked either: it makes its own outside inert, this panel included, and gives it back when it closes.
+// An element that carries data-stays-live is never marked, so it stays pressable and in what a screen
+// reader reads: the toasts, which say "could not save" over an open drawer. Around one that sits inside
+// a part of the page, what is beside it there is marked in that part's place.
 function inertOutside(el: HTMLElement): () => void {
   const set: Element[] = [];
   const path = new Set<Element>();
   const mark = (x: Element) => {
-    if (path.has(x) || x.hasAttribute('inert')) return;
+    if (path.has(x) || x.hasAttribute('inert') || x.hasAttribute('data-stays-live')) return;
+    if (x.querySelector('[data-stays-live]')) {
+      Array.from(x.children).forEach(mark);
+      return;
+    }
     x.setAttribute('inert', '');
     set.push(x);
   };
@@ -288,6 +295,17 @@ function inertOutside(el: HTMLElement): () => void {
 
 const FIELD = 'input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [role="switch"]:not(:disabled)';
 
+// seen says a person can see el: it is drawn, and nothing above it is hidden. A section that folds keeps
+// the fields of a closed fold in the page, hidden, and a field that cannot be seen cannot take the focus.
+function seen(el: HTMLElement): boolean {
+  if (el.closest('[hidden], [inert]')) return false;
+  // A browser without checkVisibility, and jsdom, read the display of el and of each element above it.
+  const check = (el as { checkVisibility?: Element['checkVisibility'] }).checkVisibility;
+  if (check) return check.call(el, { visibilityProperty: true });
+  for (let n: HTMLElement | null = el; n; n = n.parentElement) if (getComputedStyle(n).display === 'none') return false;
+  return true;
+}
+
 // closedPanel is the modal panel that closed last and what had opened it. A modal panel drawn in its
 // place in the same update (a "Loading" panel that becomes the form) was opened from inside it, so it
 // takes over that opener: closing the form gives the focus back to the Edit button, not to a title gone.
@@ -306,33 +324,44 @@ const openPanels: number[] = [];
 // already used (preventDefault), such as one that closes a list, leaves it open.
 // modal makes it the drawer a create or edit form opens in (ObjectEditor's always is): a dialog over a
 // scrim, with the page behind it inert, so Tab and clicks stay inside; on a phone it covers the tab bar
-// too. Focus moves in on open, to the first field or, with initialFocus "title", to the title, and goes
+// too. Focus moves in on open, to the first field a person can see (one in a closed fold, hidden or
+// turned off is passed over) or, with initialFocus "title" or no such field, to the title, and goes
 // back to what opened it on close; a modal panel drawn in place of one that just closed (a loading panel
 // that becomes the form) gives it back to what opened that one. A press on the scrim calls onClose.
 // Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details.
-export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', children, className, ...rest }: {
+// Two props are for the kit's own panels. onKey hears every other key pressed while this panel is the
+// one on top, the one Escape would close: Peek moves with J and K through it. actionsLast is Sheet's:
+// the actions (in .ph-acts) and Close (.ph-x) come after the body in the page, so Tab goes through the
+// fields, then the buttons, then Close; the sheet's own CSS draws them in the title bar.
+export function Panel({ title, onClose, actions, size = 'md', modal, initialFocus = 'field', onKey, actionsLast, children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   actions?: ReactNode;
   size?: 'md' | 'wide';
   modal?: boolean;
   initialFocus?: 'field' | 'title';
+  onKey?(e: KeyboardEvent): void;
+  actionsLast?: boolean;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const close = useRef(onClose);
   close.current = onClose;
+  const key = useRef(onKey);
+  key.current = onKey;
   const root = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement);
   const openedBy = useRef<Element | null | undefined>(undefined);
   const [seq] = useState(() => ++panelSeq);
   useEffect(() => {
     openPanels.push(seq);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && Math.max(...openPanels) === seq) close.current();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (Math.max(...openPanels) !== seq) return;
+      if (e.key !== 'Escape') key.current?.(e);
+      else if (!e.defaultPrevented) close.current();
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKeyDown);
       openPanels.splice(openPanels.indexOf(seq), 1);
     };
   }, [seq]);
@@ -347,7 +376,7 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
     const panel = el.querySelector<HTMLElement>('.panel')!;
     if (!panel.contains(document.activeElement)) {
       const t = panel.querySelector<HTMLElement>('.ph-t')!;
-      const field = initialFocus === 'field' ? panel.querySelector<HTMLElement>(`.pbody :is(${FIELD})`) : null;
+      const field = initialFocus === 'field' ? Array.from(panel.querySelectorAll<HTMLElement>(`.pbody :is(${FIELD})`)).find(seen) : null;
       (field ?? t).focus();
     }
     return () => {
@@ -359,10 +388,18 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
     // initialFocus counts on open only.
   }, [modal, opener]);
   const label = typeof title === 'string' ? title : undefined;
-  const body = (
+  const heading = <div className="ph-t" tabIndex={modal ? -1 : undefined}>{title}</div>;
+  const body = actionsLast ? (
+    <>
+      <div className="ph">{heading}</div>
+      <div className="pbody">{children}</div>
+      <div className="ph-acts">{actions}</div>
+      <IconButton icon="x" label="Close" className="ph-x" onClick={() => close.current()} />
+    </>
+  ) : (
     <>
       <div className="ph">
-        <div className="ph-t" tabIndex={modal ? -1 : undefined}>{title}</div>
+        {heading}
         {actions}
         <IconButton icon="x" label="Close" onClick={() => close.current()} />
       </div>

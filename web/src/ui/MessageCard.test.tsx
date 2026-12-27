@@ -28,6 +28,27 @@ describe('MessageCard', () => {
     expect(within(screen.getByRole('article', { name: 'Assistant message' })).getByText('No text')).toBeTruthy();
   });
 
+  it('says so when a message is only spaces and line breaks', () => {
+    render(<MessageCard role="assistant" text={' \n\t '} />);
+    expect(within(screen.getByRole('article', { name: 'Assistant message' })).getByText('No text')).toBeTruthy();
+  });
+
+  it.each([[0], [false], [''], [null], [true]])('draws no meta for %j', (meta) => {
+    render(<MessageCard role="user" meta={meta} text="hi" />);
+    const head = screen.getByRole('article', { name: 'User message' }).querySelector('.msg-h')!;
+    expect(head.querySelector('.msg-meta')).toBeNull();
+    expect(head.textContent).toBe('User');
+  });
+
+  it('takes an empty name as no name, in the header and in the JSON', () => {
+    const { rerender } = render(<MessageCard role="tool" name="" text="shipped" />);
+    const card = screen.getByRole('article', { name: 'Tool message' });
+    expect(card.querySelector('.msg-h small')).toBeNull();
+    rerender(<MessageCard role="tool" name="" format="json" text="shipped" />);
+    expect(card.querySelector('pre.msg-code')!.textContent).toBe('{\n  "role": "tool",\n  "content": "shipped"\n}');
+    expect(messageJson('tool', '', 'shipped')).toBe(messageJson('tool', undefined, 'shipped'));
+  });
+
   it('draws code in a code block', () => {
     render(<MessageCard role="assistant" format="code" text={'if x:\n    y()'} />);
     const pre = screen.getByRole('article', { name: 'Assistant message' }).querySelector('pre.msg-code')!;
@@ -59,6 +80,31 @@ describe('MessageCard', () => {
     await user.click(screen.getByRole('button', { name: 'Copied' }));
     expect(await navigator.clipboard.readText()).toBe(messageJson('user', undefined, 'Where is my order?'));
     expect(await screen.findByRole('button', { name: 'Copy message' }, { timeout: 3000 })).toBeTruthy();
+  });
+
+  it('tells a screen reader it copied, in a polite live region that is there before the press', async () => {
+    const user = userEvent.setup();
+    render(<MessageCard role="user" text="Where is my order?" />);
+    const said = screen.getByRole('article', { name: 'User message' }).querySelector('[aria-live]')!;
+    expect(said.getAttribute('aria-live')).toBe('polite');
+    expect(said.textContent).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Copy message' }));
+    await screen.findByRole('button', { name: 'Copied' });
+    expect(said.textContent).toBe('Copied');
+    await screen.findByRole('button', { name: 'Copy message' }, { timeout: 3000 });
+    expect(said.textContent).toBe('');
+  });
+
+  it('cuts a long role, name or meta with an ellipsis, so the copy button stays in the card', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/message.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The name gives way first, then the meta, then the role; each may shrink to nothing.
+    expect(css).toContain('.msg-h b{flex:0 1 auto;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.msg-h small{flex:0 1000000000000 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.msg-meta{display:block;flex:0 1000000 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.msg-copy{flex:none;');
   });
 
   it('has no copy button where the browser gives the page no clipboard', () => {

@@ -15,13 +15,25 @@
 /* the peek's header: previous, next, the position and the keys, then the title; the caller's actions, the link to
    the full page and close at the right */
 .peek .ph{height:44px;gap:2px;padding:0 8px 0 10px}
-.peek .ph-t{margin:0 8px;font-size:14px;font-weight:600}
 .peek .pk-nav{order:-1;display:inline-flex;align-items:center;gap:2px;flex:none}
+/* The title's place holds the title, the keys and the position, drawn from the right: the title first, so it is at
+   the right and takes the room that is left. It keeps 120px, or its own width when that is less: its box (.pk-t)
+   fills its place (.pk-tw) but is counted as at most 120px wide, which is the least the place gets. What has no
+   room beside that wraps to a second line, which is cut off: the position first, then the keys. So a position is
+   whole or gone, never half a number, and the room it leaves is the title's. */
+.peek .ph-t{display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-content:flex-start;height:28px;min-width:min-content;margin:0 8px;font-size:14px;font-weight:600;line-height:28px}
+.pk-tw{flex:1 1 0;min-width:auto}
+.pk-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-t:focus-visible{border-radius:4px;outline-offset:-2px}
+.pk-t:focus:not(:focus-visible){outline:none}
+.pk-keys{display:inline-flex;align-items:center;gap:2px;height:28px;margin-right:10px;font-weight:400}
+.pk-pos{margin-right:6px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+/* after those, the label of a text button among the actions gives way, with an ellipsis */
+.peek .ph > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}
+.peek .ph > .btn > svg{margin-right:6px;vertical-align:-2px}
 .peek .ph .ibtn:disabled{color:color-mix(in srgb,var(--text) 28%,transparent);cursor:default}
 .peek .ph .ibtn:disabled:hover{background:transparent}
 .pk-prev svg{transform:rotate(180deg)}
-.pk-pos{margin-left:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
-.pk-keys{display:inline-flex;gap:2px;margin-left:6px}
 .peek .pbody{padding:16px 20px 32px}
 .peek.flush .pbody{display:flex;padding:0}
 

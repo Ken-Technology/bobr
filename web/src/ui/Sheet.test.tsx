@@ -19,22 +19,53 @@ async function sheet(name: string): Promise<string> {
 const nothing = () => undefined;
 
 describe('Sheet', () => {
-  it('is a dialog named by its title, with Cancel and the filled button in its title bar', async () => {
+  it('is a dialog named by its title, with Cancel and the filled button for its title bar', async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(<Sheet title="New alert" onClose={onClose} primary={<Button variant="primary">Create alert</Button>}><p>fields</p></Sheet>);
     const dialog = screen.getByRole('dialog', { name: 'New alert' });
     expect(dialog.classList.contains('sht')).toBe(true);
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    const bar = dialog.querySelector<HTMLElement>('.ph')!;
+    const bar = dialog.querySelector<HTMLElement>('.ph-acts')!;
     const cancel = within(bar).getByRole('button', { name: 'Cancel' });
     const create = within(bar).getByRole('button', { name: 'Create alert' });
     // Cancel comes before the filled button, which is the last thing the caller put in the bar.
     expect(cancel.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(cancel);
-    await user.click(within(bar).getByRole('button', { name: 'Close' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('is tabbed through as a form is filled: its fields, then Cancel, the filled button and Close', async () => {
+    const user = userEvent.setup();
+    render(
+      <Sheet title="New alert" onClose={nothing} primary={<Button variant="primary">Create alert</Button>} footer={<a href="#/docs">How alerts work</a>}>
+        <input aria-label="Name" />
+        <input aria-label="Measure" />
+      </Sheet>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'New alert' });
+    const seen: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const el = document.activeElement as HTMLElement;
+      seen.push(el.getAttribute('aria-label') ?? el.textContent ?? '');
+      await user.tab();
+    }
+    expect(seen).toEqual(['Name', 'Measure', 'How alerts work', 'Cancel', 'Create alert', 'Close']);
+    // The order in the page is the order of the keys: the title, the form, its buttons, Close.
+    expect(Array.from(dialog.children).map((el) => el.className)).toEqual(['ph', 'pbody', 'ph-acts', 'ibtn ph-x']);
+    expect(dialog.querySelector('.ph')!.textContent).toBe('New alert');
+  });
+
+  it('is named by its title also when the title is more than text', () => {
+    render(<Sheet title={<>Edit <code>errors-high</code></>} onClose={nothing}>x</Sheet>);
+    const dialog = screen.getByRole('dialog', { name: 'Edit errors-high' });
+    expect(dialog.getAttribute('aria-label')).toBeNull();
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)!.textContent).toBe('Edit errors-high');
+    // A caller's own name for it wins.
+    render(<><h2 id="own">Alert errors-high</h2><Sheet title={<b>Edit</b>} aria-labelledby="own" onClose={nothing}>x</Sheet></>);
+    expect(screen.getByRole('dialog', { name: 'Alert errors-high' })).toBeTruthy();
   });
 
   it('names its cancel button as its caller asks', () => {
@@ -106,5 +137,27 @@ describe('Sheet', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.panel.sht .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}');
     expect(phone).toContain('.sht-body{flex-direction:column;overflow:auto}');
+  });
+
+  it('ends its fields where the dividers end, and keeps them to 560px only beside a preview', async () => {
+    const css = await sheet('sheet.css');
+    expect(css).toContain('.panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:none;margin-top:0;padding-bottom:0;gap:14px}');
+    expect(css).toContain('.panel.sht.split .fsec .fsec-body{max-width:560px}');
+    // The rule for a section inside a section comes later and wins over it.
+    expect(css.indexOf('.panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}')).toBeGreaterThan(css.indexOf('.panel.sht.split .fsec .fsec-body{max-width:560px}'));
+  });
+
+  it('draws its bar as one row of a grid: Close, the title with 120px kept or all of a shorter one, then buttons whose labels give way', async () => {
+    const css = await sheet('sheet.css');
+    // Close and the buttons come after the form in the page; the grid draws them in the first row.
+    expect(css).toContain('.panel.sht{display:grid;grid-template-columns:auto minmax(auto,1fr) minmax(0,auto);grid-template-rows:55px minmax(0,1fr)}');
+    expect(css).toContain('.sht > .ph-x{grid-column:1;grid-row:1;align-self:center;margin-left:10px}');
+    expect(css).toContain('.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;height:auto;margin-left:8px;padding:0;border:0}');
+    expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;min-width:0;margin:0 14px 0 8px}');
+    expect(css).toContain('.sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}');
+    expect(css).toContain('.sht-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.sht > .ph-acts > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}');
+    render(<Sheet title="New alert" onClose={nothing}>x</Sheet>);
+    expect(screen.getByRole('dialog', { name: 'New alert' }).querySelector('.ph-t > .sht-t')!.textContent).toBe('New alert');
   });
 });
