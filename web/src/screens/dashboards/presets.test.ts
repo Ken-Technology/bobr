@@ -21,17 +21,18 @@ describe('the preset dashboards', () => {
     expect(PRESETS.every((d) => d.preset)).toBe(true);
   });
 
-  it('hold six line charts each, titled and keyed', () => {
+  it('hold six charts each, titled and keyed: lines, but for Cost and tokens, which mixes the kinds', () => {
     const titles = (name: string) => presetNamed(name)!.charts.map((c) => c.title);
     expect(titles('overview')).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95', 'Fallback rate', 'Tokens']);
-    expect(titles('cost-and-tokens')).toEqual(['Cost', 'Cost per call', 'Input tokens', 'Output tokens', 'Reasoning tokens', 'Wasted cost']);
+    expect(titles('cost-and-tokens')).toEqual(['Cost', 'Cost by model', 'Tokens', 'Cost per call', 'Reasoning tokens', 'Wasted cost']);
     expect(titles('latency')).toEqual(['Latency p50', 'Latency p95', 'Latency p99', 'Call latency p95', 'TTFT p50', 'TTFT p95']);
     expect(titles('errors')).toEqual(['Error rate', 'Failed calls', 'Errors', 'Fallback rate', 'Wasted cost', 'Truncated share']);
     expect(titles('vendors')).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95', 'Fallback rate', 'Price drift']);
     expect(titles('cache')).toEqual(['Cache share', 'Cache savings', 'Cache write premium', 'Cache read tokens', 'Cache write tokens', 'Calls by cache status']);
     expect(titles('agents')).toEqual(['Cost', 'Calls', 'Error rate', 'Call latency p95', 'Output tokens', 'Cost per call']);
     for (const d of PRESETS) {
-      expect(d.charts.every((c) => c.type === 'line' && c.span === 1)).toBe(true);
+      expect(d.charts).toHaveLength(6);
+      expect(d.charts.every((c) => c.span === 1 && (c.type === 'line' || d.name === 'cost-and-tokens'))).toBe(true);
       const keys = d.charts.map((c) => c.key);
       expect(new Set(keys).size, `${d.name} has two charts of one key`).toBe(keys.length);
     }
@@ -47,7 +48,25 @@ describe('the preset dashboards', () => {
   it('pin the cache status chart to its own grouping', () => {
     const c = presetNamed('cache')!.charts.find((x) => x.key === 'cache_status')!;
     expect(c).toMatchObject({ pinned: true, query: { measures: ['calls'], by: ['cache_status'] } });
-    expect(PRESETS.flatMap((d) => d.charts).filter((x) => x.pinned)).toEqual([c]);
+    expect(PRESETS.filter((d) => d.name !== 'cost-and-tokens').flatMap((d) => d.charts).filter((x) => x.pinned)).toEqual([c]);
+  });
+
+  it('draw Cost and tokens in the kind each number asks for: stacked bars, a bar list, and lines for the trends', () => {
+    // [key, type, stacked, pinned, what it is split by itself]
+    expect(presetNamed('cost-and-tokens')!.charts.map((c) => [c.key, c.type, c.stacked ?? false, c.pinned ?? false, c.query.by?.[0] ?? null, c.query.measures])).toEqual([
+      // Cost by the grouping, the keys stacked in each bucket's bar.
+      ['cost_usd', 'line', true, false, null, ['cost_usd']],
+      // The top spenders: the models over the range, whatever the grouping.
+      ['cost_by_model', 'bar', false, true, 'model', ['cost_usd']],
+      // Two measures that add up are stacked by the page as they are on Overview.
+      ['tokens', 'line', false, false, null, ['input_tokens', 'output_tokens']],
+      // A trend is one line for every call: split, all but one key's line would lie on zero.
+      ['cost_per_call_usd', 'line', false, true, null, ['cost_per_call_usd']],
+      ['reasoning_tokens', 'line', true, false, null, ['reasoning_tokens']],
+      ['wasted_cost_usd', 'line', false, true, null, ['wasted_cost_usd']],
+    ]);
+    // No other preset asks for bars: a chart is stacked only where its keys are the parts of a sum.
+    expect(PRESETS.filter((d) => d.charts.some((c) => c.stacked)).map((d) => d.name)).toEqual(['cost-and-tokens']);
   });
 
   it('open Overview for no name, and nothing for a name that is no preset', () => {
@@ -69,8 +88,10 @@ describe('the preset dashboards', () => {
 describe('the keys a card names', () => {
   const scope = { since: '2026-11-18T00:00:00Z', until: '2026-11-20T00:00:00Z', interval: 'day' as const, by: 'operation' };
   const DAYS = ['2026-11-18T00:00:00Z', '2026-11-19T00:00:00Z'];
-  const dash = presetNamed('cost-and-tokens')!;
-  const [cost, perCall] = dash.charts;
+  // Agents splits both by its grouping: a cost, which adds up, and a cost per call, which does not.
+  const dash = presetNamed('agents')!;
+  const cost = dash.charts.find((c) => c.key === 'cost_usd')!;
+  const perCall = dash.charts.find((c) => c.key === 'cost_per_call_usd')!;
   // Key n costs n a day over n calls: every operation's cost per call is 1.
   const answer = (keys: string[]): QueryResult => ({
     columns: [{ name: 'operation', kind: 'key' }, { name: 'day', kind: 'time' }, { name: 'cost_per_call_usd', kind: 'measure', unit: 'usd', additive: false },
