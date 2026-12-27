@@ -4897,7 +4897,9 @@ export interface paths {
          * Create or replace a saved view
          * @description A personal view needs `read`; a shared one (`shared=true`) needs
          *     `change`. A view is not a config change: this takes no
-         *     `X-Bobr-Reason` and has no dry run.
+         *     `X-Bobr-Reason` and has no dry run. A dashboard is a view whose
+         *     `page` is `dashboard`: it sends `charts` and no `query`, and the
+         *     list sent replaces the stored one.
          */
         put: operations["putView"];
         post?: never;
@@ -16163,17 +16165,34 @@ export interface components {
             values: string[];
             negate?: boolean;
         };
-        /** @description A saved query and the page it opens. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. */
+        /** @description A saved query and the page it opens, or a dashboard. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. A dashboard (`page` is `dashboard`) holds `charts` and an empty `query`. */
         View: {
             project: string;
             name: string;
             owner: string;
             /** @enum {string} */
-            page: "analytics" | "calls" | "traces";
+            page: "analytics" | "calls" | "traces" | "dashboard";
             query: components["schemas"]["QuerySpec"];
+            /** @description The charts of a dashboard, in its order. Absent on any other view and on a dashboard with no chart. */
+            charts?: components["schemas"]["DashboardChart"][];
             /** Format: date-time */
             updated_at?: string;
             updated_by: string;
+        };
+        /** @description One chart of a dashboard. Its `query` follows the rules of a view's query. */
+        DashboardChart: {
+            title: string;
+            /**
+             * @description How the chart draws its query.
+             * @enum {string}
+             */
+            type: "line" | "bar" | "number" | "table";
+            query: components["schemas"]["QuerySpec"];
+            /**
+             * @description The columns of the dashboard's two-column grid the chart takes.
+             * @enum {integer}
+             */
+            span: 1 | 2;
         };
         /** @description The state of one series of one alert. `series` is empty without `by`. */
         AlertState: {
@@ -16308,10 +16327,13 @@ export interface components {
         ViewList: {
             views: components["schemas"]["View"][];
         };
+        /** @description A view sends `query`. A dashboard (`page` is `dashboard`) sends `charts` and no `query`, or an empty one. */
         ViewInput: {
             /** @enum {string} */
-            page: "analytics" | "calls" | "traces";
-            query: components["schemas"]["QuerySpec"];
+            page: "analytics" | "calls" | "traces" | "dashboard";
+            query?: components["schemas"]["QuerySpec"];
+            /** @description The charts of a dashboard, in its order; the list replaces the stored one. Only a dashboard takes them. */
+            charts?: components["schemas"]["DashboardChart"][];
         };
         ViewDeleted: {
             name: string;

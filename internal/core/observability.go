@@ -108,16 +108,35 @@ type AlertData struct {
 	Threshold float64 `json:"threshold"`
 }
 
-// View is a saved query and the page it opens. Owner is "" for a shared view.
+// View is a saved query and the page it opens, or a dashboard: a view of page ViewPageDashboard holds Charts and an
+// empty Query. Owner is "" for a shared view.
 type View struct {
-	Project   string    `json:"project"`
-	Name      string    `json:"name"`
-	Owner     string    `json:"owner"`
-	Page      string    `json:"page"` // one of ViewPages
-	Query     QuerySpec `json:"query"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"` // absent on a preset, which bobr ships and nobody saved
-	UpdatedBy string    `json:"updated_by"`
+	Project   string           `json:"project"`
+	Name      string           `json:"name"`
+	Owner     string           `json:"owner"`
+	Page      string           `json:"page"` // one of ViewPages
+	Query     QuerySpec        `json:"query"`
+	Charts    []DashboardChart `json:"charts,omitempty"`    // a dashboard's charts, in its order; nil on any other view
+	UpdatedAt time.Time        `json:"updated_at,omitzero"` // absent on a preset, which bobr ships and nobody saved
+	UpdatedBy string           `json:"updated_by"`
 }
+
+// DashboardChart is one chart of a dashboard. Its Query follows the rules of a view's query.
+type DashboardChart struct {
+	Title string    `json:"title"`
+	Type  string    `json:"type"` // one of ChartTypes
+	Query QuerySpec `json:"query"`
+	Span  int       `json:"span"` // the columns of the dashboard's two-column grid the chart takes: 1 or 2
+}
+
+// ViewPageDashboard is the page of a view that is a dashboard.
+const ViewPageDashboard = "dashboard"
+
+// MaxDashboardCharts is the most charts a dashboard holds.
+const MaxDashboardCharts = 24
+
+// ChartTypes are the ways a dashboard's chart draws its query.
+var ChartTypes = []string{"line", "bar", "number", "table"}
 
 // AlertState is the state of one series of one alert. Series is the by value; "" without by.
 type AlertState struct {

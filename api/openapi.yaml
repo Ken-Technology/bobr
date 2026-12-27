@@ -9424,7 +9424,9 @@ paths:
       description: |
         A personal view needs `read`; a shared one (`shared=true`) needs
         `change`. A view is not a config change: this takes no
-        `X-Bobr-Reason` and has no dry run.
+        `X-Bobr-Reason` and has no dry run. A dashboard is a view whose
+        `page` is `dashboard`: it sends `charts` and no `query`, and the
+        list sent replaces the stored one.
       x-bobr-role: read
       requestBody:
         required: true
@@ -29681,7 +29683,7 @@ components:
           type: boolean
     View:
       type: object
-      description: A saved query and the page it opens. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`.
+      description: A saved query and the page it opens, or a dashboard. `owner` is empty for a shared view. A preset, which bobr ships and nobody saved, has no `updated_at`. A dashboard (`page` is `dashboard`) holds `charts` and an empty `query`.
       required: [project, name, owner, page, query, updated_by]
       properties:
         project:
@@ -29696,13 +29698,45 @@ components:
             - analytics
             - calls
             - traces
+            - dashboard
         query:
           $ref: "#/components/schemas/QuerySpec"
+        charts:
+          type: array
+          maxItems: 24
+          description: The charts of a dashboard, in its order. Absent on any other view and on a dashboard with no chart.
+          items:
+            $ref: "#/components/schemas/DashboardChart"
         updated_at:
           type: string
           format: date-time
         updated_by:
           type: string
+    DashboardChart:
+      type: object
+      description: One chart of a dashboard. Its `query` follows the rules of a view's query.
+      additionalProperties: false
+      required: [title, type, query, span]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        type:
+          type: string
+          description: How the chart draws its query.
+          enum:
+            - line
+            - bar
+            - number
+            - table
+        query:
+          $ref: "#/components/schemas/QuerySpec"
+        span:
+          type: integer
+          description: The columns of the dashboard's two-column grid the chart takes.
+          enum:
+            - 1
+            - 2
     AlertState:
       type: object
       description: The state of one series of one alert. `series` is empty without `by`.
@@ -29917,8 +29951,9 @@ components:
             $ref: "#/components/schemas/View"
     ViewInput:
       type: object
+      description: A view sends `query`. A dashboard (`page` is `dashboard`) sends `charts` and no `query`, or an empty one.
       additionalProperties: false
-      required: [page, query]
+      required: [page]
       properties:
         page:
           type: string
@@ -29926,8 +29961,15 @@ components:
             - analytics
             - calls
             - traces
+            - dashboard
         query:
           $ref: "#/components/schemas/QuerySpec"
+        charts:
+          type: array
+          maxItems: 24
+          description: The charts of a dashboard, in its order; the list replaces the stored one. Only a dashboard takes them.
+          items:
+            $ref: "#/components/schemas/DashboardChart"
     ViewDeleted:
       type: object
       required: [name, deleted]

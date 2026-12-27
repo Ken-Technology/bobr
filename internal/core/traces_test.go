@@ -249,7 +249,7 @@ func TestTraceDeletionKind(t *testing.T) {
 	if _, err := DecodeSpec(KindTraceDeletion, json.RawMessage(`{}`)); err == nil {
 		t.Fatal("DecodeSpec knows trace_deletion, a kind with no object")
 	}
-	if !slices.Equal(ViewPages, []string{"analytics", "calls", "traces"}) {
+	if !slices.Equal(ViewPages, []string{"analytics", "calls", "traces", "dashboard"}) {
 		t.Fatalf("ViewPages %v", ViewPages)
 	}
 }

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import { count, dateShort, delta, duration, money, percent, timeOfDay } from '../../lib/format';
+import { quote, termOf } from '../../ui/filter';
 
 type S = components['schemas'];
 export type QuerySpec = S['QuerySpec'];
@@ -310,20 +311,8 @@ export function fixView(v: View, views: SavedView[]): View | null {
   return (['measure', 'by', 'where', 'compare', 'order', 'grain', 'view'] as const).every((k) => want[k] === v[k]) ? null : want;
 }
 
-const OP: Record<Filter['op'], string> = { eq: '', prefix: '', gt: '>', gte: '>=', lt: '<', lte: '<=' };
-
-// quote writes a value as the parser (internal/analytics/where.go) reads it back: in double quotes when
-// it is empty or holds a space, a comma or a quote, ends in * or starts with > or <, with \ and " escaped
-// by a backslash inside them. Outside quotes a backslash is a plain character.
-export function quote(v: string): string {
-  return v === '' || /[\s,"]|^[<>]|\*$/.test(v) ? `"${v.replace(/[\\"]/g, '\\$&')}"` : v;
-}
-
-// termOf writes an echoed filter back as one term: "-status:ok", "cost:>0.01", "operation:support.*".
-export function termOf(f: Filter): string {
-  const star = f.op === 'prefix' ? '*' : '';
-  return (f.negate ? '-' : '') + f.key + ':' + OP[f.op] + f.values.map((v) => quote(v) + star).join(',');
-}
+// The filter terms live with the grammar in ui/filter.ts; whoever imported them from here still can.
+export { quote, termOf };
 
 // FAILS is the term a measure that counts failures or cuts adds to a drill-through.
 const FAILS: Record<string, string> = {

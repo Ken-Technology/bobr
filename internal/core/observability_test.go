@@ -335,6 +335,7 @@ func init() {
 		Sent: 3, Dropped: 2, Failed: 1, UpdatedAt: t1}
 	day := IngestDay{Day: "2026-01-02", Counts: map[string]int64{"accepted": 3}}
 	filter := Filter{Key: "status", Op: FilterEq, Values: []string{"ok"}, Negate: true}
+	chart := DashboardChart{Title: "Cost by model", Type: "line", Query: query, Span: 2}
 	contractCases = append(contractCases,
 		contractCase{name: "ObservabilitySettings",
 			value: ObservabilitySettings{Exporters: map[string]ExporterSpec{"local": exporter}, Channels: map[string]ChannelSpec{"hook": channel},
@@ -359,9 +360,11 @@ func init() {
 			keys:   "state alert series measure value threshold",
 			always: "state alert measure value threshold"},
 		contractCase{name: "View",
-			value:  View{Project: "p", Name: "v1", Owner: "ana@example.com", Page: "analytics", Query: query, UpdatedAt: t0, UpdatedBy: "ana@example.com"},
-			keys:   "project name owner page query updated_at updated_by",
-			always: "project name owner page query updated_by"}, // a preset has no updated_at
+			value: View{Project: "p", Name: "v1", Owner: "ana@example.com", Page: "analytics", Query: query, Charts: []DashboardChart{chart},
+				UpdatedAt: t0, UpdatedBy: "ana@example.com"},
+			keys:   "project name owner page query charts updated_at updated_by",
+			always: "project name owner page query updated_by"}, // a preset has no updated_at, and only a dashboard has charts
+		contractCase{name: "DashboardChart", value: chart, keys: "title type query span", always: "title type query span"},
 		contractCase{name: "AlertState",
 			value:  AlertState{Project: "p", Alert: "a1", Series: "fake-a", State: "firing", Since: t0, Value: 0.3, Calls: 40, LastNotifiedAt: t1},
 			keys:   "project alert series state since value calls last_notified_at",

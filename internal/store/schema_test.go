@@ -350,6 +350,7 @@ var wantSchema = map[string][]string{
 	"views": {
 		"project text NO", "owner text NO", "name text NO", "page text NO", "query jsonb NO",
 		"updated_at timestamp with time zone NO", "updated_by text NO",
+		"charts jsonb NO", // dashboards: 1200
 	},
 	"alert_states": {
 		"project text NO", "alert text NO", "series text NO", "state text NO",
