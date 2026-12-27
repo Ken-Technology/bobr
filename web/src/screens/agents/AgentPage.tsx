@@ -253,8 +253,8 @@ export function AgentPage({ name }: { name: string }): ReactElement {
   const admin = can(useSession(), 'admin');
   const [page, setPage] = useState({ name, n: 0 });
   const next = useRef<{ from: string; to: string } | undefined>(undefined);
-  const moved = page.name !== name;
-  if (moved) setPage({ name, n: next.current?.from === page.name && next.current.to === name ? page.n : page.n + 1 });
+  // Set while drawing: the page of the new name is drawn at once, never the last agent's under the new address.
+  if (page.name !== name) setPage({ name, n: next.current?.from === page.name && next.current.to === name ? page.n : page.n + 1 });
   // A move that was followed is used up once its address is drawn.
   useEffect(() => {
     next.current = undefined;
