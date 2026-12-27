@@ -161,7 +161,7 @@ describe('keys', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
-    expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Revoke · ci-deploy' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.filter((c) => c.method !== 'GET' && c.path !== '/admin/v1/query')).toHaveLength(0);
@@ -392,8 +392,9 @@ describe('the three tabs', () => {
     await user.click(within(row('ci-deploy')).getByRole('checkbox'));
     const bar = screen.getByRole('group', { name: 'Selected agents' });
     for (const name of ['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
-    // The bar sits between the toolbar and the list.
-    expect(bar.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Agents' }));
+    // The bar is docked under the list, as on the other lists.
+    expect(bar.className).toBe('bulk-bar foot');
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
     // A new filter starts the ticks over.
     await user.type(screen.getByPlaceholderText('Search agents'), 'bot');
     expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();

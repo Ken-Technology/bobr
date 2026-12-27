@@ -5,8 +5,6 @@
    .nk-form, the New key sheet's form, so nothing reaches another screen. The toolbar, the list's box and the table
    are the kit's (styles/toolbar.css, listbody.css, datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
-/* the bulk bar keeps its own height over the list, also when a phone wraps its buttons onto a second line */
-.ky > .bulk-bar{flex:none}
 /* the lines under the table, inside the list's scroll box, with the table's side padding */
 .ky .ky-notes{padding:4px 20px 16px}
 .ky .ky-notes:empty{display:none}

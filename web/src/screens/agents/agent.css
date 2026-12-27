@@ -30,7 +30,6 @@
 .agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
 .agp .btn.agp-danger{color:var(--red)}
 .agp .btn.agp-danger:hover{background:var(--red-bg);color:var(--red)}
-.agp .agp-note{margin:0;align-self:center;color:var(--muted);font-size:13px}
 @media (max-width:1023px){
   .agp .agp-three{grid-template-columns:minmax(0,1fr)}
 }
