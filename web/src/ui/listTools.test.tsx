@@ -594,6 +594,14 @@ describe('the kit page\'s list filtered in the browser', () => {
     expect(screen.getByRole('button', { name: 'Search help' })).toBeTruthy();
   });
 
+  it("gives the search help the keys of the list's fields, in the fields' order", async () => {
+    window.location.hash = '#/kit/toolbar';
+    draw();
+    await screen.findByRole('table', { name: 'Operations' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search help' }));
+    expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-keys')!.textContent).toBe('Keys: status group model calls spend');
+  });
+
   it('filters in the page from its own address, with the chips and the count', async () => {
     window.location.hash = `#/kit/toolbar?status=failing&q=${encodeURIComponent('calls:>=20')}`;
     draw();
