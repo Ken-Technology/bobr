@@ -109,6 +109,40 @@ describe('HoverCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('is the only card open: one opened from another name closes the card the keyboard opened', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(
+      <>
+        <HoverCard title="support-bot" links={[{ label: 'Open agent', href: '#/agents/support-bot' }]}><a href="#/a">support-bot</a></HoverCard>
+        <HoverCard title="large-1"><a href="#/b">large-1</a></HoverCard>
+      </>,
+    );
+    const first = screen.getByRole('link', { name: 'support-bot' });
+    const second = screen.getByRole('link', { name: 'large-1' });
+    act(() => first.focus());
+    await wait(400);
+    expect(screen.getAllByRole('dialog').map((d) => d.getAttribute('aria-label'))).toEqual(['support-bot']);
+    // The pointer rests on the second name while the focus stays on the first.
+    fireEvent.mouseEnter(second);
+    await wait(400);
+    expect(screen.getAllByRole('dialog').map((d) => d.getAttribute('aria-label'))).toEqual(['large-1']);
+    expect(document.activeElement).toBe(first);
+    expect(first.hasAttribute('aria-describedby')).toBe(false);
+    // With the focus inside the first card, closing it for the second puts the focus back on its name.
+    fireEvent.mouseLeave(second);
+    await wait(200);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => second.focus());
+    act(() => first.focus());
+    await wait(400);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(screen.getByRole('dialog', { name: 'support-bot' }).contains(document.activeElement)).toBe(true);
+    fireEvent.mouseEnter(second);
+    await wait(400);
+    expect(screen.getAllByRole('dialog').map((d) => d.getAttribute('aria-label'))).toEqual(['large-1']);
+    expect(document.activeElement).toBe(first);
+  });
+
   it('does not open for a focus a mouse press left', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const matches = Element.prototype.matches;

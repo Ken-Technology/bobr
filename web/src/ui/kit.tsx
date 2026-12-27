@@ -334,8 +334,9 @@ const openPanels: number[] = [];
 
 // Panel floats over the page; Escape and its close button call onClose. Full screen on a phone.
 // size wide (about 760px) fits a table or a step-by-step flow; md (default) fits a plain form. With
-// panels open over each other, Escape closes only the one opened last. An Escape a control inside
-// already used (preventDefault), such as one that closes a list, leaves it open.
+// panels open over each other, Escape closes only the one opened last. An Escape something else already
+// used (preventDefault) leaves it open: a control inside that closes its list, and whatever is open over
+// the panel and hears the key on the document (a hover card, a popover, a menu). Panel hears it last.
 // modal makes it the drawer a create or edit form opens in (ObjectEditor's always is): a dialog over a
 // scrim, with the page behind it inert, so Tab and clicks stay inside; on a phone it covers the tab bar
 // too. Focus moves in on open, to the first field a person can see (one in a closed fold, hidden or
@@ -373,9 +374,12 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
       if (e.key !== 'Escape') key.current?.(e);
       else if (!e.defaultPrevented) close.current();
     };
-    document.addEventListener('keydown', onKeyDown);
+    // On the window, which hears a key after the page and the document have: whatever is open over this
+    // panel and listens there (a hover card, a chart's reading, a menu) has used its Escape by now, whichever
+    // of the two started to listen first.
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown);
       openPanels.splice(openPanels.indexOf(seq), 1);
     };
   }, [seq]);

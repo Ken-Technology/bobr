@@ -9,7 +9,9 @@
 //   </HoverCard>
 // With no children it draws the card in place, which is how EntityLink takes one (its card prop) and how the
 // kit shows them. The card is a non-modal popover: it opens 350 ms after the pointer arrives or the keyboard
-// focus does, and closes on Escape, on leaving and on a scroll. The down arrow moves the focus into it, and
+// focus does, and closes on Escape, on leaving and on a scroll. Escape closes the card only: a peek, a sheet
+// or a panel around the name stays open. One card is open at a time: a card that opens closes the one
+// before it. The down arrow moves the focus into it, and
 // Escape or tabbing out of it brings the focus back to the trigger. It never opens on a touch screen, where
 // there is no hover and a tap follows the link. Styled by styles/hovercard.css.
 import {
@@ -41,6 +43,10 @@ function place(anchor: DOMRect, card: { w: number; h: number }): { left: number;
 
 // InCard says a card is being drawn inside an open one: it draws its inside only, and opens none of its own.
 const InCard = createContext(false);
+
+// shown closes the one card that is open, or is null. A card that opens closes it first, so two never
+// overlap: one the keyboard opened and one the pointer then rests on.
+let shown: (() => void) | null = null;
 
 interface Handlers<T> {
   onMouseEnter?(e: MouseEvent<T>): void;
@@ -96,8 +102,17 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     if (!open) return;
+    shown?.();
+    // With the focus in this card it goes back to the name first, so it never falls to the page.
+    const mine = () => {
+      window.clearTimeout(timer.current);
+      shut();
+    };
+    shown = mine;
+    // Escape closes the card and nothing else: the key is marked used (preventDefault), and a peek, a sheet
+    // or a panel around the name hears it after the document does (kit's Panel) and stays open.
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
         shut();
       }
@@ -106,6 +121,7 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScroll, true);
     return () => {
+      if (shown === mine) shown = null;
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScroll, true);
     };
