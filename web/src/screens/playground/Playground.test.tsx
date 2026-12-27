@@ -469,6 +469,25 @@ describe('playground', () => {
     expect(field('Max tokens', column(2)).value).toBe('256');
   });
 
+  // Run is off while a column's max tokens is wrong, and the field says why: a fold must not close over it.
+  it('keeps the fold of three or four columns open over a wrong override, which a press does not hide', async () => {
+    const { user } = await opened(playgroundFixtures());
+    await user.click(button('Add column'));
+    await user.click(button('Add column'));
+    const fold = () => within(column(2)).getByRole('button', { name: 'Overrides' });
+    await user.click(fold());
+    await user.type(field('Max tokens', column(2)), '0');
+    expect(within(column(2)).getByText('Set a whole number above 0')).toBeTruthy();
+    expect(button('Run').disabled).toBe(true);
+    await user.click(fold());
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(field('Max tokens', column(2)).closest('[hidden]')).toBeNull();
+    // Put right, the fold closes on a press again.
+    await user.clear(field('Max tokens', column(2)));
+    await user.click(fold());
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('opens the fold of a column that has an override when the third column is added, and sends what the folds hold', async () => {
     const { user, calls } = await opened(playgroundFixtures());
     await user.type(field('Temperature', column(1)), '0.2');

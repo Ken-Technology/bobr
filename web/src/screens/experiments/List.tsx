@@ -5,9 +5,9 @@
 // the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
 // row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
 // of its newest stored report: the split check, the primary metric's change and the verdict, a column each. A cell
-// holds one line per fact, two at most, so the rows share a height. Eight columns need 1280px of window: under it
-// they need more than a 1280px window has: under 1340px the table gives up columns in steps instead of scrolling
-// sideways in its box (STEPS). The list asks once, for every experiment, and
+// holds one line per fact, two at most, so the rows share a height. The eight columns need more room than a 1280px
+// window has: under 1340px the table gives up columns in steps instead of scrolling sideways in its box (STEPS).
+// The list asks once, for every experiment, and
 // filters in the browser (useListTools): the state and the operation sit in the address under their keys, the plain
 // words of the search under q. New experiment, for the change role, opens the experiment form (ExperimentForm.tsx)
 // over the list, on the operation the address names; a created draft opens its page.

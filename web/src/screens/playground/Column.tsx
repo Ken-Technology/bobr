@@ -191,8 +191,10 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
           {compact ? (
             <>
               <div className="pg-row">{operation}</div>
-              {/* What a closed fold holds stays drawn, so a column keeps and sends what was set under it. */}
-              <Section fold title="Overrides" className="pg-over" defaultOpen={overridden > 0} foldNote={overridden ? `${overridden} set` : 'None set'}>
+              {/* What a closed fold holds stays drawn, so a column keeps and sends what was set under it. A wrong
+                  value under it holds Run off, so the fold stays open over it (problem). */}
+              <Section fold title="Overrides" className="pg-over" defaultOpen={overridden > 0} foldNote={overridden ? `${overridden} set` : 'None set'}
+                problem={errorOf('maxTokens') !== undefined}>
                 <div className="pg-row">{model}</div>
                 {limits}
               </Section>
