@@ -30,8 +30,6 @@ const texts = (b: HTMLElement, sel: string) => [...b.querySelectorAll(sel)].map(
 const tiles = (b: HTMLElement) => [...b.querySelectorAll('.rr-num')].map((t) => [
   t.querySelector('.k')!.textContent, t.querySelector('.v')!.textContent, t.querySelector('.s')?.textContent ?? '',
 ]);
-// bare is a sentence as a person reads it: a server that wraps names in backticks has them drawn in mono.
-const bare = (s: string) => s.replaceAll('`', '');
 
 const BASELINE: RunVerdict = {
   candidate: 'variant:default', role: 'baseline', result: 'undecided', against: 'none', measure: 'score',
