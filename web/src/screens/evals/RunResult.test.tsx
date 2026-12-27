@@ -52,9 +52,43 @@ describe('a run: the result', () => {
     const b = await banner();
     expect(document.querySelector('.ev-content')!.firstElementChild).toBe(b);
     const lead = runVerdicts['run-q2'].find((v) => v.role === 'candidate')!;
-    expect(title(b).textContent).toBe(bare(lead.sentence));
+    // The sentence is the server's, less the numbers the score's tile holds: the headline is one short line.
+    expect(lead.sentence).toContain('(1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed)');
+    expect(title(b).textContent).toBe('variant:concise passed: as good as variant:default on the code checks.');
     expect(texts(title(b), '.mono')).toEqual(['variant:concise', 'variant:default']);
     expect(b.querySelector('.rr-hl')!.className).toContain('ok');
+  });
+
+  // The graders read "a drop of at most 0.020 is allowed" three times in this card: in the headline, in a grey
+  // line under it and in the score's tile. The tile holds the numbers, so it alone says it.
+  it('says the allowed drop once, in the tile of the score', async () => {
+    at('#/evals/runs/run-q2');
+    const b = await banner();
+    expect(b.textContent!.match(/a drop of at most 0\.020/g)).toHaveLength(1);
+    expect(tiles(b)[0][2]).toBe('0.000 [0.000, 0.000], a drop of at most 0.020 allowed');
+    // One grey line is left between the headline and the button: why the judge does not count, with its link.
+    // That the result reads the code checks is said by the headline and by the tile's name.
+    expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
+    expect(texts(b, '.rr-why li')).toEqual([]);
+  });
+
+  it('keeps a sentence whole when no tile holds its numbers, and never says the drop twice', async () => {
+    // A verdict with no difference yet has no numbers beside the baseline's: its sentence is the only place.
+    const early: RunVerdict = {
+      candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
+      measure: 'score', n: 33, score: 0.95, low: 0.9, high: 1, max_drop: 0.02, min_n: 20,
+      sentence: 'variant:concise passed: as good as variant:default (0.950 vs 0.940, +0.010; a drop of at most 0.020 is allowed).',
+      reasons: [],
+    };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, early] })]);
+    const b = await banner();
+    expect(title(b).textContent).toBe(early.sentence);
+    expect(b.textContent!.match(/a drop of at most 0\.020/g)).toHaveLength(1);
+  });
+
+  it('lets the headline use the width of the card before it wraps', async () => {
+    const css = await cssOf('run-result.css');
+    expect(css).not.toMatch(/\.rr-title\{[^}]*text-wrap:balance/);
   });
 
   it('shows the numbers beside the baseline: score, cases, cost and latency', async () => {
@@ -82,7 +116,7 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, failed] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(failed.sentence);
+    expect(title(b).textContent).toBe('variant:concise failed: 0.060 worse than variant:default. It costs 48% more per item.');
     expect(b.querySelector('.rr-hl')!.className).toContain('fail');
     expect(texts(b, '.rr-why li')).toEqual(['variant:concise costs $0.0031 per answer, above the $0.0025 limit.']);
     expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
@@ -108,8 +142,11 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, tie] })]);
     const b = await banner();
+    // This sentence has no numbers in brackets to leave to the tile: it stays whole and says that no drop is
+    // allowed, so the tile under it does not say it again.
     expect(title(b).textContent).toBe(tie.sentence);
-    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '0.000 [\u22120.030, 0.030], no drop allowed']);
+    expect(tiles(b)[0]).toEqual(['Score, against the baseline', '0.900 vs 0.900', '0.000 [\u22120.030, 0.030]']);
+    expect(b.textContent!.match(/no drop/g)).toHaveLength(1);
   });
 
   it('gives every other candidate a line with its result, and the baseline a muted line', async () => {
@@ -128,7 +165,8 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, passed, undecided] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(passed.sentence);
+    // The headline leaves the numbers to the score's tile.
+    expect(title(b).textContent).toBe('model:small-2 passed: as good as variant:default.');
     const lines = [...b.querySelectorAll<HTMLElement>('.rr-others li')];
     expect(lines).toHaveLength(2);
     expect(lines[0].className).toContain('rr-base');
@@ -191,7 +229,7 @@ describe('a run: the result', () => {
     };
     at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [runVerdicts['run-q2'][0], cheaper] })]);
     const b = await banner();
-    expect(title(b).textContent).toBe(cheaper.sentence);
+    expect(title(b).textContent).toBe('variant:concise passed: as good as variant:default on the code checks. It costs 17% less per item.');
     expect(tiles(b)[2]).toEqual(['Cost per answer', '$0.0010 vs $0.0012', '17% less than variant:default']);
   });
 
