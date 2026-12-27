@@ -17,6 +17,7 @@ type QueryResult = components['schemas']['QueryResult'];
 type QueryRow = components['schemas']['QueryRow'];
 type Filter = components['schemas']['Filter'];
 type SavedView = components['schemas']['View'];
+type DashboardChart = components['schemas']['DashboardChart'];
 
 interface Op {
   operation: string;
@@ -411,6 +412,7 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = []): {
   if (body.saved) {
     const v = views.find((x) => x.name === body.saved && x.owner === ME) ?? views.find((x) => x.name === body.saved && x.owner === '');
     if (!v) return { status: 404, body: { error: { code: 'not_found', message: `no view ${body.saved}` } } };
+    if (v.page === 'dashboard') return invalid(`view ${v.name} is a dashboard: it holds charts, not one query`);
     const sent = Object.fromEntries(Object.entries(body).filter(([k, x]) => k !== 'saved' && x !== undefined)) as QuerySpec;
     spec = { ...v.query, ...sent };
     if (spec.window && !sent.since) {
@@ -527,25 +529,66 @@ const PRESETS: [string, string, string][] = [
 ];
 
 // startViews is the demo's list: the eleven presets, which have no updated_at, as bobr answers them, and two views of
-// the signed-in person.
+// the signed-in person and one dashboard of theirs.
 function startViews(): SavedView[] {
   const at = '2026-11-20T09:00:00Z';
   const view = (name: string, owner: string, query: QuerySpec): SavedView =>
     ({ project: 'demo', name, owner, page: 'analytics', query, updated_at: at, updated_by: owner });
   const preset = (name: string, query: QuerySpec): SavedView =>
     ({ project: 'demo', name, owner: '', page: 'analytics', query, updated_by: 'bobr' });
+  const dashboard = (name: string, owner: string, charts: DashboardChart[]): SavedView =>
+    ({ project: 'demo', name, owner, page: 'dashboard', query: {}, charts, updated_at: at, updated_by: owner });
+  const support = 'operation:support.*';
   return [
     ...PRESETS.map(([name, m, b]) => preset(name, { measures: [m], by: [b] })),
     view('support-spend-week', ME, { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*', window: '7d' }),
     view('slow-agents', ME, { measures: ['latency_p95_ms'], by: ['vendor'], where: 'group:agents', compare: 'previous' }),
+    dashboard('support-costs', ME, [
+      { title: 'Cost by model', type: 'line', query: { measures: ['cost_usd'], by: ['model'], where: support }, span: 2 },
+      { title: 'Error rate', type: 'number', query: { measures: ['error_rate'], where: support }, span: 1 },
+      { title: 'Calls by vendor', type: 'bar', query: { measures: ['calls'], by: ['vendor'], where: support }, span: 1 },
+    ]),
   ];
 }
 
 const isPreset = (name: string) => PRESETS.some(([p]) => p === name);
 const VIEW_PATH = /^\/admin\/v1\/views\/([^/?]+)(\?shared=true)?$/;
 
+const PAGES = ['analytics', 'calls', 'traces', 'dashboard'];
+const CHART_TYPES = ['line', 'bar', 'number', 'table'];
+const MAX_CHARTS = 24;
+
+// queryProblem is why a view or a chart cannot hold query, or '' when it can.
+function queryProblem(query: QuerySpec): string {
+  if (query.saved) return 'a view cannot run another view';
+  if (query.window && query.since) return 'a view takes window or since, not both';
+  if (query.window && !WINDOW.test(query.window)) return 'window is a whole number followed by m, h or d';
+  return '';
+}
+
+// viewProblem is why the body of a PUT cannot be stored, or '' when it can: the checks of the server's
+// checkViewInput, in its order. A dashboard holds charts and no query; any other page holds a query and no chart.
+function viewProblem(input: { page?: string; query?: QuerySpec; charts?: Partial<DashboardChart>[] }): string {
+  const own = input.query ?? {};
+  const charts = input.charts ?? [];
+  if (!PAGES.includes(input.page ?? '')) return 'page must be analytics, calls, traces or dashboard';
+  if (input.page !== 'dashboard') return charts.length ? 'only a dashboard holds charts (page dashboard)' : queryProblem(own);
+  if (Object.keys(own).length) return 'a dashboard holds charts, not a query';
+  if (charts.length > MAX_CHARTS) return `a dashboard holds at most ${MAX_CHARTS} charts`;
+  for (const [i, c] of charts.entries()) {
+    if (!c.title?.trim()) return `charts[${i}].title is empty`;
+    if (!CHART_TYPES.includes(c.type ?? '')) return `charts[${i}].type must be line, bar, number or table`;
+    if (c.span !== 1 && c.span !== 2) return `charts[${i}].span must be 1 or 2`;
+    const query = c.query ?? {};
+    if (!query.measures?.length) return `charts[${i}]: query.measures needs at least one measure`;
+    const problem = queryProblem(query);
+    if (problem) return `charts[${i}]: ${problem}`;
+  }
+  return '';
+}
+
 // viewFixtures answers GET /admin/v1/views and PUT and DELETE /admin/v1/views/{name} from views,
-// which PUT and DELETE change. A preset is never changed or deleted.
+// which PUT and DELETE change. A preset is never changed or deleted. A view of page dashboard keeps its charts.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   return [
@@ -565,19 +608,19 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         const owner = m![2] ? '' : ME;
         if (!NAME.test(name)) return invalid('a name is 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit');
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be changed');
-        let input: { page?: string; query?: QuerySpec };
+        let input: { page?: string; query?: QuerySpec; charts?: DashboardChart[] };
         try {
           input = JSON.parse(req.body ?? '{}') as typeof input;
         } catch {
           return invalid('the body is not JSON');
         }
-        const query = input.query ?? {};
-        if (!['analytics', 'calls', 'traces'].includes(input.page ?? '')) return invalid('page is analytics, calls or traces');
-        if (query.saved) return invalid('a view cannot run another view');
-        if (query.window && query.since) return invalid('a view takes window or since, not both');
-        if (query.window && !WINDOW.test(query.window)) return invalid('window is a whole number followed by m, h or d');
-        const view: SavedView = { project: 'demo', name, owner, page: input.page as SavedView['page'], query, updated_at: new Date().toISOString(),
-          updated_by: ME };
+        const problem = viewProblem(input);
+        if (problem) return invalid(problem);
+        const dashboard = input.page === 'dashboard';
+        const view: SavedView = {
+          project: 'demo', name, owner, page: input.page as SavedView['page'], query: dashboard ? {} : (input.query ?? {}),
+          ...(input.charts?.length ? { charts: input.charts } : {}), updated_at: new Date().toISOString(), updated_by: ME,
+        };
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
         if (i < 0) views.push(view);
         else views[i] = view;
