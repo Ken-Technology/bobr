@@ -386,6 +386,14 @@ function whereOf(q: string): ((r: CallRow) => boolean) | string {
 
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
 
+// A since or an until is an RFC 3339 time, as the server reads it (internal/api/calls.go): a day alone, or a word,
+// is refused in the server's sentence. So the demo shows a refused range as the product does.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const badTime = (q: URLSearchParams): string | undefined => {
+  const key = ['since', 'until'].find((k) => q.get(k) && !RFC3339.test(q.get(k)!));
+  return key && `${key} must be an RFC 3339 time, like 2026-01-02T15:04:05Z`;
+};
+
 // The quickstart (src/screens/quickstart) waits for the first call of the key it just made: it reads
 // q=caller:<name> with limit=1 every 3 seconds. Nobody runs the snippet in the demo, so the third such read for a
 // caller no row has makes a call by that caller arrive, as if the snippet had run: an ok agents.plan call, the
@@ -432,6 +440,8 @@ function listCalls(req: ApiRequest) {
   const where = whereOf(q.get('q') ?? '');
   if (typeof where === 'string') return invalid(where);
   rows = rows.filter(where);
+  const time = badTime(q);
+  if (time) return invalid(time);
   const tier = q.get('tier');
   if (tier) rows = rows.filter((r) => r.tier === Number(tier));
   const since = q.get('since');

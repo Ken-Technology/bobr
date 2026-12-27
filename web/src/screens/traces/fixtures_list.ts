@@ -205,6 +205,13 @@ function page<T>(rows: T[], query: URLSearchParams, field: string): { body: unkn
 const inWindow = (t: string, query: URLSearchParams) =>
   (!query.get('since') || t >= query.get('since')!) && (!query.get('until') || t < query.get('until')!);
 const notFound = (message: string) => ({ status: 404, body: { error: { code: 'not_found', message } } });
+// A since or an until is an RFC 3339 time, as the server reads it (internal/api/traces_list.go): a day alone is
+// refused in the server's sentence. So the demo shows a refused range as the product does.
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const badTime = (query: URLSearchParams): string | undefined => {
+  const key = ['since', 'until'].find((k) => query.get(k) && !RFC3339.test(query.get(k)!));
+  return key && `${key} must be an RFC 3339 time, like 2026-01-02T15:04:05Z`;
+};
 
 export const listFixtures: FixtureRoute[] = [
   {
@@ -213,6 +220,8 @@ export const listFixtures: FixtureRoute[] = [
     reply: (req) => {
       const match = matcher(req.query.get('q') ?? '');
       if (typeof match === 'string') return { status: 400, body: { error: { code: 'invalid', message: match } } };
+      const time = badTime(req.query);
+      if (time) return { status: 400, body: { error: { code: 'invalid', message: time } } };
       const rows = TRACES.filter((t) => match(t) && inWindow(t.started_at, req.query));
       return page(rows.sort(ORDER[req.query.get('order') ?? ''] ?? ORDER['-started_at']), req.query, 'traces');
     },
