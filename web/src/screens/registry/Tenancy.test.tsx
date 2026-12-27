@@ -113,12 +113,13 @@ describe('tenancy: vendor badges', () => {
     expect(await screen.findByText('fake-z')).toBeTruthy();
     const z = rowOf('fake-z');
     expect(within(z).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: test DPA, section 4');
-    expect(within(z).getByText('No training').getAttribute('title')).toBe('no_training: account. Evidence: test DPA, section 4');
-    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
+    // A row of the list is one line: the first claim is a pill, the rest a count whose tooltip and name say
+    // them. The vendor's page shows every claim.
+    expect(within(z).getByText('+2').getAttribute('title')).toBe('No training, Region eu-west-1');
+    expect(within(z).getByText('+2').getAttribute('aria-label')).toBe('and No training, Region eu-west-1');
     const r = rowOf('fake-r');
     expect(within(r).getByText('Zero retention on request')).toBeTruthy();
-    expect(within(r).getByText('No training on request')).toBeTruthy();
-    expect(within(r).getByText('Region us')).toBeTruthy();
+    expect(within(r).getByText('+2').getAttribute('title')).toBe('No training on request, Region us');
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
     // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
@@ -222,7 +223,8 @@ describe('tenancy: vendor privacy form', () => {
   it('a read user sees badges and no edit control', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
     expect(await screen.findByText('Zero retention')).toBeTruthy();
-    expect(screen.getByText('No training on request')).toBeTruthy();
+    // The list names the claims after the first in its count.
+    expect(screen.getByLabelText('and No training on request, Region us')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
 
     window.location.hash = '#/operations/support.private';
@@ -449,6 +451,20 @@ describe('tenancy: the operation form', () => {
   const sel = (drawer: HTMLElement, name: string) => within(drawer).getByRole('combobox', { name }) as HTMLSelectElement;
   const puts = (writes: ApiRequest[]) => writes.filter((w) => w.method === 'PUT');
   const bodyOf = (w: ApiRequest) => JSON.parse(w.body!) as { spec: { settings?: Record<string, unknown> }; expected_version: number };
+
+  it("draws its one block as a section of the sheet, title and hint beside the fields, open and with nothing to fold", async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
+    await card();
+    const drawer = await open(user);
+    // The kit's Section, as the operation, override and route sheets draw theirs: not a block of the form's own.
+    const section = within(drawer).getByRole('heading', { name: 'Privacy and picks' }).closest('section') as HTMLElement;
+    expect(section.classList.contains('fsec')).toBe(true);
+    expect(section.classList.contains('fold')).toBe(false);
+    expect(section.querySelector('.fsec-d')?.textContent).toBe('What a vendor must offer to serve these calls, and which models a caller may choose.');
+    expect(within(section).getByRole('switch', { name: /zero data retention/i })).toBeTruthy();
+    expect(drawer.querySelector('.sf-block')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /Privacy and picks/ })).toBeNull();
+  });
 
   it('reads no thinking levels: it draws no thinking field', async () => {
     const { user, calls } = renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });

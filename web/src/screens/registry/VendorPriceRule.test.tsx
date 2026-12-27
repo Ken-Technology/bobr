@@ -78,6 +78,9 @@ describe('a vendor price setting', () => {
       spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', catalog: { provider: 'fake-a' }, upstream: { new_model: 'ignore', price_change: 'ignore' } },
     });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('fake-a reprices daily');
+    // The write ends with a toast: a sentence, verb first, with the article and a period.
+    await waitFor(() => expect([...document.querySelectorAll('.toasts [role="status"]')].map((t) => t.textContent)).toEqual(['Saved the price rule of fake-a.']));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it("goes back to the project's rule", async () => {
@@ -105,6 +108,8 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'auto');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect((await within(dialog).findByRole('alert')).textContent).toMatch(/^Someone else changed this vendor/);
+    // Nothing was saved, so no toast says so.
+    expect(document.querySelectorAll('.toasts [role="status"]')).toHaveLength(0);
   });
 
   it('after a conflict, a second Save writes on the latest version and keeps the other change', async () => {

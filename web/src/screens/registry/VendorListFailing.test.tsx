@@ -34,6 +34,10 @@ describe("a vendor's failing model list", () => {
     const line = await screen.findByText(/^The last 3 checks of this vendor's model list failed: the key was refused \(HTTP 401\)\. The last good one was /);
     expect(line.querySelector('a')?.textContent).toBe('Where bobr looks');
     expect(line.querySelector('a')?.getAttribute('href')).toBe('#/upstream');
+    // A warning is the kit's amber note with its icon, not amber words.
+    const note = line.closest('p') as HTMLElement;
+    expect(note.className).toBe('note warn vb-listfail');
+    expect(note.querySelector('svg')).toBeTruthy();
     expect(screen.getByText(/^Listed .*this week\.$/).textContent).not.toMatch(/min ago/);
   });
 

@@ -1127,6 +1127,45 @@ describe('DataTable, the refreshed row', () => {
     expect(onSort).toHaveBeenLastCalledWith({ key: 'name', dir: 'asc' });
   });
 
+  it("says what a group row's count counts when the group names its rows, one or many", () => {
+    const sizes: Record<string, number> = { support: 2, docs: 1, search: 1204, agents: 1 };
+    const { container } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" sort={{ key: 'name', dir: 'asc' }}
+      groupBy={(r) => ({ key: r.group, label: r.group, count: sizes[r.group], noun: r.group === 'docs' ? undefined : ['operation', 'operations'] })} />);
+    const counts = [...container.querySelectorAll('tr.dtbl-band')].map((b) => `${b.querySelector('.dtbl-band-l')!.textContent}: ${b.querySelector('.dtbl-band-n')!.textContent}`);
+    // A bare number says nothing of what it counts; with the noun it is read as the footer's count is.
+    expect(counts).toEqual(['agents: 1 operation', 'docs: 1', 'search: 1,204 operations', 'support: 2 operations']);
+  });
+
+  it('moves between the rows of a list whose rows open a page with J and K, and with the arrows, from a row\'s link', async () => {
+    const user = userEvent.setup();
+    render(<DataTable rows={OPS.slice(0, 3)} columns={COLUMNS} rowKey={key} label="Operations" rowHref={(r) => `#/operations/${r.name}`} />);
+    const link = (name: string) => screen.getByRole('link', { name });
+    link('support.reply').focus();
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(link('docs.summarize'));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(link('search.rerank'));
+    // The last row has none after it: the focus stays.
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(link('search.rerank'));
+    await user.keyboard('k');
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(link('support.reply'));
+    // With Ctrl, Cmd or Alt the key is the browser's.
+    await user.keyboard('{Control>}j{/Control}');
+    expect(document.activeElement).toBe(link('support.reply'));
+  });
+
+  it('leaves J and K to the page on a list whose rows open in place: the panel beside the list moves with them', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={open} rowHref={(r) => `#/operations/${r.name}`} />);
+    const rows = screen.getAllByRole('row').slice(1);
+    rows[0].focus();
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
   it('draws a group row with a label, a count and something at its end when groupBy answers an object', async () => {
     const run = vi.fn();
     const sizes: Record<string, number> = { support: 2, docs: 1, search: 1204, agents: 1 };

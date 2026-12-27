@@ -379,6 +379,17 @@ function FormParts() {
         <small>NumberField with a prefix</small>
       </div>
       <div className="kit-it" style={{ width: 240 }}>
+        <Field label="Settings section">
+          <Select value="keys" onChange={() => undefined} options={[
+            { value: 'general', label: 'General' },
+            { value: 'keys', label: 'API keys', group: 'Access' },
+            { value: 'people', label: 'People', group: 'Access' },
+            { value: 'vendors', label: 'Vendors', group: 'Models' },
+          ]} />
+        </Field>
+        <small>Select with option groups: the options that name one group are drawn under it</small>
+      </div>
+      <div className="kit-it" style={{ width: 240 }}>
         <Field label="Key name"><input className="input" readOnly defaultValue="quickstart" /></Field>
         <Field label="Spent"><NumberField value={412.5} prefix="$" unit="this month" readOnly onChange={() => undefined} /></Field>
         <Field label="Note"><TextArea value="Set by the template." rows={2} readOnly onChange={() => undefined} /></Field>

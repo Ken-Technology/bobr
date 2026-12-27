@@ -6,15 +6,17 @@
 // the review step; and a new one beside its preview, on the wider split sheet, with a line beside its title that
 // says which template it came from. An entry waits for its button;
 // `?open=<key>` at the end of the address opens one by itself, so a screenshot shows it:
-// #/kit/editor?open=editor, ?open=editor-edit, ?open=editor-review, ?open=editor-preview, ?open=bulk-toast.
+// #/kit/editor?open=editor, ?open=editor-edit, ?open=editor-review, ?open=editor-preview, ?open=editor-place,
+// ?open=bulk-toast.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../api/client';
 import type { ApiObject } from '../api/types';
 import type { BulkResult } from '../lib/changeSets';
 import { money } from '../lib/format';
 import { patch } from '../lib/objects';
 import { NumberField, Section, Select } from './form';
 import { Button, Card, Field } from './kit';
-import { type FormContext, ObjectEditor } from './ObjectEditor';
+import { EditorPlace, type FormContext, ObjectEditor } from './ObjectEditor';
 import { SetApplied } from './SetApplied';
 
 type Window = 'day' | 'week' | 'month';
@@ -123,6 +125,24 @@ const APPLIED = {
   changes: [{ id: 1, kind: 'operation', name: 'support.reply' }, { id: 2, kind: 'operation', name: 'support.classify' }],
 } as unknown as BulkResult;
 
+// PlaceDemo is the editor's place while a form reads its object, and when the read failed.
+function PlaceDemo() {
+  const [open, setOpen] = useState<'wait' | 'fail' | undefined>(() => (opened('editor-place') ? 'wait' : undefined));
+  return (
+    <>
+      <span className="chips">
+        <Button onClick={() => setOpen('wait')}>While it is read</Button>
+        <Button onClick={() => setOpen('fail')}>The read failed</Button>
+      </span>
+      {open && (
+        <EditorPlace noun="budget" name="support-cap" onClose={() => setOpen(undefined)}
+          error={open === 'fail' ? new ApiError(404, 'not_found', 'budget support-cap was not found') : undefined}
+          onRetry={open === 'fail' ? () => setOpen('wait') : undefined} />
+      )}
+    </>
+  );
+}
+
 function AppliedDemo() {
   const [result, setResult] = useState<BulkResult | undefined>(() => (opened('bulk-toast') ? { ...APPLIED } : undefined));
   return (
@@ -138,5 +158,6 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Editor: an edit with a change. Review changes waits for the first one', render: () => <EditorDemo state="edit" /> },
   { title: 'Editor: the review step. The chevron, Back and the filled Save', render: () => <EditorDemo state="review" /> },
   { title: 'Editor with a preview: the split sheet', render: () => <EditorDemo state="preview" /> },
+  { title: "Editor: a stored object's place while it is read, and when the read failed", render: () => <PlaceDemo /> },
   { title: 'Bulk apply toast', render: () => <AppliedDemo /> },
 ];

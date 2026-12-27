@@ -311,10 +311,10 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'DataTable: group rows with a count and an action',
     render: () => (
       <div className="kit-row">
-        <It note="groupBy answers { key, label, count, end } in place of a word: the label, how many rows the group holds as a faint number, and at the right what the page puts there (here a small menu button). A group with no end shows none.">
+        <It note="groupBy answers { key, label, count, noun, end } in place of a word: the label, how many rows the group holds as a faint number with the rows' word (noun; without it the number alone), and at the right what the page puts there (here a small menu button). A group with no end shows none.">
           <DataTable rows={[...OPS].sort((a, b) => a.model.localeCompare(b.model))} columns={OP_COLUMNS} rowKey={(o) => o.name} label="Operations"
             groupBy={(o) => ({
-              key: o.model, label: o.model, count: OPS.filter((x) => x.model === o.model).length,
+              key: o.model, label: o.model, count: OPS.filter((x) => x.model === o.model).length, noun: ['operation', 'operations'],
               end: o.model === 'large-1' ? <IconButton icon="more" label={`Actions for ${o.model}`} /> : undefined,
             })} />
         </It>

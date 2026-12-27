@@ -58,8 +58,11 @@ async function newOn(user: UserEvent, op: string, name = `reply-${++seq}`): Prom
   return drawer;
 }
 
+// reviewName is the review button's exact name: a new experiment's form creates, a stored one's reviews its changes.
+const reviewName = (drawer: HTMLElement) => (drawer === screen.queryByRole('dialog', { name: 'New experiment' }) ? 'Review and create' : 'Review changes');
+
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+  await user.click(within(drawer).getByRole('button', { name: reviewName(drawer) }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -100,7 +103,7 @@ async function standalone(object: ApiObject) {
   render(<SessionProvider><ExperimentForm object={object} onClose={() => undefined} onSaved={onSaved} /></SessionProvider>);
   const drawer = await screen.findByRole('dialog', { name: `experiment ${object.name}` });
   // The session has said who is signed in, and the operations are read.
-  await within(drawer).findByRole('button', { name: /^Review (changes|and create)$/ });
+  await within(drawer).findByRole('button', { name: 'Review changes' });
   await within(drawer).findByRole('radiogroup', { name: 'Control' });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
@@ -222,18 +225,42 @@ describe('experiment form', () => {
     expect(specOf(calls).guardrails).toEqual([{ metric: 'error_rate', max_worse: 0.005 }]);
   });
 
+  it('says in words what Review and create waits for, and stops once nothing is missing', async () => {
+    const { user } = renderWithApp({ hash: '#/experiments', routes: routes() });
+    const drawer = await openNew(user);
+    const waits = () => drawer.querySelector('.exf > .field-hint[role="status"]')?.textContent;
+    expect(waits()).toBe('Review and create waits for a name and an operation.');
+    expect(button(drawer, 'Review and create').disabled).toBe(true);
+    await user.type(within(drawer).getByLabelText('Name'), 'reply-waits');
+    expect(waits()).toBe('Review and create waits for an operation.');
+    await pick(user, drawer, 'Operation', 'support.reply');
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
+    expect(waits()).toBeUndefined();
+    expect(button(drawer, 'Review and create').disabled).toBe(false);
+  });
+
+  it('says nothing of the kind in the form of a stored experiment', async () => {
+    const { user } = renderWithApp({ hash: '#/experiments/reply-thinking', routes: routes() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'experiment reply-thinking' });
+    await within(drawer).findByRole('radiogroup', { name: 'Control' });
+    expect(drawer.querySelector('.exf > .field-hint[role="status"]')).toBeNull();
+  });
+
   it('says every problem at once and marks each field', async () => {
     const { user, calls } = renderWithApp({ hash: '#/experiments', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-problems');
     await waitFor(() => expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Cost per call'));
-    // Review and create waits for the operation, so "Pick an operation." is never the first problem said.
+    // Review and create waits for the operation, so "Pick an operation." is never the first problem said. What
+    // it waits for is said in words in the form, not only on the held button's tooltip.
     expect(button(drawer, 'Review and create').disabled).toBe(true);
+    expect(drawer.querySelector('.exf > .field-hint[role="status"]')!.textContent).toBe('Review and create waits for an operation.');
     await pick(user, drawer, 'Operation', 'support.reply');
     await within(drawer).findByRole('radiogroup', { name: 'Control' });
     await pick(user, drawer, 'Primary measure', 'nope');
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^nope is not a measure: .* 1 more problem to fix\.$/);
     // The primary measure's problem sits under its own field, which carries its full path.
     const primary = drawer.querySelector('[data-field="primary.metric"]') as HTMLElement;
@@ -252,7 +279,7 @@ describe('experiment form', () => {
     await user.click(button(drawer, 'Add a guardrail'));
     // A new row's limit starts empty.
     expect((within(drawer).getByRole('spinbutton', { name: 'Guardrail 1: worse by at most' }) as HTMLInputElement).value).toBe('');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Guardrail 1: pick a measure and how much worse it may get.');
     expect(puts(calls)).toHaveLength(0);
   });
@@ -367,7 +394,7 @@ describe('experiment form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
     const units = within(drawer).getByRole('spinbutton', { name: 'Units per variant' });
     expect(within(drawer).getByText('units', { selector: '.numf-u' })).toBeTruthy();
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Once at a set size needs the units per variant.');
     expect(document.activeElement).toBe(units);
     expect(puts(calls)).toHaveLength(0);

@@ -31,7 +31,7 @@ import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
 import { ConfirmDialog, Term } from './form';
 import { type FormContext, Holds, type Problem, type Problems } from './formContext';
-import { Button, Field, Icon } from './kit';
+import { Button, ErrorState, Field, Icon } from './kit';
 import { type MoreItem, MoreMenu } from './MoreMenu';
 import { NoteField } from './NoteField';
 import { Sheet, SheetExtra } from './Sheet';
@@ -273,6 +273,25 @@ export function scrollBox(el: HTMLElement | null): HTMLElement | null {
     if (o === 'auto' || o === 'scroll') return at;
   }
   return el;
+}
+
+// EditorPlace holds a stored object's place while a form reads it, or says why it could not be read: the sheet
+// the editor opens on, under the title the editor gives the object once it is there, so nothing moves when the
+// object arrives. A form that reads its object itself draws this until it has it, in place of a frame of its own.
+// error is what the read answered; onRetry reads again.
+export function EditorPlace({ noun, name, error, onRetry, onClose }: {
+  noun: string; name: string; error?: unknown; onRetry?(): void; onClose(): void;
+}): ReactElement {
+  return (
+    <Sheet initialFocus="title" className="oe oe-sheet" cancelLabel="Close" onClose={onClose}
+      title={<span className="oe-title"><span className="oe-kind">{noun}</span> <span className="mono">{breakable(name)}</span></span>}>
+      <div className="oe-scroll">
+        {error !== undefined && error !== null
+          ? <ErrorState error={error} onRetry={onRetry} />
+          : <p className="oe-wait" role="status">Loading the {noun}</p>}
+      </div>
+    </Sheet>
+  );
 }
 
 export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactElement {
@@ -969,7 +988,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
         )}
       </div>
       {confirm === 'close' && (
-        <ConfirmDialog title="Discard your changes?" confirmLabel="Discard changes" danger onClose={() => setConfirm(null)}
+        <ConfirmDialog title="Discard your changes?" confirmLabel="Discard changes" onClose={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
             closing.current = true;
@@ -979,7 +998,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
         </ConfirmDialog>
       )}
       {confirm === 'leave' && (
-        <ConfirmDialog title="Leave without saving?" confirmLabel="Leave the page" danger onClose={() => setConfirm(null)}
+        <ConfirmDialog title="Leave without saving?" confirmLabel="Leave the page" onClose={() => setConfirm(null)}
           onConfirm={() => {
             setConfirm(null);
             if (!away) return;

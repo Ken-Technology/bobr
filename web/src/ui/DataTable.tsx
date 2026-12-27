@@ -76,9 +76,10 @@ export interface Column<R> {
 
 // RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
 // the label) and what sits at its right end (a small action, a menu). Rows with the same key share one group row;
-// a key of '' draws none. A list that folds its groups (groupFold) draws a chevron before the label, and one that
-// passes every group it has (groups) gets the row of a group with no rows too.
-export interface RowGroup { key: string; label: ReactNode; count?: number; end?: ReactNode }
+// a key of '' draws none. noun is what the count counts, one and many: with it the number reads "3 operations",
+// not a bare 3. A list that folds its groups (groupFold) draws a chevron before the label, and one that passes
+// every group it has (groups) gets the row of a group with no rows too.
+export interface RowGroup { key: string; label: ReactNode; count?: number; noun?: readonly [one: string, many: string]; end?: ReactNode }
 
 export interface Sort { key: string; dir: 'asc' | 'desc' }
 
@@ -443,8 +444,12 @@ export function DataTable<R>(p: {
     if (!stop || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (at !== tr && (at.matches(TYPING) || at.closest(OVER))) return;
     let line: (HTMLElement | null)[] = [];
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const step = e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
+    // On the link of a list whose rows open a page, J and K move as the down and up arrows do: such a list has no
+    // panel beside it whose keys they would be (ui/Peek.tsx).
+    const jk = stop !== tr && at === stop ? e.key.toLowerCase() : '';
+    const down = e.key === 'ArrowDown' || jk === 'j';
+    if (down || e.key === 'ArrowUp' || jk === 'k') {
+      const step = down ? 'nextElementSibling' : 'previousElementSibling';
       for (let to = tr[step]; to; to = to[step]) if (to.classList.contains('dtbl-row')) line.push(stopOf(to));
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const all = [...(stop === tr ? [tr] : []), ...controlsOf(tr)];
@@ -597,7 +602,7 @@ export function DataTable<R>(p: {
                 </button>
               ) : <span className="dtbl-fold" aria-hidden="true" />)}
               <span id={labelId} className="dtbl-band-l">{text}</span>
-              {g?.count !== undefined && <span className="dtbl-band-n">{count(g.count)}</span>}
+              {g?.count !== undefined && <span className="dtbl-band-n">{count(g.count)}{g.noun && ` ${g.noun[g.count === 1 ? 0 : 1]}`}</span>}
               {g && !nothing(g.end) && <span className="dtbl-band-end">{g.end}</span>}
             </div>
           ) : text}

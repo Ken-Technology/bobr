@@ -16,8 +16,9 @@ import { count } from '../../lib/format';
 import { patch, specKey, unlessDefault } from '../../lib/objects';
 import { CodeField } from '../../ui/CodeField';
 import { KeyValueRows, NumberField, Section, Select, TextArea } from '../../ui/form';
-import { Button, Field, Pill } from '../../ui/kit';
+import { Button, Field, Icon } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, ProblemScope, useFormProblem } from '../../ui/ObjectEditor';
+import { StatusMark } from '../../ui/StatusIcon';
 import { ValueRows } from '../../ui/ValueRows';
 import { TYPE_LABEL } from './OperationForm';
 import { VendorEditor } from './VendorForm';
@@ -311,18 +312,19 @@ function TestPane({ vendor, draft, blocked }: { vendor: string; draft: VendorSpe
   return (
     <Section title="Test" hint="Runs every sample through its call type on the server, against this form unsaved. No vendor is called.">
       <div><Button disabled={busy} onClick={() => void go()}>Run samples</Button></div>
-      {run?.error && <p className="rg-answer rg-err" role="alert">{run.error}</p>}
+      {run?.error && <div className="dlg-err" role="alert">{run.error}</div>}
       {run?.answer && (
         <div className={stale ? 'vf-results stale' : 'vf-results'}>
-          {stale && <p className="rg-answer-h">The mapping changed since this run. Run again.</p>}
+          {stale && <p className="note warn"><Icon name="warn" size={14} /><span>The mapping changed since this run. Run again.</span></p>}
           {run.answer.samples.map((r) => (
             <div key={r.index} className="vf-result">
               <div className="vf-sample-h">
                 <span>Sample {r.index} · {typeWords(r.type)}</span>
-                <Pill tone={r.passed ? 'green' : 'amber'}>{r.passed ? 'Passed' : 'Failed'}</Pill>
+                {/* Green passes and red fails, in the kit's status mark: amber is for a warning, and a failed sample is none. */}
+                <StatusMark tone={r.passed ? 'ok' : 'fail'} word={r.passed ? 'Passed' : 'Failed'} size={14} />
               </div>
               {r.error_kind && <p className="vf-hint">bobr would answer this as an error of kind <span className="mono">{r.error_kind}</span>.</p>}
-              {!r.passed && r.error && <p className="rg-err vf-problem">{r.error}</p>}
+              {!r.passed && r.error && <p className="field-err vf-problem">{r.error}</p>}
               {r.request !== undefined && <Json label="Request to the vendor" value={r.request} />}
               {r.answer !== undefined && <Json label="bobr's answer" value={r.answer} />}
               {r.usage !== undefined && <Usage value={r.usage} />}

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "controls": the button in its variants, a button that is a link, the pill's tones, a note
-// line, the switch in its two sizes, tabs that switch in place with their counts, the progress bar and a More menu
-// with a row that is off. Each entry shows every state once.
+// line, the switch in its two sizes, tabs that switch in place with their counts, the progress bar, a More menu
+// with a row that is off and the meter. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
 import { count } from '../lib/format';
 import { ButtonTabs } from './form';
 import { Button, Icon, Pill, Segmented } from './kit';
+import { Meter } from './Meter';
 import { MoreMenu } from './MoreMenu';
 import { Progress } from './Progress';
 
@@ -38,7 +39,7 @@ function Switches() {
   const [state, setState] = useState('all');
   return (
     <div className="kit-row">
-      <It note="the default: 28px high"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
+      <It note="the default: 28px high. One tab stop: the arrows, Home and End move between its options"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
       <It note="size sm: 26px high, for a card's or a section's head">
         <span className="chips"><Segmented label="Format, small" size="sm" value={format} onChange={setFormat} options={FORMATS} /></span>
       </It>
@@ -192,6 +193,28 @@ export const kit: { title: string; render(): ReactNode }[] = [
       </div>
     ),
   },
-
   { title: 'MoreMenu with a row that is off', render: () => <Menu /> },
+  {
+    title: 'Meter: a used share, grey, amber for a warning, red for failing',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={0.42} label="support-bot quota used" />
+          <small>42% used: grey</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={0.86} label="checkout-web quota used" tone="warn" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>tone warn, with a tick where its alert fires</small>
+        </div>
+        <div className="kit-it" style={{ width: 200 }}>
+          <Meter value={1.3} label="ci-bot quota used" text="130% used" tone="fail" ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }]} />
+          <small>tone fail: past the limit the bar is full</small>
+        </div>
+        <div className="kit-it" style={{ width: 120 }}>
+          <Meter value={0.6} label="fake-a monthly used" size="sm" />
+          <small>size sm: 4px, for a table's cell</small>
+        </div>
+      </div>
+    ),
+  },
 ];

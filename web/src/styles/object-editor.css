@@ -10,6 +10,10 @@
 .oe-title{display:flex;align-items:baseline;gap:8px;min-width:0}
 .oe-title .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .oe-kind{flex:none;font-size:12px;font-weight:500;color:var(--muted)}
+/* the kind starts the title, so it starts with a capital: drawn, the text stays the noun as the app writes it */
+.oe-kind::first-letter{text-transform:uppercase}
+/* the line that holds a stored object's place while it is read (EditorPlace) */
+.oe-wait{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
 .oe-scroll{display:flex;flex:1;flex-direction:column;gap:16px;min-height:0;padding:12px 18px 24px;overflow:auto}
 /* The body scrolls, so nothing in it shrinks to fit (a box with its own overflow would, to nothing). */
 .oe-scroll > *{flex-shrink:0}
@@ -92,7 +96,7 @@
   .oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}
   /* A box of its own does not take the line the sheet draws under a title that has the focus: it draws the same. */
   .oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
-  .oe-sheet .ph-t .oe-kind{font-size:inherit;font-weight:inherit}
+  .oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}
   /* Stacked, the summary has the one column; Name's row keeps its title over the field, as every section does. */
   .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}
   .oe-sum > *{grid-column:1}
