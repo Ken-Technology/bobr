@@ -768,11 +768,16 @@ describe('call panel details', () => {
     // The vendor's usage reads as rows of its keys and values, never as JSON.
     expect(within(usage).getByText('prompt_tokens', { selector: 'dt' }).nextElementSibling!.textContent).toBe('2,400');
     expect(usage.textContent).not.toMatch(/[{}]|":/);
-    // A tool call's arguments read as rows too; a tool result stays exactly as it was sent.
-    const call = screen.getByText('lookup_order').closest('.tool')!;
-    expect(within(call as HTMLElement).getByText('id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('7');
-    expect(call.querySelector('pre')).toBeNull();
-    expect(screen.getByText('Tool result').closest('.tool')!.querySelector('pre')!.textContent).toBe('{"status":"lost"}');
+    // A tool call's arguments and a tool result both read exactly as they were sent, each in its card.
+    const call = screen.getByText('lookup_order').closest('article')!;
+    expect(JSON.parse(call.querySelector('pre.msg-code')!.textContent!)).toEqual({ id: 7 });
+    expect(screen.getByText('Tool result').closest('article')!.querySelector('pre.msg-code')!.textContent).toBe('{"status":"lost"}');
+    // The step's tabs and its four sections, all open in the call panel.
+    const panel = document.querySelector<HTMLElement>('.cpanel')!;
+    expect(within(within(panel).getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input', 'Output', 'Attributes', 'Feedback']);
+    for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
+      expect(within(panel).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
+    }
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
     expect(screen.queryByText('Left out')).toBeNull();
@@ -790,10 +795,10 @@ describe('call panel details', () => {
       ] }],
     });
     renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
-    const text = (await screen.findByText('lookup_order')).closest('.tool')!;
+    const text = (await screen.findByText('lookup_order')).closest('article')!;
     expect(text.querySelector('pre')!.textContent).toBe('order 7, please');
     expect(text.querySelector('.vrows')).toBeNull();
-    const scalar = screen.getByText('count_orders').closest('.tool')!;
+    const scalar = screen.getByText('count_orders').closest('article')!;
     expect(scalar.querySelector('pre')!.textContent).toBe('42');
     expect(scalar.querySelector('.vrows')).toBeNull();
   });
@@ -802,11 +807,11 @@ describe('call panel details', () => {
     const request = '{"input":["a","b"],"dimensions":256}';
     renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
     const raw = await waitFor(() => {
-      const pre = [...document.querySelectorAll('.panel pre.raw')].find((p) => p.textContent === request);
+      const pre = [...document.querySelectorAll('.panel pre.msg-code')].find((p) => p.textContent === request);
       expect(pre).toBeTruthy();
       return pre!;
     });
-    expect(raw.closest('.txt')!.querySelector('.vrows')).toBeNull();
+    expect(raw.closest('article')!.querySelector('.vrows')).toBeNull();
   });
 
   it('renders captured text as text, never as markup or a link', async () => {
