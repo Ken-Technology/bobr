@@ -70,7 +70,7 @@ describe('inbox actions', () => {
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('cheaper now');
     expect(queryTitle(PRICE)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
     expect(acts(calls)[1].headers['X-Bobr-Reason']).toBeUndefined();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
@@ -90,7 +90,7 @@ describe('inbox actions', () => {
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
     expect(behalfOf(acts(calls)[0])).toBe('OPS-142');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[1].body!)).toEqual({ id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', action: 'undo' });
     expect(behalfOf(acts(calls)[1])).toBe('OPS-142');
   });
@@ -111,7 +111,7 @@ describe('inbox actions', () => {
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
     // The model went into the demo's registry, which the next test shares: its undo takes it out again.
     await user.click(within(line).getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
   });
 
   it('drops Review switch from the line once the add is undone, and never offers it after a plain Add model', async () => {
@@ -121,7 +121,7 @@ describe('inbox actions', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Add small-1-1214' })).getByRole('button', { name: 'Add model only' }));
     await screen.findByText('Added small-1-1214. Nothing uses it yet.');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    const undone = (await screen.findByText('Undone. bobr put back what the change replaced.')).closest('.toast') as HTMLElement;
+    const undone = (await screen.findByText('Undid the change. bobr put back what it replaced.')).closest('.toast') as HTMLElement;
     expect(within(undone).queryByRole('link')).toBeNull();
     await user.click(within(rowOf(NIMBUS)).getByRole('button', { name: 'Add model' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2' })).getByRole('button', { name: 'Add model' }));
@@ -136,7 +136,7 @@ describe('inbox actions', () => {
     await findTitle(PRICE);
     await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Always follow the price of large-1' })).getByRole('button', { name: 'Always follow' }));
-    expect(await screen.findByText('large-1 now follows the price at fake-a.')).toBeTruthy();
+    expect(await screen.findByText('Set large-1 to follow the price at fake-a.')).toBeTruthy();
     const limits = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
     await user.click(within(rowOf(limits)).getByRole('button', { name: 'Apply limits' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Apply limits to large-1' })).getByRole('button', { name: 'Apply limits' }));
@@ -154,11 +154,11 @@ describe('inbox actions', () => {
     const dialog = screen.getByRole('dialog', { name: 'Undo: fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens' });
     expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
+    expect(await screen.findByText('Undid the change. bobr put back what it replaced.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:small-2:fake-b:7c1d2e3f4a5b', action: 'undo' });
     expect(queryTitle(title)).toBeNull();
     // An undo has nothing to undo in turn.
-    expect(within(screen.getByText('Undone. bobr put back what the change replaced.').closest('.toast') as HTMLElement).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(screen.getByText('Undid the change. bobr put back what it replaced.').closest('.toast') as HTMLElement).queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('keeps the dialog open with the server message on a refusal', async () => {

@@ -33,11 +33,6 @@
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
-/* a grant as a pill (GrantPill, grants.tsx) wraps inside its pill rather than widen it: its words and name flow as one line of text
-   (a pill is a flex box, whose parts would wrap apart), and a name breaks only when it alone is wider than the
-   pill. One line is still 20px high */
-.ky .pill.ky-grant{display:inline-block;height:auto;max-width:100%;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
-
 @media (max-width:767px){
   .ky .ky-notes{padding:4px 16px 16px}
   .ky .ky-quota{min-width:0}

@@ -969,6 +969,30 @@ describe('budget editor', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
   });
+
+  it("holds a budget's place in the editor's own sheet: the same title, width and class before and after it is read", async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/budget/watch',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is out of reach' } } } : { body: budgetObject('watch', storedBudgets(NOW).watch.spec, storedBudgets(NOW).watch.version) }),
+    };
+    setTransport(fixtureTransport([flaky, ...routes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    render(<SessionProvider><BudgetEditor name="watch" onSaved={() => undefined} onClose={() => undefined} /></SessionProvider>);
+    // shape is what a person sees of the sheet's frame: its title as drawn (ids aside), and its class.
+    const shape = (d: HTMLElement) => ({ title: d.querySelector('h2.sht-t')?.innerHTML.replace(/ id="[^"]*"/g, ''), className: d.className });
+    const waiting = await drawerOf('budget watch');
+    await within(waiting).findByText(/the store is out of reach/);
+    const before = shape(waiting);
+    expect(before.title).toContain('<span class="oe-kind">budget</span> <span class="mono">watch</span>');
+    expect(before.className.split(' ')).toEqual(expect.arrayContaining(['sht', 'wide', 'oe', 'oe-sheet']));
+    // The bar says Close, as a sheet that changes nothing does.
+    expect(within(waiting).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+    fail = false;
+    await user.click(within(waiting).getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    expect(shape(await drawerOf('budget watch'))).toEqual(before);
+  });
 });
 
 describe('new budget: start from a template', () => {
