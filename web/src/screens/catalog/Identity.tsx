@@ -2,36 +2,52 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One catalog identity: its facts, every vendor's offer of it side by side, its family in release
-// order, and the project's models that are it. Its header holds the status and, for someone who may change
-// models, "Add to project", the page's one filled button, which opens a sheet.
+// order, and the project's models that are it. Its header holds the status, a line of facts (its family, when it
+// was released, its context window) and, for someone who may change models, "Add to project", the page's one
+// filled button, which opens a sheet.
 import { type ReactNode, useState } from 'react';
-import { tokens } from '../../lib/format';
+import { ApiError } from '../../api/client';
+import { NONE, tokens } from '../../lib/format';
 import { editRole, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { KeyValues } from '../../ui/ValueRows';
 import { AddModelSheet } from './AddModel';
-import { fromWord, identityHref, priceCell, retryable } from './catalog';
+import { dayText, fromWord, identityHref, notBuilt, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
 import type { CatalogModel, CatalogModelDetail, Listing, ListingList, Offer } from './types';
 
-const size = (n?: number) => (n ? tokens(n) : '-');
-const list = (xs?: string[]) => (xs?.length ? xs.join(', ') : '-');
+// none is the dash every empty value shows (the table's own, for a value outside one).
+const none = <span className="none">{NONE}</span>;
+const size = (n?: number): ReactNode => (n ? tokens(n) : none);
+const list = (xs?: string[]): ReactNode => (xs?.length ? xs.join(', ') : none);
+// day is a stored day as the app writes a date, the stored one in its hover.
+const day = (d?: string): ReactNode => (d ? <span title={d}>{dayText(d)}</span> : none);
+// fact is one chip of the header's line of facts: what it is in grey, then its value.
+const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
+// familyHref is the catalog filtered by a catalog family, where every link to one goes.
+const familyHref = (family: string) => filterHref('catalog', { family });
 
 // webLink reports whether a fetched URL may be a link: only http and https, never javascript: or data:.
 const webLink = (url?: string) => !!url && /^https?:\/\//i.test(url);
 
 // Facts is an identity's facts in a card, titled "Facts" unless title says otherwise; children sit under them.
-// A model's page draws it too, as its Catalog facts card.
-export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title?: string; children?: ReactNode }) {
+// With wide (the identity's own page, where the card has the page's width) they are the kit's key and value rows,
+// two lists side by side. A model's page draws the card too, as its Catalog facts card in half the page: there
+// they stay a grid of small labelled values, styled by that screen (registry.css), whose own .kv rules reach the
+// kit's rows under its root.
+export function Facts({ m, title = 'Facts', wide, children }: { m: CatalogModel; title?: string; wide?: boolean; children?: ReactNode }) {
   const facts: [string, ReactNode][] = [
     ['Lab', <span className="mono">{m.lab}</span>],
-    ['Family', m.family ? <a className="ent mono" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : '-'],
-    ['Released', m.release_date || '-'],
-    ['Knowledge cutoff', m.knowledge_cutoff || '-'],
+    ['Family', m.family ? <a className="ent mono" href={familyHref(m.family)}>{m.family}</a> : none],
+    ['Released', day(m.release_date)],
+    ['Knowledge cutoff', day(m.knowledge_cutoff)],
     ['Status', <StatusText status={m.status} />],
     ['Open weights', m.open_weights ? 'Yes' : 'No'],
     ['Input modalities', list(m.input_modalities)],
@@ -39,41 +55,67 @@ export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title
     ['Context window', size(m.context_window)],
     ['Max input', size(m.max_input)],
     ['Max output', size(m.max_output)],
-    ['Source', m.source ? fromWord(m.source) : '-'],
+    ['Source', m.source ? fromWord(m.source) : none],
   ];
+  const half = Math.ceil(facts.length / 2);
   return (
     <Card>
       <CardHeader title={title} />
-      <dl className="ct-facts">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {wide ? (
+        <div className="ct-kv2">
+          <KeyValues plain rows={facts.slice(0, half)} />
+          <KeyValues plain rows={facts.slice(half)} />
+        </div>
+      ) : (
+        <dl className="ct-facts">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {children}
     </Card>
   );
 }
 
-const OFFER_COLUMNS = ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'];
-
-// retires is when an offer retires and what follows it: "2026-12-14, successor acme/swift-3". The day is the first
+// retires is when an offer retires and what follows it: "Dec 14, successor acme/swift-3". The day is the first
 // line and the successor the second, on one line with an ellipsis where the column is narrow and all of it on the
-// hover, the way the shared table cuts a long cell: the ten columns then fit the card at 1280px.
+// hover with the day as stored, the way the shared table cuts a long cell: the ten columns then fit the card at
+// 1280px.
 function retires(o: Offer): ReactNode {
-  if (!o.retires_at) return '-';
-  if (!o.successor) return o.retires_at;
+  if (!o.retires_at) return undefined;
+  if (!o.successor) return <span title={o.retires_at}>{dayText(o.retires_at)}</span>;
   return (
     <span className="ct-ret" title={`${o.retires_at}, successor ${o.successor}`}>
-      <span>{o.retires_at}, </span>
+      <span>{dayText(o.retires_at)}, </span>
       <span className="ct-cut">successor {o.successor}</span>
     </span>
   );
 }
 
-// Offers is a table, one row per offer; on a phone each row is a card, its cells labelled.
+// The offers' columns, for the kit's table: its tinted header, its dash for a value an offer does not have, and
+// on a phone its row, the provider and the status on the first line and every other value under them with its
+// label. An empty cell gives the table nothing, so it draws the dash.
+const OFFER_COLUMNS: Column<Offer>[] = [
+  {
+    key: 'provider', header: 'Provider', phone: 'title',
+    cell: (o) => (webLink(o.source_url) ? <a className="ent" href={o.source_url} target="_blank" rel="noreferrer">{o.provider}</a> : o.provider),
+  },
+  { key: 'id', header: 'Id', mono: true, phone: 'line', cell: (o) => o.provider_model },
+  { key: 'input', header: 'Input', align: 'right', phone: 'line', cell: (o) => priceCell(o.price?.input) },
+  { key: 'output', header: 'Output', align: 'right', phone: 'line', cell: (o) => priceCell(o.price?.output) },
+  { key: 'cache', header: 'Cache', align: 'right', phone: 'line', cell: (o) => priceCell(o.price?.cache_read) },
+  { key: 'context', header: 'Context', align: 'right', phone: 'line', cell: (o) => (o.context_window ? tokens(o.context_window) : undefined) },
+  { key: 'thinking', header: 'Thinking', phone: 'line', cell: (o) => o.capabilities?.thinking_levels?.join(', ') },
+  { key: 'status', header: 'Status', phone: 'end', cell: (o) => (o.status ? <StatusText status={o.status} /> : undefined) },
+  { key: 'retires', header: 'Retires', phone: 'line', cell: retires },
+  { key: 'linked', header: 'Linked by', phone: 'line', cell: (o) => (o.linked_by ? fromWord(o.linked_by) : undefined) },
+];
+
+// Offers is the kit's table, one row per offer.
 function Offers({ offers }: { offers: Offer[] }) {
   if (!offers.length) {
     return (
@@ -82,34 +124,7 @@ function Offers({ offers }: { offers: Offer[] }) {
       </EmptyState>
     );
   }
-  return (
-    <div className="ct-offers" role="table" aria-label="Offers">
-      <div className="ct-tr ct-offer th" role="row">
-        {OFFER_COLUMNS.map((c) => <span key={c} role="columnheader">{c}</span>)}
-      </div>
-      {offers.map((o) => {
-        const cells: ReactNode[] = [
-          webLink(o.source_url)
-            ? <a className="ent" href={o.source_url} target="_blank" rel="noreferrer">{o.provider}</a>
-            : o.provider,
-          <span className="mono">{o.provider_model}</span>,
-          priceCell(o.price?.input),
-          priceCell(o.price?.output),
-          priceCell(o.price?.cache_read),
-          size(o.context_window),
-          list(o.capabilities?.thinking_levels),
-          <StatusText status={o.status} />,
-          retires(o),
-          o.linked_by ? fromWord(o.linked_by) : '-',
-        ];
-        return (
-          <div key={`${o.provider}/${o.provider_model}`} className="ct-tr ct-offer" role="row">
-            {cells.map((c, i) => <span key={OFFER_COLUMNS[i]} role="cell" data-label={OFFER_COLUMNS[i]}>{c}</span>)}
-          </div>
-        );
-      })}
-    </div>
-  );
+  return <DataTable label="Offers" rows={offers} columns={OFFER_COLUMNS} rowKey={(o) => `${o.provider}/${o.provider_model}`} />;
 }
 
 function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
@@ -120,7 +135,7 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
         const here = m.id === id;
         return (
           <li key={m.id} aria-current={here ? 'true' : undefined} className={here ? 'on' : undefined}>
-            <span className="muted ct-date">{m.release_date || '-'}</span>
+            <span className="muted ct-date">{day(m.release_date)}</span>
             <i aria-hidden="true" />
             <a className="ent mono ct-name" href={identityHref(m.id)}>{m.id}</a>
             <span className="ct-tl-end">
@@ -166,7 +181,7 @@ function Addable({ id, children }: { id: string; children(a: Adding): ReactNode 
   const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since && project.has(l.vendor));
   const read = listings.data !== undefined && objects.data !== undefined;
   const failed = listings.error !== undefined || objects.error !== undefined;
-  const why = failed ? <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>
+  const why = failed ? <span className="field-err" role="alert">The vendors' lists could not be read. Reload the page to try again.</span>
     : read && !vendors.length ? <span>No vendor in this project lists <span className="mono">{id}</span>.</span> : undefined;
   return <>{children({ vendors, why })}</>;
 }
@@ -193,13 +208,20 @@ export function IdentityPage({ id }: { id: string }) {
           A catalog model is &lt;lab&gt;/&lt;model&gt;, such as acme/swift-3.
         </EmptyState>
       );
+    } else if (r.error instanceof ApiError && r.error.status === 404 && !notBuilt(r.error)) {
+      // As every page says an object that is not there: a title with no period, one sentence, and the way back.
+      body = (
+        <EmptyState icon="book" title={`No catalog model named ${id}`} action={back}>
+          The catalog does not list it, or the address is mistyped.
+        </EmptyState>
+      );
     } else if (r.error) {
       body = <ErrorState error={r.error} onRetry={retryable(r.error) ? r.reload : undefined}>{back}</ErrorState>;
     } else if (d) {
       body = (
         <div className="scroll">
           <div className="content ct-stack">
-            <Facts m={d.model} />
+            <Facts m={d.model} wide />
             <Card>
               <CardHeader title="Offers"><span className="muted ct-hint">USD per 1M tokens</span></CardHeader>
               <Offers offers={d.offers ?? []} />
@@ -226,8 +248,17 @@ export function IdentityPage({ id }: { id: string }) {
           label={id}
           title={<span className="mono">{id}</span>}
           status={d && <StatusText status={d.model.status} />}
+          facts={d && (d.model.family || d.model.release_date || d.model.context_window) ? (
+            <>
+              {d.model.family && (
+                <Chip outline mono icon="book" href={familyHref(d.model.family)} aria-label={`Catalog family ${d.model.family}`}>{d.model.family}</Chip>
+              )}
+              {d.model.release_date && fact('Released', dayText(d.model.release_date), d.model.release_date)}
+              {d.model.context_window ? fact('Context', tokens(d.model.context_window)) : null}
+            </>
+          ) : undefined}
           actions={d && add && (
-            <Button variant="primary" size="sm" disabled={!add.vendors.length} onClick={() => setAdding(add.vendors)}>Add to project</Button>
+            <Button variant="primary" size="sm" icon="plus" disabled={!add.vendors.length} onClick={() => setAdding(add.vendors)}>Add to project</Button>
           )}
         />
         {body}
