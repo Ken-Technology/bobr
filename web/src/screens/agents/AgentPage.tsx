@@ -7,7 +7,7 @@
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
-import { ago, count, dateShort, money, percent } from '../../lib/format';
+import { ago, count, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -37,7 +37,7 @@ import { kindOf, type Spender, weekStart } from '../keys/spenders';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
-import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { callerTerm, dailySpend, dayLabel, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
 import './agent.css';
@@ -80,7 +80,7 @@ function Charts({ name, since, now }: { name: string; since: string; now: Date }
     <div className="agp-three">
       <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callerLink(name, now)}
         loading={daily.loading && !daily.data} error={daily.error} onRetry={daily.reload} empty={week + sum(d.before) === 0 && 'No spend in the last 14 days'}>
-        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dateShort} height={140} legend
+        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dayLabel} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
       </ChartCard>
       <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(sum(calls.map((r) => r.calls))) : undefined}

@@ -117,6 +117,22 @@ describe("an agent's page", () => {
     expect(within(ops).getByRole('link', { name: /^agents\.plan, / }).getAttribute('href')).toBe('#/operations/agents.plan');
   });
 
+  it('labels the days of Spend by day as the UTC days they are, also west of UTC', async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York'; // here a UTC day's midnight is the evening before
+    try {
+      await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+      const days = within(screen.getByRole('region', { name: 'Spend by day' }));
+      // The demo's clock is in Dec 15 UTC: the week ends on it, and starts on Dec 9.
+      expect(days.getAllByText('Dec 15').length).toBeGreaterThan(0);
+      expect(days.getAllByText('Dec 9').length).toBeGreaterThan(0);
+      expect(days.queryByText('Dec 8')).toBeNull();
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it('lists the recent traces of its calls, newest first, status first', async () => {
     const { calls } = await renderSettled({ routes: [...traced(['a', 'a', 'b']), ...all()], hash: '#/agents/support-bot' });
     // Every chart has a hidden table of its own: the queries are scoped to this one.

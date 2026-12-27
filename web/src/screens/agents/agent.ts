@@ -3,7 +3,7 @@
 
 // What an agent's page asks the server, and how it reads the answers.
 import type { SpendRow } from '../../api/types';
-import { count, delta, duration, money, NONE, percent } from '../../lib/format';
+import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 
@@ -73,6 +73,13 @@ export function dailySpend(rows: SpendRow[], now: Date): { buckets: string[]; we
     week: days.map((t) => cost.get(dayOf(t)) ?? 0),
     before: days.map((t) => cost.get(dayOf(t - 7 * DAY)) ?? 0),
   };
+}
+
+// dayLabel is one of dailySpend's buckets, a UTC day, as "Dec 15". dateShort reads local time, so it gets the
+// local midnight of that date: west of UTC the day's own midnight is the evening before.
+export function dayLabel(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return dateShort(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString());
 }
 
 // recentTraceIds is the first n distinct trace ids of a caller's calls, newest first as the calls come.

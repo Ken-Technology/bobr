@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
-import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { callerTerm, dailySpend, dayLabel, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const SINCE = '2026-12-21T00:00:00Z';
@@ -88,6 +88,23 @@ describe('dailySpend', () => {
 
   it('sums two rows of one day: a renamed key spends under two names', () => {
     expect(dailySpend([row('2026-12-27', 5), row('2026-12-27', 1.5)], NOW).week[6]).toBe(6.5);
+  });
+});
+
+describe('dayLabel', () => {
+  it('writes a UTC day as that day, also west of UTC where its midnight is the evening before', () => {
+    const tz = process.env.TZ;
+    try {
+      for (const zone of ['America/New_York', 'UTC', 'Asia/Tokyo']) {
+        process.env.TZ = zone;
+        expect(dayLabel('2026-12-15')).toBe('Dec 15');
+        expect(dayLabel('2026-12-01')).toBe('Dec 1');
+        expect(dailySpend([], NOW).buckets.map(dayLabel).at(-1)).toBe('Dec 27');
+      }
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });
 
