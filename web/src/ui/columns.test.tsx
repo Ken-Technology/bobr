@@ -166,6 +166,19 @@ describe('useColumns, columns that start hidden', () => {
     expect(JSON.parse(localStorage.getItem('bobr-cols:t-start-old')!)).toEqual(['model', '+trace']);
   });
 
+  it('turns on a column that starts hidden and that a person had hidden before it did', () => {
+    // "tokens" was a column a person hid; the list now starts it hidden. The old key says nothing new.
+    localStorage.setItem('bobr-cols:t-start-was', JSON.stringify(['tokens']));
+    const { result } = renderHook(() => useColumns('t-start-was', START));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+    expect(result.current.menu.changed).toBe(false);
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'took', 'tokens', 'cost']);
+    expect(result.current.menu.hidden.has('tokens')).toBe(false);
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+  });
+
   it('never starts the title or a column that cannot be hidden off, and a list with no such column has no change to say', () => {
     const cols: Col[] = [{ ...COLS[1], hidden: true }, { ...COLS[4], hidden: true }, COLS[2]];
     const { result } = renderHook(() => useColumns('t-start-fixed', cols));

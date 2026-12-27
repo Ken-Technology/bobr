@@ -46,8 +46,10 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
     // off are the columns that start hidden; a fixed one never does.
     const off = new Set(wide.filter((c) => c.hidden && !fixed.has(c.key)).map((c) => c.key));
     const chosen = keysOf(saved);
-    // What is hidden: every key a person hid, and each column that starts hidden and was not turned on.
-    const hidden = new Set(chosen.filter((k) => !k.startsWith(ON)));
+    // What is hidden: every key a person hid, and each column that starts hidden and was not turned on. For a
+    // column that starts hidden only the plus counts: its plain key, stored before it started hidden, says
+    // nothing new, and would keep it off whatever a person ticks.
+    const hidden = new Set(chosen.filter((k) => !k.startsWith(ON) && !off.has(k)));
     for (const k of off) if (!chosen.includes(ON + k)) hidden.add(k);
     return {
       columns: columns.filter((c) => fixed.has(c.key) || !hidden.has(c.key)),
