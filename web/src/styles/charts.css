@@ -121,7 +121,6 @@ a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}
 .hb-v{text-align:right;color:var(--text)}
 
 @media (max-width:767px){
-  /* a long name leaves the bars their room, and with no pointer to hover the chevron always shows */
+  /* a long name leaves the bars their room */
   .hb-l{max-width:110px}
-  .hb-row .go{opacity:1}
 }

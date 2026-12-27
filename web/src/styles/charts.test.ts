@@ -307,7 +307,6 @@ describe('charts.css', () => {
     expect(css).toContain('a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hb-l{max-width:110px}');
-    expect(phone).toContain('.hb-row .go{opacity:1}');
   });
 
   it('takes every color from a token', async () => {

@@ -129,7 +129,8 @@ function cut(text: string, width: number): string {
   return text.length > room ? `${text.slice(0, room - 1)}…` : text;
 }
 
-// One chart shows a pinned or keyboard reading at a time: the chart touched last. clears holds the others' way out.
+// One chart shows a pinned or keyboard reading at a time, the chart touched last: latest clears that chart's reading
+// when another is touched.
 let latest: (() => void) | null = null;
 
 export function Plot({
@@ -141,6 +142,9 @@ export function Plot({
   const down = useRef<{ touch: boolean; shown: boolean }>({ touch: false, shown: false });
   const wait = useRef<{ timer: number; next: number | null }>({ timer: 0, next: null });
   const [width, setWidth] = useState(720);
+  // In a chart card the plot takes the height the card gives it, never less than it asked for, so two cards in a
+  // row end their legends on one line.
+  const [given, setGiven] = useState(0);
   // The bucket read, and what reads it: a pointer (the tooltip), a finger (pinned under the plot) or the keys.
   const [read, setRead] = useState<{ at: number; by: 'pointer' | 'touch' | 'keys' } | null>(null);
   const framed = useContext(ChartFrame);
@@ -151,13 +155,15 @@ export function Plot({
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     if (el.clientWidth) setWidth(el.clientWidth);
+    if (framed && el.clientHeight) setGiven(el.clientHeight);
     const ro = new ResizeObserver(([e]) => {
-      const w = Math.round(e.contentRect.width);
+      const [w, h] = [Math.round(e.contentRect.width), Math.round(e.contentRect.height)];
       if (w > 0) setWidth(w);
+      if (framed && h > 0) setGiven(h);
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [empty]);
+  }, [empty, framed]);
 
   const stop = () => {
     window.clearTimeout(wait.current.timer);
@@ -194,7 +200,8 @@ export function Plot({
 
   const W = width;
   const narrow = W < 520;
-  const H = height ?? (narrow ? 190 : 236);
+  const asked = height ?? (narrow ? 190 : 236);
+  const H = framed ? Math.max(asked, given) : asked;
   const n = buckets.length;
   const bars = marks === 'bars';
   // A value that is no number is a gap, and a point past the last bucket is not drawn. A bar has no depth under zero.
@@ -220,11 +227,11 @@ export function Plot({
   const floor = H - B;
   const thick = Math.max(2, Math.min(band * 0.56, 44));
 
-  // The x labels sit an even number of buckets apart, the last bucket labeled too when it has room; fewer
-  // when the labels are long, down to the first and the last, or the first alone.
+  // The x labels sit an even number of buckets apart, five at most, the last bucket labeled too when it has
+  // room; fewer in a narrow plot or when the labels are long, down to the first and the last, or the first alone.
   const names = buckets.map(tick);
-  const wide = Math.max(...names.map((t) => t.length)) * CHAR + 16;
-  const fit = Math.max(1, Math.min(narrow ? 3 : 5, Math.floor((W - L - R) / wide)));
+  const wide = Math.max(...names.map((t) => t.length)) * CHAR + 24;
+  const fit = Math.max(1, Math.min(5, Math.floor((W - L - R) / wide)));
   const every = Math.max(1, Math.ceil((n - 1) / Math.max(1, fit - 1)));
   const ticks = fit === 1 ? [0] : Array.from({ length: Math.floor((n - 1) / every) + 1 }, (_, k) => k * every);
   if (fit > 1 && n - 1 - ticks[ticks.length - 1] >= every / 2) ticks.push(n - 1);
@@ -262,11 +269,11 @@ export function Plot({
   const links = all !== undefined || rows.some((r) => r.href !== undefined);
   const pinned = read?.by === 'touch';
   // The tooltip has room for so many lines between its top and the plot's floor; the last of them says how
-  // many series are left out, and the selected series is never one of those.
+  // many series are left out. The selected series and the folded rest are never among those.
   const room = Math.max(2, Math.floor((floor - T - TIP_TOP - TIP_HEAD) / TIP_ROW));
-  const listed = pinned || rows.length <= room ? rows : rows.slice(0, room - 1);
-  const mine = rows.find((r) => r.s.key === selected);
-  if (has && mine && !listed.includes(mine)) listed[listed.length - 1] = mine;
+  const kept = rows.filter((r) => r.s.tone === 'other' || (has && r.s.key === selected));
+  const top = rows.filter((r) => !kept.includes(r)).slice(0, Math.max(0, room - 1 - kept.length));
+  const listed = pinned || rows.length <= room ? rows : rows.filter((r) => kept.includes(r) || top.includes(r));
   const more = rows.length - listed.length;
 
   // The tooltip sits right of the hairline, or left of it near the right edge, and is never wider than the
@@ -274,9 +281,10 @@ export function Plot({
   // on either side it keeps to the right edge, over the hairline.
   const tipAt = (cx: number): CSSProperties => {
     if (cx + GAP + TIP_MIN + GAP <= W) return { left: cx + GAP, maxWidth: Math.min(TIP_MAX, W - cx - GAP) };
-    // It ends where left says: GAP before the hairline, or at the plot's right edge.
+    // It ends GAP before the hairline, or at the plot's right edge: placed from the right, so it is as wide as
+    // its lines need and not as the strip left of the edge allows.
     const end = cx >= GAP + TIP_MIN ? cx - GAP : W;
-    return { left: end, maxWidth: Math.min(TIP_MAX, end), transform: 'translateX(-100%)' };
+    return { right: W - end, maxWidth: Math.min(TIP_MAX, end) };
   };
 
   const show = (i: number, how: 'pointer' | 'touch' | 'keys') => {
@@ -303,7 +311,7 @@ export function Plot({
     if (e.pointerType === 'touch') return show(i, 'touch');
     // A tooltip with links follows the hairline, so a move toward it would take it along: the reading waits
     // a moment, and the pointer is on the tooltip by then or gets the bucket it moved to.
-    if (links && read?.by === 'pointer' && at !== null && i !== at && (i > at) === !('transform' in tipAt(x(at)))) return later(i);
+    if (links && read?.by === 'pointer' && at !== null && i !== at && (i > at) === !('right' in tipAt(x(at)))) return later(i);
     show(i, 'pointer');
   };
   const leave = (e: PointerEvent<SVGRectElement>) => {
@@ -342,10 +350,6 @@ export function Plot({
       e.preventDefault();
       claim();
       show(to, 'keys');
-    } else if (e.key === 'Escape' && at !== null) {
-      // The reading goes first; the sheet or peek around the chart takes the next Escape.
-      e.stopPropagation();
-      clear.current();
     } else if ((e.key === 'Enter' || e.key === ' ') && at !== null && onPoint) {
       e.preventDefault();
       const key = has ? selected : rows[0]?.s.key;
@@ -372,9 +376,17 @@ export function Plot({
       className={bars ? 'ch ch-b' : 'ch'}
       ref={root}
       onBlur={(e) => read?.by === 'keys' && !e.currentTarget.contains(e.relatedTarget as Node | null) && clear.current()}
+      onKeyDown={(e) => {
+        // Escape on the plot or on a link of its reading: the reading goes first, and the sheet or peek around
+        // the chart takes the next Escape.
+        if (e.key !== 'Escape' || read?.by !== 'keys') return;
+        e.stopPropagation();
+        clear.current();
+      }}
     >
-      <div className="ch-plot" ref={box}>
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} tabIndex={0} onKeyDown={keys}>
+      <div className="ch-plot" ref={box} style={framed ? { minHeight: asked } : undefined}>
+        {/* One stop for the keyboard. A pointer reads the plot without taking focus: no ring around a plot that was only touched. */}
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} tabIndex={0} onKeyDown={keys} onMouseDown={(e) => e.preventDefault()}>
           {grid.map(({ v, text }) => (
             <g key={v}>
               <line className={v === 0 && lo < 0 ? 'ch-grid ch-zero' : 'ch-grid'} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -469,7 +481,8 @@ export function Plot({
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
       <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}` : ''}</span>
       {(table ?? framed) && (
-        <table className="ch-sr">
+        <div className="ch-sr">
+        <table>
           <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>
           <thead>
             <tr>
@@ -486,6 +499,7 @@ export function Plot({
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );

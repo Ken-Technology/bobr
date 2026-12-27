@@ -62,7 +62,8 @@
 .cc-t{min-width:0}
 .cc-t h3{margin:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cc-t p{margin:1px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cc-sp{flex:1}
+/* the spacer takes no gap of its own: the title has all the room the total leaves */
+.cc-sp{flex:1;margin-left:-8px}
 /* the total: what the chart adds up to, on the title's line; a link when it leads to the calls behind it */
 .cc-v{flex:none;font-size:13px;font-weight:500;line-height:20px;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
 a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
@@ -74,6 +75,11 @@ a.cc-v:hover{text-decoration:underline;text-underline-offset:3px}
 .cc-a{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;margin-top:-5px;font-size:12.5px;white-space:nowrap}
 .cc-h > .cc-a + .ibtn{margin-left:2px}
 .cc-b{display:flex;flex-direction:column;flex:1;min-width:0}
+/* the chart's plot takes the height the card has left (it is drawn over its box, which is as high as the chart
+   asks at least), so two cards in a row end their legends on one line */
+.cc-b > .ch{display:flex;flex-direction:column;flex:1}
+.cc-b > .ch > .ch-plot{position:relative;flex:1 0 auto}
+.cc-b > .ch > .ch-plot > svg{position:absolute;top:0;left:0}
 /* loading: the plot's four gridlines and a bar where the legend will be, so the card keeps its size when the chart arrives */
 .cc-load{position:relative;flex:1;min-height:150px;margin:10px 6px 56px 44px;background:linear-gradient(to bottom,var(--line) 1px,transparent 1px) 0 0/100% calc((100% - 1px) / 3)}
 .cc-load::before,.cc-load::after{content:"";position:absolute;left:-44px;height:10px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}

@@ -217,12 +217,15 @@ describe('LineChart', () => {
     expect(second.querySelector('.ch-pin')).toBeNull();
   });
 
-  it('is as wide as its box: under 520px it is 190 high with three x labels', () => {
+  it('is as wide as its box: under 520px it is 190 high, with the x labels that fit', () => {
     sized(358);
     const { rerender } = draw();
     expect(plot().getAttribute('width')).toBe('358');
     expect(plot().getAttribute('height')).toBe('190');
-    expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 21', 'Nov 24']);
+    // 308px of plot holds four labels of six characters, as a card on a phone shows.
+    expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 20', 'Nov 22', 'Nov 24']);
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" tick={(b) => `${b}, 2026`} />);
+    expect(texts('text.ch-x')).toEqual(['Nov 18, 2026', 'Nov 21, 2026', 'Nov 24, 2026']);
     rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={168} />);
     expect(plot().getAttribute('height')).toBe('168');
   });
@@ -231,8 +234,9 @@ describe('LineChart', () => {
     place();
     // Where the tooltip starts, or ends when it is drawn back from that point, and the most it may be wide.
     const at = (c: HTMLElement) => {
-      const { left, maxWidth, transform } = (c.querySelector('.ch-tip.on') as HTMLElement).style;
-      return [transform === 'translateX(-100%)' ? 'ends' : 'starts', left, maxWidth];
+      const { left, right, maxWidth } = (c.querySelector('.ch-tip.on') as HTMLElement).style;
+      // Drawn back from a point, it is placed from the plot's right edge, so its width is its lines' own.
+      return right ? ['ends', `${Number(plot().getAttribute('width')) - parseFloat(right)}px`, maxWidth] : ['starts', left, maxWidth];
     };
     // 720 wide, the plot from 44 to 714: Nov 18 is at 44, Nov 24 at 714.
     const wide = draw();
@@ -250,6 +254,27 @@ describe('LineChart', () => {
     const phone = draw();
     fireEvent.pointerMove(hit(), { clientX: 300 });
     expect(at(phone.container)).toEqual(['ends', '310px', '280px']);
+  });
+
+  it('takes the height its chart card has left, never less than it was told, and only its own height outside a card', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb([{ contentRect: { width: 480, height: 214 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    const chart = (height: number) => <LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={height} />;
+    const { rerender, container } = render(<ChartCard title="Calls">{chart(186)}</ChartCard>);
+    expect(plot().getAttribute('height')).toBe('214');
+    // The box is as high as the chart asks at least; the plot is drawn over it.
+    expect((container.querySelector('.ch-plot') as HTMLElement).style.minHeight).toBe('186px');
+    rerender(<ChartCard title="Calls">{chart(240)}</ChartCard>);
+    expect(plot().getAttribute('height')).toBe('240');
+    rerender(chart(186));
+    expect(plot().getAttribute('height')).toBe('186');
+    expect((container.querySelector('.ch-plot') as HTMLElement).style.minHeight).toBe('');
   });
 
   it('is as high as told, 236 otherwise, and leaves the legend out when told', () => {
@@ -346,6 +371,10 @@ describe('LineChart', () => {
     // The selected series keeps its line.
     rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
     expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 3100', 'series 940']);
+    // The folded rest keeps its line too, the last one.
+    rerender(<LineChart series={[...twelve, { key: '_other', label: 'Others', points: DAYS.map(() => 500), tone: 'other' }]} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
+    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 940', 'Others500']);
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('9 more');
     // At 236 high there is room for seven lines; nine series or fewer than the room are all listed.
     rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" />);
     expect(container.querySelectorAll('.ch-tip.on .r')).toHaveLength(6);
@@ -401,6 +430,8 @@ describe('LineChart', () => {
     fireEvent.keyDown(plot(), { key: 'Escape' });
     expect(heading()).toBeUndefined();
     expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe('');
+    // A pointer reads the plot without taking focus, so a touched plot has no focus ring.
+    expect(fireEvent.mouseDown(plot())).toBe(false);
     // From nothing, left starts at the newest bucket.
     fireEvent.keyDown(plot(), { key: 'ArrowLeft' });
     expect(heading()).toBe('Nov 24');
@@ -433,12 +464,21 @@ describe('LineChart', () => {
     expect(container.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 18');
     fireEvent.blur(link, { relatedTarget: document.body });
     expect(container.querySelector('.ch-tip.on')).toBeNull();
+    // Escape on the link clears the reading too, and goes no further: a sheet around the chart stays open.
+    fireEvent.keyDown(plot(), { key: 'End' });
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    fireEvent.keyDown(container.querySelector('.ch-tip.on a.ch-tip-a')!, { key: 'Escape' });
+    document.removeEventListener('keydown', outer);
+    expect(container.querySelector('.ch-tip.on')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
   });
 
   it('has a table of its values for a screen reader: a row per bucket, a column per series', () => {
     draw({ table: true, open: true, when: (b) => `${b}, 2026`, threshold: { value: 2000, label: 'Threshold 2,000' }, series: [SERIES[0], { key: 'p95', label: 'p95', points: [5, null, 7, 8, 9, 10, 11] }] });
     const table = screen.getByRole('table', { name: 'Calls per day, Threshold 2,000' });
-    expect(table.classList.contains('ch-sr')).toBe(true);
+    // Hidden from the eye by the box around it: a table does not clip what it holds.
+    expect(table.parentElement!.className).toBe('ch-sr');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Time', 'support.reply', 'p95']);
     const rows = within(table).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
     expect(rows).toHaveLength(7);

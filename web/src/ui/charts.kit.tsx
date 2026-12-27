@@ -29,7 +29,7 @@ const COST: LineSeries[] = [
   op('agents.plan', [89.82, 91.8, 85.5, 91.62, 101.16, 96.74, 89.1]),
   op('search.rerank', [54.18, 57.96, 52.38, 56.52, 58.86, 61.93, 59.04]),
   op('support.classify', [32.04, 34.56, 31.14, 33.3, 34.2, 36.1, 35.1]),
-  { key: '_other', label: '10 others', points: [140.04, 152.1, 138.06, 147.6, 155.34, 162.84, 158.94], tone: 'other', href: () => HERE },
+  { key: '_other', label: '10 others', points: [140.04, 152.1, 138.06, 147.6, 155.34, 162.84, 158.71], tone: 'other', href: () => HERE },
 ];
 // The same series with nowhere to lead: a click on a point selects instead.
 const PLAIN: LineSeries[] = COST.map((s) => ({ key: s.key, label: s.label, points: s.points, tone: s.tone }));
@@ -127,7 +127,7 @@ function Clickable() {
   const [picked, setPicked] = useState<{ key: string; day: string }>();
   return (
     <ChartCard title="Cost by operation" subtitle={picked ? `Picked ${picked.key} on ${picked.day}` : 'Click a point: the table beside a chart selects its series'}>
-      <LineChart series={PLAIN} buckets={DAYS} format={money} label="Cost by operation, clickable" height={H} open selected={picked?.key} onPoint={(key, day) => setPicked({ key, day })} />
+      <LineChart series={PLAIN} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} label="Cost by operation, clickable" height={H} open selected={picked?.key} onPoint={(key, day) => setPicked({ key, day })} />
     </ChartCard>
   );
 }
