@@ -81,6 +81,8 @@ describe('the editor kit entries', () => {
     const dialog = await screen.findByRole('dialog', { name: /^New budget/ });
     expect(dialog.classList.contains('split')).toBe(true);
     expect(screen.getByText('Calls stop at $100.00 a month.')).toBeTruthy();
+    // It came from a template, and says so beside its title, outside the dialog's name.
+    expect(dialog.querySelector('.ph-t > .sht-sub')!.textContent).toBe('From the template Support cap');
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Limit' }));
     expect(dialog.classList.contains('split')).toBe(false);
   });
