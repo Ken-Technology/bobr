@@ -85,7 +85,11 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   const refused = a.where.trim() && !answers.some((x) => x.data !== undefined) ? refusal : undefined;
   // A preset with no row in any answer is one empty page. A stored dashboard draws its cards whatever they
   // hold: each says its own empty state, and keeps the menu that changes or removes its chart.
-  const blank = d.preset && !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
+  const none = !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
+  const blank = d.preset && none;
+  // A stored dashboard whose every card has nothing to draw keeps the way to ask again that the one empty page
+  // has, under its cards. Not under a filter of the address: the bar holds it, and clearing it there is the way on.
+  const again = !d.preset && none && !a.where.trim();
   // A preset with nothing to draw and no filter may be a project that has not sent a call yet: one call of any
   // time is asked for, to know. Then the way on is the first call, not asking the range again. A project's own
   // dashboard is never one empty page, and keeps its header's one filled button, Add chart: it is not asked.
@@ -158,6 +162,12 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
               <DashGrid charts={d.charts} scope={scope} plan={plan} answerOf={answerOf} reload={reload} now={clock.now}
                 expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
                 words={words} />
+              {again && (
+                <p className="dash-again">
+                  <span>Calls made through bobr show up here within a minute.</span>
+                  <Button size="sm" onClick={refresh}>Refresh</Button>
+                </p>
+              )}
             </>
           )}
       </div>

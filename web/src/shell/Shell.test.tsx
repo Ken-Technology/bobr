@@ -4,10 +4,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
-import { EmptyState, HeaderRoot, PageHeader } from '../ui/kit';
+import { EmptyState, ErrorState, HeaderRoot, PageHeader } from '../ui/kit';
 import { recent } from './recent';
 import { guardNavigation, replaceHash } from './route';
 import { SectionHeader } from './SectionHeader';
@@ -290,7 +290,7 @@ describe('shell', () => {
       const at = location.hash;
       useEffect(() => h?.viewed?.({ href: at, label: decodeURIComponent(at.split(/[/?]/)[2]) }), [h, at]);
       return page.gone
-        ? <EmptyState title="No operation named support.reply." />
+        ? <EmptyState gone title="No operation named support.reply." />
         : <button type="button" onClick={() => { page.gone = true; draw((n) => n + 1); }}>Read</button>;
     }
     found.screen = { path: 'operations', render: () => <Maybe /> };
@@ -314,6 +314,54 @@ describe('shell', () => {
     });
     await screen.findByRole('button', { name: 'Read' });
     await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.classify']));
+  });
+
+  it("drops a page that shows the server's 404, and keeps one that shows another error or only says a name is not there", async () => {
+    const page = { error: undefined as unknown, words: false };
+    function Maybe() {
+      const h = useContext(HeaderRoot);
+      const [, draw] = useState(0);
+      const at = location.hash;
+      useEffect(() => h?.viewed?.({ href: at, label: decodeURIComponent(at.split(/[/?]/)[2]) }));
+      const to = (error: unknown, words = false) => () => {
+        page.error = error;
+        page.words = words;
+        draw((n) => n + 1);
+      };
+      return (
+        <>
+          <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'))}>Fail</button>
+          <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'))}>Miss</button>
+          <button type="button" onClick={to(undefined, true)}>Words</button>
+          {page.error !== undefined && <ErrorState error={page.error} onRetry={() => undefined} />}
+          {/* The words alone are no mark: the shell reads the mark, never a page's sentence. */}
+          {page.words && <EmptyState title="No session named s-1" />}
+        </>
+      );
+    }
+    found.screen = { path: 'sessions', render: () => <Maybe /> };
+    const { user } = renderWithApp({ hash: '#/sessions/s-1' });
+    const kept = () => recent('demo', ANA).map((r) => r.href);
+    await waitFor(() => expect(kept()).toEqual(['#/sessions/s-1']));
+    // A request that failed says nothing about the session: the page stays.
+    await user.click(screen.getByRole('button', { name: 'Fail' }));
+    await screen.findByText('the store is down');
+    await act(async () => {});
+    expect(kept()).toEqual(['#/sessions/s-1']);
+    await user.click(screen.getByRole('button', { name: 'Words' }));
+    await screen.findByText('No session named s-1');
+    await act(async () => {});
+    expect(kept()).toEqual(['#/sessions/s-1']);
+    // The server's 404: there is no such session, so its page goes and stays out.
+    await user.click(screen.getByRole('button', { name: 'Miss' }));
+    await screen.findByText('no session s-1');
+    await waitFor(() => expect(kept()).toEqual([]));
+    act(() => {
+      location.hash = '#/sessions/s-1?tab=traces';
+    });
+    await screen.findByText('no session s-1');
+    await act(async () => {});
+    expect(kept()).toEqual([]);
   });
 
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {
@@ -843,15 +891,23 @@ describe('shell', () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual(['bobr-recent:demo:bo%40example.com']);
   });
 
-  it('forgets Recently viewed on sign-out', async () => {
+  it("forgets the signer's own Recently viewed on sign-out, and leaves every other person's and project's on the browser", async () => {
     found.screen = { path: 'operations', render: () => <Viewed /> };
     const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    // Lists other people left on this browser, and Ana's own in another project (the render starts from an empty
+    // store): signing out of this project as Ana is no reason to lose them.
+    const others = {
+      'bobr-recent:demo:bo%40example.com': JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: Date.now() }]),
+      'bobr-recent:other:ana%40example.com': JSON.stringify([{ href: '#/vendors/fake-a', label: 'fake-a', at: Date.now() }]),
+    };
+    for (const [key, list] of Object.entries(others)) localStorage.setItem(key, list);
     await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
     await user.click(await screen.findByRole('button', { name: 'Account' }));
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
     expect(recent('demo', ANA)).toEqual([]);
-    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
+    expect(Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:')).map((k) => [k, localStorage.getItem(k)]))).toEqual(others);
+    expect(recent('demo', 'bo@example.com').map((r) => r.href)).toEqual(['#/models/large-1']);
   });
 
   it('keeps Recently viewed when the session ends: the person who signs back in finds their own list, and so does anyone else', async () => {

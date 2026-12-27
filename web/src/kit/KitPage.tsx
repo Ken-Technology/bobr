@@ -46,7 +46,7 @@ export function KitPage({ slug }: { slug?: string }) {
               <Entry entry={entry} />
             </section>
           )))}
-          {!shown.length && <EmptyState icon="grid" title={`No kit group named ${slug}`} link={{ label: 'Show every group', href: '#/kit' }} />}
+          {!shown.length && <EmptyState gone icon="grid" title={`No kit group named ${slug}`} link={{ label: 'Show every group', href: '#/kit' }} />}
         </div>
       </div>
     </>

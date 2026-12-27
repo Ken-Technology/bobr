@@ -142,7 +142,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
   if (missing.length) {
     return page(
       // A missing object is said one way: the model's own page has the same words and the same way out.
-      <EmptyState icon="model" title={`No model named ${andList(missing)}`} action={<Button href={href('models')}>All models</Button>}>
+      <EmptyState gone icon="model" title={`No model named ${andList(missing)}`} action={<Button href={href('models')}>All models</Button>}>
         {missing.length === 1 ? 'It may have been renamed or deleted, or the address is mistyped.' : 'They may have been renamed or deleted, or the address is mistyped.'}
       </EmptyState>,
     );

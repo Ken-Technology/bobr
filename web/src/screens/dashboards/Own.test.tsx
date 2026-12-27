@@ -8,6 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import type { QuerySpec, SavedView } from '../analytics/analytics';
 import { analyticsFixtures, answer, viewFixtures } from '../analytics/fixtures';
+import { AGENT_START, TRACES } from '../traces/fixtures_list';
 import type { DashboardChart } from './presets';
 
 type User = Awaited<ReturnType<typeof renderSettled>>['user'];
@@ -37,14 +38,15 @@ const pick = async (user: User, sheet: Scope, field: string, option: string) => 
 // A picker shows the label of what is picked.
 const shown = (sheet: Scope, field: string) => (sheet.getByRole('combobox', { name: field }) as HTMLInputElement).value;
 const type = (sheet: Scope, name: string) => within(sheet.getByRole('radiogroup', { name: 'Chart type' })).getByRole('radio', { name });
-const SAVED = ['Cost by model', 'Error rate', 'Calls by vendor'];
+const SAVED = ['Cost by model', 'Error rate', 'Calls by vendor', 'TTFT p95 by operation'];
 // A list of views of the test's own, in place of the demo's: the project's dashboards, with these charts.
 const calls1: DashboardChart = { title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } };
 const shared = (name: string, charts: DashboardChart[]): SavedView =>
   ({ project: 'demo', name, owner: '', page: 'dashboard', query: {}, ...(charts.length ? { charts } : {}), updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
 const withViews = (...views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
-// The demo answers no trace measure. traced answers the traces grain as the server does: it refuses a dimension
-// and a filter key the grain does not have, in the server's words, and answers a line of traces per name.
+// The demo's traces are the Traces list's, which start in the hours before the tests run and not near the clock
+// these tests set. traced answers the traces grain whatever the clock says: it refuses a dimension and a filter
+// key the grain does not have, in the server's words, and answers a line of traces per name.
 const refusal = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
 const traced: FixtureRoute = {
   method: 'POST', path: '/admin/v1/query',
@@ -96,8 +98,16 @@ describe("the project's own dashboards", () => {
       [undefined, ['calls', 'cost_usd'], ['model'], 'operation:support.*', 'day'],
       ['calls', ['calls', 'error_rate'], undefined, 'operation:support.*', undefined],
       [undefined, ['calls'], ['vendor'], 'operation:support.*', undefined],
+      [undefined, ['calls', 'ttft_p95_ms'], ['operation'], 'operation:support.*', undefined],
     ]);
     expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(3);
+    // support.classify streams nothing: its row says it has no time to first token, and draws a dash, not 0 ms.
+    const ttft = within(screen.getByRole('list', { name: 'TTFT p95 by operation' }));
+    expect(ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([
+      expect.stringMatching(/^support\.reply, \d+ ms$/), 'support.classify, no value',
+    ]);
+    expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).toContain('\u2013');
+    expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).not.toMatch(/\d/);
     // The one filled button is Add chart, last in the header's actions, after the dashboard's own menu.
     expect(filled()).toEqual(['Add chart']);
     const acts = screen.getByRole('button', { name: 'Add chart' }).parentElement!;
@@ -143,7 +153,7 @@ describe("the project's own dashboards", () => {
     expect(writes(calls)).toHaveLength(1);
     expect(writes(calls)[0].slice(0, 3)).toEqual(['PUT', '/admin/v1/views/support-costs', '']);
     expect(writes(calls)[0][3]!.map((c) => c.title)).toEqual([...SAVED, 'Error rate by operation']);
-    expect(writes(calls)[0][3]![3]).toEqual(added);
+    expect(writes(calls)[0][3]![4]).toEqual(added);
     expect(await screen.findByText('Added the chart Error rate by operation.')).toBeTruthy();
     await waitFor(() => expect(cards()).toEqual([...SAVED, 'Error rate by operation']));
   });
@@ -169,22 +179,22 @@ describe("the project's own dashboards", () => {
   it('keep the sheet open on a save the server refuses, with its message', async () => {
     const refuse: FixtureRoute = {
       method: 'PUT', path: /^\/admin\/v1\/views\/support-costs$/,
-      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'charts[3].query: unknown measure' } } }),
+      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'charts[4].query: unknown measure' } } }),
     };
     const { user } = await renderSettled({ routes: [refuse, ...analyticsFixtures()], hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
     await pick(user, sheet, 'Metric', 'Calls');
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
-    expect((await sheet.findByRole('alert')).textContent).toBe('charts[3].query: unknown measure');
-    expect(cards().slice(0, 3)).toEqual(SAVED);
+    expect((await sheet.findByRole('alert')).textContent).toBe('charts[4].query: unknown measure');
+    expect(cards().slice(0, 4)).toEqual(SAVED);
   });
 
   it('edit, move and remove a chart from its card, and put a removed one back', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await menu(user, 'More for Error rate', 'Edit chart');
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
-    // The address names the chart by its key, as chart= does: the second of three.
+    // The address names the chart by its key, as chart= does: the second of four.
     expect(location.hash).toBe('#/dashboards/support-costs?edit=c2');
     expect(shown(sheet, 'Metric')).toBe('Error rate');
     expect(sheet.queryByRole('combobox', { name: 'From a saved view' })).toBeNull();
@@ -193,7 +203,7 @@ describe("the project's own dashboards", () => {
     await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
     await user.type(sheet.getByRole('textbox', { name: 'Title' }), 'Failing calls');
     await user.click(sheet.getByRole('button', { name: 'Save chart' }));
-    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Failing calls', 'Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Failing calls', 'Calls by vendor', 'TTFT p95 by operation']));
     expect(await screen.findByText('Saved the chart Failing calls.')).toBeTruthy();
     expect(location.hash).toBe('#/dashboards/support-costs');
 
@@ -202,7 +212,7 @@ describe("the project's own dashboards", () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Edit chart' })));
     await user.keyboard('{ArrowDown}{Enter}');
-    await waitFor(() => expect(cards()).toEqual(['Failing calls', 'Cost by model', 'Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Failing calls', 'Cost by model', 'Calls by vendor', 'TTFT p95 by operation']));
     expect(await screen.findByText('Moved the chart Failing calls earlier.')).toBeTruthy();
     // The focus follows the chart to its new place, so a second move by keyboard needs no search for it.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Failing calls' })));
@@ -212,12 +222,12 @@ describe("the project's own dashboards", () => {
     expect([earlier.getAttribute('aria-disabled'), earlier.getAttribute('title')]).toEqual(['true', 'It is the first chart.']);
     expect(screen.getByRole('menuitem', { name: 'Move later' }).getAttribute('aria-disabled')).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Remove chart' }));
-    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor', 'TTFT p95 by operation']));
     expect(await screen.findByText('Removed the chart Failing calls.')).toBeTruthy();
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(cards()).toEqual(['Failing calls', 'Cost by model', 'Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Failing calls', 'Cost by model', 'Calls by vendor', 'TTFT p95 by operation']));
     expect(await screen.findByText('Put back the chart Failing calls.')).toBeTruthy();
-    expect(writes(calls).map((w) => w[3]!.length)).toEqual([3, 3, 2, 3]);
+    expect(writes(calls).map((w) => w[3]!.length)).toEqual([4, 4, 3, 4]);
   });
 
   it('save an edited chart with all its query: what the sheet has no control for is kept', async () => {
@@ -254,7 +264,7 @@ describe("the project's own dashboards", () => {
     const sheet = within(screen.getByRole('dialog', { name: 'Add chart' }));
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
     // The dashboard is drawn under it, over the address's range.
-    expect(cards().slice(0, 3)).toEqual(SAVED);
+    expect(cards().slice(0, 4)).toEqual(SAVED);
     await user.click(sheet.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
     expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
@@ -272,8 +282,8 @@ describe("the project's own dashboards", () => {
   });
 
   it('open no sheet the address cannot mean, and put the address right', async () => {
-    // No fourth chart.
-    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&edit=c4' });
+    // No fifth chart.
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&edit=c5' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
     expect(cards()).toEqual(SAVED);
@@ -304,14 +314,50 @@ describe("the project's own dashboards", () => {
   it('put a removed chart back among the charts the dashboard holds by then', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await menu(user, 'More for Cost by model', 'Remove chart');
-    await waitFor(() => expect(cards()).toEqual(['Error rate', 'Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Error rate', 'Calls by vendor', 'TTFT p95 by operation']));
     await menu(user, 'More for Error rate', 'Remove chart');
-    await waitFor(() => expect(cards()).toEqual(['Calls by vendor']));
+    await waitFor(() => expect(cards()).toEqual(['Calls by vendor', 'TTFT p95 by operation']));
     // The older Undo brings back its own chart only: the second removal stands.
     const toasts = within(document.querySelector<HTMLElement>('.toasts')!);
     await user.click(within(toasts.getByText('Removed the chart Cost by model.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor']));
-    expect(writes(calls).at(-1)![3]!.map((c) => c.title)).toEqual(['Cost by model', 'Calls by vendor']);
+    await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor', 'TTFT p95 by operation']));
+    expect(writes(calls).at(-1)![3]!.map((c) => c.title)).toEqual(['Cost by model', 'Calls by vendor', 'TTFT p95 by operation']);
+  });
+
+  it('draw a chart of traces and one of steps added in the demo, which answers the measures the form offers', async () => {
+    // The demo's traces end at the agent run the Traces pages show: the clock is the hour after it.
+    vi.setSystemTime(new Date(AGENT_START + 3_600_000));
+    const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    let sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    await pick(user, sheet, 'Metric', 'Traces');
+    await pick(user, sheet, 'Group by', 'Trace name');
+    const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
+    // The preview draws the demo's traces, by the names the Traces list lists.
+    expect(await preview.findByRole('heading', { level: 3, name: 'Traces by trace name' })).toBeTruthy();
+    await waitFor(() => expect(within(preview.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(expect.arrayContaining([expect.stringContaining('invoke_agent support-bot'), expect.stringContaining('invoke_agent shop-search')])));
+    expect(queries(calls).at(-1)).toMatchObject({ grain: 'traces', measures: ['traces'], by: ['trace_name'], interval: 'day' });
+    await user.click(sheet.getByRole('button', { name: 'Add chart' }));
+    await waitFor(() => expect(cards()).toEqual([...SAVED, 'Traces by trace name']));
+    // Saved, the card draws the thirty traces of the list: no error card in their place.
+    expect(await within(box('Traces by trace name')).findByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(box('Traces by trace name').querySelector('.cc-v')!.textContent).toBe('30');
+    expect(within(box('Traces by trace name')).queryByText(/unknown measure/)).toBeNull();
+
+    // A measure of steps, as a bar list by tool: the refund the failed traces tried is the one tool that fails.
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    await pick(user, sheet, 'Metric', 'Failed tool calls');
+    await pick(user, sheet, 'Group by', 'Tool');
+    await user.click(type(sheet, 'Bar list'));
+    await user.click(sheet.getByRole('button', { name: 'Add chart' }));
+    await waitFor(() => expect(cards()).toEqual([...SAVED, 'Traces by trace name', 'Failed tool calls by tool']));
+    const failing = TRACES.filter((t) => t.status === 'error').length;
+    expect(failing).toBeGreaterThan(0);
+    const tools = await within(box('Failed tool calls by tool')).findByRole('list', { name: 'Failed tool calls by tool' });
+    expect(within(tools).getAllByRole('listitem')[0].textContent).toBe(`refund${failing}`);
+    expect(screen.queryByText(/unknown measure/)).toBeNull();
   });
 
   it("keep a chart of traces as saved under a Group by its grain does not have", async () => {
@@ -364,7 +410,6 @@ describe("the project's own dashboards", () => {
     // Not the page-level empty state: the card says it has nothing, and keeps its menu.
     expect(cards()).toEqual(['Quiet']);
     expect(within(box('Quiet')).getByText('No calls match this filter')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     expect(filled()).toEqual(['Add chart']);
     await menu(user, 'More for Quiet', 'Edit chart');
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
@@ -372,6 +417,41 @@ describe("the project's own dashboards", () => {
     await menu(user, 'More for Quiet', 'Remove chart');
     expect(await screen.findByText('No charts yet')).toBeTruthy();
     expect(writes(calls).at(-1)![3]).toEqual([]);
+  });
+
+  it('keep Refresh when no chart has anything to draw, under the cards, and ask every chart again', async () => {
+    const quiet = (title: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: ['calls'], where: 'operation:no.such.operation' } });
+    const { calls, user } = await renderSettled({ routes: withViews(shared('team', [quiet('Quiet'), quiet('Still')])), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Quiet', 'Still']);
+    // One line under the grid says when calls show up, with the way to ask again: a quiet button, not a filled one.
+    const again = screen.getByText('Calls made through bobr show up here within a minute.').closest('.dash-again') as HTMLElement;
+    expect(again.previousElementSibling?.classList.contains('dash-grid')).toBe(true);
+    const refresh = within(again).getByRole('button', { name: 'Refresh' });
+    expect(filled()).toEqual(['Add chart']);
+    // Every request of the dashboard is sent once more (the two charts share one).
+    const asked = queries(calls).length;
+    expect(asked).toBeGreaterThan(0);
+    await user.click(refresh);
+    await waitFor(() => expect(queries(calls).length).toBe(asked * 2));
+    expect(queries(calls).slice(asked).map((q) => [q.measures, q.where])).toEqual(queries(calls).slice(0, asked).map((q) => [q.measures, q.where]));
+    expect(cards()).toEqual(['Quiet', 'Still']);
+  });
+
+  it('offer no Refresh while a chart draws something, with no chart yet, or under a filter of the address', async () => {
+    const quiet: DashboardChart = { title: 'Quiet', type: 'line', span: 1, query: { measures: ['calls'], where: 'operation:no.such.operation' } };
+    await renderSettled({ routes: withViews(shared('team', [quiet, calls1]), shared('bare', [])), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Quiet', 'Calls']);
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    // No chart: nothing to ask again, and the empty state's Add chart is the one way on.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('bare', [])), hash: '#/dashboards/bare' });
+    expect(screen.getByText('No charts yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    // A filter of the address that matches nothing is cleared in the bar, where it stands: each card says it.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team?where=operation%3Anothing.here' });
+    expect(within(box('Calls')).getByText('No calls match this filter')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
   it('keep the cards under a filter of the address that matches nothing', async () => {
@@ -538,6 +618,62 @@ describe("the project's own dashboards", () => {
     await waitFor(() => expect(cards()).toEqual(['Errors', 'Every call']));
   });
 
+  it("change a chart the person just changed, before the list is read again: the page draws what was saved", async () => {
+    const chart = (title: string, measure: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: [measure] } });
+    const fixtures = withViews(shared('team', [calls1, chart('Cost', 'cost_usd')]));
+    // Every read of the list after the page's first waits to be let go: the page has only what its own saves answered.
+    const list = fixtures.find((r) => r.method === 'GET' && r.path === '/admin/v1/views')!;
+    const waiting: (() => void)[] = [];
+    let held = false;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/views',
+      reply: async (req, match) => {
+        if (held) await new Promise<void>((go) => waiting.push(go));
+        return list.reply(req, match);
+      },
+    };
+    const { calls, user } = await renderSettled({ routes: [slow, ...fixtures], hash: '#/dashboards/team' });
+    const stored = () => writes(calls).map((w) => w[3]!.map((c) => c.title));
+    const rename = async (from: string, to: string) => {
+      await menu(user, `More for ${from}`, 'Edit chart');
+      const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+      // The sheet opens on the chart as it is now.
+      expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe(from);
+      await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
+      await user.type(sheet.getByRole('textbox', { name: 'Title' }), to);
+      await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+      expect(await screen.findByText(`Saved the chart ${to}.`)).toBeTruthy();
+    };
+    held = true;
+    await rename('Calls', 'Every call');
+    // The card is the chart as saved, with the list still being read again.
+    await waitFor(() => expect(cards()).toEqual(['Every call', 'Cost']));
+    expect(waiting.length).toBeGreaterThan(0);
+    // A second edit of the same card is made on the chart as it now is.
+    await rename('Every call', 'All calls');
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+    expect(stored()).toEqual([['Every call', 'Cost'], ['All calls', 'Cost']]);
+    // And so is its removal, and the Undo of that.
+    await menu(user, 'More for All calls', 'Remove chart');
+    expect(await screen.findByText('Removed the chart All calls.')).toBeTruthy();
+    await waitFor(() => expect(cards()).toEqual(['Cost']));
+    expect(stored().at(-1)).toEqual(['Cost']);
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!);
+    await user.click(within(toasts.getByText('Removed the chart All calls.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Put back the chart All calls.')).toBeTruthy();
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+    // The person's own change is never told as someone else's.
+    expect(document.querySelector('.toast.err')).toBeNull();
+    expect(screen.queryByText(/is no longer on the dashboard/)).toBeNull();
+    // Each save named what the one before answered: none was refused and made again.
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length).toBe(1 + waiting.length);
+    expect(stored()).toHaveLength(4);
+    // Let the reads go: the page stays on what was stored last.
+    held = false;
+    await act(async () => waiting.splice(0).forEach((go) => go()));
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+  });
+
   it('make a new dashboard under a name of its own, and start it empty', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
     await user.click(strip().getByRole('button', { name: 'New dashboard' }));
@@ -576,7 +712,7 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h' });
     await menu(user, 'More for Support costs', 'Delete dashboard');
     const ask = within(await screen.findByRole('dialog', { name: 'Delete Support costs?' }));
-    expect(ask.getByText('Its 3 charts go with it. The calls they count stay.')).toBeTruthy();
+    expect(ask.getByText('Its 4 charts go with it. The calls they count stay.')).toBeTruthy();
     await user.click(ask.getByRole('button', { name: 'Delete dashboard' }));
     // Overview keeps the range.
     await waitFor(() => expect(location.hash).toBe('#/dashboards?range=24h'));

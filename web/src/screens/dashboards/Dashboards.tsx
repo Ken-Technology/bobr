@@ -59,7 +59,7 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} />
           : list.loading ? <div className="dash-wait" role="status" aria-label="Loading the dashboard" />
           : (
-            <EmptyState icon="chart" title={`No dashboard named ${a.name}`} link={{ label: 'Open Overview', href: href('dashboards') }}>
+            <EmptyState gone icon="chart" title={`No dashboard named ${a.name}`} link={{ label: 'Open Overview', href: href('dashboards') }}>
               It may have been renamed or deleted.
             </EmptyState>
           )}

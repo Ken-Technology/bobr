@@ -405,7 +405,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   else if (waiting || byId || movedTo !== undefined || (!key && changes.loading)) body = <ListBody label="The agent" loading rows={4} />;
   else if (!key) {
     body = (
-      <EmptyState icon="bot" title={`No agent or API key named ${name}`} action={<Button size="sm" href={href('agents')}>Open Agents</Button>}>
+      <EmptyState gone icon="bot" title={`No agent or API key named ${name}`} action={<Button size="sm" href={href('agents')}>Open Agents</Button>}>
         It may have been renamed. A revoked key stays listed under Revoked.
       </EmptyState>
     );

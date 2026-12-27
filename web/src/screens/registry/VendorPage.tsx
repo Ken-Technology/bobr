@@ -323,7 +323,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       <>
         {header}
         {/* As every page says an object that is not there: a title with no period, one sentence, and the way back. */}
-        <EmptyState icon="vendor" title={`No vendor named ${name}`} action={<Button href={href('vendors')}>All vendors</Button>}>
+        <EmptyState gone icon="vendor" title={`No vendor named ${name}`} action={<Button href={href('vendors')}>All vendors</Button>}>
           It may have been renamed or deleted.
         </EmptyState>
       </>
