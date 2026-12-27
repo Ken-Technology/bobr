@@ -92,10 +92,10 @@ describe('registry stylesheets', () => {
 
   it('lays the operations list out flush: a line for the one group it shows, and no card rule of its own', async () => {
     const css = await sheet('registry.css');
-    expect(css).toContain('.rg > .bulk-bar{flex:none;border-top:1px solid var(--line);border-bottom:0}');
     expect(css).toContain('.rg .rg-gline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:none;min-height:44px;padding:6px 14px 6px 20px;border-top:1px solid var(--line);background:var(--well)}');
     expect(css).toContain('.rg .rg-flags{display:inline-flex;align-items:center;gap:6px}');
-    for (const gone of ['.rg-ops', '.rg-gh', '.rg-gbox', '.rg-gcount', '.rg-ticked']) expect(css).not.toContain(gone);
+    // The kit docks the bulk bar under the list and hides the status header's word: the sheet has no rule for either.
+    for (const gone of ['.rg-ops', '.rg-gh', '.rg-gbox', '.rg-gcount', '.rg-ticked', '.rg > .bulk-bar', '.rg-sr{']) expect(css).not.toContain(gone);
   });
 
   it("puts what a group sets on a line of its own under its name and tools on a phone", async () => {

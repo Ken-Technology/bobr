@@ -111,8 +111,9 @@ const table = () => screen.getByRole('table', { name: 'Operations' });
 const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 // heads is the table's column headers, the checkbox column's left out.
 const heads = () => within(table()).getAllByRole('columnheader').filter((h) => !h.classList.contains('dtbl-ck')).map((h) => h.textContent);
-// bands is what the group rows say; names the rows' names, top to bottom.
-const bands = () => [...table().querySelectorAll('tr.dtbl-band')].map((b) => b.textContent);
+// bands is what the group rows say, a group's name and how many of its operations the list shows; names the rows'
+// names, top to bottom.
+const bands = () => [...table().querySelectorAll('tr.dtbl-band')].map((b) => `${b.querySelector('.dtbl-band-l')?.textContent} ${b.querySelector('.dtbl-band-n')?.textContent}`);
 const names = () => [...table().querySelectorAll('tbody th.dtbl-title')].map((t) => t.textContent);
 // cell is a row's cell under a column header; value is what it says.
 const cell = (name: string, header: string): HTMLElement => {
@@ -128,6 +129,15 @@ const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const toasts = () => [...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent);
 const headerButtons = () => [...document.querySelectorAll('header.hdr .acts button')];
 const footer = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+// totals is the footer's part after the count.
+const totals = () => document.querySelector('.lbody-foot .lbody-more')?.textContent;
+// showColumns ticks columns that start hidden in the columns menu.
+async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^Columns/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Columns' });
+  for (const c of columns) await user.click(within(menu).getByRole('checkbox', { name: c }));
+  await user.keyboard('{Escape}');
+}
 
 // newForm is the new operation's form once it is drawn, after a press has opened its dialog. With templates the
 // editor opens on a grid first: its "Empty operation" card leads to the same form, so this passes with and
@@ -150,7 +160,8 @@ describe('the operations list', () => {
     await screen.findByRole('link', { name: 'support.reply' });
     const bar = screen.getByRole('toolbar', { name: 'Operations' });
     expect((within(bar).getByRole('textbox', { name: 'Search operations' }) as HTMLInputElement).value).toBe('reply');
-    for (const name of ['Search help', 'Add filter', 'Groups', 'Columns', 'Row height: Comfortable']) {
+    // Thinking and Type start hidden, and the columns button says so.
+    for (const name of ['Search help', 'Add filter', 'Groups', 'Columns, 2 hidden', 'Row height: Comfortable']) {
       expect(within(bar).getByRole('button', { name })).toBeTruthy();
     }
     // The group of the address is a chip of the built filter.
@@ -164,11 +175,31 @@ describe('the operations list', () => {
   it('draws one table with a row per group, the status first and the numbers last', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    expect(heads()).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
-    expect(bands()).toEqual(['search · 1 operation', 'support · 3 operations']);
+    // Thinking and Type start hidden: the columns menu shows them.
+    expect(heads()).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    expect(bands()).toEqual(['search 1', 'support 3']);
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
     expect(footer()).toBe('4 operations');
     expect(table().classList.contains('sticky')).toBe(true);
+    // The section's tab says how many operations the project has.
+    expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Operations 4' })).toBeTruthy();
+  });
+
+  it("sums the shown rows in the footer: their groups, their calls of the last 24 hours and their 7 days' cost", async () => {
+    renderWithApp({ routes: all(), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls in the last 24 hours · $1,556.73 in 7 days'));
+    // One group: its line names it, so the footer does not count groups.
+    window.location.hash = '#/operations?group=support';
+    await waitFor(() => expect(totals()).toBe('1,228 calls in the last 24 hours · $1,378.86 in 7 days'));
+    expect(footer()).toBe('3 of 4 operations');
+  });
+
+  it('leaves the calls out of the footer when the last 24 hours cannot be read', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
+    renderWithApp({ routes: [broken, week, ...serve(objects())], hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await waitFor(() => expect(totals()).toBe('2 groups · $1,556.73 in 7 days'));
   });
 
   it("marks each operation by its last 24 hours and says its calls, p95, error rate and 7 days' cost", async () => {
@@ -219,23 +250,24 @@ describe('the operations list', () => {
     expect([...document.querySelectorAll('.rg table .ent.mono')].every((a) => a.closest('.rg-route') !== null)).toBe(true);
   });
 
-  it('sorts inside each group, and never mixes two groups', async () => {
+  it('sorts inside each group, a number highest first, and never mixes two groups', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(value('support.reply', 'Calls, 24 h')).toBe('1,204'));
     await user.click(screen.getByRole('button', { name: 'Calls, 24 h' }));
-    expect(names()).toEqual(['search.embed', 'support.draft', 'support.classify', 'support.reply']);
-    await user.click(screen.getByRole('button', { name: 'Calls, 24 h' }));
     expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft']);
-    expect(bands()).toEqual(['search · 1 operation', 'support · 3 operations']);
+    await user.click(screen.getByRole('button', { name: 'Calls, 24 h' }));
+    expect(names()).toEqual(['search.embed', 'support.draft', 'support.classify', 'support.reply']);
+    expect(bands()).toEqual(['search 1', 'support 3']);
     await user.click(screen.getByRole('button', { name: 'Name' }));
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
   });
 
   it('says where each cell goes in a phone row: the cost ends the first line, two numbers keep their label', async () => {
-    renderWithApp({ routes: all(), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(value('support.reply', 'Cost, 7 d')).toBe('$1,142.33'));
+    await showColumns(user, 'Thinking', 'Type');
     expect([...table().querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Vendors', 'Thinking', 'Type']);
     expect(row('support.reply').querySelector('td.dtbl-aside .dtbl-v')?.textContent).toBe('$1,142.33');
     expect([...row('support.reply').querySelectorAll('td.dtbl-named:not(.hide-phone) .dtbl-lbl')].map((l) => l.textContent)).toEqual(['Calls, 24 h', 'Error rate']);
@@ -244,18 +276,25 @@ describe('the operations list', () => {
   it('hides a column from the columns menu and sets the row height, and keeps both for the list', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByRole('button', { name: 'Columns, 2 hidden' }));
     const menu = await screen.findByRole('dialog', { name: 'Columns' });
     // The status and the name always show. The flags column has no header: the menu names it Flags.
     expect([...menu.querySelectorAll('label.cols-row')].map((l) => [l.textContent, (l.querySelector('input') as HTMLInputElement).disabled])).toEqual([
       ['Status', true], ['Name', true], ['Flags', false], ['Model', false], ['Vendors', false], ['Thinking', false], ['Type', false],
       ['Calls, 24 h', false], ['p95', false], ['Error rate', false], ['Cost, 7 d', false],
     ]);
+    // Thinking and Type start unticked.
+    expect([...menu.querySelectorAll('label.cols-row')].filter((l) => !(l.querySelector('input') as HTMLInputElement).checked).map((l) => l.textContent)).toEqual(['Thinking', 'Type']);
+    await user.click(within(menu).getByRole('checkbox', { name: 'Thinking' }));
+    expect(heads()).toContain('Thinking');
+    expect(within(row('support.reply')).getByText('Medium').classList.contains('rg-think')).toBe(true);
+    await user.click(within(menu).getByRole('checkbox', { name: 'Thinking' }));
+    expect(heads()).not.toContain('Thinking');
     await user.click(within(menu).getByRole('checkbox', { name: 'Vendors' }));
     expect(heads()).not.toContain('Vendors');
     expect(localStorage.getItem('bobr-cols:operations')).toBe('["vendors"]');
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Columns, 3 hidden' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
     expect(table().classList.contains('compact')).toBe(true);
@@ -385,7 +424,7 @@ describe('the operations list', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'support.summarize' })).toBeTruthy();
     // The list waited for the new operation, so its page knows it.
     expect(screen.queryByText(/^No operation named/)).toBeNull();
-    expect(toasts()).toEqual(['Created operation support.summarize.']);
+    expect(toasts()).toEqual(['Created the operation support.summarize.']);
     expect(puts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
   });
 

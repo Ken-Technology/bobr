@@ -3,9 +3,10 @@
 
 // Every operation, in one table, built as a list page is built (screens/traces/TraceList.tsx is the model):
 //   Toolbar      the search, Add filter, the Groups menu, then columns and row height.
-//   ListBody     the list's skeleton, error, empty and filtered-empty states and its count.
+//   ListBody     the list's skeleton, error, empty and filtered-empty states, its count and its totals.
 //   DataTable    the rows: the status mark first, the name, the model as a tag, then the numbers of the last 24
-//                hours and 7 days (opsUse.ts). A muted row heads each group.
+//                hours and 7 days (opsUse.ts). A muted row heads each group. Thinking and Type start hidden: the
+//                columns menu shows them.
 // The filter lives in the address as it always has (group, type, model, q), through useListTools. A group has no
 // page: the list filtered to it is its page, so when the address names one group a line over the list shows what
 // the group sets, with Edit group (GroupEditor) and Rename group (RenameDrawer). A person who may edit operations
@@ -24,7 +25,7 @@ import { useBulk } from '../../ui/BulkBar';
 import { Chip, DurationChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
-import { type Column, DataTable, type Sort } from '../../ui/DataTable';
+import { type Column, DataTable, type RowGroup, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
@@ -84,7 +85,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
   return [
     {
       // As narrow as its icon, so its header is for a screen reader and the columns menu.
-      key: 'status', header: <span className="rg-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (v) => <StatusMark {...health(use.of(v.name), use.unread)} />,
     },
     { key: 'name', header: 'Name', sort: noSort, hideable: false, cell: (v) => v.name },
@@ -127,8 +128,9 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
     },
     {
       // The level in words, and when the model in force does not take it as it is, what calls send: the operation
-      // page's sentence in the title. An only variant's own model is the one its calls run.
-      key: 'thinking', header: 'Thinking', phone: 'hide',
+      // page's sentence in the title. An only variant's own model is the one its calls run. Hidden until a person
+      // ticks it in the columns menu, as Type is: the list starts on what the calls did.
+      key: 'thinking', header: 'Thinking', phone: 'hide', hidden: true,
       cell: (v) => {
         const t = v.settings.thinking;
         if (!t) return '';
@@ -143,17 +145,18 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         );
       },
     },
-    { key: 'type', header: 'Type', phone: 'hide', cell: (v) => <span className="muted">{v.spec.type}</span> },
-    // A total of a period is a plain number at the right; the measure of one call (p95) is a chip.
+    { key: 'type', header: 'Type', phone: 'hide', hidden: true, cell: (v) => <span className="muted">{v.spec.type}</span> },
+    // A total of a period is a plain number at the right; the measure of one call (p95) is a chip. The first press
+    // on a number's header puts the highest first.
     {
-      key: 'calls', header: 'Calls, 24 h', align: 'right', sort: noSort, phone: 'line', phoneLabel: true,
+      key: 'calls', header: 'Calls, 24 h', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: true,
       cell: (v) => {
         const n = use.of(v.name).calls;
         return n === undefined ? null : count(n);
       },
     },
     {
-      key: 'p95', header: 'p95', sort: noSort, phone: 'line', phoneLabel: false,
+      key: 'p95', header: 'p95', sort: noSort, sortFirst: 'desc', phone: 'line', phoneLabel: false,
       cell: (v) => {
         const ms = use.of(v.name).p95;
         return ms === undefined ? null : <DurationChip ms={ms} slowMs={SLOW_MS} />;
@@ -168,7 +171,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
-      key: 'cost', header: 'Cost, 7 d', align: 'right', sort: noSort, phone: 'end', phoneLabel: false,
+      key: 'cost', header: 'Cost, 7 d', align: 'right', sort: noSort, sortFirst: 'desc', phone: 'end', phoneLabel: false,
       cell: (v) => {
         const usd = use.of(v.name).cost;
         return usd === undefined ? null : money(usd);
@@ -196,6 +199,24 @@ function ordered(rows: OpView[], sort: Sort, use: OpsUse): OpView[] {
     if (x === undefined || y === undefined) return x === y ? compare(a.name, b.name) : x === undefined ? 1 : -1;
     return sign * compare(x, y) || compare(a.name, b.name);
   });
+}
+
+// totals is the footer's part after the count: how many groups the shown rows are in (left out when the list shows
+// one group), their calls of the last 24 hours and their cost of 7 days. A sum some row's number is not known for
+// is left out, so the footer never says less than there was.
+function totals(rows: OpView[], use: OpsUse, oneGroup: boolean): string {
+  const uses = rows.map((v) => use.of(v.name));
+  const sum = (of: (u: OpUse) => number | undefined) => uses.reduce<number | undefined>((n, u) => {
+    const x = of(u);
+    return n === undefined || x === undefined ? undefined : n + x;
+  }, 0);
+  const calls = sum((u) => u.calls);
+  const cost = sum((u) => u.cost);
+  return [
+    !oneGroup && howMany(new Set(rows.map((v) => v.spec.group)).size, 'group'),
+    calls !== undefined && `${howMany(calls, 'call')} in the last 24 hours`,
+    cost !== undefined && `${money(cost)} in 7 days`,
+  ].filter(Boolean).join(' · ');
 }
 
 // GroupsMenu is the toolbar's way to a group: every group with how many operations it holds, also one with none.
@@ -302,14 +323,14 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   // A group that holds no operation is an empty list of its own, not a filter that matches nothing.
   const emptyGroup = shown !== undefined && inGroup(shown) === 0;
   // A group's row: its name and how many of its operations the list shows.
-  const bands = new Map(groupNames.map((g) => [g, `${g} · ${howMany(rows.filter((v) => v.spec.group === g).length, 'operation')}`] as const));
+  const bands = new Map(groupNames.map((g) => [g, { key: g, label: g, count: rows.filter((v) => v.spec.group === g).length } satisfies RowGroup] as const));
 
   // One selection for the list, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
   const sel = useSelection(tools.scope, rows.map(nameOf));
   const bulk = useBulk({
     noun: 'operations', actions: opsActions(r), picked: rows.filter((v) => sel.selected.has(v.name)),
-    onClear: sel.clear, reload: r.reload,
+    onClear: sel.clear, reload: r.reload, dock: 'foot',
   });
   const cols = useColumns('operations', columns(r, levelSource(r).levels, use));
   // useBulk takes its own last answer away as the next action's drawer opens. The rename's toast is this page's
@@ -342,6 +363,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     <>
       <SectionHeader
         tab="operations"
+        counts={r.loading || r.error !== undefined ? undefined : { operations: views.length }}
         actions={(canGroup || canEdit) && (
           <>
             {canGroup && <Button size="sm" onClick={() => setEditing({})}>New group</Button>}
@@ -365,7 +387,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           }} />
       )}
       <ListBody label="Operations" density={density} loading={r.loading} error={r.error} onRetry={r.reload}
-        {...tools.body} filtered={tools.filtered && !emptyGroup} empty={empty}>
+        {...tools.body} filtered={tools.filtered && !emptyGroup} empty={empty} footer={totals(rows, use, shown !== undefined)}>
         <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={nameOf} stickyHeader density={density}
           // The line over the list names the one group it shows; otherwise each group has its row.
           groupBy={shown === undefined ? (v) => bands.get(v.spec.group) ?? '' : undefined}
@@ -373,7 +395,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           rowHref={(v) => href('operations', v.name)}
           selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
       </ListBody>
-      {/* The bar of the ticked rows is docked under the list, as on Models and Vendors. */}
+      {/* The bar of the ticked rows is docked under the list (dock "foot"): a toast that waits is lifted over it. */}
       {canEdit && bulk.bar}
       {canEdit && bulk.banner}
       {done && (

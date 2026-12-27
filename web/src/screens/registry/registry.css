@@ -28,19 +28,15 @@
 .rg .rg-src{margin-left:8px;font-size:12px}
 .rg .rg-think{white-space:nowrap}
 .rg .rg-flags{display:inline-flex;align-items:center;gap:6px}
-/* The operations list: the bulk bar above the group cards stays in view while they scroll; a group's own model in
-   its card header; a sentence in a bulk drawer. */
+/* The Models and Vendors lists: the bulk bar above the cards stays in view while they scroll. */
 .rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
-/* The operations list, one flush table under its toolbar. The bulk bar is docked under the list, its line at its
-   top; the line of the one group the list shows sits between the toolbar and the list. Both keep their height; the line holds the group's name, what it
-   sets, and its two tools at the right. The status column's header is read, not drawn, so the column is as narrow
-   as its icon. A row of the Groups menu ends in how many operations the group holds. */
-.rg > .bulk-bar{flex:none;border-top:1px solid var(--line);border-bottom:0}
+/* The operations list, one flush table under its toolbar. The line of the one group the list shows sits between
+   the toolbar and the list and keeps its height: the group's name, what it sets, and its two tools at the right.
+   A row of the Groups menu ends in how many operations the group holds. */
 .rg .rg-gline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;flex:none;min-height:44px;padding:6px 14px 6px 20px;border-top:1px solid var(--line);background:var(--well)}
 .rg .rg-gline h2{margin:0;font-size:14px;font-weight:600}
 .rg .rg-gset{min-width:0;font-size:12px}
 .rg .rg-gacts{display:flex;gap:8px;margin-left:auto}
-.rg .rg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rg .rg-gn{margin-left:auto;padding-left:16px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* A model's tag and where it comes from: on one line where the table has the room, else "from group" whole on a
    line under the tag. */
@@ -56,8 +52,8 @@
   .rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}
   .rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :last-child{border-bottom-right-radius:10px}
 }
-/* The operations table has eleven columns: 6px at each side of a cell, not the table's 10px, so they fit a 1280px
-   window, as the trace list's do. */
+/* The operations table has eleven columns with Thinking and Type ticked: 6px at each side of a cell, not the
+   table's 10px, so they fit a 1280px window, as the trace list's do. */
 @media (min-width:768px){
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}

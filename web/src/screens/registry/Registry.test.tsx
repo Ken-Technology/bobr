@@ -70,6 +70,14 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
 
 // said is what the review and the history say for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
+// showColumns ticks columns of the operations list that start hidden (Thinking, Type) in its columns menu.
+async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^Columns/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Columns' });
+  for (const c of columns) await user.click(within(menu).getByRole('checkbox', { name: c }));
+  await user.keyboard('{Escape}');
+}
+
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
   describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
 
@@ -151,19 +159,23 @@ describe('registry', () => {
   });
 
   it('labels the columns of the list, so a thinking level reads as one', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
-    const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads.slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
+    await showColumns(user, 'Thinking', 'Type');
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
     // A muted row heads each group, then its operations by name.
-    expect(table.querySelector('tr.dtbl-band')?.textContent).toMatch(/^support · \d+ operations?$/);
+    expect(table.querySelector('tr.dtbl-band .dtbl-band-l')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking', 'Type');
     expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
@@ -192,8 +204,9 @@ describe('registry', () => {
       ],
       group: [obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } })],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     // small-1 has no thinking control: the group's low is not sent, nor support.own's own high.
@@ -224,8 +237,9 @@ describe('registry', () => {
         obj('group', 'unsorted', { settings: { model: 'small-1' } }),
       ],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.solo' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     expect(row('support.solo').getByText('Low')).toBeTruthy();
