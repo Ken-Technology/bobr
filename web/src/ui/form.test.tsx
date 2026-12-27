@@ -11,6 +11,7 @@ import {
   ConfirmDialog,
   Dialog,
   KeyValueRows,
+  NOT_SET,
   NumberField,
   RowList,
   Section,
@@ -58,6 +59,16 @@ describe('Switch', () => {
 });
 
 describe('Select', () => {
+  it('says Not set for an empty value when its caller names no placeholder', () => {
+    render(<Field label="Lane"><Select value="" onChange={vi.fn()} options={[{ value: 'sync', label: 'Sync' }]} /></Field>);
+    const select = screen.getByLabelText('Lane') as HTMLSelectElement;
+    expect(select.selectedOptions[0].textContent).toBe('Not set');
+    expect(select.selectedOptions[0].textContent).toBe(NOT_SET);
+    // The words are a placeholder, drawn as one: no choice a person can pick.
+    expect(select.classList.contains('sel-ph')).toBe(true);
+    expect(select.selectedOptions[0].disabled).toBe(true);
+  });
+
   it('shows the placeholder for an empty value and reports a pick', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
@@ -841,6 +852,45 @@ describe('Term', () => {
 });
 
 describe('form.css', () => {
+  // The stylesheet as the browser reads it, without its comments.
+  async function formCss(): Promise<string> {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    return fs.readFileSync(`${dir}/../styles/form.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  }
+  const HALO = '0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)';
+
+  it('draws a field at rest with the hairline of the toolbar\'s controls, not the strong line', async () => {
+    const css = await formCss();
+    // An input, a select, a text area and a date field are .input; the combobox and the number field are boxes around theirs.
+    expect(css).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain(':root .numf::after{box-shadow:inset 0 0 0 1px var(--line)}');
+    // No field box of this sheet is left on the strong line; the switch's track is no field box.
+    expect([...css.matchAll(/([^{}]*)\{[^}]*var\(--line-strong\)[^}]*\}/g)].map((m) => m[1].trim())).toEqual(['.swt']);
+  });
+
+  it('rings the field that has the focus in violet, never in near-black', async () => {
+    const css = await formCss();
+    expect(css).toContain(`:root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){box-shadow:inset 0 0 0 1px var(--violet),${HALO}}`);
+    expect(css).toContain(`:root .numf:focus-within{box-shadow:${HALO}}`);
+    expect(css).toContain(':root .numf:focus-within::after{box-shadow:inset 0 0 0 1px var(--violet)}');
+    expect(css).not.toMatch(/focus[^{}]*\{[^}]*var\(--text-2\)/);
+  });
+
+  it('keeps the red outline of a field with a problem while it has the focus, inside the violet halo', async () => {
+    const css = await formCss();
+    expect(css).toContain(':root :is(.input[aria-invalid="true"],.combo-box.bad,.combo-multi.bad){box-shadow:inset 0 0 0 1.5px var(--red)}');
+    expect(css).toContain(`:root :is(.input[aria-invalid="true"]:focus,.combo-box.bad:focus-within,.combo-multi.bad:focus-within){box-shadow:inset 0 0 0 1.5px var(--red),${HALO}}`);
+    expect(css).toContain(':root .numf.bad::after{box-shadow:inset 0 0 0 1.5px var(--red)}');
+    // Each of these outranks the one rule of the field's own sheet (.input:focus, .combo-box.bad), whichever
+    // sheet the page loads last, and the later of two of them wins: rest, focus, problem, problem with the focus.
+    const at = (text: string) => css.indexOf(text);
+    expect(at(':root :is(.input,')).toBeLessThan(at(':root :is(.input:focus,'));
+    expect(at(':root :is(.input:focus,')).toBeLessThan(at(':root :is(.input[aria-invalid="true"],'));
+    expect(at(':root :is(.input[aria-invalid="true"],')).toBeLessThan(at(':root :is(.input[aria-invalid="true"]:focus,'));
+  });
+
   it('clips the drawer box, so only its body scrolls, whatever asks to scroll it', async () => {
     // overflow:hidden still lets a script or the browser scroll a box (scrollIntoView, a focus); clip does not.
     const fsName: string = 'node:fs';
@@ -851,8 +901,11 @@ describe('form.css', () => {
       .filter((m) => m[1].split(',').map((x) => x.trim()).includes(selector))
       .map((m) => new RegExp(`(?:^|;)${prop}:([^;]+)`).exec(m[2])?.[1]).filter(Boolean).at(-1);
     expect(valueOf('.panel.modal', 'overflow')).toBe('clip');
-    // The combobox, the pickers and the object editor style themselves, each in its own file.
-    expect(css).not.toMatch(/\.combo-|\.secf|\.oe-|\.panel\.oe/);
+    // The combobox, the pickers and the object editor style themselves, each in its own file. The one thing
+    // this sheet says of the combobox is the ring of its box, which every field shares.
+    expect(css).not.toMatch(/\.secf|\.oe-|\.panel\.oe/);
+    expect([...new Set(css.match(/\.combo-[a-z-]+/g))].sort()).toEqual(['.combo-box', '.combo-multi']);
+    expect(css.split('\n').filter((l) => l.includes('.combo-')).every((l) => l.startsWith(':root :is(.input'))).toBe(true);
   });
 
   it('underlines a link in a hint, so it looks like a link (tokens.css takes the underline off every link)', async () => {

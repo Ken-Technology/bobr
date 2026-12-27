@@ -1889,3 +1889,176 @@ describe('scrollBox', () => {
     }
   });
 });
+
+// What the design review and the verifier of the sheet found: the bar's chrome, the words and the state of the
+// filled button, the review step's ways out, the fields' grid and the preview.
+describe('the editor\'s bar and its filled button', () => {
+  const bar = () => document.querySelector<HTMLElement>('.sht > .ph-acts')!;
+  const barButtons = () => within(bar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+  const go = () => bar().querySelector<HTMLButtonElement>('.btn.pri')!;
+
+  it('says Review and create for a new record, and waits for its name', async () => {
+    const { user, calls } = await setup({ props: { object: undefined } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+    // Enter in the empty Name field asks bobr nothing.
+    await user.type(screen.getByLabelText('Name'), '{Enter}');
+    expect(puts(calls)).toHaveLength(0);
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    expect(go().disabled).toBe(false);
+    await user.clear(screen.getByLabelText('Name'));
+    expect(go().disabled).toBe(true);
+  });
+
+  it('waits for the form\'s required fields too, when the form says which they are', async () => {
+    const { user } = await setup({ props: { object: undefined, name: 'team-a', ready: (d) => d.limit !== null } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '5');
+    expect(go().disabled).toBe(false);
+  });
+
+  it('is ready at once for a new record that needs nothing more: a fixed name, or a suggested one', async () => {
+    const fixed = await setup({ props: { object: undefined, name: 'team-a' } });
+    expect(go().disabled).toBe(false);
+    fixed.unmount();
+    await setup({ props: { object: undefined, suggestedName: 'support-cap' } });
+    expect(go().disabled).toBe(false);
+  });
+
+  it('says Review changes for a stored record, and waits for a change', async () => {
+    const { user, calls } = await setup();
+    expect(go().textContent).toBe('Review changes');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '250');
+    expect(go().disabled).toBe(false);
+    // Changed back, there is nothing to review again.
+    await setLimit(user, '100');
+    expect(go().disabled).toBe(true);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('holds the chevron, the more menu, an outline Cancel and one filled button, and no footer bar', async () => {
+    await setup({ props: { onDeleted: vi.fn() } });
+    expect(barButtons()).toEqual(['More', 'Cancel', 'Review changes']);
+    expect(within(bar()).getByRole('button', { name: 'Cancel' }).className).toBe('btn out');
+    expect(sheet().querySelectorAll('.btn.pri')).toHaveLength(1);
+    // One way to close beside Cancel: the chevron. No cross, and no back arrow in the title.
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    // With nothing to say the footer is not drawn: the more menu is no reason for a bar of its own.
+    expect(footer().hidden).toBe(true);
+    expect(footer().textContent).toBe('');
+  });
+
+  it('opens the more menu downward from the bar', async () => {
+    const { user } = await setup({ props: { onDeleted: vi.fn() } });
+    await user.click(within(bar()).getByRole('button', { name: 'More' }));
+    const menu = await screen.findByRole('menu', { name: 'More' });
+    expect(menu.classList.contains('up')).toBe(false);
+    expect(bar().contains(menu)).toBe(true);
+  });
+
+  it('draws the footer when there is something to say: a problem, an answer, or that a reader cannot change it', async () => {
+    const { user } = await setup({ props: { problem: () => 'The limit is too high.' } });
+    await setLimit(user, '250');
+    await user.click(go());
+    expect(footer().hidden).toBe(false);
+    expect(within(footer()).getByRole('alert').textContent).toBe('The limit is too high.');
+  });
+
+  it('has three controls in the review step: the chevron, Back and the filled Save', async () => {
+    const { user, onClose } = await setup();
+    await setLimit(user, '250');
+    await user.click(go());
+    await screen.findByText('What changes');
+    expect(barButtons()).toEqual(['Back', 'Save budget']);
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    for (const gone of ['Cancel', 'More', 'Back to the form']) expect(within(sheet()).queryByRole('button', { name: gone })).toBeNull();
+    expect(sheet().querySelector('.sht-t')!.textContent).toBe('Review changes');
+    expect(sheet().querySelectorAll('.ph .ibtn, .ph button')).toHaveLength(0);
+    // The chevron closes, asking first since the change is not saved; Back goes to the form.
+    await user.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    const ask = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Back' }));
+    expect(barButtons()).toEqual(['Cancel', 'Review changes']);
+    expect(document.activeElement).toBe(go());
+  });
+
+  it('says Create and the kind on the filled button of a new record\'s review', async () => {
+    const { user } = await setup({ props: { object: undefined } });
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    await setLimit(user, '5');
+    await user.click(go());
+    await screen.findByText('What it creates');
+    expect(barButtons()).toEqual(['Back', 'Create budget']);
+  });
+
+  it('puts Name in the label-left grid, as the first section', async () => {
+    await setup({ props: { object: undefined } });
+    const field = screen.getByLabelText('Name').closest('.oe-name')!;
+    const row = field.closest('.fsec')!;
+    expect(row.querySelector(':scope > .fsec-h > h3')!.textContent).toBe('Name');
+    expect(field.parentElement!.className).toBe('fsec-body');
+    // Its help sits under the field.
+    expect(field.lastElementChild!.className).toBe('field-hint');
+    // One thing on the page is labelled Name: the field.
+    expect(screen.getAllByLabelText('Name')).toHaveLength(1);
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
+    // The form's first section keeps its dividing line under the Name row.
+    expect(css).toContain('.oe-sheet .oe-fields:not(:first-child) > .fsec:first-child{padding-top:22px;border-top:1px solid var(--line)}');
+  });
+
+  it('says the stored version beside the title, not on a line across the form', async () => {
+    await setup();
+    const sub = sheet().querySelector('.ph-t > .sht-sub')!;
+    expect(sub.textContent).toMatch(/^Version 3, changed .* by ana@example\.com$/);
+    expect(sheet().querySelector('.oe-form .oe-meta')).toBeNull();
+    // The line is no part of the dialog's name.
+    expect(screen.getByRole('dialog', { name: 'budget support-cap' })).toBe(sheet());
+  });
+
+  it('draws the summary in the fields\' column', async () => {
+    await setup({ props: { summary: (d) => <p>In words: {String(d.limit)}</p> } });
+    expect(screen.getByText('In words: 100').parentElement!.className).toBe('oe-sum');
+  });
+});
+
+describe('the editor\'s preview', () => {
+  it('does not split the sheet for a preview that returns nothing', async () => {
+    for (const nothing of [null, undefined, false, '']) {
+      const view = await setup({ props: { preview: () => nothing } });
+      expect(sheet().classList.contains('split')).toBe(false);
+      expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('splits once the draft gives the preview something to draw', async () => {
+    const { user } = await setup({ props: { preview: (d) => (d.limit === null ? null : <p>Stops at {d.limit}</p>) } });
+    expect(within(screen.getByRole('complementary', { name: 'Preview' })).getByText('Stops at 100')).toBeTruthy();
+    await user.clear(limit());
+    expect(sheet().classList.contains('split')).toBe(false);
+  });
+
+  it('says in a few words that a preview that throws could not be drawn, not the form\'s sentence', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    function Broken(): never {
+      throw new Error('no series');
+    }
+    // Thrown by the function itself, and thrown by what it returns while that draws.
+    for (const preview of [() => { throw new Error('no series'); }, () => <Broken />]) {
+      const view = await setup({ props: { preview } });
+      const aside = screen.getByRole('complementary', { name: 'Preview' });
+      expect(aside.textContent).toBe('The preview could not be drawn.');
+      expect(aside.textContent).not.toMatch(/This form cannot show/);
+      // The form beside it still draws.
+      expect(limit().value).toBe('100');
+      view.unmount();
+    }
+    quiet.mockRestore();
+  });
+});

@@ -133,7 +133,11 @@ describe('Sheet', () => {
     const css = await sheet('sheet.css');
     expect(css).toContain('.panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}');
     expect(css).toContain('.panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}');
-    expect(css).toContain('.panel.sht.wide,.panel.sht.split{width:min(1120px,calc(100vw - 96px))}');
+    // The mock's two widths: 880px, and 1040px with a preview. At 1280px neither reaches the 228px sidebar.
+    expect(css).toContain('.panel.sht.wide{width:min(880px,calc(100vw - 96px))}');
+    expect(css).toContain('.panel.sht.split{width:min(1040px,calc(100vw - 96px))}');
+    expect(css).not.toContain('1120px');
+    expect(1280 - 8 - 1040).toBeGreaterThanOrEqual(228);
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.panel.sht .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}');
     expect(phone).toContain('.sht-body{flex-direction:column;overflow:auto}');
@@ -147,17 +151,100 @@ describe('Sheet', () => {
     expect(css.indexOf('.panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}')).toBeGreaterThan(css.indexOf('.panel.sht.split .fsec .fsec-body{max-width:560px}'));
   });
 
-  it('draws its bar as one row of a grid: Close, the title with 120px kept or all of a shorter one, then buttons whose labels give way', async () => {
+  it('draws its bar as one row of a grid: the collapse chevron, the title, then the buttons, whole', async () => {
     const css = await sheet('sheet.css');
     // Close and the buttons come after the form in the page; the grid draws them in the first row.
-    expect(css).toContain('.panel.sht{display:grid;grid-template-columns:auto minmax(auto,1fr) minmax(0,auto);grid-template-rows:55px minmax(0,1fr)}');
+    expect(css).toContain('.panel.sht{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:55px minmax(0,1fr)}');
     expect(css).toContain('.sht > .ph-x{grid-column:1;grid-row:1;align-self:center;margin-left:10px}');
-    expect(css).toContain('.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;height:auto;margin-left:8px;padding:0;border:0}');
-    expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;min-width:0;margin:0 14px 0 8px}');
+    expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}');
     expect(css).toContain('.sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}');
-    expect(css).toContain('.sht-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
-    expect(css).toContain('.sht > .ph-acts > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}');
+    // The title is cut with an ellipsis before a button is: no button of the bar shrinks beside a pointer.
+    expect(css).toContain('.sht-t{flex:0 1 auto;min-width:0;margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
     render(<Sheet title="New alert" onClose={nothing}>x</Sheet>);
-    expect(screen.getByRole('dialog', { name: 'New alert' }).querySelector('.ph-t > .sht-t')!.textContent).toBe('New alert');
+    const title = screen.getByRole('dialog', { name: 'New alert' }).querySelector('.ph-t > .sht-t')!;
+    expect(title.textContent).toBe('New alert');
+    expect(title.tagName).toBe('H2');
+  });
+
+  it('closes from a collapse chevron at the left of its bar, drawn over the panel\'s cross', async () => {
+    const css = await sheet('sheet.css');
+    expect(css).toContain('.sht > .ph-x svg{display:none}');
+    expect(css).toMatch(/\.sht > \.ph-x::before\{content:"";width:16px;height:16px;background:currentColor;[^}]*mask:url\("data:image\/svg\+xml,[^"]*m6 7 5 5-5 5M13 7l5 5-5 5[^"]*"\) center\/16px 16px no-repeat\}/);
+    render(<Sheet title="New alert" onClose={nothing}>x</Sheet>);
+    // One way to close beside Cancel, and it keeps its name.
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Cancel', 'Close']);
+  });
+
+  it('draws Cancel as an outline button, so the filled one is the only filled one', () => {
+    render(<Sheet title="New alert" onClose={nothing} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toBe('btn out');
+    expect(document.querySelectorAll('.ph-acts .btn.pri')).toHaveLength(1);
+  });
+
+  it('draws a more menu before Cancel, and a line after the title', async () => {
+    const user = userEvent.setup();
+    render(
+      <Sheet title="Alert errors-high" sub="Version 3, changed Nov 20" more={<button type="button">More</button>} onClose={nothing}
+        primary={<Button variant="primary">Review changes</Button>}>
+        <input aria-label="Name" />
+      </Sheet>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Alert errors-high' });
+    expect(within(dialog.querySelector<HTMLElement>('.ph-acts')!).getAllByRole('button').map((b) => b.textContent)).toEqual(['More', 'Cancel', 'Review changes']);
+    // The line is beside the title, outside the dialog's name.
+    expect(dialog.querySelector('.ph-t > .sht-sub')!.textContent).toBe('Version 3, changed Nov 20');
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const el = document.activeElement as HTMLElement;
+      seen.push(el.getAttribute('aria-label') ?? el.textContent ?? '');
+      await user.tab();
+    }
+    expect(seen).toEqual(['Name', 'More', 'Cancel', 'Review changes', 'Close']);
+  });
+
+  it('lets its caller say what the cancel button does: Back in a second step, while the chevron still closes', async () => {
+    const [onClose, onCancel] = [vi.fn(), vi.fn()];
+    const user = userEvent.setup();
+    render(<Sheet title="Review changes" cancelLabel="Back" onCancel={onCancel} onClose={onClose}>x</Sheet>);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect([onCancel.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 0]);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.keyboard('{Escape}');
+    expect([onCancel.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 2]);
+  });
+
+  it('does not split for a preview that is nothing', () => {
+    for (const preview of [undefined, null, false, '']) {
+      const view = render(<Sheet title="New alert" onClose={nothing} preview={preview}>x</Sheet>);
+      expect(screen.getByRole('dialog', { name: 'New alert' }).classList.contains('split')).toBe(false);
+      expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('beside a preview keeps the mock\'s slimmer label column and preview', async () => {
+    const css = await sheet('sheet.css');
+    expect(css).toContain('.sht-aside{flex:0 0 360px;');
+    expect(css).toContain('.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
+    expect(css).toContain('.panel.sht.split .sht-scroll{padding:4px 24px 40px}');
+  });
+
+  it('on a phone keeps the title readable on two lines and both buttons on screen', async () => {
+    const css = await sheet('sheet.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // The title's column is at least its longest word, up to 120px; the title wraps there, to two lines.
+    expect(phone).toContain('.panel.sht{grid-template-columns:auto minmax(auto,1fr) minmax(0,auto)}');
+    expect(phone).toContain('.sht-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:100%;max-width:120px;font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:break-word}');
+    expect(phone).toContain('.sht-sub{display:none}');
+    // Cancel and the more menu keep their size; only the filled button's label gives way, when a long one must.
+    expect(phone).toContain('.sht > .ph-acts > *{flex:none}');
+    expect(phone).toContain('.sht > .ph-acts > .btn.pri{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+  });
+
+  it('wraps a section\'s aside under its title in the label column, so the two never collide', async () => {
+    const css = await sheet('sheet.css');
+    // A title that does not fit beside its aside keeps its line: the aside goes to the next one.
+    expect(css).toContain('.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;flex-wrap:wrap;gap:4px 10px;min-height:0}');
+    expect(css).toContain('.panel.sht .fsec-h h3{flex:1 1 auto;min-width:0;max-width:100%;line-height:1.4;overflow-wrap:break-word}');
   });
 });
