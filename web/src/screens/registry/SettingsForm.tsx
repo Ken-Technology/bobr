@@ -158,7 +158,7 @@ export function FoldSection({ title, hint, held, noun, fields, errorFor, startOp
   if (named && !open) setOpen(true);
   const holds = noun ? `${count(held)} ${held === 1 ? noun[0] : noun[1]}` : `${count(held)} set`;
   return (
-    <Section fold title={title} hint={hint} className={className} open={open || named} onOpenChange={setOpen}
+    <Section fold title={title} hint={hint} className={className ? `sf-fold ${className}` : 'sf-fold'} open={open || named} onOpenChange={setOpen}
       foldNote={held > 0 ? holds : undefined}>
       {children}
     </Section>
