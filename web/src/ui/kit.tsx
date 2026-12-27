@@ -398,9 +398,10 @@ function landing(page: ParentNode): HTMLElement | null {
 // modal makes it the drawer a create or edit form opens in (ObjectEditor's always is): a dialog over a
 // scrim, with the page behind it inert, so Tab and clicks stay inside; on a phone it covers the tab bar
 // too. Focus moves in on open, to the first field a person can see (one in a closed fold, hidden or
-// turned off is passed over; of a radio group, its checked radio) or, with initialFocus "title" or no such field, to the title, and goes
-// back to what opened it on close; a modal panel drawn in place of one that just closed (a loading panel
-// that becomes the form) gives it back to what opened that one. A press on the scrim calls onClose.
+// turned off is passed over; of a radio group it is the checked radio) or, with initialFocus "title" or
+// no such field, to the title, and goes back to what opened it on close; a modal panel drawn in place of
+// one that just closed (a loading panel that becomes the form) gives it back to what opened that one. A
+// press on the scrim calls onClose.
 // Without modal it is a side panel beside a page that stays usable, such as a call's or a span's details. It
 // starts under the page header (kit.css) and takes no focus on open. When it closes with the focus inside it, or
 // on nothing, the focus goes back to what opened it; a panel opened from its address has no opener, and the

@@ -454,7 +454,7 @@ describe('kit', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     // Muted, never squeezed, 8px before the title where the header's other parts are 10px apart.
-    expect(css).toContain('.card-h > svg{flex:none;margin-right:-2px;color:var(--muted)}');
+    expect(css).toContain('.card-h > svg:first-child{flex:none;margin-right:-2px;color:var(--muted)}');
     // Without one the header is as it was.
     rerender(<CardHeader title="Quota" />);
     expect(Array.from(container.firstElementChild!.children).map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'span']);
