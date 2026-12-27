@@ -42,6 +42,8 @@
 /* the graph's node panel keeps its small headings; a step's sections have their own titles */
 .traces-page .tv-panel :not(.fsec-h) > h3,.sd .tv-fb h3{margin:18px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
 .sd .tv-fb:first-child h3{margin-top:4px}
+/* the span's side panel is on the sheet's surface: the step's tabs, which stay in view, take it (calls.css) */
+.tv-panel .sd{--sd-bg:var(--sheet)}
 
 /* a span's parts in a step's detail (StepDetail.tsx). They sit under .sd, the detail's root, so they draw the same
    on the trace page and beside the trace list; the graph's node panel (.tv-panel) shares the facts and the note. */

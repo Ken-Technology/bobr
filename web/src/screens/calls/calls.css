@@ -94,14 +94,16 @@
 .sd-kind{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--hover);color:var(--text-2);flex:none}
 .sd-sp{flex:1}
 .sd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 0 4px}
-.sd-meta .chip{flex:0 1 auto;min-width:0;overflow:hidden}
+/* a chip longer than the line (a model's id on a phone) is cut at the line's end, never wider than the step */
+.sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
 .sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
-/* the tabs stay at the top of what scrolls the step while its sections scroll under them. A side panel's
-   surface is the sheet's; a peek's is the page's. They stick under the padding of the box that scrolls: the
+/* the tabs stay at the top of what scrolls the step while its sections scroll under them, on the color of what
+   holds the step: the page's surface, or --sd-bg where the holder says so (the call's side panel here, the
+   span's in traces.css, whose surface is the sheet's). They stick under the padding of the box that scrolls: the
    band of their own color above them covers that padding, and what sits before the tabs is drawn over the band. */
 .sd-top{position:relative;z-index:3;display:flex;flex-direction:column;min-width:0}
 .sd-tabs.btabs{position:sticky;top:0;z-index:2;flex:none;background:var(--sd-bg,var(--surface));box-shadow:inset 0 -1px 0 var(--line),0 -24px 0 var(--sd-bg,var(--surface))}
-.panel:not(.peek) .sd{--sd-bg:var(--sheet)}
+.cpanel .sd{--sd-bg:var(--sheet)}
 /* a note that leads a call (no text is kept) sits between the chips and the tabs */
 .sd .sd-top > .ns{margin:6px 0 10px}
 .sd-secs{display:flex;flex-direction:column;padding:4px 0 32px}
