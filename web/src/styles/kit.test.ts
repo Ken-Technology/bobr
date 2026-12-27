@@ -26,6 +26,25 @@ describe('kit.css on a phone', () => {
     );
   });
 
+  it('grows a button under a thumb as the mock does: 36px, a small one 32px, and 34px in the bar of a panel or a sheet', async () => {
+    // A finger needs 32px. On a phone the buttons stayed 30px, 28px and 26px, the wide screen's sizes.
+    const rules = await phoneRules();
+    expect(rules).toContain('.btn{height:36px;padding:0 12px}');
+    expect(rules).toContain('.btn.sm,.btn.xs{height:32px}');
+    expect(rules).toContain('.ph .btn,.ph-acts .btn{height:34px}');
+    // A segment of a switch grows too; an icon-only one stays square.
+    expect(rules).toContain('.seg button{height:30px}');
+    expect(rules).toContain('.seg.ic button{width:30px}');
+    // An icon button is drawn as large as before and takes a tap 7px above and below it.
+    expect(rules).toContain('.ibtn::after{content:"";position:absolute;inset:-7px -4px}');
+    // The phone's sizes come after the wide screen's in the sheet, so they win at the same weight.
+    const css = await sheet('kit.css');
+    expect(css.indexOf('.btn.xs{height:26px')).toBeLessThan(css.indexOf('.btn.sm,.btn.xs{height:32px}'));
+    // A toast's button and the sign-in button keep the height their own rule gives them, a class heavier.
+    expect(await sheet('toast.css')).toContain('.toast .btn.out{height:28px;');
+    expect(css).toContain('.signin .btn.pri{width:100%;height:36px}');
+  });
+
   it('scrolls a row of tabs or chips sideways, with no scrollbar', async () => {
     // At 390 px the inbox's chips cut "Quality" to "Q", and a budget list's chips wrapped one chip onto a line of its own.
     const rules = await phoneRules();
@@ -170,5 +189,25 @@ describe('kit.css: one look on every screen', () => {
     expect(css).toContain('[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
     expect(css).toContain('[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
     expect(css).toContain('[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}');
+  });
+});
+
+describe('the ring of a field', () => {
+  it('is drawn by form.css alone: kit.css and combobox.css keep no ring of their own under it', async () => {
+    // form.css draws the ring of every field at rest, with the focus and with a problem, from :root, so it
+    // outranks a field's own sheet. The older rules under it never showed and are gone.
+    const form = await sheet('form.css');
+    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(form).toContain(':root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){');
+    expect(form).toContain(':root :is(.input[aria-invalid="true"],.combo-box.bad,.combo-multi.bad){');
+    const kit = await sheet('kit.css');
+    expect(/(?:^|[}\s])\.input\{([^}]*)\}/.exec(kit)![1]).not.toContain('box-shadow');
+    expect(kit).not.toContain('.input:focus');
+    const combo = await sheet('combobox.css');
+    const rings = combo.split('}').filter((rule) => /^\s*[^{]*\.combo-(box|multi)(?![a-z-])[^{]*\{[^}]*box-shadow/.test(rule));
+    expect(rings).toEqual([]);
+    // Every other part of the two boxes stays: their shape, their fill and the faded look of one turned off.
+    expect(combo).toContain('.combo-box{display:flex;align-items:center;height:32px;border-radius:8px;background:var(--surface);cursor:text}');
+    expect(combo).toContain('.combo-box.off,.combo-multi.off{opacity:.5;cursor:default}');
   });
 });

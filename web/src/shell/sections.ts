@@ -62,7 +62,7 @@ export const SECTIONS: Section[] = [
     key: 'calls', label: 'Calls', icon: 'calls', group: 3, bar: 3,
     tabs: [
       { path: 'calls', label: 'Calls' },
-      { path: 'traces', label: 'Traces' },
+      { path: 'traces', label: 'Traces', icon: 'trace' },
       { path: 'batch', label: 'Batch' },
       { path: 'cache', label: 'Cache' },
     ],
@@ -85,7 +85,7 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    key: 'spend', label: 'Spend', icon: 'spend', group: 3,
+    key: 'spend', label: 'Spend', icon: 'dollar', group: 3,
     tabs: [
       { path: 'spend', label: 'Overview' },
       { path: 'budgets', label: 'Budgets' },

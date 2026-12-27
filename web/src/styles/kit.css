@@ -124,9 +124,9 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underlin
 [data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}
 [data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}
 [data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}
-.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
+/* a field's ring, at rest, with the focus and with a problem, is drawn in one place: styles/form.css */
+.input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
-.input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
 .panel{position:absolute;top:10px;right:10px;bottom:10px;width:452px;max-width:calc(100% - 20px);background:var(--surface);border-radius:16px;box-shadow:var(--sh-panel);display:flex;flex-direction:column;z-index:10;overflow:hidden;animation:pin 280ms var(--ease) backwards}
 .panel.wide{width:760px}
 /* a modal panel (Panel modal): its scrim dims the whole app, the sidebar too, which is inert behind it;
@@ -173,6 +173,14 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   /* an icon button takes a tap as far around it, drawn as large as before */
   .ibtn{position:relative}
   .ibtn::after{content:"";position:absolute;inset:-7px -4px}
+  /* a finger needs 32px: a button grows to 36px, a small one to 32px, and one in the bar of a panel or a sheet to
+     34px, which the bar's 52px hold. A segment of a switch grows with them, an icon-only one square. A switch
+     scrolls sideways here, so its segments take no tap outside their box: that would scroll it up and down too. */
+  .btn{height:36px;padding:0 12px}
+  .btn.sm,.btn.xs{height:32px}
+  .ph .btn,.ph-acts .btn{height:34px}
+  .seg button{height:30px}
+  .seg.ic button{width:30px}
   .content{padding:18px 16px 32px}
   .empty{padding:40px 20px}
   /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */

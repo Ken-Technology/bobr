@@ -36,13 +36,14 @@ describe('inbox stylesheet', () => {
     expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
   });
 
-  it("puts a row's buttons on one line under its sentence on a phone, with no Action label, and names the tick-all box", () => {
+  it("puts a row's buttons on one line under its sentence on a phone, with no Action label, and leaves \"Select all\" to the table", () => {
     const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child\{display:block;margin-top:6px\}/);
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child > \.dtbl-lbl\{display:none\}/);
     expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px\}/);
     expect(phone).toMatch(/\.ib \.ib-acts \.btn\.gh\{padding-left:0;padding-right:0\}/);
-    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-hd::after\{content:"Select all";font-size:12\.5px;color:var\(--muted\)\}/);
+    // The table names its header box itself (styles/datatable.css): a second "Select all" from this sheet stood beside it.
+    expect(css).not.toContain('Select all');
   });
 
   it("lines a row's When, buttons and tick box up with its first line on a wide screen", () => {

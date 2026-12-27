@@ -14,10 +14,16 @@ const REBUILD = ['ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
 
 // The icons the builders of the first slice wished for: the step tree's views, Copy link, a peek's way back, a trace.
 const WISHED = ['tree', 'timeline', 'graph', 'link', 'clock', 'chevl', 'trace'];
+// The icons the sidebar draws as the mock's does: Spend is a dollar sign.
+const SIDEBAR = ['dollar'];
 
 describe('icons', () => {
   it('has the icons the first screens wished for', () => {
     expect(WISHED.filter((n) => !(n in ICONS))).toEqual([]);
+  });
+
+  it('has the icons the sidebar draws', () => {
+    expect(SIDEBAR.filter((n) => !(n in ICONS))).toEqual([]);
   });
 
   it('has the icons later screens need', () => {

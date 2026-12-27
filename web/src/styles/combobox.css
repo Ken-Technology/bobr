@@ -4,16 +4,16 @@
 /* Combobox and MultiSelect (ui/Combobox.tsx, which imports this file): an input-like box, the chips of a
    multi-select and the list under it. Every class starts with combo, so no screen's classes reach these,
    and these reach no screen. */
-/* combobox and multi-select: an input-like box, and the list under it */
+/* combobox and multi-select: an input-like box, and the list under it. The box's ring, at rest, with the focus
+   and with a problem (.bad), is drawn with every other field's in styles/form.css. */
 .combo{position:relative;width:100%;min-width:0}
-.combo-box{display:flex;align-items:center;height:32px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);cursor:text}
-.combo-box:focus-within,.combo-multi:focus-within{box-shadow:inset 0 0 0 1px var(--text-2)}
+.combo-box{display:flex;align-items:center;height:32px;border-radius:8px;background:var(--surface);cursor:text}
 .combo-in{flex:1;min-width:0;height:100%;border:0;padding:0 4px 0 10px;background:transparent;outline:none;font-size:13px;text-overflow:ellipsis}
 .combo-in::placeholder,.combo-multi-in::placeholder{color:var(--faint)}
 .combo-x{width:24px;height:24px;border-radius:6px}
 .combo-chev{margin:0 9px 0 2px;color:var(--muted);pointer-events:none}
 .combo-multi .combo-chev{flex:none;margin:0 3px 0 auto}
-.combo-multi{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 6px 3px 4px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);cursor:text}
+.combo-multi{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 6px 3px 4px;border-radius:8px;background:var(--surface);cursor:text}
 .combo-multi-in{flex:1;min-width:80px;height:24px;border:0;padding:0 4px;background:transparent;outline:none;font-size:13px}
 .combo-box.off,.combo-multi.off{opacity:.5;cursor:default}
 .combo-chip{display:inline-flex;align-items:center;gap:2px;height:24px;max-width:100%;min-width:0;padding:0 2px 0 8px;border-radius:6px;background:var(--sel);color:var(--text);font-size:12.5px;line-height:1;white-space:nowrap}
@@ -45,5 +45,3 @@
 .combo-opt[aria-selected="true"] .combo-ck{background:var(--violet);box-shadow:none}
 .combo-opt[aria-selected="true"] .combo-ck svg{opacity:1}
 
-/* invalid: a red outline, kept while focused */
-.combo-box.bad,.combo-multi.bad{box-shadow:inset 0 0 0 1.5px var(--red)}
