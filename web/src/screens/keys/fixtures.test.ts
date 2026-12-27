@@ -122,7 +122,7 @@ describe('the demo key client', () => {
   it('seeds six agents with a client, oldest first, and changes no key into an agent', async () => {
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
     expect(keys.filter((k) => k.client).map((k) => [k.name, k.role, k.client])).toEqual([
-      ['ci-deploy', 'change', 'codex'], ['shop-search', 'call', 'openai-sdk'], ['pr-reviewer', 'change', 'codex'], ['ide-assist', 'call', 'cursor'],
+      ['pr-reviewer', 'change', 'codex'], ['ide-assist', 'call', 'cursor'], ['ci-deploy', 'change', 'codex'], ['shop-search', 'call', 'openai-sdk'],
       ['triage-agent', 'change', 'cursor'], ['support-bot', 'change', 'claude-code'],
     ]);
     // The list is oldest first, as the server's, whatever a key's place in the demo's table; a key's id is that place.

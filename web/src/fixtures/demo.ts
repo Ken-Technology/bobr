@@ -42,8 +42,8 @@ export const DEMO_KEYS: DemoKey[] = [
   { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 6, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1, client: 'claude-code' },
   { name: 'ops-agent', role: 'change', prefix: 'bobr_u5GtB8z', made: 38, by: 'ana@example.com', used: 0.3 },
   { name: 'shop-search', role: 'call', prefix: 'bobr_Hn4cQ0s', made: 34, by: 'ana@example.com', used: 0.1, client: 'openai-sdk' },
-  { name: 'pr-reviewer', role: 'change', prefix: 'bobr_d9XkW3f', made: 29, by: 'bo@example.com', used: 0.2, client: 'codex' },
-  { name: 'ide-assist', role: 'call', prefix: 'bobr_Yc7rPm1', made: 24, by: 'ana@example.com', used: 0.4, client: 'cursor' },
+  { name: 'pr-reviewer', role: 'change', prefix: 'bobr_d9XkW3f', made: 64, by: 'bo@example.com', used: 0.2, client: 'codex' },
+  { name: 'ide-assist', role: 'call', prefix: 'bobr_Yc7rPm1', made: 47, by: 'ana@example.com', used: 0.4, client: 'cursor' },
 ];
 
 // PERSON is the person a small quota blocks: the base fixtures' person, who calls through the gateway herself,

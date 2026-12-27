@@ -292,7 +292,7 @@ describe('dashboards', () => {
     const sent = queries(calls);
     expect(sent).toHaveLength(2);
     expect(sent.map((q) => [q.by, q.where])).toEqual([
-      [['caller'], 'caller:admin,ci-deploy,ops-agent,shop-search,dashboard-reader,pr-reviewer,ide-assist,triage-agent,support-bot'], [['caller'], 'caller:admin,ci-deploy,ops-agent,shop-search,dashboard-reader,pr-reviewer,ide-assist,triage-agent,support-bot'],
+      [['caller'], 'caller:admin,pr-reviewer,ide-assist,ci-deploy,ops-agent,shop-search,dashboard-reader,triage-agent,support-bot'], [['caller'], 'caller:admin,pr-reviewer,ide-assist,ci-deploy,ops-agent,shop-search,dashboard-reader,triage-agent,support-bot'],
     ]);
     expect(card('Cost').getByText('By agent, per day')).toBeTruthy();
     // The bar names the grouping as the cards do: the callers here are the agents.
@@ -301,7 +301,7 @@ describe('dashboards', () => {
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others']);
     // The page's own filter comes after the agents' names.
-    expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,ci-deploy'));
+    expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,pr-reviewer'));
   });
 
   it('shows every caller on Agents to who may not list the keys', async () => {
