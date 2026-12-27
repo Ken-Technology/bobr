@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
 import { dateShort, dateTime, timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -832,6 +832,15 @@ describe('alert panel', () => {
     expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
   });
 
+  it('has the bar every peek has, in its order: Previous and Next, the action, Copy link, Close', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    await panel();
+    const bar = [...(await screen.findByRole('complementary', { name: 'support-errors' })).querySelectorAll('.ph button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    // Back (drawn where the peek covers its list), Previous and Next, then the alert's own action, Copy link and Close.
+    // What Copy link copies is the test "copies its link from its bar, as every peek does".
+    expect(bar).toEqual(['Back to the list', 'Previous', 'Next', 'Edit', 'Copy link', 'Close']);
+  });
+
   it('edit opens the alert form over the panel', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
@@ -950,10 +959,22 @@ describe('alert panel', () => {
     expect(window.location.hash).toBe('#/alerts/support-errors');
   });
 
-  // Edit is a step of the history, so Back closes the sheet. Leaving it is none, saved or not: the alert's address
-  // takes the sheet's entry, so Back never opens the sheet again.
-  it.each(['Cancel', 'Close', 'Escape'])('closes the alert form in place of its entry of the history on %s', async (leave) => {
-    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+  // Edit is a step of the history, so Back closes the sheet. Leaving it undoes that step, saved or not: the app goes
+  // back to the alert Edit was pressed on, so the history is as it was and one Back then closes the alert.
+  it.each(['Cancel', 'Close', 'Escape'])('closes the alert form Edit opened by going back on %s: one Back then leaves the alert', async (leave) => {
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    // go moves to an address as a link does: a new entry of the history.
+    const go = (to: string) => act(() => {
+      window.location.hash = to;
+    });
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    await screen.findByRole('table', { name: 'Alerts' });
+    go('#/alerts/support-errors');
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
@@ -963,6 +984,33 @@ describe('alert panel', () => {
     else await user.click(within(drawer).getByRole('button', { name: leave }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect([window.location.hash, history.length - steps]).toEqual(['#/alerts/support-errors', 0]);
+    await back();
+    expect([window.location.hash, history.length - steps]).toEqual(['#/alerts', 0]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes an alert form the address alone opened in place of its entry: Back skips the form', async () => {
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    // go moves to an address as a link does: a new entry of the history.
+    const go = (to: string) => act(() => {
+      window.location.hash = to;
+    });
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    await screen.findByRole('table', { name: 'Alerts' });
+    // Straight to the form's address, as a link to it goes: the alert was never under it.
+    go('#/alerts/support-errors?edit');
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    const steps = history.length;
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect([window.location.hash, history.length - steps]).toEqual(['#/alerts/support-errors', 0]);
+    await back();
+    expect(window.location.hash).toBe('#/alerts');
   });
 
   it('Escape closes the alert form and leaves the panel open', async () => {

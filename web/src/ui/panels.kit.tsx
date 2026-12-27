@@ -93,6 +93,8 @@ function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: b
       expandHref="#/kit/panels"
       // The peek copies the page's address itself and says "Copied the link.".
       link
+      // Its own action is data: a button here, a row of More on a phone, with Copy link.
+      menu={[{ key: 'edit', label: 'Edit', run: () => undefined }]}
       onClose={() => setAt(undefined)}
       onPrev={at > 0 ? () => setAt(at - 1) : undefined}
       onNext={at < TRACES.length - 1 ? () => setAt(at + 1) : undefined}
@@ -190,7 +192,7 @@ function PeekAlone({ tight }: { tight?: boolean }) {
           actions={<Button size="sm">{tight ? 'Add to dataset' : 'Purge'}</Button>}>
           <p className="muted">
             {tight
-              ? 'In 452px the meta is gone, then the keys and the position; the id chip and the label of the action are cut, and the title last. Close stays.'
+              ? 'In 452px the meta is gone, then the keys, before the title is cut at all; then the position goes, the id chip and the label of the action are cut, and the title last. Close stays.'
               : 'No previous, no next and no full page: only its own action and close.'}
           </p>
         </Peek>
@@ -405,9 +407,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Peek that floats: it stands alone, over a scrim that dims the page', render: () => <PeekAlone /> },
   { title: 'Side panel: it starts under the page header, and gives the focus back when it closes', render: () => <SidePanel /> },
   { title: 'Peek with a bar too full: the meta gives way, then the keys and the position; the id chip and the action are cut, the title last', render: () => <PeekAlone tight /> },
-  { title: 'Peek beside its list (md): the list keeps the room the peek leaves', render: () => <PeekBesideList size="md" /> },
+  { title: 'Peek beside its list (md): the list keeps the room the peek leaves, and the bar is the wide one\'s, K and J included while they fit', render: () => <PeekBesideList size="md" /> },
   {
-    title: 'Peek beside its list (wide): the bar holds previous and next, position, status, title, id chip and start time, then Copy link, the full page and close',
+    title: 'Peek beside its list (wide): the bar holds previous and next with K and J, position, status, title, id chip and start time, then its action, Copy link, the full page and close',
     render: () => (
       <>
         <PeekBesideList size="wide" />

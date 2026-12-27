@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -1058,9 +1058,9 @@ describe('observability', () => {
     expect(screen.queryByRole('button', { name: 'Pick a channel' })).toBeNull();
   });
 
-  // Opening a sheet is a step of the history, so Back closes it. Closing it is none: the page's address takes the
-  // sheet's entry, so Back never opens the sheet again.
-  it('closes a sheet in place of its entry of the history, on Cancel and on a save', async () => {
+  // Opening a sheet is a step of the history, so Back closes it. Closing it adds none: the app goes back to the page
+  // that opened it, or puts the page's address in the place of a sheet the address alone opened.
+  it('closes a sheet with no entry more in the history, on Cancel and on a save', async () => {
     // closed says what closing did to the address and to the number of entries, counted with the sheet open.
     const closed = async (entries: number) => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -1103,6 +1103,51 @@ describe('observability', () => {
     entries = history.length;
     await ingest.user.click(within(await screen.findByRole('dialog', { name: /^New operation notes\.summarize/ })).getByRole('button', { name: 'Cancel' }));
     expect(await closed(entries)).toEqual(['#/observability/ingest', 0]);
+  });
+
+  it('closes a sheet its page opened by going back, so one Back then leaves the page; one the address opened, in place', async () => {
+    // back presses the browser's Back once and waits for the entry it lands on.
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    // go moves to an address as a link does: a new entry of the history.
+    const go = (to: string) => act(() => {
+      window.location.hash = to;
+    });
+    const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const app = renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    await inHeader('New exporter');
+    // The channel list, reached from the exporters; its New channel, cancelled.
+    go('#/channels');
+    await app.user.click(await inHeader('New channel'));
+    expect(window.location.hash).toBe('#/channels?new');
+    let entries = history.length;
+    await app.user.click(within(await sheet('New channel')).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/channels', 0]);
+    await back();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/observability', 0]);
+    // The ingest settings, opened by the page's Edit and closed by Escape.
+    go('#/observability/ingest');
+    const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
+    await app.user.click(within(card).getByRole('button', { name: 'Edit' }));
+    entries = history.length;
+    await sheet('Ingest settings');
+    await app.user.keyboard('{Escape}');
+    await gone();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/observability/ingest', 0]);
+    await back();
+    expect(window.location.hash).toBe('#/observability');
+    // A sheet the address alone opened (a link to it from another page): the list takes its entry, and Back skips it.
+    go('#/channels?new');
+    entries = history.length;
+    await app.user.click(within(await sheet('New channel')).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/channels', 0]);
+    await back();
+    expect(window.location.hash).toBe('#/observability');
   });
 
   it('keeps an open sheet in the address: a reload draws it again, and closing it leaves the address', async () => {

@@ -23,7 +23,6 @@ import type { IconName } from '../../ui/icons';
 import { Button, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
-import { toast } from '../../ui/Toast';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
 import { ChangeDiff } from './ChangeDiff';
@@ -92,14 +91,6 @@ export function By({ c, short }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_
   );
 }
 
-// copyLink puts the page's address, which holds the open row, on the clipboard and says so.
-function copyLink() {
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(() => toast('Copied the link to this change.'), failed);
-}
-
 interface Moves { position?: string; onPrev?(): void; onNext?(): void; onClose(): void }
 
 // Fields are what the change did to the object's fields: a diff, or all of them for an object it created or deleted.
@@ -128,8 +119,8 @@ export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): 
   ];
   return (
     <Peek {...moves} className="hs-peek" title={<>{kindWords(c.kind)} {c.name}</>} status={<ActionMark c={c} />}
-      meta={ago(c.created_at)} onCopyLink={copyLink}
-      actions={onRevert && <Button size="sm" onClick={onRevert}>Revert</Button>}>
+      meta={ago(c.created_at)} link
+      menu={onRevert && [{ key: 'revert', label: 'Revert', icon: 'undo', run: onRevert }]}>
       <KeyValues plain rows={facts} aria-label="About this change" />
       <Section title="What changed">
         <ul className="hs-lines" aria-label="What changed">
@@ -164,8 +155,8 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
   return (
     <Peek {...(missing ? { onClose: moves.onClose } : moves)} className="hs-peek" title={set?.title ?? `Change set ${id}`}
       status={set && <ActionMark set={set} />}
-      meta={set && ago(set.created_at)} onCopyLink={missing ? undefined : copyLink} aria-busy={!d.data && d.error === undefined ? true : undefined}
-      actions={canUndo && set && <Button size="sm" onClick={() => onUndo(set)}>Undo</Button>}>
+      meta={set && ago(set.created_at)} link={!missing} aria-busy={!d.data && d.error === undefined ? true : undefined}
+      menu={canUndo && set ? [{ key: 'undo', label: 'Undo', icon: 'undo', run: () => onUndo(set) }] : undefined}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}
       {missing ? <Missing what={`change set ${id}`} listHref={listHref} />
         : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} />}

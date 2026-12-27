@@ -124,6 +124,32 @@ describe('Combobox', () => {
     expect(phone).toContain('.combo-pop{right:auto;width:max-content;min-width:100%;max-width:calc(100vw - 16px)}');
   });
 
+  it('with nothing picked is an empty field like the others, not a disabled one: white, the same ring, its placeholder in the placeholder tone', async () => {
+    const { container, rerender } = render(<Field label="Model"><Combobox value={null} options={MODELS} onChange={() => undefined} placeholder="Not set" /></Field>);
+    const input = screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement;
+    expect([input.value, input.placeholder, input.disabled]).toEqual(['', 'Not set', false]);
+    expect(container.querySelector('.combo-box')!.className).toBe('combo-box');
+    // Only a disabled box is dimmed.
+    rerender(<Field label="Model"><Combobox value={null} options={MODELS} onChange={() => undefined} placeholder="Not set" disabled /></Field>);
+    expect(container.querySelector('.combo-box')!.className).toBe('combo-box off');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const read = (name: string) => fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = read('combobox.css');
+    // The fill of a text field and of a select (.input in kit.css), and no fill of its own on the input inside.
+    expect(read('kit.css')).toMatch(/\.input\{[^}]*background:var\(--surface\)/);
+    expect(css).toMatch(/\.combo-box\{[^}]*background:var\(--surface\)/);
+    expect(css).toMatch(/\.combo-in\{[^}]*background:transparent/);
+    // The tone of a select with nothing picked (.sel-ph) and of a search field's placeholder.
+    expect(css).toContain('.combo-in::placeholder,.combo-multi-in::placeholder{color:var(--faint)}');
+    expect(read('form.css')).toContain('.sel-in.sel-ph{color:var(--faint)}');
+    // One ring for every field, drawn in one place.
+    expect(read('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    // Nothing but .off dims the box, and nothing tints it.
+    expect(css.match(/[^{}]*\{[^}]*opacity:\.5[^}]*\}/g)!.map((r) => r.trim())).toEqual(['.combo-box.off,.combo-multi.off{opacity:.5;cursor:default}']);
+    expect(css.match(/\.combo-(?:box|multi)(?![-\w])[^{}]*\{[^}]*background:[^;}]*/g)!.every((r) => r.endsWith('background:var(--surface)'))).toBe(true);
+  });
+
   it('filters by value, label and hint as you type', async () => {
     const user = userEvent.setup();
     render(<One />);

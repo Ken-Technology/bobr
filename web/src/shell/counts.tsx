@@ -14,6 +14,9 @@
 // SectionCounts, which the shell puts around the page, keeps the last number each tab had while the person stays
 // in the section, so a number does not blink on the way from one tab to the next; a tab whose number the shell
 // read before reads it again then. A number that is not known yet is not drawn, and neither is 0.
+//
+// A page whose list is read below its header (the review queue, under a switch the page draws first) tells its
+// tab's number from there with useTabCount.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Query } from '../api/client';
 import type { components } from '../api/schema';
@@ -63,8 +66,12 @@ export const TAB_COUNTS: Record<string, UseCount | typeof PAGE | typeof STREAM> 
   // The catalog is read a page at a time, so its list never holds the number; the catalog's status does.
   catalog: listed<S['CatalogStatus']>('/admin/v1/catalog/status', (a) => (typeof a.models === 'number' ? a.models : undefined)),
   families: objects('family'),
-  // The review queue is what waits for a decision, as the inbox: its own switch counts the open items.
-  review: STREAM,
+  // The review queue is what waits for a decision: its tab counts the open items, as the Inbox's badge counts its
+  // own. The request is the queue's own for its Open list, which the server bounds: it lists at most 500 items, and
+  // the number is how many it lists, as the queue's own switch says it. The queue tells the number while it is on
+  // screen (useTabCount). The inbox's read the shell makes anyway does not hold it: the inbox leaves out the ids
+  // no route sends and draws a held source's items as one.
+  review: listed<S['ReviewList']>('/admin/v1/catalog/review', (a) => size(a.items), { status: 'open' }),
   calls: STREAM,
   traces: STREAM,
   batch: STREAM,
@@ -93,6 +100,9 @@ interface Counts {
   counts: Readonly<Record<string, number | undefined>>;
   tell(counts: Record<string, number | undefined>): void;
   shown(told: string[]): () => void;
+  // claimed says a part of the page tells this tab's number (useTabCount), so the shell does not read it; it
+  // answers what ends that.
+  claimed(tab: string): () => void;
 }
 const Context = createContext<Counts | null>(null);
 
@@ -122,6 +132,7 @@ function counted(section: Section | undefined, s: Session): { path: string; use:
 
 const NONE: Record<string, number | undefined> = {};
 const NO_HEADERS: string[][] = [];
+const NO_PARTS: { tab: string }[] = [];
 
 // SectionCounts stands around the page: section is the open one and open the address's first word. While a header
 // shows the section's tabs, it reads the count of each tab whose number the page does not tell.
@@ -144,8 +155,15 @@ export function SectionCounts({ section, open, children }: { section?: Section; 
     setHeaders((h) => [...h, told]);
     return () => setHeaders((h) => h.filter((x) => x !== told));
   }, []);
-  const value = useMemo(() => ({ counts, tell, shown }), [counts, tell, shown]);
-  const told = new Set(headers.flat());
+  // parts holds the tabs a part of the page tells, one entry for each part that does.
+  const [parts, setParts] = useState(NO_PARTS);
+  const claimed = useCallback((tab: string) => {
+    const part = { tab };
+    setParts((p) => [...p, part]);
+    return () => setParts((p) => p.filter((x) => x !== part));
+  }, []);
+  const value = useMemo(() => ({ counts, tell, shown, claimed }), [counts, tell, shown, claimed]);
+  const told = new Set([...headers.flat(), ...parts.map((p) => p.tab)]);
   return (
     <Context.Provider value={value}>
       {headers.length > 0 && counted(section, s).filter((t) => !told.has(t.path)).map((t) => <Load key={`${key} ${t.path}`} tab={t.path} use={t.use} round={open} tell={tell} />)}
@@ -169,4 +187,19 @@ export function useTabCounts(page: Record<string, number | undefined> | undefine
   useEffect(() => tell?.(JSON.parse(told) as Record<string, number>), [told, tell]);
   const known = ctx?.counts;
   return useMemo(() => ({ ...known, ...(JSON.parse(told) as Record<string, number>) }), [known, told]);
+}
+
+// useTabCount tells the number of tab, the page's own, from a part of the page below its header: a list the page
+// reads under a switch or a toolbar of its own, where the header cannot be passed the number (SectionHeader counts
+// is for a page that reads its list above its header). While the part is on screen the tab is its to tell, and the
+// shell reads nothing for it; n is undefined while the part does not know the number, and the tab then keeps the
+// one it had. With no shell around the page it does nothing.
+export function useTabCount(tab: string, n: number | undefined): void {
+  const ctx = useContext(Context);
+  const claimed = ctx?.claimed;
+  const tell = ctx?.tell;
+  useEffect(() => claimed?.(tab), [claimed, tab]);
+  useEffect(() => {
+    if (n !== undefined) tell?.({ [tab]: n });
+  }, [tell, tab, n]);
 }

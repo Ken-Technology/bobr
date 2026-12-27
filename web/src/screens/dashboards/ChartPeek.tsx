@@ -16,7 +16,6 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { Icon, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { Peek } from '../../ui/Peek';
-import { toast } from '../../ui/Toast';
 import { formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
@@ -32,15 +31,6 @@ import { useDashboard } from './useDashboard';
 const CALL_COLUMNS = ['status', 'operation', 'started', 'duration', 'cost', 'model', 'vendor'];
 const LISTED = 20;
 const callHref = (id: string) => href('calls', id);
-
-// copyLink puts the open chart's address on the clipboard and says so, or says it could not.
-function copyLink() {
-  const done = () => toast('Copied the link to this chart.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
-}
 
 export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, onClose, onPrev, onNext, position, byLabel, words, controls, actions }: {
   dashboard: Pick<Dashboard, 'lead'>;
@@ -110,7 +100,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   const columns = every.filter((col) => col.key !== 'share' || rows.some((r) => r.share !== null));
 
   return (
-    <Peek title={c.title} size="wide" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} actions={actions} onCopyLink={copyLink}>
+    <Peek title={c.title} size="wide" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} actions={actions} link>
       <div className="dash-pk-body">
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
