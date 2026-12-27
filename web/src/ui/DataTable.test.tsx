@@ -1416,22 +1416,27 @@ describe('DataTable, the refreshed row', () => {
     expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}');
   });
 
-  it('draws a name in a value cell with the narrow hyphen: an entity\'s link, and text with a hyphen in it', async () => {
-    // .dtbl-v sets tabular figures for the numbers of a column (tokens.css), which also widen a hyphen: "fake-a",
-    // "support-gold". A record's link is a name wherever it stands in a row.
-    expect(await sheet()).toContain('.dtbl .ent{font-variant-numeric:normal}');
-    // Text with a hyphen in it is a name too ("chunk-2", "eu-west-1"): format.ts writes a minus and a range with
-    // their own signs, never a hyphen. A number column, at the right, keeps its figures.
+  it('sets tabular figures in a number column alone, so a name in any other cell keeps the narrow hyphen', async () => {
+    // Tabular figures also widen a hyphen: "held-out" read "held - out" in a cell that names something. Only a
+    // number column, at the right, has them (tokens.css names .dtbl .r, and not a table's every cell or .dtbl-v),
+    // whatever a cell draws: text, or a node of its own.
     const cols: Column<Op>[] = [
       COLUMNS[0],
       { key: 'chunk', header: 'Chunk', cell: (r) => (r.calls > 100 ? 'chunk-2' : 'chunk 2') },
       { key: 'left', header: 'Left', cell: (r) => `${r.calls}-1`, align: 'right' },
-      { key: 'node', header: 'Node', cell: () => <b>chunk-2</b> },
+      { key: 'node', header: 'Node', cell: () => <b>needs 11 more held-out labels</b> },
     ];
     const { container } = render(<DataTable rows={OPS.slice(0, 2)} columns={cols} rowKey={key} label="Operations" />);
-    const boxes = [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('.dtbl-v')].map((b) => b.className));
-    expect(boxes).toEqual([['dtbl-v dtbl-word', 'dtbl-v', 'dtbl-v'], ['dtbl-v', 'dtbl-v', 'dtbl-v']]);
-    expect(await sheet()).toContain('.dtbl .dtbl-v.dtbl-word{font-variant-numeric:normal}');
+    const cells = [...container.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll(':scope > td')].map((c) => c.classList.contains('r')));
+    expect(cells).toEqual([[false, true, false], [false, true, false]]);
+    // No cell is marked as a word any longer: there is nothing to undo where no figures are set.
+    expect(container.querySelector('.dtbl-word')).toBeNull();
+    const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(await tokens())![1].split(',');
+    expect(numeric).toContain('.dtbl .r');
+    for (const sel of ['table td', 'table th', '.dtbl-v']) expect(numeric, sel).not.toContain(sel);
+    expect(await sheet()).not.toContain('dtbl-word');
+    // A record's link is a name wherever it stands in a row, in a number column too.
+    expect(await sheet()).toContain('.dtbl .ent{font-variant-numeric:normal}');
     expect((await tokens()).replace(/\/\*[\s\S]*?\*\//g, '')).toContain('table .dtbl-title,table .pill{font-variant-numeric:normal}');
   });
 

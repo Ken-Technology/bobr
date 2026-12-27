@@ -641,9 +641,6 @@ export function DataTable<R>(p: {
               );
             }
             if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
-            // Text with a hyphen in it is a name ("chunk-2"), not a number: it keeps the narrow hyphen, which
-            // the tabular figures of a value cell would widen. A number column, at the right, keeps its figures.
-            const word = text !== undefined && c.align !== 'right' && text.includes('-');
             // A phone shows the header before a second-line value unless the column says no.
             const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
             return (
@@ -652,7 +649,7 @@ export function DataTable<R>(p: {
                   {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                   {c.header}
                 </span>
-                <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held', word && 'dtbl-word')} title={isCut ? text : undefined}>{shownCell}</div>
+                <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held')} title={isCut ? text : undefined}>{shownCell}</div>
               </td>
             );
           })}
