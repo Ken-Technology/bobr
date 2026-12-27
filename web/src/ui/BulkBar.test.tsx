@@ -12,6 +12,7 @@ import type { BulkResult } from '../lib/changeSets';
 import { useSelection } from '../lib/selection';
 import { type ActionProps, BulkBar, type ListAction, useBulk } from './BulkBar';
 import { DataTable } from './DataTable';
+import { ToastHost } from './Toast';
 
 describe('BulkBar', () => {
   it('shows nothing with nothing selected', () => {
@@ -64,7 +65,7 @@ function FakeDrawer({ picked, onClose, onApplied }: ActionProps<string>) {
     <div role="dialog" aria-label="Fake">
       <p>{picked.length} picked</p>
       <input aria-label="Text" value={text} onChange={(e) => setText(e.target.value)} />
-      <button onClick={() => onApplied(APPLIED, 'Moved 2 operations to search.')}>Done</button>
+      <button onClick={() => onApplied({ ...APPLIED }, 'Moved 2 operations to search.')}>Done</button>
       <button onClick={onClose}>Close</button>
     </div>
   );
@@ -88,18 +89,17 @@ describe('useBulk', () => {
     const user = userEvent.setup();
     const onClear = vi.fn();
     const reload = vi.fn();
-    const { rerender } = render(<List picked={['support.reply', 'agents.plan']} onClear={onClear} reload={reload} />);
+    const { rerender } = render(<><ToastHost /><List picked={['support.reply', 'agents.plan']} onClear={onClear} reload={reload} /></>);
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
     expect(screen.getByText('2 picked')).toBeTruthy();
     await user.type(screen.getByLabelText('Text'), 'abc');
-    rerender(<List picked={['support.reply']} onClear={onClear} reload={reload} />);
+    rerender(<><ToastHost /><List picked={['support.reply']} onClear={onClear} reload={reload} /></>);
     await user.click(screen.getByRole('button', { name: 'Render again' }));
     expect((screen.getByLabelText('Text') as HTMLInputElement).value).toBe('abc');
     expect(screen.getByText('2 picked')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('Moved 2 operations to search.');
-    expect(screen.getByRole('status').textContent).toContain('One entry in history.');
+    expect((await screen.findByText(/^Moved 2 operations/)).textContent).toBe('Moved 2 operations to search. One entry in history.');
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -120,17 +120,15 @@ describe('useBulk', () => {
     expect(move.title).toBe('Move one at a time');
   });
 
-  it('dismisses the banner, and a new action hides the last one', async () => {
+  it('says each apply in a toast, and a new action leaves the last one', async () => {
     const user = userEvent.setup();
-    render(<List picked={['support.reply']} onClear={() => undefined} reload={() => undefined} />);
+    render(<><ToastHost /><List picked={['support.reply']} onClear={() => undefined} reload={() => undefined} /></>);
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(await screen.findByText(/^Moved/)).toBeTruthy();
+    // A new action does not take the last answer away: its Undo is still good.
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
-    expect(screen.queryByRole('status')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText(/^Moved/)).toBeTruthy();
   });
 });
 
@@ -189,13 +187,13 @@ describe('useBulk and the banner\'s undo', () => {
       return <div>{bulk.banner}{bulk.bar}{bulk.drawer}</div>;
     }
     const user = userEvent.setup();
-    render(<Undoable />);
+    render(<><ToastHost /><Undoable /></>);
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(reload).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo all 2' }));
     await user.click(await screen.findByRole('button', { name: 'Undo 2 changes' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Undid 2 changes. One entry in history.');
+    expect((await screen.findByText(/^Undid/)).textContent).toBe('Undid 2 changes. One entry in history.');
     expect(reload).toHaveBeenCalledTimes(2);
   });
 });
