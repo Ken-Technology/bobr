@@ -5,12 +5,14 @@
 // one's panel asks for. Each alert's series is invented minute by minute over the last week, and a
 // copy of the evaluator's state machine (internal/alerts/state.go) runs over it once a minute, so its
 // states, its events and its chart come from the same numbers. A chart query of an alert is answered
-// here; any other query goes to the analytics screen's fixture. A PUT of an object checks
+// here; any other query goes to the analytics screen's fixture. Under `?fixture=empty` every query goes to the
+// analytics fixture, which answers no rows. A PUT of an object checks
 // expected_version, bumps the version and changes what the list answers; a change set and a rename write
 // the same alerts. Only fixtures mode and tests load this file.
 import type { ApiRequest } from '../../api/client';
 import type { Change } from '../../api/types';
 import { registerSetKind } from '../../fixtures/changeSets';
+import { emptyDemo } from '../../fixtures/empty';
 import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -305,7 +307,8 @@ export const fixtures: FixtureRoute[] = [
       } catch {
         return query.reply(req, m);
       }
-      const d = chartOf(q);
+      // The emptied demo has no calls: the analytics fixture answers that, so an alert's chart is not invented here.
+      const d = emptyDemo() ? undefined : chartOf(q);
       return d ? { body: chart(d, q) } : query.reply(req, m);
     },
   },

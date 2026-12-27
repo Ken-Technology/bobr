@@ -1,9 +1,9 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Home: blocks stacked in one column of 1064px at most. A block is a heading row over its content. */
+/* Home: blocks stacked in the kit's page column. A block is a heading row over its content. */
 .hm{display:flex;flex-direction:column;flex:1;min-height:0}
-.hm-stack{display:flex;flex-direction:column;gap:28px;max-width:1064px;margin:0 auto;padding:24px 20px 56px}
+.hm .content{display:flex;flex-direction:column;gap:28px}
 .hm-blk{display:flex;flex-direction:column;gap:10px;min-width:0}
 .hm-blk-h{display:flex;align-items:center;gap:8px;min-height:28px}
 .hm-blk-h h2{margin:0;font-size:14px;font-weight:600;white-space:nowrap}
@@ -21,13 +21,37 @@
 .hm-it-t small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
 .hm-it-a{flex:none}
 .hm-it-a > div{display:flex;align-items:center;gap:6px;white-space:nowrap}
-/* The Inbox draws an item's first action filled. Home's one filled thing is the next step of Get started, so
-   here that action is the outline button. */
-.hm-it-a .btn.pri{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
-.hm-it-a .btn.pri:hover{background:var(--hover)}
+
+/* The summary tables, two across where two fit beside the sidebar. */
+.hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px}
+/* why a row is not green: a long reason (a failed step's name) is cut, and its tooltip holds all of it */
+.hm-why{display:inline-block;max-width:120px;overflow:hidden;text-overflow:ellipsis;line-height:20px}
+@media (max-width:1151px){
+  .hm-grid{grid-template-columns:minmax(0,1fr)}
+}
+/* A table is as wide as its card: the name takes the room the other columns leave (never under 120px) and is
+   cut, as the kit's table does beside a peek, and the other cells stay on one line. */
+@media (min-width:768px){
+  .hm-grid .dtbl td{white-space:nowrap}
+  .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0}
+}
+
+/* A budget's use: a bar with the percent beside it and the words under them. The bar's look is the Budgets
+   page's meter. */
+.hm-used{display:flex;flex-direction:column;gap:5px;width:190px}
+.hm-used-m{display:flex;align-items:center;gap:8px}
+.hm-used-m b{flex:none;font-size:12.5px;font-weight:500}
+.hm-used small{font-size:12px;line-height:1.35;color:var(--muted);white-space:normal}
+.hm-bar{position:relative;display:block;flex:1;height:6px;border-radius:4px;background:var(--track);overflow:hidden}
+.hm-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
+.hm-bar.warn i{background:var(--amber-dot)}
+.hm-bar.fail i{background:var(--red-dot)}
 
 @media (max-width:767px){
-  .hm-stack{padding:18px 16px 40px}
+  /* a phone row keeps the short bar and the percent */
+  .hm-used{width:auto}
+  .hm-used small{display:none}
+  .hm-used-m .hm-bar{flex:none;width:44px}
   .hm-it{flex-wrap:wrap}
   .hm-it-a{flex-basis:100%;padding-left:28px}
   .hm-it-a > div{flex-wrap:wrap}

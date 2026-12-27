@@ -6,7 +6,10 @@
 // left: the step's status mark (every step has one), its kind in a tile, its name with the model it
 // called, and under the name one line of small chips that never wraps: how long it took, why it failed
 // or that it was retried, its tokens and its cost. This file also says what a step is in words (rowOf,
-// TYPE_WORD, StepName, StepChips), so the step's detail and the phone's step picker read as its row does.
+// TYPE_WORD, StepName, StepChips), so the step's detail, the timeline and the phone's step picker read as its
+// row does. The tree is a list, and a row says where it is in it as a list item can: how deep (aria-level), and
+// which of how many steps under its parent (aria-posinset, aria-setsize). The tree's own roles (tree, treeitem)
+// are not used: a treeitem cannot be the button a row is.
 import type { CSSProperties, ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -109,8 +112,9 @@ const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
 // selected marks the picked row. below is how many steps under it failed; kids says the row has steps
 // under it and open that they show (Left and Right fold and unfold them, TraceBody); stop makes it the
 // tree's one tab stop. On a "more" row, folded says the person folded the steps away, so it offers all of
-// them back.
-export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, stop, folded }: {
+// them back. place is where the row is in the tree, for a screen reader: its level, from 1, and its place among
+// the steps under its parent with how many they are; a "more" row has a level only.
+export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, stop, folded, place }: {
   item: TreeItem;
   selected: boolean;
   onSelect(): void;
@@ -120,10 +124,11 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
   open?: boolean;
   stop?: boolean;
   folded?: boolean;
+  place?: { level: number; pos?: number; size?: number };
 }) {
   if (item.kind === 'more') {
     return (
-      <li className="tv-row tv-more" style={depthOf(item.depth)}>
+      <li className="tv-row tv-more" style={depthOf(item.depth)} aria-level={place?.level}>
         <button type="button" className="tv-main" tabIndex={stop ? 0 : -1} onClick={() => onMore(item.parent)}>
           {folded ? `Show ${count(item.hidden)} ${item.hidden === 1 ? 'step' : 'steps'}` : `show ${count(item.hidden)} more`}
         </button>
@@ -134,7 +139,8 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
   const word = TYPE_WORD[row.type] ?? row.type;
   const kind = row.span && row.node ? `${word}, through bobr` : word;
   return (
-    <li className={`tv-row${row.failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}>
+    <li className={`tv-row${row.failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}
+      aria-level={place?.level} aria-posinset={place?.pos} aria-setsize={place?.size}>
       <button type="button" className="tv-main" aria-pressed={selected} aria-expanded={kids ? !!open : undefined} tabIndex={stop ? 0 : -1} onClick={onSelect}>
         <StatusMark {...stepStatus(row, below)} className="tv-si" />
         <span className="tv-kind" role="img" aria-label={kind} title={kind}><Icon name={kindIcon(row.type)} size={12} /></span>
