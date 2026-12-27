@@ -15,7 +15,7 @@ import type { Change, ChangeSet, ModelSpec, RouteVendor } from '../../api/types'
 import { setKindObject, writeSetKind } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
-import { formatValue, measureWords, windowWords } from '../alerts/alerts';
+import { formatValue, measureWords, OVER, windowWords } from '../alerts/alerts';
 import { firingAlerts } from '../alerts/fixtures';
 import { budgetAlerts } from '../budget/fixtures';
 import { budgetList } from '../budgets/fixtures';
@@ -78,7 +78,6 @@ const opsClock = (t: string, now: Date) => {
   const iso = new Date(t).toISOString();
   return `${iso.slice(0, 10) === now.toISOString().slice(0, 10) ? iso.slice(11, 16) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`} UTC`;
 };
-const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
 
 // alertItems is one item per series the alerts page shows firing, as the server's inbox words it (opsAlertTitle).
 function alertItems(now: Date): InboxItem[] {
@@ -86,7 +85,8 @@ function alertItems(now: Date): InboxItem[] {
     const { spec } = a;
     const of = a.series ? ` for ${spec.by} ${a.series}` : '';
     const head = `The alert ${a.alert} is firing since ${opsClock(a.since, now)}: ${measureWords(spec.measure)}${of}`;
-    const op = OPS[spec.condition.op];
+    // The comparison in the alert form's and list's words: over and under.
+    const op = OVER[spec.condition.op];
     const window = windowWords(spec.window);
     const change = Math.round(a.value * 10) / 10;
     const title = !spec.compare

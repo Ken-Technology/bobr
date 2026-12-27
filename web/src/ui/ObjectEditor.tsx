@@ -730,7 +730,10 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} the ${noun} \`${of}\`.`);
   // A version 0 object was never written (the server reads settings that way before their first write).
   const stamped = base && base.version > 0 ? base : undefined;
-  const title = inReview ? <span id={titleId} className="oe-title">Review changes</span> : (
+  // The review of a new object reviews the object ("Review the alert"): nothing of it changes yet. A stored one's
+  // reviews its changes.
+  const reviewTitle = !isNew ? 'Review changes' : kind === 'settings' ? `Review the ${name} settings` : `Review the ${noun}`;
+  const title = inReview ? <span id={titleId} className="oe-title">{reviewTitle}</span> : (
     <span id={titleId} className="oe-title">
       {p.title !== undefined ? p.title : base ? (
         <>

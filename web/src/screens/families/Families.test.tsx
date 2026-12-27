@@ -72,7 +72,8 @@ describe('families', () => {
     // Locked is a chip after the name, outside the row's link.
     expect(within(locked).getByText('Locked').className).toContain('chip');
     expect(within(locked).getByRole('link', { name: 'locked-swift' }).textContent).toBe('locked-swift');
-    expect(within(locked).getByRole('img', { name: 'Not following' }).getAttribute('data-tone')).toBe('off');
+    // Its mark waits for its own status, which may come a moment after swift's.
+    expect((await within(locked).findByRole('img', { name: 'Not following' })).getAttribute('data-tone')).toBe('off');
     // The current model is an entity tag: an outlined chip that is the link.
     expect(within(locked).getByRole('link', { name: 'large-1' }).className).toContain('chip');
     expect(await within(locked).findByText('Newest served: acme/swift-3')).toBeTruthy();
@@ -85,9 +86,28 @@ describe('families', () => {
     renderWithApp({ routes: [down, ...familyRoutes()], hash: '#/families' });
     expect(await screen.findByTitle('the catalog is not reachable')).toBeTruthy();
     expect(within(rowOf('locked-swift')).getByTitle('the catalog is not reachable').textContent).toBe('Not read');
-    // The mark still says what the family's own record says.
-    expect(within(rowOf('locked-swift')).getByRole('img', { name: 'Not following' })).toBeTruthy();
+    // The mark states no state the list has not read: a newer member may wait, and only the status says so.
+    expect(within(rowOf('locked-swift')).getByRole('img', { name: 'Status not read' }).getAttribute('data-tone')).toBe('none');
+    expect(within(rowOf('locked-swift')).queryByRole('img', { name: 'Not following' })).toBeNull();
     expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
+  });
+
+  it('draws the empty ring until a family that follows the latest has its status, not the green mark', async () => {
+    // quick follows the latest release and nothing waits; its status answers only when the test releases it.
+    const data = familyData();
+    const status = { ...data.statuses['locked-swift'], name: 'quick', follow: 'latest' };
+    const routes = familyRoutes({ ...data, objects: [familyObject('quick', { catalog_family: 'acme/swift', current: 'large-1', follow: 'latest' })], statuses: { quick: status } });
+    let release = () => {};
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/families/quick/status',
+      reply: () => new Promise((ok) => { release = () => ok({ body: status }); }),
+    };
+    renderWithApp({ routes: [slow, ...routes], hash: '#/families' });
+    await screen.findByRole('link', { name: 'quick' });
+    const mark = () => within(rowOf('quick')).getByRole('img');
+    expect([mark().getAttribute('aria-label'), mark().getAttribute('data-tone')]).toEqual(['Reading the status', 'none']);
+    release();
+    await waitFor(() => expect([mark().getAttribute('aria-label'), mark().getAttribute('data-tone')]).toEqual(['Following the latest release', 'ok']));
   });
 
   it('offers New family when there is none, and tells a reader who adds one', async () => {
