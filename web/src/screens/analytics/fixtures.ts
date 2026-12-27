@@ -755,7 +755,7 @@ function viewProblem(input: ViewInput): string {
 // expected_updated_at a view that is no longer the one that was read, and with expected_absent a view that is
 // stored. Each write stores a later updated_at. A DELETE takes shared and expected_updated_at in its query, as the
 // app sends them, refuses, 409, a view that is no longer the one that was read and one of the project's that the
-// person has none of, and answers the view it deleted.
+// person has none of, answers the server's 404 for a name neither has, and answers the view it deleted.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
@@ -823,10 +823,14 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         }
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be deleted');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
-        if (i < 0 && views.some((v) => v.name === name && v.owner === '')) {
+        // The store's TakeView, in its order and its words: the person's own view that is not there while the
+        // project stores one of the name is 409, which names shared=true. A preset is not stored, so it is no such
+        // view: its name is 403. Any other name that is not there is the server's 404.
+        if (i < 0 && owner !== '' && views.some((v) => v.name === name && v.owner === '' && !isPreset(name))) {
           return conflict(`view ${name} is the project's shared view, not your own: send the delete with shared=true`);
         }
-        if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `no view ${name}` } } };
+        if (i < 0 && isPreset(name)) return forbidden('presets cannot be deleted');
+        if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `view ${name} not found` } } };
         if (readAt && Date.parse(readAt) !== Date.parse(views[i].updated_at ?? '')) return moved(name);
         const [view] = views.splice(i, 1);
         return { body: { name, deleted: true, view } };
