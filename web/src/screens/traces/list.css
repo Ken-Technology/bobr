@@ -2,8 +2,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The trace list, sessions and users pages. Every rule sits under .tl, the pages' root, so nothing reaches
-   another screen. The trace list draws the kit's toolbar and table; the sessions and users lists still draw
-   a table and cards of their own, the cards in place of the table on a phone. */
+   another screen. The trace list is the kit's: its layout, toolbar, list body and table bring their own looks,
+   and this sheet only lays out what the list puts in a cell (the name with its failed step and its text matches,
+   the tags). The sessions and users lists still draw a table and cards of their own, the cards in place of the
+   table on a phone. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
 /* the tabs of the header and the row under it keep the kit's colours, and a linked name its look; the trace open
    beside the list (.trp, TracePeek.tsx) keeps its links as its own page draws them */
@@ -11,8 +13,7 @@
 .tl td a:not(.ent):hover,.tl .tl-card-m a:not(.ent):hover,.tl .tl-head a:not(.ent):hover{text-decoration:underline}
 .tl .tl-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
 .tl .tl-wait{min-height:120px}
-.tl > .empty,.tl .peek-list > .empty{padding-bottom:64px}
-.tl .empty .link{color:var(--violet)}
+.tl > .empty{padding-bottom:64px}
 .tl .tl-wrap,.tl .tl-section{overflow-x:auto}
 .tl .tl-section{margin:0 -28px 8px}
 .tl .tl-table{width:100%;border-collapse:collapse;font-size:13.5px}
@@ -25,16 +26,28 @@
 .tl .tl-table tbody tr:hover{background:var(--hover)}
 .tl .tl-muted{color:var(--muted)}
 .tl .tl-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
-/* a trace's text matches: a line of chips under its name, wrapping within the name's column */
-.tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;max-width:440px;margin-top:4px}
-.tl .tl-matches a{display:inline-flex}
+/* a trace's name: one line, cut with an ellipsis at 320px (its tooltip holds all of it), so one long name cannot
+   push the other columns off the screen; then the step it failed in, as a red chip that keeps its width */
+.tl .tl-name{display:flex;align-items:center;gap:8px;min-width:0}
+.tl .tl-name > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a block and not the chip's flex box, so a long step name ends in an ellipsis; its tooltip names every step */
+.tl .tl-why{display:inline-block;flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;line-height:20px}
+/* beside an open trace the list is the status, the name and the time: the failed step is in the trace itself */
+.tl .peek-layout[data-peek] .tl-why{display:none}
+/* a trace's text matches: a line of chips under its name, wrapping within the name's column. A chip is never
+   wider than that column: a long step name is cut inside it, and the side that matched stays whole */
+.tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:440px;margin-top:4px}
+.tl .tl-matches a{display:inline-flex;min-width:0;max-width:100%}
+.tl .tl-m{flex:0 1 auto;min-width:0;max-width:100%}
+.tl .tl-m-n{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tl .tl-m-s{flex:none}
 /* the trace list's table, by its name, so no other table of these pages is reached. Its cells stay on one line,
-   as the sessions' and users' do; a table wider than the page scrolls sideways */
+   as the sessions' and users' do; a table wider than its list scrolls sideways inside it */
 @media (min-width:768px){
   .tl .dtbl[aria-label="Traces"] :is(th,td){white-space:nowrap}
-  /* thirteen columns: 8px between them, not the table's 10px, so all of them fit a 1280px window */
-  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:8px}
-  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
+  /* twelve columns: 6px at each side of a cell, not the table's 10px, so all of them fit a 1280px window */
+  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:6px}
+  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }
 /* the status column's header: read, not drawn, so the column is as narrow as its icon */
 .tl .tl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -64,10 +77,11 @@
 
 @media (max-width:767px){
   .tl .tl-bar{padding:10px 16px}
-  .tl .tl-matches{max-width:none}
+  /* a phone row is two lines: the name is cut at the room the time leaves, and the failed step is in the trace */
+  .tl .tl-name > a{max-width:100%}
+  .tl .tl-why{display:none}
+  .tl .tl-matches{max-width:100%}
   .tl .tl-wrap{display:none}
   .tl .tl-cards{display:block}
   .tl .tl-section{margin:0 -16px 8px}
-  /* a phone shows the open trace alone: the toolbar belongs to the list under it */
-  .tl .tl-peeking{display:none}
 }

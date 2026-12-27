@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { SEARCH_FIELDS, searchOf, TRACE_FIELDS, withSearch } from './filterKeys';
+import { parseTerm } from '../../ui/filter';
+import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
 
 // The keys internal/core/traces.go reads, without type (a step's type is not on a trace's row).
 const SERVER = ['name', 'user', 'session', 'tenant', 'environment', 'release', 'tag', 'status', 'operation', 'model', 'tool', 'agent', 'step', 'failed',
@@ -10,9 +11,38 @@ const SERVER = ['name', 'user', 'session', 'tenant', 'environment', 'release', '
 
 describe('trace filter keys', () => {
   it('offers the server\'s keys, each once, status first', () => {
-    const keys = TRACE_FIELDS.map((f) => f.key);
+    const keys = TRACE_FIELDS.filter((f) => !f.typed).map((f) => f.key);
     expect(keys[0]).toBe('status');
     expect([...keys].sort()).toEqual([...SERVER].sort());
+  });
+
+  it('names every key in sentence case', () => {
+    const label = (key: string) => TRACE_FIELDS.find((f) => f.key === key)!.label;
+    expect([label('status'), label('duration'), label('cost'), label('failed'), label('trace_id')]).toEqual(['Status', 'Duration', 'Cost', 'Failed step', 'Trace id']);
+    for (const f of TRACE_FIELDS) expect(f.label, f.key).toMatch(/^[A-Z][a-z]+( [a-z]+)*$/);
+  });
+
+  it('writes a duration, a cost and a count as the list\'s columns do, and leaves what is no number as typed', () => {
+    const shown = (key: string, value: string) => TRACE_FIELDS.find((f) => f.key === key)!.format!(value);
+    expect(shown('duration', '3000')).toBe('3.0 s');
+    expect(shown('duration', '640')).toBe('640 ms');
+    expect(shown('cost', '0.01')).toBe('$0.01');
+    expect(shown('cost', '0.0042')).toBe('$0.0042');
+    expect(shown('tokens', '12000')).toBe('12,000');
+    for (const key of ['duration', 'cost', 'tokens', 'steps', 'calls']) {
+      for (const typed of ['abc', '', ' ', '1e', '0x10']) expect(shown(key, typed), `${key} ${typed}`).toBe(typed);
+    }
+  });
+
+  it('reads a status as the word the status icon has, and starts the builder on the failed ones', () => {
+    const status = TRACE_FIELDS.find((f) => f.key === 'status')!;
+    expect(status.first).toBe('error');
+    expect(status.values!.map((v) => status.format!(v))).toEqual(['Success', 'Error']);
+  });
+
+  it('names the keys that are only typed, and does not offer them in the builder', () => {
+    const typed = TRACE_FIELDS.filter((f) => f.typed).map((f) => [f.key, f.label]);
+    expect(typed).toEqual([['text', 'Text'], ['input', 'Input'], ['output', 'Output'], ['type', 'Step type']]);
   });
 
   it('gives status and sensitive their values and the number keys their comparisons', () => {
@@ -31,6 +61,15 @@ describe('trace filter keys', () => {
 
   it('searches by name, or in the text when the project keeps it', () => {
     expect(SEARCH_FIELDS.map((f) => [f.value, f.label])).toEqual([['name', 'Name'], ['text', 'Text'], ['input', 'Input'], ['output', 'Output']]);
+    expect(TEXT_SEARCH).toEqual(['text', 'input', 'output']);
+  });
+
+  it('knows a filter that needs full-text search', () => {
+    expect(hasTextSearch('status:error text:refund')).toBe(true);
+    expect(hasTextSearch('-output:shipped')).toBe(true);
+    expect(hasTextSearch('input:"order 1042"')).toBe(true);
+    expect(hasTextSearch('status:error name:text*')).toBe(false);
+    expect(hasTextSearch('')).toBe(false);
   });
 });
 
@@ -51,8 +90,18 @@ describe('the search term', () => {
   it('adds typed terms as they are', () => {
     expect(withSearch('', 'name', 'status:error')).toBe('status:error');
     expect(withSearch('tag:beta', 'name', 'status:error -user:user-7 meta.plan:pro')).toBe('tag:beta status:error -user:user-7 meta.plan:pro');
-    // One word that is not a term makes the whole text a search.
-    expect(withSearch('', 'name', 'status:error refund')).toBe('name:"status:error refund"*');
+  });
+
+  it('takes the terms out of text that mixes them with words: the words are the search', () => {
+    expect(withSearch('', 'name', 'refund status:ok')).toBe('status:ok name:refund*');
+    expect(withSearch('tag:beta name:old*', 'name', 'status:error support bot -user:user-7')).toBe('tag:beta status:error -user:user-7 name:"support bot"*');
+    expect(searchOf(withSearch('', 'text', 'order 1042 status:error'), 'text')).toBe('order 1042');
+  });
+
+  it('searches an address as text: a word with :// is no term', () => {
+    const q = withSearch('status:error', 'name', 'http://x.y/z');
+    expect(searchOf(q, 'name')).toBe('http://x.y/z');
+    expect(q.startsWith('status:error name:')).toBe(true);
   });
 
   it('writes text the grammar has signs for so that it reads back as typed', () => {
@@ -69,5 +118,23 @@ describe('the search term', () => {
     expect(searchOf('name:a*,b*', 'name')).toBe(''); // two values are a filter typed by hand
     expect(searchOf('status:error', 'name')).toBe('');
     expect(searchOf('', 'name')).toBe('');
+  });
+
+  it('says which term of the filter the search field shows', () => {
+    expect(isSearchTerm(parseTerm('name:support*')!, 'name')).toBe(true);
+    expect(isSearchTerm(parseTerm('name:support')!, 'name')).toBe(false); // an exact name is a filter
+    expect(isSearchTerm(parseTerm('text:refund')!, 'text')).toBe(true);
+    expect(isSearchTerm(parseTerm('text:refund')!, 'name')).toBe(false);
+    expect(isSearchTerm(parseTerm('-text:refund')!, 'text')).toBe(false);
+  });
+
+  it('picks the field the filter\'s search term names, else the one the person picked', () => {
+    expect(searchFieldOf('status:error text:refund', 'name')).toBe('text');
+    expect(searchFieldOf('output:shipped', 'name')).toBe('output');
+    expect(searchFieldOf('status:error', 'input')).toBe('input'); // no search term: the pick stays
+    expect(searchFieldOf('', 'name')).toBe('name');
+    // Two search terms: the picked one is shown, the other is a chip.
+    expect(searchFieldOf('name:a* text:b', 'text')).toBe('text');
+    expect(searchFieldOf('name:a* text:b', 'input')).toBe('name');
   });
 });
