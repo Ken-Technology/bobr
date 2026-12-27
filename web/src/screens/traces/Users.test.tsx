@@ -69,7 +69,7 @@ describe('users', () => {
     expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'User cards' })).toBeNull();
-    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 loaded');
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users');
 
     const sent = () => calls.filter((c) => c.path === '/admin/v1/users');
     expect(Date.parse(sent()[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);

@@ -212,7 +212,9 @@ describe('sessions', () => {
       method: 'GET', path: '/admin/v1/sessions', reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'unknown key status' } } }),
     };
     renderWithApp({ routes: [refuse], hash: '#/traces/sessions?q=status%3Aerror' });
-    expect((await screen.findByRole('alert')).textContent).toContain('unknown key status');
+    const refusal = await screen.findByRole('alert');
+    expect(refusal.textContent).toContain('unknown key status');
+    expect(refusal.querySelector('.empty-t')?.textContent).toBe('This filter was refused');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Sessions' })).toBeNull();
     expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: /^Remove filter:/ })).toBeTruthy();
@@ -238,20 +240,22 @@ describe('sessions', () => {
     };
     const { user } = renderWithApp({ routes: [flaky, detail], hash: '#/traces/sessions' });
     expect((await screen.findByRole('status', { name: 'Loading sessions' })).querySelectorAll('.lbody-skr').length).toBeGreaterThan(3);
-    expect((await screen.findByRole('alert')).textContent).toContain('The trace store is not reachable.');
+    const down = await screen.findByRole('alert');
+    expect(down.textContent).toContain('The trace store is not reachable.');
+    expect(down.querySelector('.empty-t')?.textContent).toBe('Sessions did not load');
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Sessions' })).toBeTruthy();
   });
 
-  it('counts the rows it has loaded and loads more; after the last page the focus is on the first new session', async () => {
+  it('counts the rows it has loaded and loads more; after the last page it counts sessions and the focus is on the first new one', async () => {
     const { calls, user } = renderWithApp({ routes: [paged, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
     const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
     expect(said()).toBe('2 loaded');
     screen.getByRole('button', { name: 'Load more' }).focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(said()).toBe('3 loaded'));
+    await waitFor(() => expect(said()).toBe('3 sessions')); // every page is here: the rows by their word
     expect(sent(calls).at(-1)!.query.get('cursor')).toBe('2');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(within(rowsOf(table)[2]).getByRole('link', { name: 'sess 4/2' })));

@@ -5,9 +5,9 @@
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
 // Toolbar (range, scope, Add filter, then columns and row height) sits above the ListBody, which holds the
 // DataTable. The range and the filter text, q, live in the address. The routes are paged by the server, so
-// nothing is filtered or searched in the browser. The table, the status mark, the empty state and Load more
-// serve the users pages too.
-import { type ReactElement, type ReactNode, useEffect, useRef } from 'react';
+// nothing is filtered or searched in the browser. The table, the status mark and the empty state serve the
+// users pages too.
+import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { ago, count, money, utcStamp } from '../../lib/format';
 import { href, navigate } from '../../shell/route';
@@ -60,26 +60,6 @@ export function emptyOf(kind: 'sessions' | 'users', range: string): ListEmpty {
   };
 }
 
-// useMore is a paged list's Load more by keyboard, as the trace list does it: while pages are left the
-// button keeps the focus; when the last page takes the button away, the focus goes to the link of the first
-// row that page brought, not to the page's body. label is the table's. It gives ListBody's onMore.
-export function useMore(label: string, list: { rows: unknown[]; loading: boolean; more(): void }): () => void {
-  const from = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const start = from.current;
-    if (start === undefined || list.loading) return;
-    from.current = undefined;
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (lost && list.rows.length > start) {
-      document.querySelectorAll<HTMLElement>(`table[aria-label="${label}"] > tbody > .dtbl-row .dtbl-link`)[start]?.focus();
-    }
-  }, [label, list.loading, list.rows.length]);
-  return () => {
-    from.current = list.rows.length;
-    list.more();
-  };
-}
-
 export function sessionColumns(now: Date): Column<SessionSummary>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
@@ -116,7 +96,6 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
   const list = usePaged<SessionSummary>('/admin/v1/sessions', { q: q || undefined, since: rangeSince(range, now), limit: PAGE }, 'sessions');
   const [density, setDensity] = useDensity('traces-sessions');
   const cols = useColumns('traces-sessions', sessionColumns(now));
-  const more = useMore('Sessions', list);
   const go = (p: { range?: string; q?: string }) => navigate(scopeHref('sessions', { range, q, ...p }));
   // A filter the server refuses (400) is said in the list's place, with the chips still in the toolbar: the
   // rows on screen answered another filter, so they go.
@@ -132,10 +111,10 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
       </Toolbar>
       <ListBody label="Sessions" density={density}
         loading={list.loading && !list.rows.length}
-        error={list.error} onRetry={list.retry}
+        error={list.error} onRetry={list.retry} errorTitle={refused ? 'This filter was refused' : undefined}
         count={rows.length} filtered={!!q} onClear={() => go({ q: '' })}
         empty={emptyOf('sessions', range)}
-        onMore={list.next ? more : undefined} busy={list.loading}>
+        onMore={list.next ? list.more : undefined} busy={list.loading}>
         <SessionTable rows={rows} columns={cols.columns} density={density} stickyHeader />
       </ListBody>
     </div>

@@ -16,7 +16,7 @@ import { ListBody } from '../../ui/ListBody';
 import { RangeChip } from '../../ui/RangeChip';
 import { Toolbar } from '../../ui/Toolbar';
 import { at, PAGE, RANGE_OPTIONS, rangeSince, type UserSummary, usePaged } from './list';
-import { emptyOf, errorsCell, ErrorsMark, rangeOf, scopeHref, useMore } from './Sessions';
+import { emptyOf, errorsCell, ErrorsMark, rangeOf, scopeHref } from './Sessions';
 import { ScopeSwitch, useNow } from './TraceList';
 
 export function Users({ query }: { query: URLSearchParams }): ReactElement {
@@ -35,7 +35,6 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, now)}</span> },
   ];
   const cols = useColumns('traces-users', columns);
-  const more = useMore('Users', list);
   return (
     <div className="tl">
       <SectionHeader tab="traces" />
@@ -47,7 +46,7 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
         loading={list.loading && !list.rows.length}
         error={list.error} onRetry={list.retry}
         count={list.rows.length} empty={emptyOf('users', range)}
-        onMore={list.next ? more : undefined} busy={list.loading}>
+        onMore={list.next ? list.more : undefined} busy={list.loading}>
         {/* A later page may repeat a user, so a row is keyed by its place, not its id. */}
         <DataTable label="Users" rows={list.rows} columns={cols.columns} rowKey={(u) => String(list.rows.indexOf(u))}
           rowHref={(u) => href('traces', 'users', u.user_id)} stickyHeader density={density} />
