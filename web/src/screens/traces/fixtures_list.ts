@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented trace summaries, sessions and users for the trace list, the sessions and the users pages:
-// thirty agent runs of support-bot and shop-search over the last day, by user-7 and user-8, in the
-// sessions sess-42 and sess-50, every fifth one failed, and sess-99 with one call outside any trace. A failed
+// thirty agent runs of four of the demo's agents (support-bot, shop-search, pr-reviewer and ide-assist) over the
+// last day, by user-7, user-8 and user-12, in the sessions sess-42, sess-50 and sess-61, every fifth one failed,
+// and sess-99 with one call outside any trace. A failed
 // run recovered (its root went on after the refund failed), but for one, which is named apart from its root span
 // and failed itself. sess-50 also has a failed call outside any trace.
 // The newest is the agent run fixtures.ts stores in full; it builds every other row's trace from its
@@ -81,7 +82,10 @@ export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
   const failed = i % 5 === 0;
   const own = i === OWN_FAILED;
   const anon = i % 7 === 6;
-  const agent = i % 3 === 1 ? 'shop-search' : 'support-bot';
+  // Every third run is shop-search's, every sixth pr-reviewer's and every sixth ide-assist's, which user-12 runs
+  // in a session of its own; the rest are support-bot's.
+  const agent = i % 3 === 1 ? 'shop-search' : i % 6 === 3 ? 'pr-reviewer' : i % 6 === 5 ? 'ide-assist' : 'support-bot';
+  const ide = agent === 'ide-assist';
   const id = summary(i + 1).trace_id;
   const [start, ms] = [AGENT_START - i * 45 * 60_000, 800 + ((i * 337) % 5000)];
   const tokens = { input: 400 + 37 * i, read: i % 3 ? 0 : 256, output: 120 + 11 * i };
@@ -97,8 +101,8 @@ export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
     cost_usd: Math.round(calls.reduce((a, r) => a + (r.cost_usd ?? 0), 0) * 1e9) / 1e9,
     operations: [`${agent}.chat`], models: ['small-1', 'large-1'],
     input_tokens: tokens.input, cache_read_tokens: tokens.read, output_tokens: tokens.output,
-    user_id: anon ? undefined : i % 2 ? 'user-8' : 'user-7',
-    session_id: anon ? undefined : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
+    user_id: anon ? undefined : ide ? 'user-12' : i % 2 ? 'user-8' : 'user-7',
+    session_id: anon ? undefined : ide ? 'sess-61' : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
     environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
     // The agent run's totals are the sums of its spans in fixtures.ts; its summary is still being built.
     // Its gateway call is a support.reply call, which requires zero retention: a sensitive row makes its
@@ -153,7 +157,7 @@ const SESSIONS: SessionSummary[] = [...new Set(TRACES.map((t) => t.session_id).f
   user_id: 'user-7',
 }).sort((a, b) => Date.parse(b.last_at) - Date.parse(a.last_at));
 
-const USERS: UserSummary[] = ['user-7', 'user-8'].map((id) => {
+const USERS: UserSummary[] = ['user-7', 'user-8', 'user-12'].map((id) => {
   const ts = TRACES.filter((t) => t.user_id === id);
   return {
     user_id: id, traces: ts.length, sessions: SESSIONS.filter((s) => s.user_id === id).length, cost_usd: sum(ts.map((t) => t.cost_usd)),

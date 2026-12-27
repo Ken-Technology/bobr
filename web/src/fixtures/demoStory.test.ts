@@ -13,7 +13,7 @@ import type { Job } from '../screens/batch-jobs/batch';
 import type { BudgetStatus } from '../screens/budgets/budgets';
 import { tileSpec as homeTiles } from '../screens/home/summary';
 import { kindOf, monthStart, OWN_CALLERS, weekStart } from '../screens/keys/spenders';
-import type { SessionDetail, SessionSummary, TraceSummary, UserSummary } from '../screens/traces/list';
+import { type SessionDetail, type SessionSummary, summaryStatus, type TraceSummary, type UserSummary } from '../screens/traces/list';
 import { demoParts, demoRoutes } from './install';
 
 const HOUR = 3_600_000;
@@ -68,7 +68,8 @@ describe('the demo is one project on every page', () => {
   });
 
   it("shows an agent's page the numbers its own lists add up to", async () => {
-    for (const name of ['support-bot', 'checkout-web']) {
+    // Every key that calls: the five agents and the shop's key, and the agent revoked three days ago.
+    for (const name of ['support-bot', 'checkout-web', 'pr-reviewer', 'ide-assist', 'shop-search', 'ops-agent', 'triage-agent']) {
       const tiles = await query(tileSpec(name, week));
       const calls = valueOf(tiles, tiles.totals.values, 'calls');
       expect(calls, name).toBeGreaterThan(0);
@@ -119,16 +120,54 @@ describe('the demo is one project on every page', () => {
       const all = await listed({ q: callerTerm(k.name), since: new Date(now.getTime() - 60 * DAY).toISOString() });
       expect(Math.min(...all.map((r) => Date.parse(r.started_at!))), k.name).toBeGreaterThanOrEqual(Date.parse(k.created_at));
     }
-    // The two keys that call: the web checkout and the support bot.
-    expect(withCalls).toBeGreaterThanOrEqual(2);
+    // The keys that call: the web checkout, five agents, and the agent revoked since.
+    expect(withCalls).toBe(7);
   });
 
-  it('counts a quota from the spend report, and has at most one agent over its quota, as Budgets shows it', async () => {
+  it('has six agents with traffic of different sizes and clients, one of them revoked, and one that was never used', async () => {
+    const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    const agents = keys.filter((k) => kindOf(k) === 'agent');
+    const since = new Date(now.getTime() - 30 * DAY).toISOString();
+    const days = await spend({ by: 'caller', since });
+    const sevenDays = await spend({ by: 'caller', since: week });
+    const spentBy = (name: string) => days.rows.find((r) => r.key === name)?.cost_usd ?? 0;
+    const callsBy = (name: string) => sevenDays.rows.find((r) => r.key === name)?.calls ?? 0;
+    const busy = agents.filter((k) => spentBy(k.name) > 0);
+    expect(busy.map((k) => k.name).sort()).toEqual(['ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot', 'triage-agent']);
+    // Each called in the last 7 days, the revoked one before its revoke.
+    for (const k of busy) expect(callsBy(k.name), k.name).toBeGreaterThan(0);
+    expect(busy.filter((k) => k.revoked_at).map((k) => k.name)).toEqual(['triage-agent']);
+    // Claude Code, Codex, Cursor, an SDK, and an agent on a plain key.
+    expect([...new Set(busy.map((k) => k.client ?? ''))].sort()).toEqual(['', 'claude-code', 'codex', 'cursor', 'openai-sdk']);
+    // Their sizes differ: no two spent or called alike, the largest spends a thousand times the smallest, and the
+    // one with the most calls is not the one that spent most.
+    const bySpend = busy.map((k) => spentBy(k.name)).sort((a, b) => b - a);
+    expect(new Set(bySpend.map((v) => v.toFixed(2))).size).toBe(busy.length);
+    expect(bySpend[0] / bySpend.at(-1)!).toBeGreaterThan(1000);
+    const most = (of: (name: string) => number) => busy.slice().sort((a, b) => of(b.name) - of(a.name))[0].name;
+    expect([most(spentBy), most(callsBy)]).toEqual(['pr-reviewer', 'shop-search']);
+    // Thirty days of the project cost a few thousand dollars, most of it the two coding agents'.
+    expect(days.total.cost_usd).toBeGreaterThan(2000);
+    expect(days.total.cost_usd).toBeLessThan(9000);
+    expect((spentBy('pr-reviewer') + spentBy('ide-assist')) / days.total.cost_usd).toBeGreaterThan(0.7);
+    // One agent was never used: no last use, no call.
+    const idle = agents.filter((k) => !k.revoked_at && !k.last_used_at);
+    expect(idle.map((k) => k.name)).toEqual(['ci-deploy']);
+    expect((await api.get<{ calls: CallRow[] }>('/admin/v1/calls', { q: callerTerm('ci-deploy'), limit: '1' })).calls).toEqual([]);
+  });
+
+  it('counts a quota from the spend report, and has one agent near its quota and one over it, as Budgets shows them', async () => {
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
     const { quotas } = await api.get<{ quotas: Quota[] }>('/admin/v1/quotas');
     const { budgets } = await api.get<{ budgets: BudgetStatus[] }>('/admin/v1/budgets');
     const agents = keys.filter((k) => kindOf(k) === 'agent').map((k) => k.name);
-    expect(quotas.filter((q) => q.share > 1 && agents.includes(q.caller ?? '')).length).toBeLessThanOrEqual(1);
+    const theirs = quotas.filter((q) => agents.includes(q.caller ?? ''));
+    // Over a quota that only tells: nothing stopped the agent. Near one that would block: past its alert line.
+    expect(theirs.filter((q) => q.share > 1).map((q) => [q.caller, q.at_limit])).toEqual([['ide-assist', 'alert']]);
+    expect(theirs.filter((q) => q.share > q.alert_at && q.share <= 1).map((q) => [q.caller, q.at_limit])).toEqual([['pr-reviewer', 'block']]);
+    expect(theirs.filter((q) => q.share <= q.alert_at).map((q) => q.caller)).toEqual(['support-bot']);
+    const state = (caller: string) => budgets.find((b) => b.name === quotas.find((q) => q.caller === caller)!.budget)!.state;
+    expect([state('pr-reviewer'), state('ide-assist'), state('support-bot')]).toEqual(['alert', 'over', 'ok']);
     for (const q of quotas) {
       const row = budgets.find((b) => b.name === q.budget)!;
       expect(row.spent, q.budget).toBe(q.spent_usd);
@@ -142,10 +181,17 @@ describe('the demo is one project on every page', () => {
     }
   });
 
-  it('counts a budget from the calls its scope names', async () => {
+  it('counts a budget from the calls its scope names, and has a budget in each state', async () => {
     const { budgets } = await api.get<{ budgets: BudgetStatus[] }>('/admin/v1/budgets');
     const own = budgets.filter((b) => !b.name.startsWith('quota.'));
     expect(own.length).toBeGreaterThanOrEqual(5);
+    // Under, at its alert mark, over a soft limit, and blocked by a hard one.
+    const inState = (s: string, hard: boolean) => budgets.filter((b) => b.state === s && Boolean(b.spec.hard) === hard).map((b) => b.name);
+    expect(own.filter((b) => b.state === 'ok').map((b) => b.name)).toContain('fc');
+    expect(inState('alert', false)).toContain('fake-a-monthly');
+    expect(inState('over', false)).toEqual(expect.arrayContaining(['metered-op', 'quota.caller.ide-assist']));
+    expect(inState('exhausted', true)).toHaveLength(1);
+    expect(inState('exhausted', true)[0]).toMatch(/^quota\.caller\.ana-example-com\./);
     const MEASURES: Record<string, string[]> = { usd: ['cost_usd'], calls: ['calls'], tokens: ['input_tokens', 'output_tokens'] };
     for (const b of own) {
       // A budget counts the calls bobr made itself, not the rows ingest took in.
@@ -211,6 +257,48 @@ describe('the demo is one project on every page', () => {
     // The same day by caller, as a dashboard grouped by caller draws it.
     const byCaller = await query({ measures: ['calls'], by: ['caller'], since: spec.since, until: spec.until, limit: 50 });
     for (const row of byCaller.rows) expect(callsOf(day.filter((r) => (r.caller ?? '') === row.keys[0])), `caller ${row.keys[0]}`).toBe(row.values[0]);
+  });
+
+  it('shows on the first page of Calls at least five operations and three callers, over eight operations in all', async () => {
+    const first = (await api.get<{ calls: CallRow[] }>('/admin/v1/calls', { limit: '50' })).calls;
+    // The first screen: the newest fifteen calls.
+    const newest = [...new Map(first.map((r) => [r.call_id, r])).values()].slice(0, 15);
+    expect(new Set(newest.map((r) => r.operation)).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(newest.map((r) => r.caller).filter(Boolean)).size).toBeGreaterThanOrEqual(3);
+    // The week: at least eight operations through the gateway, on five models and three vendors.
+    const count = async (by: string) => (await query({ measures: ['calls'], by: [by], where: 'source:gateway', since: week, limit: 50 })).rows.map((r) => r.keys[0]);
+    expect((await count('operation')).length).toBeGreaterThanOrEqual(8);
+    expect((await count('model')).sort()).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
+    expect((await count('vendor')).sort()).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    // Two to four calls in a hundred failed, and some of the rest needed a second attempt.
+    const rates = await query({ grain: 'calls', measures: ['calls', 'error_rate'], since: week });
+    expect(valueOf(rates, rates.totals.values, 'error_rate')).toBeGreaterThan(0.02);
+    expect(valueOf(rates, rates.totals.values, 'error_rate')).toBeLessThan(0.04);
+    const day = await listed({ since: new Date(now.getTime() - DAY).toISOString() });
+    const again = day.filter((r) => r.status === 'ok' && (r.attempt ?? 1) > 1);
+    const firstOf = new Map(day.filter((r) => r.attempt === 1).map((r) => [r.call_id, r.vendor]));
+    expect(again.some((r) => firstOf.get(r.call_id) === r.vendor)).toBe(true);
+    expect(again.some((r) => firstOf.get(r.call_id) !== r.vendor)).toBe(true);
+  });
+
+  it('lists traces of four agents, with users and sessions that repeat, one failed and one recovered among the newest', async () => {
+    const { traces } = await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: '100' });
+    const newest = traces.slice(0, 14);
+    const keys = (await api.get<APIKey[]>('/admin/v1/keys')).map((k) => k.name);
+    const agents = [...new Set(newest.flatMap((t) => t.agents))];
+    expect(agents.sort()).toEqual(['ide-assist', 'pr-reviewer', 'shop-search', 'support-bot']);
+    // An agent a trace names is an agent of the project.
+    for (const agent of new Set(traces.flatMap((t) => t.agents))) expect(keys, agent).toContain(agent);
+    const statuses = newest.map(summaryStatus);
+    expect(statuses).toContain('recovered');
+    expect(statuses).toContain('error');
+    const times = (ids: (string | undefined)[]) => {
+      const n = new Map<string, number>();
+      for (const id of ids) if (id) n.set(id, (n.get(id) ?? 0) + 1);
+      return [...n.values()].filter((v) => v > 1).length;
+    };
+    expect(times(newest.map((t) => t.user_id))).toBeGreaterThanOrEqual(3);
+    expect(times(newest.map((t) => t.session_id))).toBeGreaterThanOrEqual(2);
   });
 
   it('lists under a trace the calls the Calls page lists for it, and counts traces one way', async () => {

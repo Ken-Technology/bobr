@@ -119,11 +119,15 @@ describe('the demo key client', () => {
     expect(await byName('odd')).toBeUndefined();
   });
 
-  it('seeds three agents with a client and changes no key into an agent', async () => {
+  it('seeds six agents with a client, oldest first, and changes no key into an agent', async () => {
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
     expect(keys.filter((k) => k.client).map((k) => [k.name, k.role, k.client])).toEqual([
-      ['ci-deploy', 'change', 'codex'], ['triage-agent', 'change', 'cursor'], ['support-bot', 'change', 'claude-code'],
+      ['ci-deploy', 'change', 'codex'], ['shop-search', 'call', 'openai-sdk'], ['pr-reviewer', 'change', 'codex'], ['ide-assist', 'call', 'cursor'],
+      ['triage-agent', 'change', 'cursor'], ['support-bot', 'change', 'claude-code'],
     ]);
+    // The list is oldest first, as the server's, whatever a key's place in the demo's table; a key's id is that place.
+    expect(keys.map((k) => k.created_at)).toEqual(keys.map((k) => k.created_at).sort());
+    expect(keys.find((k) => k.name === 'support-bot')!.id).toBe('key-7');
     // A rename and a role change keep it, on the key and on both sides of each change row.
     await post('/admin/v1/keys/key-7/rename', { to: 'support-agent' });
     await post('/admin/v1/keys/update', { ids: ['key-7'], role: 'call' });

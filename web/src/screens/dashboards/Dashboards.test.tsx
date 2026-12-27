@@ -281,13 +281,14 @@ describe('dashboards', () => {
     const sent = queries(calls);
     expect(sent).toHaveLength(2);
     expect(sent.map((q) => [q.by, q.where])).toEqual([
-      [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'], [['caller'], 'caller:admin,ci-deploy,dashboard-reader,triage-agent,support-bot'],
+      [['caller'], 'caller:admin,ci-deploy,ops-agent,shop-search,dashboard-reader,pr-reviewer,ide-assist,triage-agent,support-bot'], [['caller'], 'caller:admin,ci-deploy,ops-agent,shop-search,dashboard-reader,pr-reviewer,ide-assist,triage-agent,support-bot'],
     ]);
     expect(card('Cost').getByText('By agent, per day')).toBeTruthy();
     // The bar names the grouping as the cards do: the callers here are the agents.
     expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
-    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support-bot']);
+    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', 'ops-agent', 'triage-agent']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,ci-deploy'));
   });
@@ -298,7 +299,9 @@ describe('dashboards', () => {
     expect(queries(calls).map((q) => [q.by, q.where])).toEqual([[['caller'], undefined], [['caller'], undefined]]);
     expect(card('Cost').getByText('By caller, per day')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Group by: Caller' })).toBeTruthy();
-    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
+      // Every caller, an agent or not, the calls of no caller among them: the eight that spent most and the rest.
+      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', 'support-bot', '(none)', 'shop-search', 'ops-agent', 'Others']);
   });
 
   it('calls a caller an agent only where the callers are the agents: the menu\'s row, and a card split by caller', async () => {

@@ -13,6 +13,9 @@
 // them the model call the demo's agent run made itself.
 // Every gateway call names its caller, as the demo's table names it for its operation (src/fixtures/demo.ts): the
 // shop's checkout-web sends the support calls, and support-bot the agent's planning and its searches.
+// Between them run the other agents' calls of the same two hours, about one a minute (AGENT_CALLS): the coding
+// agents' planning and code searches, shop-search's searches, ops-agent's notes and scores, so the newest page of
+// the list names many operations and callers.
 // GET /admin/v1/calls lists the whole ledger, newest first: these rows, then the history the ledger makes for any
 // earlier time, and the rows other fixtures registered there (a trace's model calls, a batch job's calls). It
 // answers q, the filter grammar, with a small parser of its own, and job_id.
@@ -25,7 +28,7 @@ import { callerOf, opNamed, TENANT_KEYS } from '../../fixtures/demo';
 import { emptyDemo } from '../../fixtures/empty';
 import {
   BORN, buildCall, calls as hasCalls, type Failure, FALLBACKS, fieldOf, fixedRows, ingestedRow, ledgerNow, NONE, page, priced, RATE_LIMIT,
-  rowsOfCall, rowsOfTrace, SERVER_ERROR, setFixed, TIMEOUT, touch,
+  rowsOfCall, rowsOfTrace, SERVER_ERROR, setFixed, TIMEOUT, TOO_LONG, touch,
 } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -123,6 +126,36 @@ const INGESTED: CallRow[] = INGEST.map(([op, type, model, minutesAgo, trace, fai
 
 const CALLS: CallRow[][] = Array.from({ length: COUNT }, (_, i) => makeCall(i));
 
+// AGENT_OPS is who calls what among the other agents' calls, in the order they cycle through: each a caller the
+// demo's table names for the operation. One call in twelve is a person's, planning a change herself.
+const AGENT_OPS: [op: string, caller: string][] = [
+  ['agents.plan', 'pr-reviewer'], ['search.embed', 'ide-assist'], ['search.rerank', 'shop-search'], ['billing.note', 'ops-agent'],
+  ['agents.plan', 'ide-assist'], ['search.embed', 'shop-search'], ['lead.fit', 'ops-agent'], ['search.rerank', 'pr-reviewer'],
+  ['support.draft', 'support-bot'], ['agents.plan', 'pr-reviewer'], ['search.embed', 'shop-search'], ['agents.plan', 'dee@example.com'],
+];
+const AGENT_COUNT = 108;
+// One prompt was longer than its model takes, and the route stopped there; one call failed on every vendor.
+const AGENT_TOO_LONG = 31;
+const AGENT_FAILED = 58;
+
+// agentCall is call j of the other agents, in attempt order; call 0 is the newest. Every ninth needed a second
+// attempt: the same vendor tried again where the route has no other, and every other time where it has one, else
+// the next vendor. A third of the searches' embeddings were cache hits.
+function agentCall(j: number): CallRow[] {
+  const [name, caller] = AGENT_OPS[j % AGENT_OPS.length];
+  const o = opNamed(name);
+  const second = j % 9 === 4;
+  const failures = j === AGENT_TOO_LONG ? [TOO_LONG] : j === AGENT_FAILED ? [SERVER_ERROR, TIMEOUT, RATE_LIMIT].slice(0, o.route.length)
+    : second ? [FALLBACKS[Math.floor(j / 9) % 2]] : [];
+  return buildCall({
+    n: 400 + j, op: o, id: (n) => uuid(0x4000 + j * 16 + 1 + n), t: NOW - (j * 65 + ((j * 29) % 40) + 50) * 1000, caller,
+    traceId: `4bf92f3577b34da6a3cec0de${j.toString(16).padStart(8, '0')}`, failures,
+    ...(j === AGENT_TOO_LONG && { stopped: true }), ...(second && (o.route.length === 1 || j % 18 === 4) && { retried: true }),
+    cache: !o.cached ? 'off' : failures.length === 0 && j % 3 === 2 ? 'hit' : 'miss',
+  });
+}
+const AGENT_CALLS: CallRow[] = Array.from({ length: AGENT_COUNT }, (_, j) => agentCall(j)).flat();
+
 // AGENT_CALL_AT is when call 23 started: the gateway call of the agent run the traces fixtures store, 1,460 ms
 // into the run. AGENT_RUN_CALL is the run's own model call, 100 ms in, which support-bot made at its vendor
 // itself: bobr ingested it from the run's span, so it is a row of the ledger too, under the run's trace.
@@ -136,7 +169,7 @@ AGENT_RUN_CALL.cost_usd = 0.0012;
 
 // These rows are the ledger's newest two hours, and nothing else happens in the project while the page lives.
 const HOUR = 3_600_000;
-setFixed('calls', [...CALLS.flat(), ...INGESTED, AGENT_RUN_CALL], [NOW - 2 * HOUR, NOW + 12 * HOUR]);
+setFixed('calls', [...CALLS.flat(), ...AGENT_CALLS, ...INGESTED, AGENT_RUN_CALL], [NOW - 2 * HOUR, NOW + 12 * HOUR]);
 
 // numberOf is the number a call's id holds: i for call i of the rows above, the minute for a call of the history.
 const numberOf = (id: string) => Math.floor(parseInt(id.slice(-12), 16) / 16);

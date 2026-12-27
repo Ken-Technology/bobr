@@ -193,7 +193,7 @@ describe('the demo fixture', () => {
   it('answers the top keys and folds the rest into _other, adding up to the totals', () => {
     const { table, series } = specs({ measure: 'cost_usd', by: 'operation', range: '24h' }, NOW);
     const t = answer(table, now).body as QueryResult;
-    expect(t.rows.map((r) => r.keys[0]).slice(0, 2)).toEqual(['support.reply', 'agents.plan']);
+    expect(t.rows.map((r) => r.keys[0]).slice(0, 2)).toEqual(['agents.plan', 'support.reply']);
     expect(t.rows).toHaveLength(9);
     expect(t.rows[8].keys).toEqual(['_other']);
     const sum = t.rows.reduce((s, r) => s + r.values[0]!, 0);
@@ -846,16 +846,16 @@ describe("the demo fixture's traces", () => {
     const totals = (...measures: string[]) => body({ measures }).totals.values;
     expect(totals('traces', 'failed_traces', 'trace_error_rate')).toEqual([30, failed.length, failed.length / 30]);
     expect(totals('trace_cost_usd')[0]).toBeCloseTo(TRACES.reduce((n, t) => n + t.cost_usd, 0), 6);
-    expect(totals('sessions', 'users')).toEqual([new Set(TRACES.map((t) => t.session_id).filter(Boolean)).size, 2]);
+    expect(totals('sessions', 'users')).toEqual([new Set(TRACES.map((t) => t.session_id).filter(Boolean)).size, 3]);
     // A trace's row says how many steps it has: five, and the failed refund in a trace that failed.
     expect(totals('spans')[0]).toBe(TRACES.reduce((n, t) => n + t.spans, 0));
     expect(totals('tool_calls', 'failed_tool_calls', 'failed_spans', 'retrievals')).toEqual([30 + failed.length, failed.length, failed.length + 1, 30]);
     const names = body({ measures: ['traces'], by: ['trace_name'] });
     expect(Object.fromEntries(names.rows.map((r) => [r.keys[0], r.values[0]]))).toEqual({
-      'invoke_agent support-bot': 20, 'invoke_agent shop-search': 9, 'shop.search': 1,
+      'invoke_agent support-bot': 10, 'invoke_agent shop-search': 9, 'invoke_agent pr-reviewer': 5, 'invoke_agent ide-assist': 5, 'shop.search': 1,
     });
     // The highest first.
-    expect(names.rows.map((r) => r.values[0])).toEqual([20, 9, 1]);
+    expect(names.rows.map((r) => r.values[0])).toEqual([10, 9, 5, 5, 1]);
     expect(body({ measures: ['spans'], by: ['span_type'] }).rows.map((r) => r.keys[0]).sort()).toEqual(['agent', 'generation', 'retriever', 'tool']);
     expect(Object.fromEntries(body({ measures: ['tool_calls', 'tool_error_rate'], by: ['tool'], where: 'status:error' }).rows.map((r) => [r.keys[0], r.values])))
       .toEqual({ lookup_order: [failed.length, 0], refund: [failed.length, 1], '': [0, 0] });
@@ -869,10 +869,10 @@ describe("the demo fixture's traces", () => {
     expect(hourly.rows.every((r) => r.keys.length === 2 && /:00:00Z$/.test(r.keys[1]))).toBe(true);
     expect(hourly.rows.reduce((n, r) => n + r.values[0]!, 0)).toBe(30);
     const folded = body({ measures: ['traces'], by: ['trace_name'], limit: 1 });
-    expect(folded.rows.map((r) => [r.keys[0], r.values[0]])).toEqual([['invoke_agent support-bot', 20], ['_other', 10]]);
+    expect(folded.rows.map((r) => [r.keys[0], r.values[0]])).toEqual([['invoke_agent support-bot', 10], ['_other', 20]]);
     // The day before holds no trace: every key had none then, and the change is the whole value.
     const cmp = body({ measures: ['traces', 'trace_duration_p95_ms'], by: ['trace_name'], compare: 'previous' });
-    expect(cmp.rows.map((r) => [r.previous, r.delta![0]])).toEqual([[[0, null], 20], [[0, null], 9], [[0, null], 1]]);
+    expect(cmp.rows.map((r) => [r.previous, r.delta![0]])).toEqual([[[0, null], 10], [[0, null], 9], [[0, null], 5], [[0, null], 5], [[0, null], 1]]);
     // A percentile of no trace is no value, and so is its change.
     expect(cmp.rows.every((r) => r.delta![1] === null)).toBe(true);
     // A window with no trace in it: the counts are 0, and a percentile has no value.
@@ -909,16 +909,16 @@ describe("the demo fixture's values that are missing", () => {
     const rows = ask({ measures: ['ttft_p95_ms', 'calls'], by: ['model'], compare: 'previous', where: 'source:gateway' }).rows;
     const of = Object.fromEntries(rows.map((r) => [r.keys[0], r]));
     // Only large-1 streams: the other models made calls, and have no time to first token to say.
-    expect(Object.keys(of).sort()).toEqual(['embed-1', 'large-1', 'small-1', 'small-2']);
+    expect(Object.keys(of).sort()).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     expect(of['large-1'].values[0]).toBeGreaterThan(0);
-    for (const model of ['embed-1', 'small-1', 'small-2']) {
+    for (const model of ['embed-1', 'mid-1', 'small-1', 'small-2']) {
       expect([of[model].values[0], of[model].previous![0], of[model].delta![0]], model).toEqual([null, null, null]);
       expect(of[model].values[1], model).toBeGreaterThan(0);
     }
     // The highest first puts the keys with no value first, as Postgres does; the lowest first puts them last.
-    expect(rows.map((r) => r.keys[0])).toEqual(['embed-1', 'small-1', 'small-2', 'large-1']);
+    expect(rows.map((r) => r.keys[0])).toEqual(['embed-1', 'mid-1', 'small-1', 'small-2', 'large-1']);
     expect(ask({ measures: ['ttft_p95_ms'], by: ['model'], order: 'ttft_p95_ms', where: 'source:gateway' }).rows.map((r) => r.keys[0]))
-      .toEqual(['large-1', 'embed-1', 'small-1', 'small-2']);
+      .toEqual(['large-1', 'embed-1', 'mid-1', 'small-1', 'small-2']);
     // The total is over what streamed, so it has a value.
     expect(ask({ measures: ['ttft_p50_ms'] }).totals.values[0]).toBeGreaterThan(0);
     expect(ask({ measures: ['ttft_p50_ms'], where: 'model:embed-1' }).totals.values).toEqual([null]);

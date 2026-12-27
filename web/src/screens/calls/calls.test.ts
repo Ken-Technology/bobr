@@ -7,6 +7,7 @@ import { parseFilter } from '../../ui/filter';
 import { fixtureTransport } from '../../fixtures/transport';
 import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, placeFromUrl, placeKey, placeOfView, placeQuery, queryFromText, RANGES, rangeOf, rangeWords, readText, sortCalls, sortOf, sortParam, span, terms, textFromUrl,
   thinkingLine, traceLink, viewPath, viewSpec } from './calls';
+import { opNamed } from '../../fixtures/demo';
 import { fixtures } from './fixtures';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
@@ -235,7 +236,7 @@ describe('the demo data', () => {
     expect((await ask({}))[1]).toBeGreaterThan(40);   // the same request without it lists the calls
   });
 
-  it('names the caller of every gateway call, one of the two keys of the demo, and of no ingested call', async () => {
+  it('names the caller of every gateway call, a caller the demo names for its operation, and of no ingested call', async () => {
     // The newest two hours, which the hand-written calls fill: a longer list goes on into the project's history,
     // where a person calls too until her quota stops her.
     const recent = (r: CallRow) => Date.parse(r.started_at!) >= Date.now() - 2 * 3_600_000;
@@ -244,9 +245,16 @@ describe('the demo data', () => {
     const ingested = all.filter((r) => r.source !== 'gateway');
     expect(gateway.length).toBeGreaterThan(40);
     expect(ingested.length).toBeGreaterThan(0);
-    // The shop's support calls come from its web checkout, the rest from the support bot.
-    expect(gateway.filter((r) => r.caller !== (r.operation!.startsWith('support.') ? 'checkout-web' : 'support-bot'))).toEqual([]);
-    expect([...new Set(gateway.map((r) => r.caller))].sort()).toEqual(['checkout-web', 'support-bot']);
+    // Each call is by a caller the demo's table names for its operation: the shop's support calls come from its web
+    // checkout, and the other agents' calls run between them.
+    expect(gateway.filter((r) => !opNamed(r.operation!).callers.some(([name]) => name === r.caller))).toEqual([]);
+    expect(gateway.filter((r) => ['support.reply', 'support.classify'].includes(r.operation!) && r.caller !== 'checkout-web')).toEqual([]);
+    expect([...new Set(gateway.map((r) => r.caller))].sort())
+      .toEqual(['checkout-web', 'dee@example.com', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
+    // The newest fifteen calls name at least five operations and three callers.
+    const newest = [...new Map(gateway.map((r) => [r.call_id, r])).values()].slice(0, 15);
+    expect(new Set(newest.map((r) => r.operation)).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(newest.map((r) => r.caller)).size).toBeGreaterThanOrEqual(3);
     expect(ingested.filter((r) => r.caller !== undefined)).toEqual([]);
     // The caller is a key of the filter: it lists that key's calls and no other.
     const web = (await list('caller:checkout-web')) as CallRow[];
