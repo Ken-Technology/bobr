@@ -119,8 +119,11 @@ async function setup({ me = ADMIN, put = echo, del, get, props = {}, form, route
 
 const limit = () => screen.getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement;
 const footer = () => document.querySelector('.oe-foot') as HTMLElement;
-// sheet is the editor's dialog: its bar holds Cancel and the step's filled button, which the footer does not.
+// sheet is the editor's dialog: its bar holds the More menu, Cancel and the step's filled button. The footer is
+// in the page from the start, hidden while it has nothing to say.
 const sheet = () => footer().closest('[role="dialog"]') as HTMLElement;
+// goButton is the form's filled button, Review changes or Review and create: off while it has nothing to review.
+const goButton = () => sheet().querySelector<HTMLButtonElement>('.oe-go')!;
 // held answers a request only when release is called.
 function held() {
   let release: () => void = () => undefined;
@@ -137,8 +140,9 @@ async function setLimit(user: ReturnType<typeof userEvent.setup>, v: string) {
   await user.type(limit(), v);
 }
 
+// review presses the form's filled button: Review changes for a stored object, Review and create for a new one.
 async function review(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Review changes' }));
+  await user.click(screen.getByRole('button', { name: /^Review (changes|and create)$/ }));
 }
 
 const BUDGET = STORED.spec as unknown as Spec;
@@ -156,9 +160,9 @@ function linesFor(before: Spec | null, after: Spec): string[] {
   unmount();
   return out;
 }
-// moreItems opens the footer's More menu, reads the names of its rows and closes it again.
+// moreItems opens the bar's More menu, reads the names of its rows and closes it again.
 async function moreItems(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
-  await user.click(within(footer()).getByRole('button', { name: 'More' }));
+  await user.click(within(sheet()).getByRole('button', { name: 'More' }));
   const rows = within(await screen.findByRole('menu', { name: 'More' })).getAllByRole('menuitem');
   const names = rows.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent!);
   await user.keyboard('{Escape}');
@@ -166,7 +170,7 @@ async function moreItems(user: ReturnType<typeof userEvent.setup>): Promise<stri
 }
 // openDelete picks Delete in the More menu and returns its confirm.
 async function openDelete(user: ReturnType<typeof userEvent.setup>, noun = 'budget'): Promise<HTMLElement> {
-  await user.click(within(footer()).getByRole('button', { name: 'More' }));
+  await user.click(within(sheet()).getByRole('button', { name: 'More' }));
   await user.click(await screen.findByRole('menuitem', { name: `Delete ${noun}` }));
   return screen.findByRole('dialog', { name: `Delete ${noun} support-cap?` });
 }
@@ -178,10 +182,10 @@ describe('ObjectEditor', () => {
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     // Editing a stored object puts the focus on its title.
-    expect(document.activeElement?.textContent).toBe('budget support-cap');
+    expect(document.activeElement?.querySelector('.sht-t')?.textContent).toBe('budget support-cap');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(document.querySelector('[data-json-editor]')).toBeNull();
-    expect(within(footer()).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'More' })).toBeTruthy();
     expect(limit().value).toBe('100');
     expect(screen.getByText(/Version 3/)).toBeTruthy();
   });
@@ -189,11 +193,11 @@ describe('ObjectEditor', () => {
   it('takes a title in place of the noun and the name, and keeps the review title', async () => {
     const { user } = await setup({ props: { title: 'Trace link' } });
     const dialog = screen.getByRole('dialog', { name: 'Trace link' });
-    expect(dialog.querySelector('.ph-t')!.textContent).toBe('Trace link');
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('Trace link');
     // The version line says whose version it is, as the title names only the part.
     expect(dialog.querySelector('.oe-meta')!.textContent).toMatch(/^Budget support-cap, version 3, changed/);
-    // The rest is as it was: the buttons and the footer use the noun.
-    expect(footer().textContent).toContain('No changes yet');
+    // The rest is as it was: the buttons use the noun.
+    expect(goButton().disabled).toBe(true);
     await setLimit(user, '120');
     await review(user);
     expect(await screen.findByRole('dialog', { name: 'Review changes' })).toBeTruthy();
@@ -203,7 +207,7 @@ describe('ObjectEditor', () => {
   it('draws a tag beside the name, outside the name of the drawer, and not in the review', async () => {
     const { user } = await setup({ props: { tag: <span className="pill">team billing</span> } });
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
-    expect(dialog.querySelector('.ph-t')!.textContent).toBe('budget support-capteam billing');
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('budget support-capteam billing');
     await setLimit(user, '120');
     await review(user);
     await screen.findByText(/dry run/);
@@ -213,7 +217,7 @@ describe('ObjectEditor', () => {
   it('copies the stored spec as JSON from the More menu, and puts no JSON on screen', async () => {
     const { user, container } = await setup();
     await setLimit(user, '150');
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     const copy = await screen.findByRole('menuitem', { name: 'Copy as JSON' });
     expect(document.getElementById(copy.getAttribute('aria-describedby')!)!.textContent).toBe('A read-only copy, for the API');
     await user.click(copy);
@@ -230,7 +234,7 @@ describe('ObjectEditor', () => {
     const refuse = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     const clipboard = vi.spyOn(navigator, 'clipboard', 'get');
     try {
-      await user.click(within(footer()).getByRole('button', { name: 'More' }));
+      await user.click(within(sheet()).getByRole('button', { name: 'More' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
       expect((await within(footer()).findByRole('alert')).textContent).toBe('The browser did not let bobr copy it.');
       // A browser that gives the page no clipboard: the menu holds only what works there.
@@ -412,10 +416,10 @@ describe('ObjectEditor', () => {
     expect(seen.at(-1)).toEqual(latest.spec);
   });
 
-  it('draws summary above the version line, with the draft', async () => {
+  it('draws summary above the form, with the draft', async () => {
     const { user } = await setup({ props: { summary: (d) => <p>Caps at {d.limit} USD</p> } });
     const words = screen.getByText('Caps at 100 USD');
-    expect(words.compareDocumentPosition(screen.getByText(/^Version 3/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(words.compareDocumentPosition(limit()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await setLimit(user, '150');
     expect(screen.getByText('Caps at 150 USD')).toBeTruthy();
     // The review shows what changes instead: the summary stays drawn, with the form, under it.
@@ -1078,7 +1082,7 @@ describe('ObjectEditor', () => {
     expect(await screen.findByRole('dialog', { name: 'Review changes' })).toBeTruthy();
     expect(within(footer()).queryByText(/reason|note/i)).toBeNull();
     expect((screen.getByRole('button', { name: 'Save budget' }) as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Back to the form' }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(limit().value).toBe('150');
   });
 
@@ -1117,7 +1121,7 @@ describe('ObjectEditor', () => {
     // No JSON view and no tab: the drawer stays on the form, with its More menu and Review.
     expect(screen.queryByRole('tab')).toBeNull();
     expectFormFirst(container);
-    expect(within(footer()).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(sheet()).getByRole('button', { name: 'More' })).toBeTruthy();
     await review(user);
     await screen.findByRole('button', { name: 'Save budget' });
     expect(specOf(puts(calls)[0])).toEqual(odd.spec);
@@ -1409,7 +1413,7 @@ describe('ObjectEditor: what the acceptance run found', () => {
     }
     const { user, onClose } = await setup({ form: (draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} /><AddBox /></> });
     await user.type(screen.getByRole('spinbutton', { name: 'Alert at' }), '80');
-    expect(footer().textContent).toContain('Not saved yet');
+    expect(goButton().disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Discard your changes?' })).getByRole('button', { name: 'Cancel' }));
     await user.keyboard('{Escape}');
@@ -1482,9 +1486,9 @@ describe('ObjectEditor: what the acceptance run found', () => {
       );
     }
     const { user, onClose } = await setup({ form: (draft, set, ctx) => <><BudgetForm draft={draft} set={set} ctx={ctx} /><Stored /><AddBox /></> });
-    expect(footer().textContent).toContain('No changes yet');
+    // The stored object's own problem keeps the review open: pressing it says the problem.
+    expect(goButton().disabled).toBe(false);
     await user.type(screen.getByRole('spinbutton', { name: 'Alert at' }), '80');
-    expect(footer().textContent).toContain('Not saved yet');
     act(() => {
       location.hash = '#/spend';
     });
@@ -1494,7 +1498,6 @@ describe('ObjectEditor: what the acceptance run found', () => {
     // Cleared again, only the stored object's own problem is left: nothing of theirs to lose.
     await user.click(within(leave).getByRole('button', { name: 'Cancel' }));
     await user.clear(screen.getByRole('spinbutton', { name: 'Alert at' }));
-    expect(footer().textContent).toContain('No changes yet');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -1625,6 +1628,8 @@ describe('ObjectEditor: what the acceptance run found', () => {
         problem: (d) => (d.limit === null ? [{ field: 'limit', message: 'Enter a limit above 0.' }, { field: 'window', message: 'Pick how often it starts over.' }] : undefined),
       },
     });
+    // With no name the button waits; a name bobr would refuse is said with the rest.
+    await user.type(screen.getByLabelText('Name'), 'Team A');
     await review(user);
     const alert = within(footer()).getByRole('alert');
     expect(alert.textContent).toMatch(/^A name is 1 to 128 characters.* 2 more problems to fix\.$/);
@@ -1640,7 +1645,7 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
   it('copies a new object\'s draft as JSON, since nothing is stored yet', async () => {
     const { user } = await setup({ props: { object: undefined, initial: { limit: 50, window: 'day' } } });
     await setLimit(user, '60');
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify({ limit: 60, window: 'day' }, null, 2));
     expect((await within(footer()).findByRole('status')).textContent).toBe('Copied the budget as JSON.');
@@ -1663,14 +1668,14 @@ describe('ObjectEditor: Copy as JSON and the note, at their edges', () => {
     await review(user);
     await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
     await screen.findByText(/Loaded version 4/);
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify(latest.spec, null, 2));
   });
 
   it('keeps Copy as JSON, read only, for a role that cannot edit the kind', async () => {
     const { user } = await setup({ me: { ...ADMIN, role: 'read' }, props: { onDeleted: () => undefined } });
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify(STORED.spec, null, 2));
     // The sheet's own close button and the one in place of Cancel are both named Close.
@@ -1737,7 +1742,7 @@ describe('object-editor.css', () => {
 });
 
 describe('the editor on a sheet', () => {
-  it('opens as a sheet, with Cancel and the filled button in its bar and the status in its footer', async () => {
+  it('opens as a sheet, with the More menu, Cancel and the filled button in its bar', async () => {
     await setup();
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
     expect(dialog.closest('.sht')).not.toBeNull();
@@ -1746,34 +1751,34 @@ describe('the editor on a sheet', () => {
     expect(dialog.classList.contains('oe-sheet')).toBe(true);
     const foot = footer();
     expect(dialog.contains(foot)).toBe(true);
-    expect(foot.textContent).toContain('No changes yet');
-    expect(within(foot).getByRole('button', { name: 'More' })).toBeTruthy();
-    // The one filled button sits beside Cancel in the sheet's bar, not in the footer.
-    expect(within(foot).queryByRole('button', { name: 'Review changes' })).toBeNull();
-    expect(within(foot).queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Review changes' })).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    // The footer carries a line when there is one, and no button of the form.
+    expect(within(foot).queryByRole('button')).toBeNull();
+    const bar = dialog.querySelector<HTMLElement>('.ph-acts')!;
+    expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Review changes' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 
-  it('keeps Back and the status in the footer of the review, and Save in the bar', async () => {
+  it('keeps Back and Save in the bar of the review', async () => {
     const { user } = await setup();
     await setLimit(user, '120');
     await review(user);
     const dialog = await screen.findByRole('dialog', { name: 'Review changes' });
     await within(dialog).findByText(/dry run/);
-    expect(within(footer()).getByRole('button', { name: 'Back' })).toBeTruthy();
-    expect(within(footer()).queryByRole('button', { name: 'Save budget' })).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Save budget' })).toBeTruthy();
+    const bar = dialog.querySelector<HTMLElement>('.ph-acts')!;
+    expect(within(bar).getByRole('button', { name: 'Save budget' })).toBeTruthy();
     // Back puts the focus on the filled button of the form, wherever the sheet draws it.
-    await user.click(within(footer()).getByRole('button', { name: 'Back' }));
+    await user.click(within(bar).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review changes' })));
   });
 
   it('says Close to a reader, with no filled button', async () => {
     await setup({ me: { ...ADMIN, role: 'read' } });
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
-    // The sheet's own close button is named Close too, as the drawer's was.
-    expect(within(dialog).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+    // The bar's one outline button says Close, and so does the sheet's own chevron.
+    const acts = [...dialog.querySelectorAll<HTMLElement>('.sht > .ph-acts > .btn')];
+    expect(acts.map((b) => [b.textContent, b.className])).toEqual([['Close', 'btn out']]);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Review changes' })).toBeNull();
   });
@@ -1847,7 +1852,7 @@ describe('the editor on a sheet', () => {
   it('says in a toast that it deleted', async () => {
     const onDeleted = vi.fn();
     const { user } = await setup({ props: { onDeleted } });
-    await user.click(within(footer()).getByRole('button', { name: 'More' }));
+    await user.click(within(sheet()).getByRole('button', { name: 'More' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
     const confirm = await screen.findByRole('dialog', { name: 'Delete budget support-cap?' });
     await user.click(within(confirm).getByRole('button', { name: 'Delete budget' }));
@@ -1887,5 +1892,188 @@ describe('scrollBox', () => {
     } finally {
       outer.remove();
     }
+  });
+});
+
+// What the design review and the verifier of the sheet found: the bar's chrome, the words and the state of the
+// filled button, the review step's ways out, the fields' grid and the preview.
+describe('the editor\'s bar and its filled button', () => {
+  const bar = () => document.querySelector<HTMLElement>('.sht > .ph-acts')!;
+  const barButtons = () => within(bar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+  const go = () => bar().querySelector<HTMLButtonElement>('.btn.pri')!;
+
+  it('says Review and create for a new record, and waits for its name', async () => {
+    const { user, calls } = await setup({ props: { object: undefined } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Review changes' })).toBeNull();
+    // Enter in the empty Name field asks bobr nothing.
+    await user.type(screen.getByLabelText('Name'), '{Enter}');
+    expect(puts(calls)).toHaveLength(0);
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    expect(go().disabled).toBe(false);
+    await user.clear(screen.getByLabelText('Name'));
+    expect(go().disabled).toBe(true);
+  });
+
+  it('waits for the form\'s required fields too, when the form says which they are', async () => {
+    const { user } = await setup({ props: { object: undefined, name: 'team-a', ready: (d) => d.limit !== null } });
+    expect(go().textContent).toBe('Review and create');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '5');
+    expect(go().disabled).toBe(false);
+  });
+
+  it('is ready at once for a new record that needs nothing more: a fixed name, or a suggested one', async () => {
+    const fixed = await setup({ props: { object: undefined, name: 'team-a' } });
+    expect(go().disabled).toBe(false);
+    fixed.unmount();
+    await setup({ props: { object: undefined, suggestedName: 'support-cap' } });
+    expect(go().disabled).toBe(false);
+  });
+
+  it('says Review changes for a stored record, and waits for a change', async () => {
+    const { user, calls } = await setup();
+    expect(go().textContent).toBe('Review changes');
+    expect(go().disabled).toBe(true);
+    await setLimit(user, '250');
+    expect(go().disabled).toBe(false);
+    // Changed back, there is nothing to review again.
+    await setLimit(user, '100');
+    expect(go().disabled).toBe(true);
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('does not wait for a change when the stored record came with a problem: the press says it', async () => {
+    const { user, calls } = await setup({
+      props: { problem: (d) => (d.limit !== null && d.limit < 500 ? { field: 'limit', message: 'Enter a limit of 500 or more.' } : undefined) },
+    });
+    expect(go().disabled).toBe(false);
+    await user.click(go());
+    expect(screen.getByRole('alert').textContent).toBe('Enter a limit of 500 or more.');
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('holds the chevron, the more menu, an outline Cancel and one filled button, and no footer bar', async () => {
+    await setup({ props: { onDeleted: vi.fn() } });
+    expect(barButtons()).toEqual(['More', 'Cancel', 'Review changes']);
+    expect(within(bar()).getByRole('button', { name: 'Cancel' }).className).toBe('btn out');
+    expect(sheet().querySelectorAll('.btn.pri')).toHaveLength(1);
+    // One way to close beside Cancel: the chevron. No cross, and no back arrow in the title.
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    // With nothing to say the footer is not drawn: the more menu is no reason for a bar of its own.
+    expect(footer().hidden).toBe(true);
+    expect(footer().textContent).toBe('');
+  });
+
+  it('opens the more menu downward from the bar', async () => {
+    const { user } = await setup({ props: { onDeleted: vi.fn() } });
+    await user.click(within(bar()).getByRole('button', { name: 'More' }));
+    const menu = await screen.findByRole('menu', { name: 'More' });
+    expect(menu.classList.contains('up')).toBe(false);
+    expect(bar().contains(menu)).toBe(true);
+  });
+
+  it('draws the footer when there is something to say: a problem, an answer, or that a reader cannot change it', async () => {
+    const { user } = await setup({ props: { problem: () => 'The limit is too high.' } });
+    await setLimit(user, '250');
+    await user.click(go());
+    expect(footer().hidden).toBe(false);
+    expect(within(footer()).getByRole('alert').textContent).toBe('The limit is too high.');
+  });
+
+  it('has three controls in the review step: the chevron, Back and the filled Save', async () => {
+    const { user, onClose } = await setup();
+    await setLimit(user, '250');
+    await user.click(go());
+    await screen.findByText('What changes');
+    expect(barButtons()).toEqual(['Back', 'Save budget']);
+    expect(within(sheet()).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    for (const gone of ['Cancel', 'More', 'Back to the form']) expect(within(sheet()).queryByRole('button', { name: gone })).toBeNull();
+    expect(sheet().querySelector('.sht-t')!.textContent).toBe('Review changes');
+    expect(sheet().querySelectorAll('.ph .ibtn, .ph button')).toHaveLength(0);
+    // The chevron closes, asking first since the change is not saved; Back goes to the form.
+    await user.click(within(sheet()).getByRole('button', { name: 'Close' }));
+    const ask = await screen.findByRole('dialog', { name: 'Discard your changes?' });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Back' }));
+    expect(barButtons()).toEqual(['More', 'Cancel', 'Review changes']);
+    expect(document.activeElement).toBe(go());
+  });
+
+  it('says Create and the kind on the filled button of a new record\'s review', async () => {
+    const { user } = await setup({ props: { object: undefined } });
+    await user.type(screen.getByLabelText('Name'), 'team-a');
+    await setLimit(user, '5');
+    await user.click(go());
+    await screen.findByText('What it creates');
+    expect(barButtons()).toEqual(['Back', 'Create budget']);
+  });
+
+  it('puts Name in the label-left grid, as the first section', async () => {
+    await setup({ props: { object: undefined } });
+    const field = screen.getByLabelText('Name').closest('.oe-name')!;
+    const row = field.closest('.fsec')!;
+    expect(row.querySelector(':scope > .fsec-h > h3')!.textContent).toBe('Name');
+    expect(field.parentElement!.className).toBe('fsec-body');
+    // Its help sits under the field.
+    expect(field.lastElementChild!.className).toBe('field-hint');
+    // One thing on the page is labelled Name: the field.
+    expect(screen.getAllByLabelText('Name')).toHaveLength(1);
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
+    // The dividing line under the Name row is the row's own: the form's first section draws none above it.
+    expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
+  });
+
+  it('says the stored version beside the title, not on a line across the form', async () => {
+    await setup();
+    const sub = sheet().querySelector('.ph-t > .sht-sub')!;
+    expect(sub.textContent).toMatch(/^Version 3, changed .* by ana@example\.com$/);
+    expect(sheet().querySelector('.oe-form .oe-meta')).toBeNull();
+    // The line is no part of the dialog's name.
+    expect(screen.getByRole('dialog', { name: 'budget support-cap' })).toBe(sheet());
+  });
+
+  it('draws the summary in the fields\' column', async () => {
+    await setup({ props: { summary: (d) => <p>In words: {String(d.limit)}</p> } });
+    expect(screen.getByText('In words: 100').parentElement!.className).toBe('oe-sum');
+  });
+});
+
+describe('the editor\'s preview', () => {
+  it('does not split the sheet for a preview that returns nothing', async () => {
+    for (const nothing of [null, undefined, false, '']) {
+      const view = await setup({ props: { preview: () => nothing } });
+      expect(sheet().classList.contains('split')).toBe(false);
+      expect(screen.queryByRole('complementary', { name: 'Preview' })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('splits once the draft gives the preview something to draw', async () => {
+    const { user } = await setup({ props: { preview: (d) => (d.limit === null ? null : <p>Stops at {d.limit}</p>) } });
+    expect(within(screen.getByRole('complementary', { name: 'Preview' })).getByText('Stops at 100')).toBeTruthy();
+    await user.clear(limit());
+    expect(sheet().classList.contains('split')).toBe(false);
+  });
+
+  it('says in a few words that a preview that throws could not be drawn, not the form\'s sentence', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    function Broken(): never {
+      throw new Error('no series');
+    }
+    // Thrown by the function itself, and thrown by what it returns while that draws.
+    for (const preview of [() => { throw new Error('no series'); }, () => <Broken />]) {
+      const view = await setup({ props: { preview } });
+      const aside = screen.getByRole('complementary', { name: 'Preview' });
+      expect(aside.textContent).toBe('The preview could not be drawn.');
+      expect(aside.textContent).not.toMatch(/This form cannot show/);
+      // The form beside it still draws.
+      expect(limit().value).toBe('100');
+      view.unmount();
+    }
+    quiet.mockRestore();
   });
 });

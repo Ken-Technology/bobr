@@ -8,7 +8,6 @@
 .panel.oe{overflow:clip}
 .panel.oe .pbody{display:flex;flex-direction:column;min-height:0;padding:0;overflow:clip}
 .oe-title{display:flex;align-items:baseline;gap:8px;min-width:0}
-.oe-title:has(.oe-back){align-items:center;gap:4px}
 .oe-title .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .oe-kind{flex:none;font-size:12px;font-weight:500;color:var(--muted)}
 .oe-scroll{display:flex;flex:1;flex-direction:column;gap:16px;min-height:0;padding:12px 18px 24px;overflow:auto}
@@ -19,8 +18,6 @@
 .oe-form[hidden]{display:none}
 .oe-form > *{flex-shrink:0}
 .oe-meta{margin-bottom:-6px;font-size:12.5px;color:var(--muted)}
-.oe-back{margin-left:-8px}
-.oe-back svg{transform:rotate(180deg)}
 .oe-warn{padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .oe-warn ul,.oe-checks{margin:4px 0 0;padding-left:18px}
 .oe-fields{display:flex;flex-direction:column;gap:16px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
@@ -40,10 +37,34 @@
 /* The editor itself is drawn on a sheet (ui/Sheet.tsx), marked oe-sheet: a class of this sheet's own, as a first
    sheet names no class of a newer one. The sheet scrolls its own body and holds its bar and footer in place, so
    the editor adds no scroll box, and its footer row sits in the sheet's footer slot, which has the padding and the
-   top line. The sheet's body has the side padding; the top one puts a form's first line where a sheet's first
-   section starts. */
-.oe-sheet .oe-scroll{flex:none;min-height:auto;padding:18px 0 0;overflow:visible}
+   top line. The sheet's body has the padding, and a section its own space above; a form with no section at all
+   starts where a section's fields would. */
+.oe-sheet .oe-scroll{flex:none;min-height:auto;padding:0;overflow:visible}
+.oe-sheet .oe-fields:not(:has(.fsec)){padding-top:22px}
 .oe-sheet .oe-foot{flex:1;min-width:0;padding:0;border-top:0}
+/* The footer is in the page from the start, for the line it will carry, and hidden while it has nothing to say:
+   the sheet then draws no footer bar (sheet.css). */
+.oe-foot[hidden]{display:none}
+/* The version line sits beside the title, in the bar's own muted line, at that line's size. */
+.oe-sheet .ph-t .oe-meta{margin:0;font-size:inherit}
+/* Everything on the form is a row of the sheet's label-left grid: the summary (the draft in words) in the fields'
+   column, then Name, then the form's own sections. The rows carry their own space, so the form adds none. The
+   rows the editor draws carry the dividing line under them, as the form's first section has none above it
+   wherever the form puts it; Name right under the summary then draws none above. */
+.oe-sheet .oe-form,.oe-sheet .oe-review{gap:0}
+.oe-sum{display:grid;grid-template-columns:200px minmax(0,1fr);column-gap:32px;padding:22px 0;border-bottom:1px solid var(--line)}
+.oe-sum > *{grid-column:2;min-width:0}
+.oe-sum:empty{display:none}
+.oe-sheet.split .oe-sum{grid-template-columns:176px minmax(0,1fr);column-gap:24px}
+.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}
+.oe-sheet .oe-sum + .oe-name-sec{border-top:0}
+/* The review is two rows of the same grid: what the save does, with the dry run's line under its title, then the
+   note. */
+.oe-sheet .oe-which{margin:22px 0 14px}
+.oe-sheet .oe-notice{margin-bottom:16px}
+.oe-sheet .oe-rsec .oe-h{margin:0;font-size:14px}
+.oe-sheet .oe-rsec .oe-dry{align-items:flex-start;line-height:1.45}
+.oe-sheet .oe-rsec .oe-dry svg{margin-top:3px}
 .oe-status{flex:1;min-width:0;max-height:30vh;overflow:auto;font-size:12.5px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
 /* An error or a server answer in the footer, always in view. */
 .oe-status.err{color:var(--red);font-weight:500}
@@ -52,7 +73,14 @@
 
 @media (max-width:767px){
   .oe-foot{flex-wrap:wrap;justify-content:flex-end}
-  .oe-foot .more{margin-right:auto}
   .oe-foot .oe-status{flex-basis:100%;order:-1}
   .oe-foot .oe-status:empty{display:none}
+  /* The title wraps as text, the kind on its first line when the name needs the second. */
+  .oe-sheet .ph-t .oe-title{display:inline}
+  .oe-sheet .ph-t .oe-kind{font-size:inherit;font-weight:inherit}
+  /* Stacked, the summary has the one column, and Name's row needs no title above the field's own label. */
+  .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}
+  .oe-sum > *{grid-column:1}
+  .oe-name-sec > .fsec-h{display:none}
+  .panel.oe.oe-sheet .oe-name-sec > .fsec-body{margin-top:0}
 }

@@ -68,7 +68,7 @@ async function setNumber(user: UserEvent, input: HTMLElement, text: string) {
 
 // review runs Review changes and waits for the review step.
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -131,7 +131,7 @@ describe('budget form', () => {
     const limit = within(drawer).getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement;
     await user.type(limit, '0');
     expect(limit.getAttribute('aria-invalid')).toBe('true');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Enter a limit above 0.');
     expect(document.activeElement).toBe(limit);
     expect(puts(calls)).toHaveLength(0);
@@ -213,7 +213,7 @@ describe('budget form', () => {
     expect(within(drawer).getByText(/Own limits need the budget to count separately for exactly one thing\. Remove them/)).toBeTruthy();
     expect(within(drawer).getByText('t-big')).toBeTruthy();
 
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Own limits need the budget to count separately for exactly one thing.');
     expect(puts(calls)).toHaveLength(0);
 
@@ -241,7 +241,7 @@ describe('budget form', () => {
     expect(within(own()).getByText('t-big')).toBeTruthy();
     expect(button(own(), 'Add an own limit').disabled).toBe(true);
 
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe(why);
     expect(puts(calls)).toHaveLength(0);
 
@@ -294,9 +294,9 @@ describe('budget form', () => {
     await user.click(button(drawer, 'Add an alert'));
     await user.type(within(drawer).getByRole('spinbutton', { name: 'New alert at' }), '50{Enter}');
     await user.click(button(drawer, 'Remove the alert at 50%'));
-    await user.click(button(drawer, 'Review changes'));
-    expect(await within(drawer).findByText(/Nothing to change/)).toBeTruthy();
-    expect('alert_at' in specOf(calls)).toBe(false);
+    // The draft is the stored spec again: there is nothing to review.
+    expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(puts(calls)).toHaveLength(0);
   });
 
   it('holds the review back while a new alert is typed but not added', async () => {
@@ -305,7 +305,7 @@ describe('budget form', () => {
     await user.click(button(drawer, 'Add an alert'));
     const share = within(drawer).getByRole('spinbutton', { name: 'New alert at' });
     await user.type(share, '50');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Finish the new alert at 50%, or cancel it.');
     expect(document.activeElement).toBe(share);
     expect(puts(calls)).toHaveLength(0);
@@ -400,7 +400,7 @@ describe('budget form', () => {
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openEdit(user, 'fake-a-monthly');
     await user.click(button(group(drawer, 'Starts over'), 'Never'));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Pick the day it starts counting from.');
     expect(document.activeElement).toBe(within(drawer).getByLabelText('Counts from'));
     fireEvent.change(within(drawer).getByLabelText('Counts from'), { target: { value: '2026-11-01' } });
@@ -445,9 +445,8 @@ describe('budget form', () => {
     expect(within(drawer).getByText('Changing this recounts the window.')).toBeTruthy();
     await user.click(button(metric, 'Dollars'));
     expect(within(drawer).queryByText('Changing this recounts the window.')).toBeNull();
-    // Nothing changed, so nothing is sent but the check.
-    await user.click(button(drawer, 'Review changes'));
-    expect(await within(drawer).findByText(/Nothing to change/)).toBeTruthy();
+    // Nothing changed: the draft is the stored spec again, so there is nothing to review.
+    expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
 
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '6');
     await review(user, drawer);
@@ -491,7 +490,7 @@ describe('budget form', () => {
     const send = within(drawer).getByRole('combobox', { name: 'Send alerts to' });
     await user.type(send, 'slak-ops');
     await user.keyboard('{Enter}');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const message = 'No channel named slak-ops. Add it on Observability first.';
     expect(within(footerOf(drawer)).getByText(message)).toBeTruthy();
     const field = drawer.querySelector('[data-field="notify"]') as HTMLElement;
@@ -589,7 +588,7 @@ describe('budget form', () => {
     expect(within(drawer).getByText('Once spent and no vendor is left, calls run on this model instead.')).toBeTruthy();
     await user.click(cheaper(drawer));
     expect(cheaper(drawer).getAttribute('aria-checked')).toBe('true');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Pick the model calls run on.');
     const model = within(drawer).getByRole('combobox', { name: 'Cheaper model' });
     expect(document.activeElement).toBe(model);
@@ -608,7 +607,7 @@ describe('budget form', () => {
     await user.type(within(counts).getByRole('combobox', { name: 'Vendor values, line 2' }), 'fake-a');
     await user.keyboard('{Enter}');
     expect(cheaper(drawer).disabled).toBe(false);
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent)
       .toBe("A budget that counts by vendor or payer can't run calls on a cheaper model. Turn it off under When it is spent.");
     // Turned off, it keeps focus until focus leaves it, then it is disabled.
@@ -638,9 +637,8 @@ describe('budget form', () => {
 
     // Back to the default it did not hold: nothing to write. Block makes Refuse calls the default.
     await user.click(button(failGroup(drawer), 'Let calls through (default)'));
-    await user.click(button(drawer, 'Review changes'));
-    expect(await within(drawer).findByText(/Nothing to change/)).toBeTruthy();
-    expect('fail' in specOf(calls)).toBe(false);
+    // The draft is the stored spec again: there is nothing to review.
+    expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(radio(drawer, 'Block'));
     expect(button(failGroup(drawer), 'Refuse calls (default)').getAttribute('aria-pressed')).toBe('true');
     await user.click(button(failGroup(drawer), 'Let calls through'));
@@ -697,8 +695,8 @@ describe('budget form', () => {
     expect(until1.min).toBe(dayFrom(1));
     fireEvent.change(until1, { target: { value: '2020-01-01' } });
     expect(until1.min).toBe('');
-    await user.click(button(drawer, 'Review changes'));
-    expect(await within(drawer).findByText(/Nothing to change/)).toBeTruthy();
+    // The draft is the stored spec again: there is nothing to review.
+    expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '10');
     await review(user, drawer);
     await save(user, drawer);
@@ -731,7 +729,7 @@ describe('budget form', () => {
     await user.type(within(ex).getByRole('combobox', { name: 'Models 3' }), 'large-1');
     await user.keyboard('{Enter}');
     fireEvent.change(within(ex).getByLabelText('Until 3'), { target: { value: dayFrom(0) } });
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe("An exemption's date must be after today.");
     const until3 = within(ex).getByLabelText('Until 3');
     expect(document.activeElement).toBe(until3);
@@ -747,7 +745,7 @@ describe('budget form', () => {
     const drawer = await openEdit(user, 'metered-op');
     const ex = exemptions(drawer);
     await user.click(button(ex, 'Add an exemption'));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Each exemption needs at least one model and a date.');
     expect(document.activeElement).toBe(within(ex).getByRole('combobox', { name: 'Models 1' }));
     expect(puts(calls)).toHaveLength(0);
@@ -756,7 +754,7 @@ describe('budget form', () => {
     await user.keyboard('{Enter}');
     fireEvent.change(within(ex).getByLabelText('Until 1'), { target: { value: dayFrom(0) } });
     expect(within(ex).getByText('Ended')).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe("An exemption's date must be after today.");
     expect(puts(calls)).toHaveLength(0);
 
@@ -800,9 +798,9 @@ describe('budget form', () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openEdit(user, 'fake-a-monthly');
     const box = inWordsOf(drawer);
-    // It sits above the version line.
-    const version = within(drawer).getByText(/^Version 3,/);
-    expect(box.compareDocumentPosition(version) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It sits above the form's fields; the version line is beside the title.
+    expect(within(drawer).getByText(/^Version 3,/)).toBeTruthy();
+    expect(box.compareDocumentPosition(within(drawer).getByRole('spinbutton', { name: 'Limit' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(box).getByText(/^Caps/).textContent).toBe('Caps spend on vendor fake-a at $5.00 a month. Alerts at 80%, on ops-hook. '
       + "When spent, moves calls to another vendor, or lets them through with an alert. promo-2 and promo-3 don't count until Jan 1, 2099.");
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '10');
@@ -890,7 +888,7 @@ describe('budget form', () => {
     const former = group(drawer, 'Former names');
     await user.click(button(former, 'Add a former name'));
     await user.type(within(former).getByRole('textbox', { name: 'Former name 1' }), 'small-0');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(footerOf(drawer)).findByText(/Row 1 needs both names/)).toBeTruthy();
     expect(document.activeElement).toBe(within(former).getByRole('textbox', { name: 'Counts as 1' }));
     expect(puts(calls)).toHaveLength(0);
@@ -900,7 +898,7 @@ describe('budget form', () => {
     await user.type(within(former).getByRole('textbox', { name: 'Former name 2' }), 'small-0');
     await user.type(within(former).getByRole('textbox', { name: 'Counts as 2' }), 'large-1');
     expect(within(former).getByText('Row 1 has the former model name small-0 already. Remove row 2, or change it.')).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(footerOf(drawer)).findByText(/Row 1 has the former model name small-0 already/)).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
 

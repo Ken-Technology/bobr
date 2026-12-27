@@ -112,7 +112,7 @@ async function typeNumber(user: UserEvent, in_: HTMLElement, label: string, text
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -358,7 +358,7 @@ describe('suite editor', () => {
   it('shows every problem of a new suite at once, the missing check among them', async () => {
     const { user, drawer, calls } = await openNew();
     await user.type(within(drawer).getByLabelText('Name'), 'demo-suite');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const alert = await within(drawer).findByRole('alert');
     expect(alert.textContent).toContain('Pick the operation this suite tests.');
     expect(alert.textContent).toContain('2 more problems to fix.');
@@ -368,10 +368,10 @@ describe('suite editor', () => {
     expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Operation' }));
     await pick(user, drawer, 'Operation', 'agents.plan');
     await pick(user, drawer, /^Dataset/, 'plan-cases');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('Add at least one check.');
     await addCheck(user, drawer, 'Matches a pattern');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('pattern: write a pattern.');
     expect(document.activeElement).toBe(within(cards(drawer)[0]).getByLabelText('Pattern'));
     expect(puts(calls)).toHaveLength(0);
@@ -383,7 +383,7 @@ describe('suite editor', () => {
     await typeNumber(user, card, 'Weight', '0');
     const weight = within(card).getByRole('spinbutton', { name: 'Weight' });
     expect(weight.closest('.numf')!.classList.contains('bad')).toBe(true);
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('format: a weight is more than 0. Empty counts as 1.');
     expect(document.activeElement).toBe(weight);
     expect(puts(calls)).toHaveLength(0);
@@ -416,7 +416,7 @@ describe('suite editor', () => {
     const card = await waitFor(() => cards(drawer)[0]);
     expect(await within(card).findByText(message)).toBeTruthy();
     expect((within(card).getByRole('combobox', { name: 'Judge' }) as HTMLInputElement).value).toBe('helpful');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(within(drawer).getAllByText(message).length).toBeGreaterThan(1));
     expect(puts(calls)).toHaveLength(0);
   });
@@ -514,7 +514,7 @@ describe('suite editor', () => {
     // Turning to traces and back to calls empties the operation and the dataset.
     await user.click(button(scores(drawer), 'Agent traces'));
     await user.click(button(scores(drawer), 'Calls'));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const alert = await within(drawer).findByRole('alert');
     expect(alert.textContent).toContain('Pick the operation this suite tests.');
     expect(alert.textContent).toContain('1 more problem to fix.');
@@ -545,7 +545,7 @@ describe('suite editor', () => {
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
     expect(asked.at(-1)!.query.get('q')).toBe('agent = "refunds"');
     expect(asked.at(-1)!.query.get('limit')).toBe('1');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(within(drawer).getAllByText(message).length).toBeGreaterThan(1));
     expect(puts(calls)).toHaveLength(0);
 
@@ -646,7 +646,7 @@ describe('suite editor', () => {
     await user.keyboard('{Escape}');
     await user.click(button(scores(drawer), 'Calls'));
     expect(ds().value).toBe('classify-gold');
-    expect(within(drawer).getByText('No changes yet')).toBeTruthy();
+    expect(button(drawer, 'Review changes').disabled).toBe(true);
   });
 
   it('drops what a suite guards when it turns to traces', async () => {
@@ -718,7 +718,7 @@ describe('suite editor', () => {
     const i = suiteObjects.findIndex((o) => o.name === 'support-smoke');
     suiteObjects[i] = { ...suiteObjects[i], version: suiteObjects[i].version + 1 };
     await typeNumber(user, drawer, 'Runs each case', '2');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(drawer).findByRole('button', { name: 'Load the latest version' })).toBeTruthy();
     expect(saved(calls)).toHaveLength(0);
   });
@@ -769,17 +769,17 @@ describe('a schema check', () => {
 
     fireEvent.change(field(), { target: { value: '{"type": ' } });
     expect(within(card).getByText(/^This is not valid JSON/)).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toMatch(/^JSON Schema: This is not valid JSON/);
     expect(puts(calls)).toHaveLength(0);
 
     fireEvent.change(field(), { target: { value: '[1, 2]' } });
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: A JSON Schema is a JSON object, such as {"type": "object"}.');
     expect(puts(calls)).toHaveLength(0);
 
     fireEvent.change(field(), { target: { value: '' } });
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findByRole('alert')).textContent).toBe('schema: write a JSON Schema.');
     expect(puts(calls)).toHaveLength(0);
 

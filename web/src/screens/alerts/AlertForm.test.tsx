@@ -117,7 +117,7 @@ async function setNumber(user: UserEvent, input: HTMLElement, text: string) {
 
 // review runs Review changes and waits for the dry run's review.
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -232,7 +232,7 @@ describe('alert form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Back' }));
     await setNumber(user, spin(drawer, 'Over the last'), '25');
     const before = puts(calls).length;
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByText('Enter a window from 1 minute to 24 hours.')).toBeTruthy();
     expect(drawer.querySelector('[data-field="window"] .field-err')!.textContent).toBe('Enter a window from 1 minute to 24 hours.');
     expect(puts(calls)).toHaveLength(before);
@@ -293,7 +293,7 @@ describe('alert form', () => {
     await setNumber(user, spin(drawer, 'Value'), '');
     await setNumber(user, spin(drawer, 'Over the last'), '25');
     await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByText('Enter the number it fires at. 1 more problem to fix.')).toBeTruthy();
     // Each problem marks its own field; the value, not the comparison beside it, takes the focus.
     expect(drawer.querySelector('[data-field="condition"] .field-err')!.textContent).toBe('Enter the number it fires at.');
@@ -311,7 +311,7 @@ describe('alert form', () => {
     await user.type(d.getByLabelText('Name'), 'demo-errors');
     await user.type(d.getByRole('combobox', { name: 'Notify' }), 'pager');
     await user.keyboard('{Enter}');
-    await user.click(d.getByRole('button', { name: 'Review changes' }));
+    await user.click(d.getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByText('No channel named pager. Add it on Notifications, under Channels, first.')).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
     expect(d.queryByText(/This project has no channels yet/)).toBeNull();

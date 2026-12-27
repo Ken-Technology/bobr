@@ -67,11 +67,11 @@ async function pick(user: UserEvent, in_: HTMLElement, label: string, value: str
   await user.keyboard('{Enter}');
 }
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 async function back(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(footer(drawer), 'Back'));
+  await user.click(button(drawer, 'Back'));
 }
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'New judge' }));
@@ -91,7 +91,7 @@ async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
 // problemOf runs Review changes and answers the footer's problem, the fields it marks and the one the
 // focus went to.
 async function problemOf(user: UserEvent, drawer: HTMLElement): Promise<{ text: string; fields: string[]; focus?: string }> {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   const alert = await within(footer(drawer)).findByRole('alert');
   const fields = [...drawer.querySelectorAll('[data-field] .field-err')].map((e) => (e.closest('[data-field]') as HTMLElement).dataset.field!);
   const focus = (document.activeElement?.closest('[data-field]') as HTMLElement | null)?.dataset.field;
@@ -135,7 +135,7 @@ describe('new judge', () => {
     const { user, calls } = renderWithApp({ hash: '#/judges', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-check');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(drawer).findByText('Pick a rubric.')).toBeTruthy();
     expect(within(drawer).getByText('Pick a model.')).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
@@ -343,7 +343,7 @@ describe('a stored judge', () => {
     const drawer = await openEdit(user, 'helpful');
     store({ ...judge('helpful')!, version: 4 });
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await user.click(await within(drawer).findByRole('button', { name: 'Load the latest version' }));
     await within(drawer).findByText(/Loaded version 4/);
     await review(user, drawer);
@@ -480,7 +480,7 @@ describe('a stored judge', () => {
     // Someone else saves version 3 while the drawer is open.
     store({ ...judge('helpful')!, version: 3, spec: { ...judge('helpful')!.spec, max_tokens: 500 } });
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(await within(drawer).findByText(/Someone changed this judge since you opened it \(judge helpful is at version 3, not 2\)/)).toBeTruthy();
     expect(bodyOf(puts(calls)[0]).expected_version).toBe(2);
     await user.click(within(drawer).getByRole('button', { name: 'Load the latest version' }));

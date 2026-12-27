@@ -96,7 +96,7 @@ async function open(user: UserEvent): Promise<HTMLElement> {
 
 // review presses Review changes, waits for the dry run's answer and returns the lines it says.
 async function review(user: UserEvent, drawer: HTMLElement): Promise<string[]> {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
   return linesOf(drawer);
 }
@@ -129,7 +129,7 @@ describe('project settings form', () => {
     await user.type(verdicts, '4000');
     const url = within(drawer).getByRole('textbox', { name: 'URL' });
     await user.type(url, 'ftp://hooks.example.com');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('Keep verdicts for 0 to 3,650 days. 1 more problem to fix.');
     expect(url.getAttribute('aria-invalid')).toBe('true');
     expect(puts(writes)).toHaveLength(0);
@@ -245,14 +245,14 @@ describe('project settings form', () => {
 
     await user.clear(who);
     await user.type(who, 'bo@');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('bo@ must be a lowercase email, or @ and a domain.');
     expect(who.getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(who);
 
     await user.clear(who);
     await user.type(who, 'ana@example.com');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('ana@example.com is in row 1 already. Remove this row, or change it.');
     expect(document.activeElement).toBe(who);
     expect(puts(writes)).toHaveLength(0);
@@ -322,7 +322,7 @@ describe('project settings form', () => {
     await user.clear(within(retention).getByRole('spinbutton', { name: 'Keep captured text for' }));
     const verdicts = within(retention).getByRole('spinbutton', { name: 'Keep verdicts for' });
     await user.type(verdicts, '4000');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('Keep verdicts for 0 to 3,650 days.');
     expect(document.activeElement).toBe(verdicts);
     await user.clear(verdicts);
@@ -341,12 +341,12 @@ describe('project settings form', () => {
     const webhook = section(drawer, 'Config change webhook');
     const url = within(webhook).getByRole('textbox', { name: 'URL' });
     await user.type(url, 'ftp://hooks.example.com/bobr');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
     // A browser reads http:host as http://host, the server finds no host in it.
     await user.clear(url);
     await user.type(url, 'http:hooks.example.com');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(footerAlert(drawer)).toBe('Enter an http or https address with no login and no # part, like https://hooks.example.com/bobr.');
     await user.clear(url);
     await user.type(url, 'https://hooks.example.com/bobr');

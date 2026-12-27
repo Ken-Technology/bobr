@@ -61,11 +61,11 @@ async function type(user: UserEvent, el: HTMLElement, text: string) {
   if (text) await user.type(el, text);
 }
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 async function back(user: UserEvent, drawer: HTMLElement) {
-  await user.click(within(footer(drawer)).getByRole('button', { name: 'Back' }));
+  await user.click(within(drawer).getByRole('button', { name: 'Back' }));
 }
 async function deleteIt(user: UserEvent, drawer: HTMLElement) {
   await user.click(button(drawer, 'More'));
@@ -251,29 +251,29 @@ describe('new rubric', () => {
     await user.type(drawer.querySelector('.oe-name input') as HTMLElement, 'broken');
     await user.type(input(question(drawer, 0), 'textbox', 'Question'), 'Is it helpful?');
     await type(user, input(question(drawer, 0), 'textbox', 'Name'), '');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footer(drawer)).getByRole('alert').textContent).toBe('Question 1 has no name.');
 
     await user.type(input(question(drawer, 0), 'textbox', 'Name'), 'helpful');
     await type(user, input(question(drawer, 0), 'textbox', 'Answer 2'), 'yes');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footer(drawer)).getByRole('alert').textContent).toBe('helpful: two choices are both yes.');
     expect(input(question(drawer, 0), 'textbox', 'Answer 2').getAttribute('aria-invalid')).toBe('true');
 
     await type(user, input(question(drawer, 0), 'textbox', 'Answer 2'), 'no');
     await type(user, input(question(drawer, 0), 'spinbutton', 'Score 2'), '2');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footer(drawer)).getByRole('alert').textContent).toBe('helpful: a score must be from 0 to 1.');
 
     await type(user, input(question(drawer, 0), 'spinbutton', 'Score 2'), '0');
     await user.click(button(drawer, 'Add a code'));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footer(drawer)).getByRole('alert').textContent).toBe('Code 1 has no name.');
     expect(document.activeElement).toBe(input(drawer, 'textbox', 'Code 1'));
 
     // Every problem at once: the footer says the first and how many more, and each field is marked.
     await type(user, input(question(drawer, 0), 'spinbutton', 'Score 1'), '3');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footer(drawer)).getByRole('alert').textContent).toBe('helpful: a score must be from 0 to 1. 1 more problem to fix.');
     expect(input(question(drawer, 0), 'spinbutton', 'Score 1').getAttribute('aria-invalid')).toBe('true');
     expect(input(drawer, 'textbox', 'Code 1').getAttribute('aria-invalid')).toBe('true');

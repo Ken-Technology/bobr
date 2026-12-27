@@ -2,34 +2,50 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* Sheet: the full-height create or edit panel, on kit's modal Panel (its scrim, its dark surface and its way in are
-   kit.css's). It is fixed to the window, 8px in, so it may be wider than the page beside the sidebar. */
+   kit.css's). It is fixed to the window, 8px in. It has two widths: 880px, and 1040px with a preview, which at
+   1280px ends at the sidebar's edge (228px) and never covers it. A caller's size "wide" draws as the first: one
+   column of fields needs no more. */
 .panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}
-.panel.sht.wide,.panel.sht.split{width:min(1120px,calc(100vw - 96px))}
-/* The title bar is the first row of a grid: Close at the left, the title, then Cancel and the filled button. Close
-   and the buttons come after the form in the page (Panel actionsLast), so Tab goes through the fields first; the
-   grid draws them in the bar. The line under the bar is the body's top border, so the row is 55px. */
-.panel.sht{display:grid;grid-template-columns:auto minmax(auto,1fr) minmax(0,auto);grid-template-rows:55px minmax(0,1fr)}
+.panel.sht.wide{width:min(880px,calc(100vw - 96px))}
+.panel.sht.split{width:min(1040px,calc(100vw - 96px))}
+/* The title bar is the first row of a grid: the collapse chevron at the left, the title, then the more menu,
+   Cancel and the filled button. The chevron and the buttons come after the form in the page (Panel actionsLast),
+   so Tab goes through the fields first; the grid draws them in the bar. The line under the bar is the body's top
+   border, so the row is 55px. */
+.panel.sht{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:55px minmax(0,1fr)}
 .sht > .ph-x{grid-column:1;grid-row:1;align-self:center;margin-left:10px}
-.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;height:auto;margin-left:8px;padding:0;border:0}
-.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;min-width:0;margin:0 14px 0 8px}
-/* The title keeps 120px, or its own width when that is less: its box (.sht-t) fills the title's column but is
-   counted as at most 120px wide, which is the least that column gets. The labels of the buttons give way to it,
-   with an ellipsis. */
-.sht .ph-t{min-width:auto;margin-left:4px;overflow:visible;font-size:16px;font-weight:600;letter-spacing:-.01em}
-.sht-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sht > .ph-acts > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}
-.sht > .ph-acts > .btn > svg{margin-right:6px;vertical-align:-2px}
+/* Close is the panel's own button, drawn as a chevron that points where the sheet goes: the cross is hidden and
+   the chevron is a mask in the button's own color. */
+.sht > .ph-x svg{display:none}
+.sht > .ph-x::before{content:"";width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 7 5 5-5 5M13 7l5 5-5 5'/%3E%3C/svg%3E") center/16px 16px no-repeat}
+.sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;min-width:0;height:auto;margin-left:8px;padding:0;border:0}
+.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}
+/* The title, then a muted line beside it (a version, where a template came from). The title is cut with an
+   ellipsis before a button is, and the line before the title. */
+.sht .ph-t{display:flex;align-items:baseline;gap:10px;min-width:0;margin-left:4px;overflow:visible}
+.sht-t{flex:0 1 auto;min-width:0;margin:0;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* a name in the code font inside the 600 title: Geist Mono ships 400 and 500, and a made-up bold reads as a slab */
+.sht-t .mono{font-weight:500}
+.sht-sub{flex:1 1 0;min-width:0;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* the body never scrolls as a box: the form does, and the preview beside it */
 .sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}
 .sht-body{display:flex;flex:1;min-height:0}
 .sht-scroll{flex:1;min-width:0;min-height:0;overflow:auto;padding:4px 28px 40px}
-.sht-aside{flex:0 0 400px;min-height:0;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line);background:var(--well)}
+.sht-aside{flex:0 0 360px;min-height:0;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
+.sht-aside h3{margin:0;font-size:14px;font-weight:600}
+.sht-aside > p{margin:2px 0 16px;font-size:13px;color:var(--muted)}
 .sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
+/* a footer whose one child is hidden has nothing to say, and is not drawn */
+.sht-foot:has(> [hidden]:only-child){display:none}
 /* a form section in a sheet: its title and its hint in a left column, its fields in the right one. The fields end
-   where the dividers end; beside a preview they keep to 560px. */
+   where the dividers end; beside a preview they keep to 560px, with a slimmer label column. */
 .panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
-.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;min-height:0}
-.panel.sht .fsec-h h3{line-height:1.4}
+.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}
+.panel.sht.split .sht-scroll{padding:4px 24px 40px}
+/* A title that does not fit beside its aside (a tag, a count) keeps its line, and the aside goes under it: in a
+   200px column the two never share a line they do not both fit on. */
+.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;flex-wrap:wrap;gap:4px 10px;min-height:0}
+.panel.sht .fsec-h h3{flex:1 1 auto;min-width:0;max-width:100%;line-height:1.4;overflow-wrap:break-word}
 .panel.sht .fsec-d{grid-column:1;grid-row:2;margin-top:0}
 .panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:none;margin-top:0;padding-bottom:0;gap:14px}
 .panel.sht.split .fsec .fsec-body{max-width:560px}
@@ -43,13 +59,24 @@
 /* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
 @media (max-width:767px){
   .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
+  /* The bar: the title's column is at least as wide as its longest word, up to 120px, and takes what the buttons
+     leave. The title wraps there, to two lines, so an object's name stays readable. The more menu and Cancel keep
+     their size, and only the filled button's label gives way, when a long one must ("Load the latest version"). */
+  .panel.sht{grid-template-columns:auto minmax(auto,1fr) minmax(0,auto)}
   .sht > .ph-x{margin-left:6px}
-  .sht > .ph-acts{margin-right:10px}
+  .sht > .ph{min-width:auto;margin-left:4px}
+  .sht > .ph-acts{gap:6px;min-width:0;margin:0 10px 0 6px}
+  .sht .ph-t{display:block}
+  .sht-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:100%;max-width:120px;font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:break-word}
+  .sht-sub{display:none}
+  .sht > .ph-acts > *{flex:none}
+  .sht > .ph-acts > .btn{padding:0 10px}
+  .sht > .ph-acts > .btn.pri{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .sht-body{flex-direction:column;overflow:auto}
-  .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
+  .sht-scroll,.panel.sht.split .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
   .sht-aside{flex:none;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}
   .sht-foot{padding:12px 16px}
-  .panel.sht .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
+  .panel.sht .fsec,.panel.sht.split .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
   .panel.sht .fsec-h,.panel.sht .fsec-d,.panel.sht .fsec .fsec-body{grid-column:1;grid-row:auto}
   .panel.sht .fsec .fsec-body{margin-top:9px}
 }

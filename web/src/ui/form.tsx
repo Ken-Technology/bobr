@@ -82,10 +82,14 @@ export function Switch({ checked, onChange, label, hint, disabled, className, ..
   );
 }
 
-// Select is a native select for a short, fixed list of choices. value '' shows the placeholder, unless an
-// option has the value '' (an "All of them" choice): then it shows that option. A value that is not among
-// the options (one the server added later, or the CLI wrote) shows as an extra option, "embedding (not in
-// this list)", so the select never claims the first option is set.
+// NOT_SET is how every kit field says a value nobody set: a select with nothing picked, the first choice of a
+// ThinkingSelect. A form that names an empty choice of its own uses the same words.
+export const NOT_SET = 'Not set';
+
+// Select is a native select for a short, fixed list of choices. value '' shows the placeholder (NOT_SET
+// when the caller names none), unless an option has the value '' (an "All of them" choice): then it shows
+// that option. A value that is not among the options (one the server added later, or the CLI wrote) shows
+// as an extra option, "embedding (not in this list)", so the select never claims the first option is set.
 export function Select<T extends string>({ value, options, onChange, placeholder, disabled, className, ...rest }: {
   value: T | '';
   options: { value: T; label: string; disabled?: boolean }[];
@@ -98,7 +102,7 @@ export function Select<T extends string>({ value, options, onChange, placeholder
   return (
     <select {...rest} className={cx('input', 'sel-in', empty && 'sel-ph', className)} value={value} disabled={disabled}
       onChange={(e) => onChange(e.target.value as T)}>
-      {empty && <option value="" disabled hidden>{placeholder ?? ''}</option>}
+      {empty && <option value="" disabled hidden>{placeholder ?? NOT_SET}</option>}
       {value !== '' && !options.some((o) => o.value === value) && <option value={value}>{value} (not in this list)</option>}
       {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
     </select>
