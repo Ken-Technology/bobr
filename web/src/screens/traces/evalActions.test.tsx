@@ -56,42 +56,95 @@ function routes(): FixtureRoute[] {
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
 const body = (c?: ApiRequest) => JSON.parse(c?.body ?? 'null') as unknown;
 const action = (name: string) => screen.findByRole('button', { name });
-const choices = (panel: HTMLElement) => [...panel.querySelectorAll('.menu-row .mono')].map((e) => e.textContent);
+const choices = (menu: HTMLElement) => [...menu.querySelectorAll('.menu-row .mono')].map((e) => e.textContent);
 
 describe('eval actions', () => {
-  it('adds the trace to a dataset', async () => {
+  it('adds the trace to a dataset, closes the menu and says so in a toast', async () => {
     const { user, calls } = renderWithApp({ routes: [...routes(), ...fixtures], hash: HASH });
-    await user.click(await action('Add trace to dataset'));
-    const panel = await screen.findByRole('complementary', { name: 'Add trace to dataset' });
-    await waitFor(() => expect(choices(panel)).toEqual(['agent-gold']));
-    await user.click(within(panel).getByText('agent-gold'));
-    expect(await within(panel).findByText('Added 1, changed 0, unchanged 2, skipped: no_text 1')).toBeTruthy();
+    await screen.findByRole('list', { name: 'Steps' });
+    expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false); // read only once a button is pressed
+    const button = await action('Add trace to dataset');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const menu = await screen.findByRole('dialog', { name: 'Add trace to dataset' });
+    await waitFor(() => expect(choices(menu)).toEqual(['agent-gold']));
+    expect(screen.queryByRole('complementary', { name: 'Add trace to dataset' })).toBeNull(); // no side panel
+    await user.click(within(menu).getByText('agent-gold'));
+    expect(await screen.findByText('Added 1 to agent-gold. 0 changed, 2 unchanged, 1 skipped (no text).')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Add trace to dataset' })).toBeNull();
+    expect(document.activeElement).toBe(await action('Add trace to dataset')); // the focus is back on the button
     const [post] = posts(calls, FROM);
     expect(body(post)).toEqual({ trace_ids: [AGENT_TRACE] });
     expect(post.headers['X-Bobr-Reason']).toBe('add trace invoke_agent support-bot from the app');
   });
 
-  it('sends the trace to labels', async () => {
+  it('sends the trace to labels, and says when it was queued already', async () => {
     const { user, calls } = renderWithApp({ routes: [...routes(), ...fixtures], hash: HASH });
-    await user.click(await action('Send to labels'));
-    const panel = await screen.findByRole('complementary', { name: 'Send to labels' });
-    await waitFor(() => expect(choices(panel)).toEqual(['agent-quality']));
-    await user.click(within(panel).getByText('agent-quality'));
-    expect(await within(panel).findByText('Queued')).toBeTruthy();
-    await user.click(within(panel).getByText('agent-quality'));
-    expect(await within(panel).findByText('Already queued')).toBeTruthy();
+    const send = async () => {
+      await user.click(await action('Send to labels'));
+      const menu = await screen.findByRole('dialog', { name: 'Send to labels' });
+      await waitFor(() => expect(choices(menu)).toEqual(['agent-quality']));
+      await user.click(within(menu).getByText('agent-quality'));
+    };
+    await send();
+    expect(await screen.findByText('Queued 1 trace for agent-quality.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());
+    await send();
+    expect(await screen.findByText('Queued nothing for agent-quality: it is already in the queue.')).toBeTruthy();
     expect(posts(calls, ENQUEUE).map(body)).toEqual([
       { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } }, { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } },
     ]);
   });
 
-  it('shows the API error in the panel', async () => {
+  it('says how many traces were queued, and when all of them were skipped', async () => {
+    let n = 0;
+    const enqueue: FixtureRoute = {
+      method: 'POST', path: ENQUEUE, reply: () => ({ body: n++ === 0 ? { added: 3, duplicates: 0, skipped: 0 } : { added: 0, duplicates: 0, skipped: 1 } }),
+    };
+    const { user } = renderWithApp({ routes: [enqueue, ...routes(), ...fixtures], hash: HASH });
+    const send = async () => {
+      await user.click(await action('Send to labels'));
+      await user.click(await within(await screen.findByRole('dialog', { name: 'Send to labels' })).findByText('agent-quality'));
+    };
+    await send();
+    expect(await screen.findByText('Queued 3 traces for agent-quality.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());
+    await send();
+    expect(await screen.findByText('Queued nothing for agent-quality: it was skipped.')).toBeTruthy();
+  });
+
+  it('the keyboard opens the menu, moves through its choices and picks one; Escape closes it', async () => {
+    const { user, calls } = renderWithApp({ routes: [...routes(), ...fixtures], hash: HASH });
+    const button = await action('Send to labels');
+    button.focus();
+    await user.keyboard('{Enter}');
+    const menu = await screen.findByRole('dialog', { name: 'Send to labels' });
+    await waitFor(() => expect(choices(menu)).toEqual(['agent-quality']));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(posts(calls, ENQUEUE)).toHaveLength(0);
+    // The rows arrive after the menu opened: the Down arrow reaches the first one all the same.
+    await user.keyboard('{Enter}');
+    const again = await screen.findByRole('dialog', { name: 'Send to labels' });
+    await waitFor(() => expect(choices(again)).toEqual(['agent-quality']));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(within(again).getByText('agent-quality').closest('button'));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Queued 1 trace for agent-quality.')).toBeTruthy();
+    expect(posts(calls, ENQUEUE)).toHaveLength(1);
+  });
+
+  it('shows the API error in the menu, which stays open', async () => {
     const refuse: FixtureRoute = { method: 'POST', path: FROM, reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'dataset agent-gold holds trace cases' } } }) };
     const { user } = renderWithApp({ routes: [refuse, ...routes(), ...fixtures], hash: HASH });
     await user.click(await action('Add trace to dataset'));
-    const panel = await screen.findByRole('complementary', { name: 'Add trace to dataset' });
-    await user.click(await within(panel).findByText('agent-gold'));
-    expect(await within(panel).findByText('dataset agent-gold holds trace cases')).toBeTruthy();
+    const menu = await screen.findByRole('dialog', { name: 'Add trace to dataset' });
+    await user.click(await within(menu).findByText('agent-gold'));
+    expect(await within(menu).findByText('dataset agent-gold holds trace cases')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Add trace to dataset' })).toBe(menu);
+    expect(screen.queryByText(/^Added /)).toBeNull(); // no toast for a pick that failed
   });
 
   it('is disabled on a sensitive trace', async () => {
@@ -107,7 +160,7 @@ describe('eval actions', () => {
       await user.click(b);
     }
     expect(screen.getByText(why)).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: /dataset|labels/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /dataset|labels/ })).toBeNull();
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
   });
 
@@ -121,15 +174,15 @@ describe('eval actions', () => {
     };
     const { user, calls } = renderWithApp({ routes: [detail, ...routes(), ...fixtures], hash: '#/traces/sessions/sess-42' });
     await user.click(await action('Send to labels'));
-    const panel = await screen.findByRole('complementary', { name: 'Send to labels' });
-    await waitFor(() => expect(choices(panel)).toEqual(['session-quality']));
-    await user.click(within(panel).getByText('session-quality'));
-    expect(await within(panel).findByText('Queued')).toBeTruthy();
+    const menu = await screen.findByRole('dialog', { name: 'Send to labels' });
+    await waitFor(() => expect(choices(menu)).toEqual(['session-quality']));
+    await user.click(within(menu).getByText('session-quality'));
+    expect(await screen.findByText('Queued 1 trace for session-quality.')).toBeTruthy();
     expect(body(posts(calls, ENQUEUE)[0])).toEqual({ rubric: 'session-quality', traces: { trace_ids: traces.slice(0, 100).map((t) => t.trace_id) } });
 
-    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());
     await user.click(await action('Add session to dataset'));
-    const add = await screen.findByRole('complementary', { name: 'Add session to dataset' });
+    const add = await screen.findByRole('dialog', { name: 'Add session to dataset' });
     await waitFor(() => expect(choices(add)).toEqual(['sess-gold']));
   });
 });

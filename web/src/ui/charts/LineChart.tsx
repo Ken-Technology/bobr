@@ -8,13 +8,18 @@
 // series with tone compare is dashed in the muted gray, and one with fill has a faint area under it.
 // A click on a point calls onPoint with its series (the selected one, else the line nearest the pointer) and
 // its bucket; on a touch screen the first tap shows the bucket and a second tap there clicks it.
+// band is a baseline band: the room between two values in the neutral gray, with its label, behind the lines;
+// the axis reaches it. marks flag points: an amber ring on the point of a bucket (x, as buckets names it), of
+// the series named or of the first one with a value there, with its label in the tooltip and the keyboard
+// reading. The hidden table has both: the band in its caption, the flags in a last column.
 // Plot has the rest: the reading of a bucket (tooltip, pinned on a touch screen, by keyboard), its links
-// (tooltipHref, tooltipLabel and a series' href), and the hidden table of the values.
+// (tooltipHref, tooltipLabel and a series' href; links false draws none, for a preview in a form), and the
+// hidden table of the values.
 import type { ReactElement } from 'react';
-import { Plot, type PlotProps } from './Plot';
+import { type ChartBand, type ChartMark, Plot, type PlotProps } from './Plot';
 
-export { type ChartPoint, type LineSeries, type SeriesPoint, seriesClass } from './Plot';
+export { type ChartBand, type ChartMark, type ChartPoint, type LineSeries, type SeriesPoint, seriesClass } from './Plot';
 
-export function LineChart(props: PlotProps): ReactElement | null {
-  return <Plot {...props} marks="lines" />;
+export function LineChart({ marks, ...props }: PlotProps & { band?: ChartBand; marks?: ChartMark[] }): ReactElement | null {
+  return <Plot {...props} flags={marks} marks="lines" />;
 }

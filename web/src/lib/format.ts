@@ -70,11 +70,20 @@ export function tokens(n: number): string {
   }
 }
 
-// delta is a change as a signed percent with one decimal: 0.084 is "+8.4%", -0.02 is "-2.0%".
-export function delta(fraction: number): string {
-  const p = Math.round(fraction * 1000) / 10;
-  if (p === 0) return '0.0%';
-  return (p > 0 ? '+' : '-') + Math.abs(p).toFixed(1) + '%';
+// MINUS is the minus sign a change under zero is written with: as wide as the plus, and never read as a hyphen or
+// a range.
+const MINUS = '\u2212';
+
+// delta is a change with its sign and one decimal, under zero with a real minus sign. With no unit it is a
+// fraction written as a percent: 0.084 is "+8.4%", -0.02 is "\u22122.0%". unit pts is the difference of two shares,
+// each a fraction as percent takes it, in points: 0.021 is "+2.1 pts". unit s is the difference of two times, in
+// milliseconds as duration takes them, in seconds: -400 is "\u22120.4 s". A change that rounds to nothing has no
+// sign: "0.0%", "0.0 pts", "0.0 s".
+export function delta(change: number, unit?: 'pts' | 's'): string {
+  const v = Math.round(unit === 's' ? change / 100 : change * 1000) / 10;
+  const tail = unit === undefined ? '%' : ` ${unit}`;
+  if (v === 0) return `0.0${tail}`;
+  return (v > 0 ? '+' : MINUS) + Math.abs(v).toFixed(1) + tail;
 }
 
 // percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%"; thousands grouped, "80,835%".
