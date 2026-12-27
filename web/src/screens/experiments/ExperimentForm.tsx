@@ -17,9 +17,10 @@ import { href } from '../../shell/route';
 import { Combobox, MultiSelect } from '../../ui/Combobox';
 import { NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import { EntityLink } from '../../ui/EntityLink';
-import { Button, ErrorState, Field, Icon, Panel, Segmented } from '../../ui/kit';
+import { Button, ErrorState, Field, Icon, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
+import { Sheet } from '../../ui/Sheet';
 import { countsOutcomes, findMeasure, fromShown, isCallMeasure, type Measure, measureLabel, toShown, unitLabel, useMeasures } from './measures';
 import { type Plan, planNote, usePlan } from './plan';
 import { lower, SPLIT_BY, stopWords } from './words';
@@ -217,6 +218,8 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   const initial = useMemo(() => ({ operation: p.operation ?? '', primary: { metric: 'cost_per_call' }, mde: 0.05 }) as Spec, [p.operation]);
   return (
     <ObjectEditor<Spec> kind="experiment" noun="experiment" object={p.object} wide nameHint={NAME_HINT} initial={initial}
+      // Review and create waits for what every experiment has: its operation and its primary measure.
+      ready={(d) => !!d.operation && !!d.primary?.metric}
       problem={(d, _name, saved) => problem(d, m.measures, saved)}
       describe={(before, after) => (before ? describeEdit(before, after, m.measures)
         : describeNew(after, name.current, armsOf(opSpec(ops.data, after.operation)), m.measures))}
@@ -230,19 +233,18 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   );
 }
 
-// EditExperiment reads the stored experiment and opens ExperimentForm on it; a modal Panel holds its place while
-// it loads.
+// EditExperiment reads the stored experiment and opens ExperimentForm on it; a sheet of the same name holds its
+// place while it loads.
 export function EditExperiment({ name, onClose, onSaved }: { name: string; onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
-  const titleId = useId();
   const object = useApi<ApiObject>(`/admin/v1/objects/experiment/${encodeURIComponent(name)}`);
   if (object.data) return <ExperimentForm object={object.data} onClose={onClose} onSaved={onSaved} />;
   return (
-    <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-      title={<span id={titleId} className="oe-title"><span className="oe-kind">experiment</span> <span className="mono">{name}</span></span>}>
-      <div className="oe-scroll">
+    <Sheet className="oe oe-sheet" initialFocus="title" cancelLabel="Close" onClose={onClose}
+      title={<span className="oe-title"><span className="oe-kind">experiment</span> <span className="mono">{name}</span></span>}>
+      <div className="oe-fields">
         {object.error ? <ErrorState error={object.error} onRetry={object.reload} /> : <p className="exf-quiet">Loading the experiment</p>}
       </div>
-    </Panel>
+    </Sheet>
   );
 }
 

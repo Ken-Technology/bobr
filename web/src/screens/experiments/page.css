@@ -7,7 +7,6 @@
 
 /* the line under the header, banners and report state lines */
 .exp-page .exp-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
-.exp-page .exp-info .mono{color:var(--text);font-weight:500}
 .exp-page .exp-banner{margin:0 0 12px;padding:10px 14px;border-radius:10px;font-size:13.5px;font-weight:500}
 .exp-page .exp-banner.exp-bad{background:var(--red-bg);color:var(--red)}
 .exp-page .exp-banner.exp-warn{background:var(--amber-bg);color:var(--amber)}
@@ -15,10 +14,8 @@
 .exp-page .exp-lines p{margin:0}
 .exp-page .exp-warn-t{color:var(--amber)}
 
-/* the tabs and the phase picker */
-.exp-page .exp-nav{display:flex;align-items:stretch;gap:12px;height:40px;margin:0 0 16px;border-bottom:1px solid var(--line)}
-.exp-page .exp-nav .tabs{margin-left:0}
-.exp-page .exp-nav .sp{flex:1}
+/* the phase picker, alone in its row: the tabs are in the header */
+.exp-page .exp-nav{display:flex;margin:0 0 16px}
 .exp-page .exp-phases{align-self:center;max-width:100%;overflow-x:auto}
 
 /* cards */
@@ -48,10 +45,6 @@
 .exp-page .exp-need{font-size:12px;color:var(--muted)}
 .exp-page .exp-none{font-size:12px;color:var(--faint)}
 
-/* chips the kit has no tone for */
-.exp-page .pill.exp-red{background:var(--red-bg);color:var(--red)}
-.exp-page .pill.exp-muted{color:var(--faint)}
-
 /* the interval bar: a tick at 0, the interval, a dot at the change */
 .exp-page .exp-bar{display:block;flex:none;overflow:visible}
 .exp-page .exp-zero{stroke:var(--muted);stroke-width:1}
@@ -60,17 +53,19 @@
 .exp-page .exp-worse .exp-ci{fill:var(--red)}
 .exp-page .exp-dot{fill:var(--text);stroke:var(--surface);stroke-width:1.5}
 
-/* the action forms */
+/* the forms on a sheet: Start and Replay */
 .exp-page .exp-form{display:flex;flex-direction:column;gap:14px}
-.exp-page .exp-hint{margin:0;font-size:12.5px}
-.exp-page .exp-acts{display:flex;align-items:center;gap:8px}
 .exp-page .exp-err{margin:0;font-size:12.5px;color:var(--red)}
 .exp-page .exp-warned{margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+/* a sheet that only says something starts under the bar with the room a section has */
+.exp-page .exp-said{padding-top:22px}
+
+/* The Ramp, Stop and Conclude dialog is drawn outside .exp-page (a portal on the body): its rules start with its own class. */
+.exp-act .exp-form{display:flex;flex-direction:column;gap:16px}
+.exp-act .exp-hint{margin:0;font-size:12.5px}
+.exp-act .exp-warned{margin:0;font-size:13px;line-height:1.5;color:var(--amber);overflow-wrap:anywhere}
 
 @media (max-width:767px){
-  .exp-page .exp-nav{height:auto;flex-wrap:wrap;padding-bottom:8px;gap:8px}
-  .exp-page .exp-nav .tabs{height:36px}
-  .exp-page .exp-nav .sp{display:none}
   .exp-page .exp-cb,.exp-page .exp-note{padding-left:14px;padding-right:14px}
   /* tables stack: one block per row, each cell under its column's name */
   .exp-page .exp-table thead{display:none}
@@ -81,7 +76,7 @@
   .exp-page .exp-cmp{min-width:0}
 }
 
-/* Start: the traffic shares (TrafficShares.tsx) and the start panel (Start.tsx) */
+/* Start: the traffic shares (TrafficShares.tsx) and the start sheet (Start.tsx) */
 .exp-page .ts{display:flex;flex-direction:column;gap:10px;min-width:0}
 .exp-page .ts-rows{display:flex;flex-direction:column}
 .exp-page .ts-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 92px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
@@ -118,7 +113,10 @@
 .exp-page .exs-changes ul{margin:0;padding-left:18px;color:var(--text-2)}
 .exp-page .exs-obj{font-weight:500}
 .exp-page .exs-done{display:flex;flex-direction:column;gap:10px}
-.exp-page .exs-foot{flex-wrap:wrap;justify-content:flex-end}
+.exp-page .exs-foot{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.exp-page .exs-body{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* a step that is no form section starts under the bar with the room a section has */
+.exp-page .exs-body:not(:has(> .fsec)){padding-top:22px}
 .exp-page .exs-err{flex-basis:100%;margin:0;font-size:12.5px;font-weight:500;color:var(--red);line-height:1.4;overflow-wrap:anywhere}
 .exp-page .exs-err ul{margin:4px 0 0;padding-left:18px;font-weight:400}
 .exp-page .exs-status{flex:1;min-width:0;font-size:12.5px;color:var(--muted)}

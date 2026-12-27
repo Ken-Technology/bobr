@@ -41,14 +41,19 @@ function summary(over: Partial<S['ExperimentSummary']> = {}, cmp: Partial<S['Com
   };
 }
 
+const table = () => screen.getByRole('table', { name: 'Experiments' });
+
 // rowOf is the list row of the experiment named name.
-const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.exl-tr') as HTMLElement;
+const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 
 // weightsOf is the current phase's weights in an experiment's row.
 const weightsOf = (name: string) => rowOf(name).querySelector('.exl-w')?.textContent;
 
 // names are the experiments' names in the order the list shows them.
-const names = () => [...document.querySelectorAll('.exl-tr:not(.th) .exl-link')].map((a) => a.textContent);
+const names = () => within(table()).getAllByRole('rowheader').map((h) => h.textContent);
+
+// counted is the footer's count of the rows.
+const counted = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
 
 const listCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === PATH);
 
@@ -60,27 +65,31 @@ describe('experiment list', () => {
     const concluded = within(rowOf('draft-concise'));
     expect(weightsOf('draft-concise')).toBe('default 50 / concise 50');
     // The same newest report as the experiment's page shows: phase 3, cost_per_call -90.3%.
-    for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'guardrail']) {
+    for (const text of ['support.draft', 'Phase 3', '10 days', 'ok', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'guardrail']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
-    expect(concluded.getByText('concluded').className.split(' ')).toContain('ol');
-    expect(concluded.getByText('ok').className).toContain('gr');
+    // The state is the status mark, first in the row; no chip says it again.
+    expect(concluded.getByRole('img', { name: 'Concluded' })).toBeTruthy();
+    expect(concluded.queryByText('concluded')).toBeNull();
+    expect(concluded.getByText('ok').className.split(' ')).toContain('ok');
     // The experiment's verdict replaces the metric's.
-    expect(concluded.getByText('guardrail').className).toContain('exl-red');
+    expect(concluded.getByText('guardrail').className.split(' ')).toContain('fail');
     expect(concluded.queryByText('better')).toBeNull();
 
     const running = within(rowOf('reply-thinking'));
-    expect(running.getByText('running').className).toContain('gr');
+    expect(running.getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
+    expect(running.queryByText('running')).toBeNull();
     expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
     // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s.
     expect(running.getByText('\u22122.7%')).toBeTruthy();
     expect(running.getByText('[\u22128.1%, +2.7%]')).toBeTruthy();
-    expect(running.getByText('undecided').className).toContain('nt');
+    expect(running.getByText('undecided').className).toBe('chip');
 
     const draft = within(rowOf('classify-small'));
-    expect(draft.getByText('draft').className).toContain('nt');
+    expect(draft.getByRole('img', { name: 'Draft' })).toBeTruthy();
     expect(draft.getByText('Not started')).toBeTruthy();
-    expect(draft.getAllByText('No report yet')).toHaveLength(2);
+    // A draft's Split cell is empty; its Primary metric cell says why.
+    expect(draft.getAllByText('No report yet')).toHaveLength(1);
     expect(draft.queryByText(/day/)).toBeNull();
   });
 
@@ -95,74 +104,97 @@ describe('experiment list', () => {
     expect((await screen.findByRole('link', { name: 'draft-concise' })).getAttribute('href')).toBe('#/experiments/draft-concise');
   });
 
-  it('sends the filters', async () => {
-    const filtered = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=running&operation=support.reply' });
+  it('asks for every experiment once and filters them in the browser', async () => {
+    const { calls, user } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=running&operation=support.reply' });
     await screen.findByRole('link', { name: 'reply-thinking' });
-    const sent = listCalls(filtered.calls).find((c) => c.query.has('state'));
-    expect(sent?.query.get('state')).toBe('running');
-    expect(sent?.query.get('operation')).toBe('support.reply');
     expect(names()).toEqual(['reply-thinking']);
-    cleanup();
-
-    const plain = renderWithApp({ routes: listFixtures, hash: '#/experiments' });
-    await screen.findByRole('link', { name: 'draft-concise' });
-    expect(listCalls(plain.calls).length).toBeGreaterThan(0);
-    for (const c of listCalls(plain.calls)) {
+    expect(counted()).toBe('1 of 3 experiments');
+    const asked = listCalls(calls).length;
+    for (const c of listCalls(calls)) {
       expect(c.query.has('state')).toBe(false);
       expect(c.query.has('operation')).toBe(false);
     }
+    const bar = screen.getByRole('toolbar', { name: 'Experiments' });
+    await user.click(within(bar).getByRole('button', { name: 'Remove filter: State is Running' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/experiments?operation=support.reply'));
+    expect(listCalls(calls)).toHaveLength(asked);
   });
 
-  it('keeps the filters typed in the bar in the hash, offering the listed operations', async () => {
-    const { user } = renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+  it('keeps the filters in the address, offering the listed operations', async () => {
+    const { calls, user } = renderWithApp({ routes: listFixtures, hash: '#/experiments' });
     await screen.findByRole('link', { name: 'draft-concise' });
-    const field = screen.getByLabelText('Filter experiments');
+    const asked = listCalls(calls).length;
+    const field = screen.getByLabelText('Search experiments');
     await user.type(field, 'operation:support.nope{Enter}');
-    expect(await screen.findByText('"support.nope" is not a operation. Try: support.classify, support.draft, support.reply.')).toBeTruthy();
+    expect(await screen.findByText('Operation takes support.classify, support.draft or support.reply.')).toBeTruthy();
     await user.clear(field);
     await user.type(field, 'state:draft operation:support.classify{Enter}');
     await waitFor(() => expect(names()).toEqual(['classify-small']));
     expect(window.location.hash).toBe('#/experiments?state=draft&operation=support.classify');
-    // Free text is an operation's name.
-    await user.clear(field);
-    await user.type(field, 'support.draft{Enter}');
+    const bar = screen.getByRole('toolbar', { name: 'Experiments' });
+    expect(within(bar).getByRole('button', { name: 'Remove filter: State is Draft' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Remove filter: Operation is support.classify' })).toBeTruthy();
+    // Free text searches the names and the operations; it is no longer an operation filter.
+    await user.click(within(bar).getByRole('button', { name: 'Clear all' }));
+    await user.type(screen.getByLabelText('Search experiments'), 'support.draft');
     await waitFor(() => expect(names()).toEqual(['draft-concise']));
-    expect(window.location.hash).toBe('#/experiments?operation=support.draft');
+    expect(window.location.hash).toBe('#/experiments?q=support.draft');
+    // None of it asked the server again.
+    expect(listCalls(calls)).toHaveLength(asked);
   });
 
   it('says when filters match nothing', async () => {
     const { user } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=stopped' });
-    expect(await screen.findByText('No experiments match these filters.')).toBeTruthy();
-    const clear = screen.getByRole('link', { name: 'Clear the filters' });
-    expect(clear.getAttribute('href')).toBe('#/experiments');
-    await user.click(clear);
+    expect(await screen.findByText('No experiments match')).toBeTruthy();
+    expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByRole('link', { name: 'draft-concise' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/experiments');
   });
 
-  it('shows a state the API does not know as matching nothing, without asking for it', async () => {
-    // As the server does, this one refuses a state that is not one of the four.
-    const strict: FixtureRoute = {
-      method: 'GET', path: PATH,
-      reply: (req, match) => {
-        const state = req.query.get('state');
-        if (state && !['draft', 'running', 'stopped', 'concluded'].includes(state)) {
-          return { status: 400, body: { error: { code: 'invalid', message: 'state must be draft, running, stopped or concluded' } } };
-        }
-        return listFixtures[0].reply(req, match);
-      },
-    };
-    const { calls } = renderWithApp({ routes: [strict], hash: '#/experiments?state=bogus' });
-    expect(await screen.findByText('No experiments match these filters.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filters' }).getAttribute('href')).toBe('#/experiments');
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(listCalls(calls).filter((c) => c.query.has('state'))).toEqual([]);
+  it('says under the search field why a state the address names is none, and filters nothing', async () => {
+    const { calls } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=bogus' });
+    await screen.findByRole('link', { name: 'draft-concise' });
+    expect(screen.getByText('State takes Draft, Running, Stopped or Concluded.')).toBeTruthy();
+    expect((screen.getByLabelText('Search experiments') as HTMLInputElement).value).toBe('state:bogus');
+    expect(names()).toEqual(['reply-thinking', 'draft-concise', 'classify-small']);
+    for (const c of listCalls(calls)) expect(c.query.has('state')).toBe(false);
+  });
+
+  it('has one toolbar: the search, the filters, the columns and the row height', async () => {
+    const { user } = renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+    const bar = await screen.findByRole('toolbar', { name: 'Experiments' });
+    const list = await screen.findByRole('table', { name: 'Experiments' });
+    expect(counted()).toBe('3 experiments');
+    expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    expect(within(list).getByRole('columnheader', { name: 'Operation' })).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Operation' }));
+    expect(within(table()).queryByRole('columnheader', { name: 'Operation' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:experiments')).toContain('operation');
+  });
+
+  it('draws a name as plain text, the operation as a tag and no pill', async () => {
+    renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+    const first = within(await screen.findByRole('table', { name: 'Experiments' })).getAllByRole('rowheader')[0];
+    expect(first.querySelector('.mono')).toBeNull();
+    expect(first.querySelector('a')!.getAttribute('href')).toBe('#/experiments/reply-thinking');
+    const tag = within(rowOf('reply-thinking')).getByRole('link', { name: 'support.reply' });
+    expect(tag.getAttribute('href')).toBe('#/operations/support.reply');
+    expect(tag.className.split(' ')).toContain('chip');
+    expect(document.querySelector('.exl .pill')).toBeNull();
   });
 
   it('shows the empty state, with New experiment for the change role and no CLI line', async () => {
     renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments' });
-    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Create one with New experiment.')).toBeTruthy();
-    expect(screen.getByText('No experiments yet')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'New experiment' })).toBeTruthy();
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls.')).toBeTruthy();
+    const box = screen.getByText('No experiments yet').closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(within(box).getByRole('button', { name: 'New experiment' })).toBeTruthy();
+    // The empty state holds the page's one filled button, and no toolbar is drawn over it.
+    expect(screen.getAllByRole('button', { name: 'New experiment' })).toHaveLength(1);
+    expect(screen.queryByRole('toolbar', { name: 'Experiments' })).toBeNull();
     expect(screen.queryByText(/bobr |json/i)).toBeNull();
   });
 
@@ -176,6 +208,13 @@ describe('experiment list', () => {
     });
     expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New experiment' })).toBeNull();
+  });
+
+  it('says a project with no experiment has none, whatever filter the address holds', async () => {
+    renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments?state=running' });
+    expect(await screen.findByText('No experiments yet')).toBeTruthy();
+    expect(screen.queryByText('No experiments match')).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Experiments' })).toBeNull();
   });
 
   it('starts a new experiment on the operation the list is filtered by', async () => {
@@ -202,9 +241,9 @@ describe('experiment list', () => {
   it('shows a split mismatch in red words', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'mismatch', verdict: { status: 'untrustworthy', decided: false } })] })], hash: '#/experiments' });
     const chip = await screen.findByText('split mismatch');
-    expect(chip.className).toContain('exl-red');
+    expect(chip.className.split(' ')).toContain('fail');
     const row = within(rowOf('reply-short'));
-    expect(row.getByText('untrustworthy').className).toContain('exl-red');
+    expect(row.getByText('untrustworthy').className.split(' ')).toContain('fail');
     expect(row.queryByText('undecided')).toBeNull();
   });
 
@@ -213,17 +252,17 @@ describe('experiment list', () => {
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), leak] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
     const few = within(rowOf('reply-short')).getByText('too few');
-    expect(few.className).toContain('nt');
+    expect(few.className).toBe('chip');
     expect(few.getAttribute('title')).toBe('Too few units to check the split yet');
     const leaked = within(rowOf('reply-leak')).getByText('split leak');
-    expect(leaked.className).toContain('exl-red');
+    expect(leaked.className.split(' ')).toContain('fail');
     expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
   });
 
   it('shows an equivalent arm in grey, as the experiment page does', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    expect(within(rowOf('reply-short')).getByText('equivalent').className.split(' ')).toContain('nt');
+    expect(within(rowOf('reply-short')).getByText('equivalent').className).toBe('chip');
   });
 
   it('shows no interval when the report gives none', async () => {
@@ -265,8 +304,8 @@ describe('experiment list', () => {
     const long = row.getByText('long').closest('.exl-line') as HTMLElement;
     expect(short.textContent).toBe('short\u22124.0%[\u22126.0%, \u22122.0%]better');
     expect(long.textContent).toBe('long+12.0%[+8.0%, +16.0%]worse');
-    expect(within(short).getByText('better').className).toContain('gr');
-    expect(within(long).getByText('worse').className).toContain('exl-red');
+    expect(within(short).getByText('better').className.split(' ')).toContain('ok');
+    expect(within(long).getByText('worse').className.split(' ')).toContain('fail');
   });
 
   it('counts whole days running', async () => {
@@ -282,7 +321,7 @@ describe('experiment list', () => {
     await screen.findByRole('link', { name: 'short-run' });
     expect(within(rowOf('short-run')).getByText('under a day')).toBeTruthy();
     expect(within(rowOf('day-run')).getByText('1 day')).toBeTruthy();
-    expect(within(rowOf('day-run')).getByText('stopped').className).toContain('am');
+    expect(within(rowOf('day-run')).getByRole('img', { name: 'Stopped' }).getAttribute('data-tone')).toBe('warn');
   });
 
   it('counts the days of a running experiment to now', async () => {

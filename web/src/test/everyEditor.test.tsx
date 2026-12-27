@@ -224,6 +224,8 @@ const PATHS: Path[] = [
   // Experiments: web/src/screens/experiments (ExperimentForm).
   { screen: 'experiments', name: 'new experiment', route: '#/experiments', open: (u) => editor(u, 'New experiment', /^New experiment/) },
   { screen: 'experiments', name: 'edit an experiment, from its page', route: '#/experiments/classify-small', open: (u) => editor(u, 'Edit', /^experiment classify-small/) },
+  { screen: 'experiments', name: 'start a draft', route: '#/experiments/classify-small', open: (u) => pressThen(u, 'Start', /^Start classify-small/) },
+  { screen: 'experiments', name: 'replay a phase', route: '#/experiments/reply-thinking', open: (u) => pressThen(u, 'Replay', /^Replay phase \d+ of reply-thinking/) },
 
   // Settings > History: web/src/screens/history (RevertChangeDialog), once its dry run has drawn the review.
   { screen: 'history', name: 'revert a change made alone', route: '#/history',
