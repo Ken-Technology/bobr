@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
@@ -1157,6 +1158,7 @@ describe('registry: editing', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    unfold(drawer);
     expectFormFirst(drawer);
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
@@ -1301,6 +1303,7 @@ describe('registry: demo fixtures', () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.classify/changes' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    unfold(drawer);
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '777');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
@@ -1326,6 +1329,7 @@ describe('registry: demo fixtures', () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    unfold(drawer);
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '2048');

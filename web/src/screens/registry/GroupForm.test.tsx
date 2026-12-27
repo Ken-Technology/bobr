@@ -8,6 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -127,7 +128,9 @@ async function editGroup(user: UserEvent, group: string): Promise<HTMLElement> {
   await screen.findByRole('link', { name: 'support.reply' });
   await user.click(within(cardOf(group)!).getByRole('button', { name: `More for group ${group}` }));
   await user.click(within(cardOf(group)!).getByRole('menuitem', { name: 'Edit group' }));
-  return screen.findByRole('dialog', { name: `group ${group}` });
+  const drawer = await screen.findByRole('dialog', { name: `group ${group}` });
+  unfold(drawer);
+  return drawer;
 }
 
 // review presses Review changes, waits for the dry run's answer and returns the lines it says.
@@ -152,10 +155,12 @@ describe('group form', () => {
     const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group' });
+    unfold(drawer);
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
     expect(within(drawer).getByText(NAME_HINT)).toBeTruthy();
-    expect(within(drawer).getByText('Every operation in the group starts from these, unless it sets its own.')).toBeTruthy();
+    // The sentence ends the hint of the first section, Model and thinking.
+    expect(within(drawer).getByText(/Every operation in the group starts from these, unless it sets its own\.$/)).toBeTruthy();
     expect(sourceOf(drawer, 'thinking')).toBe('Inherited: Low, from project defaults');
     await user.type(within(drawer).getByLabelText('Name'), 'demo2');
     await user.click(within(drawer).getByRole('combobox', { name: 'Model' }));
@@ -191,6 +196,7 @@ describe('group form', () => {
     await user.click(within(card).getByRole('button', { name: 'More for group search' }));
     await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group search' });
+    unfold(drawer);
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
     await user.click(within(drawer).getByRole('button', { name: 'More' }));
@@ -271,6 +277,7 @@ describe('group form', () => {
     expect(within(cardOf('support')!).getByRole('button', { name: 'More for group support' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group' });
+    unfold(drawer);
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const review = await screen.findByRole('dialog', { name: /^Review (changes|and create)$/ });
@@ -313,5 +320,26 @@ describe('group form', () => {
     expect(screen.queryByRole('button', { name: 'New group' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^More for group/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New operation' })).toBeNull();
+  });
+
+  it('opens on Model and thinking and folds the blocks the group does not set, with Owners last', async () => {
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await user.click(within(cardOf('support')!).getByRole('button', { name: 'More for group support' }));
+    await user.click(within(cardOf('support')!).getByRole('menuitem', { name: 'Edit group' }));
+    const drawer = await screen.findByRole('dialog', { name: 'group support' });
+    const titles = [...drawer.querySelectorAll('.fsec-h h3')].map((h) => h.textContent);
+    expect(titles).toEqual(['Model and thinking', 'Answer', 'Cache', 'Text and evals', 'Privacy and picks', 'Owners']);
+    expect(within(drawer).queryByRole('heading', { name: 'Settings' })).toBeNull();
+    expect(within(drawer).getByText(/Every operation in the group starts from these, unless it sets its own\./)).toBeTruthy();
+    expect(within(drawer).getByRole('combobox', { name: 'Model' })).toBeTruthy();
+    // A fold is open exactly when the group sets one of its fields: support sets a cache block.
+    const toggle = (title: string) => within(drawer).getByRole('button', { name: title });
+    const expanded = ['Answer', 'Cache', 'Text and evals', 'Privacy and picks'].filter((t) => toggle(t).getAttribute('aria-expanded') === 'true');
+    expect(expanded).toEqual(['Cache']);
+    expect(within(drawer).queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    expect(within(drawer).getByRole('combobox', { name: 'Owners' })).toBeTruthy();
+    await user.click(toggle('Cache'));
+    expect(toggle('Cache').closest('.fsec')!.querySelector('.fsec-h .chip')?.textContent).toBe('1 set');
   });
 });

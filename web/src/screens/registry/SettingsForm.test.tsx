@@ -10,7 +10,7 @@ import type { ApiObject, ObjectKind, OperationSpec, Settings } from '../../api/t
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { Registry } from './registry';
-import { inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
+import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown = {}): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -634,5 +634,46 @@ describe('SettingsForm with fold: the blocks most levels leave alone start close
     expect(drawn.filter((f) => !settingsFields('settings').includes(f))).toEqual([]);
     expect(settingsFields('variants.0.settings', ['output']))
       .toEqual(['variants.0.settings.max_tokens', 'variants.0.settings.temperature', 'variants.0.settings.prompt']);
+  });
+});
+
+describe('FoldSection', () => {
+  const toggle = () => screen.getByRole('button', { name: 'Variants' });
+  const noteOf = () => document.querySelector('.fsec-h .chip')?.textContent;
+
+  it('starts closed with nothing in it, and open when startOpen says the editor was opened at it', () => {
+    const { unmount } = render(<FoldSection title="Variants" held={0} fields={['variants']}><button type="button">Add variant</button></FoldSection>);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Add variant' })).toBeNull();
+    expect(noteOf()).toBeUndefined();
+    unmount();
+    render(<FoldSection title="Variants" held={0} startOpen fields={['variants']}><button type="button">Add variant</button></FoldSection>);
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add variant' })).toBeTruthy();
+  });
+
+  it('says what a closed fold holds with its own noun, one or many, and the chip describes the title', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<FoldSection title="Variants" held={1} noun={['variant', 'variants']} fields={[]}>rows</FoldSection>);
+    expect(noteOf()).toBeUndefined();
+    await user.click(toggle());
+    expect(noteOf()).toBe('1 variant');
+    expect(toggle().getAttribute('aria-describedby')).toBe(document.querySelector('.fsec-h .chip')!.id);
+    rerender(<FoldSection title="Variants" held={1200} noun={['variant', 'variants']} fields={[]}>rows</FoldSection>);
+    expect(noteOf()).toBe('1,200 variants');
+  });
+
+  it('opens when a problem names one of its fields after it was drawn', () => {
+    const problem = (f: string) => (f === 'variants.0.weight' ? 'A weight is a whole number from 0 to 1,000,000.' : undefined);
+    const fold = (errorFor?: (f: string) => string | undefined) => (
+      <FoldSection title="Variants" held={0} fields={['variants', 'variants.0.weight']} errorFor={errorFor}>rows</FoldSection>
+    );
+    const { rerender } = render(fold(() => undefined));
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    rerender(fold(problem));
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    // Once the problem is gone the fold stays as it is, and can be closed again.
+    rerender(fold(() => undefined));
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
 });

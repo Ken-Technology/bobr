@@ -1,11 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The drawer that creates, edits and deletes an operation: its group and type, whether it is sensitive or
-// refuses batch jobs, the model its calls run on when a budget runs out, every setting through the shared
-// settings form, and its variants as a table of weights, each with settings of its own. The editor checks
-// the change with a dry run, says it in sentences, and saves the whole operation, with an optional note, at
-// the version it opened. Styled by operation-form.css.
+// The drawer that creates, edits and deletes an operation. The form opens on its group, its type and the model
+// its calls run on; the rest folds, each fold open where the operation sets a value or the review finds a
+// problem: the other settings of the shared settings form, its variants as a table of weights, each with
+// settings of its own, and whether it is sensitive, refuses batch jobs, and the model its calls run on when a
+// budget runs out. The editor checks the change with a dry run, says it in sentences, and saves the whole
+// operation, with an optional note, at the version it opened. Styled by operation-form.css.
 import './operation-form.css';
 import { Fragment, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -23,7 +24,7 @@ import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
 import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
-import { inheritedFor, SettingsForm } from './SettingsForm';
+import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
 
 type OperationType = OperationSpec['type'];
 
@@ -339,6 +340,26 @@ export function OperationEditor(p: {
                     onChange={(t) => set(patch(draft, { type: t }))} />
                 </Field>
               </div>
+            </Section>
+            {/* The settings: what the calls run on stays open, the blocks most operations leave alone fold. */}
+            <SettingsForm fold about="Each field set here wins over the group and the project defaults."
+              value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
+              group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
+              levelRefused={refused.some((x) => x.field === 'settings.thinking')} onChange={(s) => set(patch(draft, { settings: s }))} />
+            {/* Open when the operation has variants, when the page's Edit variants opened the editor, and on a problem
+                with a row or with a variant's own settings. */}
+            <FoldSection title="Variants"
+              hint="Split this operation's calls between configs, for an A/B test. With none, one variant named default gets every call."
+              held={draft.variants?.length ?? 0} noun={['variant', 'variants']} errorFor={ctx.errorFor} startOpen={p.focus === 'variants'}
+              fields={['variants', ...(draft.variants ?? []).flatMap((_, i) => [
+                `variants.${i}.name`, `variants.${i}.weight`, ...settingsFields(`variants.${i}.settings`),
+              ])]}>
+              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
+            </FoldSection>
+            <FoldSection title="Storage, batch and budget"
+              hint="Whether its text is stored, whether batch jobs are refused, and the model its calls run on when a budget is spent."
+              held={[draft.sensitive, draft.no_batch, draft.budget_model].filter(Boolean).length}
+              fields={['sensitive', 'no_batch', 'budget_model']} errorFor={ctx.errorFor}>
               <div className="field" data-field="sensitive">
                 <Switch label="Sensitive" hint={HINT.sensitive} checked={!!draft.sensitive} disabled={!admin}
                   onChange={(v) => set(patch(draft, { sensitive: unlessDefault(ctx.stored, 'sensitive', v, false) }))} />
@@ -352,16 +373,7 @@ export function OperationEditor(p: {
                 <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder={NOT_SET}
                   onChange={(m) => set(patch(draft, { budget_model: m ?? undefined }))} />
               </Field>
-            </Section>
-            <Section title="Settings" hint="Each field set here wins over the group and the project defaults.">
-              <SettingsForm value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
-                group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
-                levelRefused={refused.some((x) => x.field === 'settings.thinking')} onChange={(s) => set(patch(draft, { settings: s }))} />
-            </Section>
-            <Section title="Variants"
-              hint="Split this operation's calls between configs, for an A/B test. With none, one variant named default gets every call.">
-              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
-            </Section>
+            </FoldSection>
           </div>
         );
       }}
