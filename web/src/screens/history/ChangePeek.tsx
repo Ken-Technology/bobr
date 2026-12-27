@@ -4,8 +4,9 @@
 // What Settings > History opens beside its list. ChangePeek is a change made alone: who made it, when and why,
 // what it changed in sentences, then the fields it changed as they were before and after, and its Revert. SetPeek
 // is a change set: the same facts, every object's change in sentences, the set it undoes or that undid it, and
-// its Undo. MissingPeek stands for a set or a change the address names and the project does not have. The parts a
-// row of the list draws too (the object's name, who made the change) are here as well.
+// its Undo; a set the project does not have is said there. MissingPeek stands for a change the address names and
+// the loaded pages do not hold. The parts a row of the list draws too (the object's name, who made the change)
+// are here as well.
 import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { Change, ChangeSet, ChangeSetDetail } from '../../api/types';
@@ -125,8 +126,9 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
 } & Moves): ReactElement {
   const session = useSession();
   const d = useApi<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
-  if (d.error instanceof ApiError && d.error.status === 404) return <MissingPeek what={`change set ${id}`} listHref={listHref} onClose={moves.onClose} />;
-  const set = d.data?.change_set ?? listed;
+  // A set the project does not have is said in the same panel: one that closed and opened again would move the focus.
+  const missing = d.error instanceof ApiError && d.error.status === 404;
+  const set = missing ? undefined : d.data?.change_set ?? listed;
   const canUndo = !!d.data && can(session, 'change') && setUndoable(d.data.change_set) && undoable(d.data.changes);
   const facts: [string, ReactNode][] = set ? [
     ['Made by', <By c={set} />],
@@ -137,31 +139,37 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
     ...(set.undone_by ? [['Undone by', <a className="link" href={`#/history?set=${set.undone_by}`}>Change set {set.undone_by}</a>] as [string, ReactNode]] : []),
   ] : [];
   return (
-    <Peek {...moves} className="hs-peek" title={set?.title ?? `Change set ${id}`}
+    <Peek {...(missing ? { onClose: moves.onClose } : moves)} className="hs-peek" title={set?.title ?? `Change set ${id}`}
       status={set && (set.undone_by ? <StatusMark tone="off" label="Undone" /> : <StatusMark tone="ok" label="Applied" />)}
-      meta={set && ago(set.created_at)} onCopyLink={copyLink} aria-busy={!d.data && d.error === undefined ? true : undefined}
+      meta={set && ago(set.created_at)} onCopyLink={missing ? undefined : copyLink} aria-busy={!d.data && d.error === undefined ? true : undefined}
       actions={canUndo && set && <Button size="sm" onClick={() => onUndo(set)}>Undo</Button>}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}
-      {d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} />}
+      {missing ? <Missing what={`change set ${id}`} listHref={listHref} />
+        : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} />}
     </Peek>
   );
 }
 
-// MissingPeek is the peek of a set or a change the project does not have, or of a change the pages loaded so far
-// do not hold (more loads the next one).
-export function MissingPeek({ what, listHref, more, busy, onClose }: { what: string; listHref: string; more?(): void; busy?: boolean; onClose(): void }): ReactElement {
+// Missing says the project has no such set or change, or that a change is older than the pages loaded so far
+// (more loads the next one): the kit's empty state, with its one action.
+function Missing({ what, listHref, more, busy }: { what: string; listHref: string; more?(): void; busy?: boolean }): ReactElement {
   const title = what.charAt(0).toUpperCase() + what.slice(1);
+  return more ? (
+    <EmptyState icon="hist" title={`${title} is not loaded yet`} action={<Button held={busy} onClick={more}>Load more</Button>}>
+      It is older than the changes the list has read so far.
+    </EmptyState>
+  ) : (
+    <EmptyState icon="hist" title={`No ${what}`} action={<Button href={listHref}>All changes</Button>}>
+      This project has no {what}. The link may be from another project.
+    </EmptyState>
+  );
+}
+
+// MissingPeek is the peek of a change the pages loaded so far do not hold.
+export function MissingPeek({ what, listHref, more, busy, onClose }: { what: string; listHref: string; more?(): void; busy?: boolean; onClose(): void }): ReactElement {
   return (
-    <Peek className="hs-peek" title={title} onClose={onClose}>
-      {more ? (
-        <EmptyState icon="hist" title={`${title} is not loaded yet`} action={<Button held={busy} onClick={more}>Load more</Button>}>
-          It is older than the changes the list has read so far.
-        </EmptyState>
-      ) : (
-        <EmptyState icon="hist" title={`No ${what}`} action={<Button href={listHref}>All changes</Button>}>
-          This project has no {what}. The link may be from another project.
-        </EmptyState>
-      )}
+    <Peek className="hs-peek" title={what.charAt(0).toUpperCase() + what.slice(1)} onClose={onClose}>
+      <Missing what={what} listHref={listHref} more={more} busy={busy} />
     </Peek>
   );
 }

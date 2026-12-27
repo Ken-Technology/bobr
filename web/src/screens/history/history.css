@@ -6,15 +6,15 @@
 .hs{display:flex;flex-direction:column;flex:1;min-height:0}
 .hs .hs-muted{margin:0;color:var(--muted)}
 /* a change's first sentence: one line, cut with an ellipsis (its tooltip holds all of it) */
-.hs .hs-line{display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs .hs-line{display:block;max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-line .mono{font-size:12.5px}
 /* the object: the kind in grey, the name in the text color, on one line (its tooltip holds all of it). A link takes
    the kit's linked-name look. */
-.hs .hs-obj{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs .hs-obj{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-obj .hs-kind{color:var(--muted)}
 .hs .hs-obj .mono{font-size:12.5px}
 /* who made it: the badge, then the name. The badge is a ring, never a filled disc: it marks no selection. */
-.hs .hs-by{display:flex;align-items:center;gap:6px;min-width:0;max-width:170px}
+.hs .hs-by{display:flex;align-items:center;gap:6px;min-width:0;max-width:150px}
 .hs .hs-by > span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-by .avatar{flex:none}
 .hs .hs-by .avatar{width:20px;height:20px;font-size:9px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}

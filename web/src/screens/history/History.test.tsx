@@ -199,6 +199,8 @@ describe('Settings > History', () => {
     expect(within(panel).getByText('No change set 99')).toBeTruthy();
     expect(within(panel).getByText('This project has no change set 99. The link may be from another project.')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: 'All changes' }).getAttribute('href')).toBe('#/history');
+    // The panel that waited for the set is the one that says so: the focus is not thrown to the list's first row.
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('says a change the loaded pages do not hold is not loaded yet, or that there is none', async () => {

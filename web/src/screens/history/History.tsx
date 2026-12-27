@@ -175,7 +175,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'object', header: 'Object', phone: 'line', phoneLabel: false,
       cell: (e) => (e.set ? <span className="hs-muted">{howMany(e.set.size, 'change')}</span> : <ObjectName kind={e.c.kind} name={e.c.name} />) },
     { key: 'by', header: 'Made by', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} /> },
-    { key: 'note', header: 'Note', phone: 'hide', maxWidth: '160px', cell: (e) => noteOf(e) },
+    { key: 'note', header: 'Note', phone: 'hide', maxWidth: '140px', cell: (e) => noteOf(e) },
     { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, phone: 'end', phoneLabel: false,
       cell: (e) => <span className="hs-when">{utcTime(who(e).created_at, false)}</span> },
     { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', phone: 'hide',

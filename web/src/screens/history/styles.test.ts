@@ -31,8 +31,8 @@ describe('history stylesheet', () => {
   });
 
   it("cuts a change's sentence, its object and who made it to one line in a row, and lets them wrap in the peek", () => {
-    expect(css).toMatch(/\.hs \.hs-line\{display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
-    expect(css).toMatch(/\.hs \.hs-obj\{display:block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+    expect(css).toMatch(/\.hs \.hs-line\{display:block;max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+    expect(css).toMatch(/\.hs \.hs-obj\{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
     expect(css).toMatch(/\.hs \.hs-by > span:last-child\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
     expect(css).toMatch(/\.hs \.hs-peek \.hs-obj,\.hs \.hs-peek \.hs-by > span:last-child\{overflow:visible;white-space:normal;overflow-wrap:anywhere\}/);
   });
