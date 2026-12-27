@@ -702,6 +702,17 @@ describe('registry: screens', () => {
     expect(listPrice('bare-1').getAttribute('title')).toBeNull();
   });
 
+  // A phone has no Out column and no tooltip: its one sentence holds both prices, rounded as the columns round them.
+  it("prints a phone row's prices rounded to the cent, as the wide list's columns do", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
+    const phone = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-phone')!.textContent;
+    await screen.findByRole('link', { name: 'mid-1' });
+    expect(phone('mid-1')).toBe('$0.11 to $0.20 in, $0.45 to $0.80 out');
+    expect(phone('over-1')).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out');
+    expect(phone('large-1')).toBe('$3.00 in, $15.00 out');
+    expect(phone('bare-1')).toBe('No price');
+  });
+
   it("prices a model with no price of its own from tier 0, says so, and gives each route vendor's price", async () => {
     renderWithApp({ routes: routes([], routePriced), hash: '#/models/mid-1' });
     expect(await screen.findByText('USD per 1M tokens')).toBeTruthy();
