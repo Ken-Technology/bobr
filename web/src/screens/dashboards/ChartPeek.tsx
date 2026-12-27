@@ -20,10 +20,11 @@ import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
 import { traceMeasure } from '../traces/list';
 import { DashChart } from './DashChart';
-import { subtitleOf } from './DashGrid';
+import { byWord, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
 import type { ChartDef, Dashboard } from './presets';
+import { headTotal } from './total';
 import { useDashboard } from './useDashboard';
 
 // The call list's columns the peek keeps, in the list's order.
@@ -82,7 +83,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   };
   // The keys the answer names, when it folded the rest into Others.
   const top = rows.some((r) => r.key === OTHER) ? rows.filter((r) => !r.all && r.key !== OTHER).length : 0;
-  const by = shape?.by ? (byLabel ?? shape.by.replace(/_/g, ' ')) : 'series';
+  const by = shape?.by ? byWord(shape.by, byLabel) : 'series';
   const every: Column<SeriesRow>[] = [
     { key: 'key', header: by[0].toUpperCase() + by.slice(1),
       cell: (r) => {
@@ -111,7 +112,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
           empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
-          total={shape && c.type !== 'number' ? format(shape.total) : undefined} totalHref={whole?.href}>
+          total={shape && c.type !== 'number' ? headTotal(shape.total, shape.unit) : undefined} totalHref={whole?.href}>
           {shape && (
             <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}
               words={open.compare === 'week' ? [words?.[0] ?? 'This window', 'A week earlier'] : words}

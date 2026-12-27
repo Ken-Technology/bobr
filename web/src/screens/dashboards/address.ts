@@ -22,6 +22,14 @@ export const GROUP_OPTIONS = [
   { value: 'caller', label: 'Caller' },
 ];
 
+// callsHref is the call list behind a number or a name on a dashboard: #/calls?q=<grammar>&since=&until=, the
+// filter and the window GET /admin/v1/calls takes. With nothing to narrow by it has no q at all.
+export function callsHref(o: { q: string; since: string; until: string }): string {
+  const e = encodeURIComponent;
+  const q = o.q.trim();
+  return `#/calls?${q ? `q=${e(q)}&` : ''}since=${e(o.since)}&until=${e(o.until)}`;
+}
+
 // DashAddress is what the address holds. group is the Group by: a dimension, null for none, undefined for the
 // dashboard's own. since and until are a fixed window, which wins over range. chart is the chart open large;
 // compare and order are how it compares and ranks, written only with it.

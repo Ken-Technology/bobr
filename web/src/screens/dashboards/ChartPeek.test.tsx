@@ -56,7 +56,7 @@ describe('a chart opened large', () => {
     expect(queries(sent).filter((q) => q.compare).map((q) => [q.measures, q.by, q.interval, q.compare, q.order])).toEqual([
       [['cost_usd'], ['operation'], 'day', 'previous', '-cost_usd'], [['cost_usd'], ['operation'], undefined, 'previous', '-cost_usd'],
     ]);
-    const all = `#/calls?q=&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
+    const all = `#/calls?since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
     expect(peek().getByText('By operation, per day')).toBeTruthy();
     expect(peek().getByRole('img', { name: 'Cost' })).toBeTruthy();
     // The card's total is the kit's header value, a link to the calls behind the chart.
@@ -216,7 +216,8 @@ describe('a chart opened large', () => {
     const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=errors', search: '?fixture=empty' });
     expect(peek().getByText('No calls in this range')).toBeTruthy();
     expect(peek().queryByRole('table')).toBeNull();
-    expect(listed(sent)).toEqual([]);
+    // The one read of the ledger is the page's own, under the chart: whether the project has sent any call yet.
+    expect(listed(sent)).toEqual([{ limit: '1' }]);
   });
 
   it('opens nothing for a chart the dashboard does not have', async () => {
