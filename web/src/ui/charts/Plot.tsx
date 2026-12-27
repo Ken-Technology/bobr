@@ -415,7 +415,7 @@ export function Plot({
   const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
   // The bucket that still runs, by name, and the line whose dashed step into it the legend explains.
   const now = open ? nowOf(buckets) : undefined;
-  const stepped = now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
+  const stepped = !bars && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
   // What the legend says after its names: how to read a dashed step, the bands and a threshold. The dashed step's
   // swatch is the one line's own color in a chart told by its strokes, and no series' color (ch-any) where every
   // color has a dashed step. Under a one-row legend they are a line of their own, so no name is cut for them.
