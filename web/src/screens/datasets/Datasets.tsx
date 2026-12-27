@@ -80,7 +80,7 @@ export function Datasets() {
   const create = (header?: boolean) => changer && <Button variant="primary" size={header ? 'sm' : 'md'} icon="plus" onClick={() => setCreating(true)}>New dataset</Button>;
   return (
     <>
-      <SectionHeader tab="datasets" actions={!none && create(true)} />
+      <SectionHeader tab="datasets" counts={{ datasets: list?.length }} actions={!none && create(true)} />
       {!none && (
         <Toolbar label="Datasets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search datasets" help />

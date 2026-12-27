@@ -9,5 +9,13 @@ import { ReplacePage } from './ReplacePage';
 import './replace.css';
 
 export const screens: ScreenDef[] = [
-  { path: 'replace', nav: 'models', render: (_rest, query) => <ReplacePage key={query.toString()} address={parseReplace(query)} /> },
+  // Keyed by the models to replace and the vendor's id: another pair is another replace. The picked model (to) is
+  // no part of the key: the page writes it in the address as the person picks, and stays the same page.
+  {
+    path: 'replace', nav: 'models',
+    render: (_rest, query) => {
+      const address = parseReplace(query);
+      return <ReplacePage key={[address.from.join(','), address.vendor ?? '', address.vendorModel ?? ''].join(' ')} address={address} />;
+    },
+  },
 ];

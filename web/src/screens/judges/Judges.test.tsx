@@ -860,7 +860,7 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Judges' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: /^Judges( \d+)?$/ }).getAttribute('aria-current')).toBe('page');
     window.location.hash = '#/judges/tone';
     await screen.findAllByText('How warm is the reply?');
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page'));

@@ -129,7 +129,7 @@ export function LabelQueues() {
   };
   return (
     <div className="lb-page">
-      <SectionHeader tab="labels" actions={mayCreate && !none ? <NewRubric header /> : undefined} />
+      <SectionHeader tab="labels" counts={{ labels: queues?.length }} actions={mayCreate && !none ? <NewRubric header /> : undefined} />
       {!idle && !only && !!queues && (
         <Toolbar label="Label queues" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search label queues" help />

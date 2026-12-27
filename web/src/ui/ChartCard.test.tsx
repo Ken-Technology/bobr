@@ -138,6 +138,28 @@ describe('ChartCard', () => {
     expect(screen.getByText('support.reply')).toBeTruthy();
   });
 
+  it('draws an action under its empty state, a button or a link, and none with the plot, a failed request or while loading', async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const action = <button type="button" onClick={onClick}>Send a call</button>;
+    const { rerender } = render(<ChartCard title="Cost" empty="No calls in this range" emptyAction={action}>plot</ChartCard>);
+    const state = document.querySelector('.cc-state')!;
+    // The sentence, then the action in the row an empty state's button has everywhere.
+    expect(state.firstChild!.textContent).toBe('No calls in this range');
+    expect(state.lastElementChild!.className).toBe('empty-a');
+    await user.click(within(state as HTMLElement).getByRole('button', { name: 'Send a call' }));
+    expect(onClick).toHaveBeenCalledOnce();
+    rerender(<ChartCard title="Cost" empty="No calls in this range" emptyAction={<a href="#/calls">View all calls</a>}>plot</ChartCard>);
+    expect(screen.getByRole('link', { name: 'View all calls' }).getAttribute('href')).toBe('#/calls');
+    // An action that draws nothing leaves no row.
+    rerender(<ChartCard title="Cost" empty="No calls in this range" emptyAction={false}>plot</ChartCard>);
+    expect(document.querySelector('.cc-state .empty-a')).toBeNull();
+    for (const state of [{ empty: undefined }, { empty: 'No calls in this range', loading: true }, { empty: 'No calls in this range', error: new ApiError(500, 'internal', 'The server failed.') }]) {
+      rerender(<ChartCard title="Cost" {...state} emptyAction={action}>plot</ChartCard>);
+      expect(screen.queryByRole('button', { name: 'Send a call' }), JSON.stringify(Object.keys(state))).toBeNull();
+    }
+  });
+
   it('draws the plot and its legend when empty holds nothing to draw: an empty text, 0, false or null', () => {
     for (const empty of ['', 0, false, null]) {
       const { unmount } = render(<ChartCard title="Cost" empty={empty} legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);

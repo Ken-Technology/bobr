@@ -14,6 +14,17 @@ describe('sign-in', () => {
     expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/me', '/healthz']);
   });
 
+  it('leaves Recently viewed as it is when the session had ended before the page loaded, as when it ends with the page open', async () => {
+    const viewed = JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: Date.now() }]);
+    const lists = { 'bobr-recent:demo:ana%40example.com': viewed, 'bobr-recent:demo:bo%40example.com': viewed };
+    renderWithApp({ search: '?fixture=signed-out' });
+    // Kept from an earlier visit, before the server has answered who is asking (the render starts from an empty store).
+    for (const [key, list] of Object.entries(lists)) localStorage.setItem(key, list);
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    // Whoever signs in next reads the list kept under their own name, and no other.
+    expect(Object.fromEntries(Object.keys(lists).map((key) => [key, localStorage.getItem(key)]))).toEqual(lists);
+  });
+
   it('says what bobr is beside the sign-in', async () => {
     renderWithApp({ search: '?fixture=signed-out' });
     expect(await screen.findByRole('heading', { level: 1, name: 'One place for every AI call' })).toBeTruthy();

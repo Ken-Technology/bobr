@@ -3,10 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import type { APIKey } from '../../api/types';
+import type { APIKey, Change } from '../../api/types';
 import { statusOf } from '../../ui/status';
 import type { Quota } from '../keys/quota';
-import { ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, RoleCell } from './columns';
+import { ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, ratesByKey, RoleCell, stateOf } from './columns';
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const key = (over: Partial<APIKey> = {}): APIKey => ({
@@ -29,6 +29,22 @@ describe('keyState', () => {
 
   it('says not used yet for a key with no last use', () => {
     expect(keyState(key(), undefined, NOW)).toEqual({ state: 'unused', tone: 'none', label: 'Not used yet' });
+  });
+
+  it('says active for a key that has calls before its last use is written', () => {
+    // The server writes a last use to about a minute: a key whose first call just arrived has calls and no last use.
+    expect(keyState(key(), undefined, NOW, 1)).toEqual({ state: 'active', tone: 'ok', label: 'Active: made its first call' });
+    expect(keyState(key(), undefined, NOW, 12)).toEqual({ state: 'active', tone: 'ok', label: 'Active: made its first calls' });
+    expect(stateOf(key(), false, NOW, 3).state).toBe('active');
+    // No calls, or none known, is still not used.
+    expect(keyState(key(), undefined, NOW, 0).state).toBe('unused');
+    expect(stateOf(key(), false, NOW, undefined).state).toBe('unused');
+  });
+
+  it('reads the last use, not the calls, once one is written, and keeps revoked and blocked first', () => {
+    expect(keyState(key({ last_used_at: '2026-12-15T09:00:00Z' }), undefined, NOW, 3)).toEqual({ state: 'stale', tone: 'warn', label: 'Stale: last used Dec 15' });
+    expect(keyState(key(), quota(), NOW, 3).state).toBe('blocked');
+    expect(keyState(key({ revoked_at: '2026-12-09T10:00:00Z' }), undefined, NOW, 3).state).toBe('revoked');
   });
 
   it('says blocked when the quota is used up and blocks, even for a key in use', () => {
@@ -55,6 +71,27 @@ describe('keyState', () => {
       const s = keyState(k, q, NOW);
       expect([s.state, s.tone]).toEqual([state, statusOf(state).tone]);
     }
+  });
+});
+
+describe('ratesByKey', () => {
+  const renamed = (name: string, renamed_from: string) => ({ kind: 'key', name, renamed_from }) as Change;
+
+  it("counts the calls a renamed key made under its former names as the key's own", () => {
+    const rates = new Map([['helper-bot', { calls: 100, rate: 0.01 }], ['support-bot', { calls: 300, rate: 0.05 }], ['ci-deploy', { calls: 10, rate: 0.5 }]]);
+    const got = ratesByKey(rates, [renamed('helper-bot', 'support-bot')]);
+    // 1 of 100 and 15 of 300 failed: 16 of 400.
+    expect(got.get('helper-bot')).toEqual({ calls: 400, rate: 0.04 });
+    expect(got.has('support-bot')).toBe(false);
+    expect(got.get('ci-deploy')).toEqual({ calls: 10, rate: 0.5 });
+  });
+
+  it('gives a key renamed twice the calls of both names, and one that only called under the old name its rate', () => {
+    const rates = new Map([['a-1', { calls: 50, rate: 0.1 }], ['a-2', { calls: 50, rate: 0.3 }]]);
+    expect(ratesByKey(rates, [renamed('a-3', 'a-2'), renamed('a-3', 'a-1')]).get('a-3')).toEqual({ calls: 100, rate: 0.2 });
+    // A key renamed back holds its own name as a former one: nothing moves.
+    expect(ratesByKey(rates, [renamed('a-1', 'a-1')])).toEqual(rates);
+    expect(ratesByKey(rates, [])).toBe(rates);
   });
 });
 

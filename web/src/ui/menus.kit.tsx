@@ -1,19 +1,22 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "menus": the popover, the time range chip and the columns menu, closed and open. Only one
-// popover is open at a time, so the address names the one to open: #/kit/menus?open=range. The row-height menu is
-// last: #/kit/menus?open=layout.
+// The kit page's group "menus": the popover, the menu chip, the time range chip and the columns menu, closed and
+// open. Only one popover is open at a time, so the address names the one to open: #/kit/menus?open=range. The
+// row-height menu is last: #/kit/menus?open=layout.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { utcStamp } from '../lib/format';
 import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
 import { useColumns, useDensity } from './columns';
 import type { Column } from './DataTable';
 import { Button, Icon } from './kit';
+import { MenuChip } from './MenuChip';
 import { Popover } from './Popover';
 import { RangeChip } from './RangeChip';
 
-// Auto opens the popover inside it when the address ends in ?open=<id>, for a screenshot of the open state.
-function Auto({ id, note, children }: { id: string; note: string; children: ReactNode }) {
+// Auto opens the popover inside it when the address ends in ?open=<id>, for a screenshot of the open state. then
+// is a row to press once it is open: the one that opens the range chip's own fields.
+function Auto({ id, note, then, children }: { id: string; note: string; then?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   // The demo runs in StrictMode, which runs an effect twice on mount: a second click would close it again.
   const done = useRef(false);
@@ -21,8 +24,10 @@ function Auto({ id, note, children }: { id: string; note: string; children: Reac
     if (done.current) return;
     done.current = true;
     const open = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('open');
-    if (open === id) box.current?.querySelector<HTMLElement>('[aria-haspopup]')?.click();
-  }, [id]);
+    if (open !== id) return;
+    box.current?.querySelector<HTMLElement>('[aria-haspopup]')?.click();
+    if (then) window.setTimeout(() => [...(box.current?.querySelectorAll<HTMLElement>('.pop .menu-row') ?? [])].find((r) => r.textContent === then)?.click(), 0);
+  }, [id, then]);
   return (
     <div className="kit-it" ref={box} style={{ minHeight: 44, alignItems: 'flex-start' }}>
       {children}
@@ -52,10 +57,35 @@ function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', optio
   );
 }
 
+// Own is a chip with the two choices that are the chip's own: the last hour, which this list of days lacks, and a
+// custom range. The page keeps the dates Apply hands it and lists them as the chosen option, as a list does.
+function Own({ size }: { size?: 'sm' }) {
+  const [value, setValue] = useState('7d');
+  const [dates, setDates] = useState<{ since: string; until: string }>();
+  const options = dates ? [...RANGES.slice(1), { value: 'dates', label: `${utcStamp(dates.since)} - ${utcStamp(dates.until)}`, ...dates }] : RANGES.slice(1);
+  return (
+    <RangeChip size={size} value={value} options={options} hour onChange={(v) => v !== 'dates' && setValue(v)}
+      onCustom={(since, until) => {
+        setDates({ since, until });
+        setValue('dates');
+      }} />
+  );
+}
+
+const GROUPS = [['none', 'Nothing'], ['operation', 'Operation'], ['model', 'Model'], ['vendor', 'Vendor'], ['caller', 'Caller']]
+  .map(([value, label]) => ({ value, label }));
+
+// Group is a toolbar's picker for one of a few values: the dashboards' Group by.
+function Group({ size, start = 'operation', heading }: { size?: 'sm'; start?: string; heading?: string }) {
+  const [value, setValue] = useState(start);
+  return <MenuChip label="Group by" heading={heading} size={size} value={value} options={GROUPS} onChange={setValue} />;
+}
+
 // A drill-through from a chart: the page lists its dates as an option that carries them, and the closed chip shows
 // them short and whole.
 const DRILL = [...RANGES, { value: 'dates', label: 'Dec 26, 10:00 - Dec 26, 12:00', since: '2026-12-26T10:00:00Z', until: '2026-12-26T12:00:00Z' }];
-const WEEK = [...RANGES, { value: 'dates', label: 'Dec 21, 00:00 - Dec 27, 00:00', since: '2026-12-21T00:00:00Z', until: '2026-12-27T00:00:00Z' }];
+// Whole days end at the first moment left out: the chip writes the last day the range holds, Dec 27.
+const WEEK = [...RANGES, { value: 'dates', label: 'Dec 21, 00:00 - Dec 28, 00:00', since: '2026-12-21T00:00:00Z', until: '2026-12-28T00:00:00Z' }];
 
 // A label a person typed, too long for the panel.
 const LONG = [...RANGES, { value: 'long', label: 'Since support.reply moved from fake-a to large-1 and the nightly comparison against the older version began' }];
@@ -118,6 +148,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'MenuChip: a chip that opens a menu, with its label, the chosen value and a chevron',
+    render: () => (
+      <div className="kit-row">
+        <Auto id="chip" note="the label and the value on the chip; the choices under a line that says what they do, the chosen one ticked"><Group heading="Group every chart by" /></Auto>
+        <Auto id="chip-plain" note="no line over the choices"><Group start="model" /></Auto>
+        <Auto id="chip-sm" note="small, for a peek's bar (size sm)"><Group size="sm" start="vendor" /></Auto>
+        <Auto id="chip-other" note="a value that is no choice is shown as it is"><Group start="cache_status" /></Auto>
+      </div>
+    ),
+  },
+  {
     title: 'RangeChip',
     render: () => (
       <>
@@ -129,7 +170,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-row">
           <Auto id="range-dates" note="dates from a chart: short on the chip and never cut, the whole text as its title and in the list"><Range value="dates" options={DRILL} /></Auto>
-          <Auto id="range-week" note="whole days: the month once"><Range value="dates" options={WEEK} /></Auto>
+          <Auto id="range-week" note="whole days: the month once, and the last day the range holds, not the midnight it stops at"><Range value="dates" options={WEEK} /></Auto>
+        </div>
+        <div className="kit-row">
+          <Auto id="range-own" note="the chip's own choices (hour, onCustom): Last hour first, Custom range last"><Own /></Auto>
+          <Auto id="range-fields" then="Custom range" note="Custom range opens From and To, in UTC, and Apply; a range needs a start and a later end"><Own /></Auto>
+          <Auto id="range-sm" note="small, for a peek's bar (size sm)"><Own size="sm" /></Auto>
         </div>
       </>
     ),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { navigate } from '../../shell/route';
@@ -150,6 +150,27 @@ describe('connect an agent: the sheet', () => {
     expect(within(within(sheet).getByRole('region', { name: 'First call' })).getByText(c.start)).toBeTruthy();
   });
 
+  it('says Config, not snippet, where a key the person already has is read', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    const key = within(sheet).getByRole('region', { name: 'Name and key' });
+    expect(await within(key).findByText('A key you already have works too: the Config reads it from $BOBR_KEY.')).toBeTruthy();
+    expect(within(key).getByText('Made here, for this agent. bobr keeps only its hash.')).toBeTruthy();
+    expect(sheet.textContent).not.toMatch(/snippet/i);
+  });
+
+  it('"Just a key" speaks of a key, not of an agent, and of no config it does not have', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=key' });
+    const sheet = await screen.findByRole('dialog', { name: 'Create a key' });
+    await within(sheet).findByRole('button', { name: 'Create a key' });
+    expect(within(within(sheet).getByRole('region', { name: 'Role' })).getByText('What the key may do.')).toBeTruthy();
+    expect(within(within(sheet).getByRole('region', { name: 'Name and key' })).getByText('Made here. bobr keeps only its hash.')).toBeTruthy();
+    // Its hints: every sentence over a section, and the line under the button.
+    const hints = [...sheet.querySelectorAll('.fsec-d, .qs-key-line, .cn-plain')].map((e) => e.textContent).join(' ');
+    expect(hints).not.toMatch(/agent|snippet|Config/i);
+    expect(within(sheet).queryByText(/A key you already have/)).toBeNull();
+  });
+
   it('gives Claude Code the .mcp.json form, at the project root', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
     const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
@@ -166,6 +187,24 @@ describe('connect an agent: the sheet', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Connect an MCP client' });
     await user.click(within(sheet).getByRole('tab', { name: 'HTTP' }));
     expect(within(sheet).getByRole('tabpanel').textContent).toBe(`POST ${location.origin}/mcp\nAuthorization: Bearer $BOBR_KEY`);
+  });
+
+  it("takes a note where the key's name is and sends it as the reason the history keeps", async () => {
+    const { user, calls } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const step = within(sheet).getByRole('region', { name: 'Name and key' });
+    const note = within(step).getByRole('textbox', { name: 'Note (optional)' });
+    expect(within(step).getByRole('textbox', { name: 'Key name' }).compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.type(note, 'the docs build agent');
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    expect(posts(calls)).toHaveLength(1);
+    expect(posts(calls)[0].headers['X-Bobr-Reason']).toBe('the docs build agent');
+    expect(sentKey(calls)).toEqual({ name: 'claude-code-ana', role: 'change', client: 'claude-code' });
+    cleanup();
+    // Just a key takes one too.
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=key' });
+    expect(within(await screen.findByRole('dialog', { name: 'Create a key' })).getByRole('textbox', { name: 'Note (optional)' })).toBeTruthy();
   });
 
   it('makes the key for its client with the picked role, and fills it into the Shell tab only', async () => {
@@ -195,8 +234,9 @@ describe('connect an agent: the sheet', () => {
     expect(secret).toBe(DEMO_KEY);
     expect(posts(calls)).toHaveLength(1);
     expect(sentKey(calls)).toEqual({ name: 'claude-code-bo', role: 'read', client: 'claude-code' });
-    // The old panel's key form took a note; this one takes none, so no reason travels with the request.
+    // The note under the name was left empty, so no reason travels with the request. Its field went with the form.
     expect(posts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect(within(sheet).queryByRole('textbox', { name: 'Note (optional)' })).toBeNull();
     // Shown once, with its copy button and the warning.
     expect(within(sheet).getByRole('button', { name: 'Copy key' })).toBeTruthy();
     expect(within(sheet).getByText('This key is shown once. Copy it now.')).toBeTruthy();

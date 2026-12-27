@@ -61,7 +61,7 @@ Each tab's screen opens with its section's header: a line of crumbs, then the se
 <SectionHeader tab="vendors" actions={<Button size="sm" variant="primary" onClick={add}>New vendor</Button>} />
 ```
 
-The crumbs start at the project, which opens Home, then the section: "demo / Calls" on a section's first tab, "demo / Calls / Traces" on another. The shell hands both to every header through `HeaderRoot`, so a page writes only what comes after them.
+The crumbs start at the project, which opens Home, then the section, then the tab: "demo / Monitoring / Dashboards", "demo / Spend / Overview". A tab that has its section's name is not said twice: "demo / Agents", then "demo / Agents / API keys". The shell hands the project and the section to every header through `HeaderRoot`, so a page writes only what comes after them.
 
 An object's page draws `PageHeader` (`web/src/ui/kit.tsx`) itself: `crumbs` back to its list, the `title`, an `idChip` that copies the id, a `status` mark, `facts` (one line of chips under the bar, such as a trace's duration, tokens and cost) and `actions`. A header with crumbs also tells the shell the page was viewed, which is how Search lists it under Recently viewed.
 
@@ -69,10 +69,12 @@ An object's page draws `PageHeader` (`web/src/ui/kit.tsx`) itself: `crumbs` back
 <PageHeader icon="bot" title={name} crumbs={[{ label: 'Agents', href: href('agents') }]} idChip={key.id} actions={menu} />
 ```
 
-A tab can carry a number: how many things its page lists ("Agents 4"), or how many of them need a look ("Alerts 1" while one alert fires). The page passes the numbers it knows to the header by tab path. The number is drawn muted after the label and is part of the tab's name:
+A tab can carry a count, how many things its page lists. One rule decides which tabs do, in `TAB_COUNTS` of `web/src/shell/counts.tsx`: a tab whose page is a list of things people set up (operations, budgets, judges) has a count, and a tab over a stream (calls, runs, a dashboard, an overview) has none. A new tab adds its line there, a count or `STREAM`; a test fails until it does. The count is drawn muted after the label and is part of the tab's name ("Vendors 3"). A number that is not known yet is not drawn, and neither is 0.
+
+Every tab of a section shows its count on every tab of that section. A page passes the header the number of each tab whose list it reads, by tab path, `undefined` while it reads. The shell reads the tabs no page names, with the request their list makes:
 
 ```tsx
-<SectionHeader tab="agents" counts={{ agents: 4, keys: 1, people: 2 }} />
+<SectionHeader tab="vendors" counts={{ models: read ? models.length : undefined, vendors: read ? vendors.length : undefined }} />
 ```
 
 A tab with parts of its own (Traces: All, Sessions, Users; Batch: Jobs, Targets) shows them as a switch in its toolbar, a `Segmented` named for what it switches, each part an address of its own. The part's screen names the tab in `nav`, as `#/batch-targets` names `batch`.
@@ -133,7 +135,7 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | Settings | General | `#/settings` |
 | Settings | Upstream changes | `#/upstream` |
 | Settings | Export | `#/export` |
-| Settings | History | `#/history`; one change set at `#/history?set=<id>`, the changes bobr made itself at `#/history?actor=upstream` |
+| Settings | History | `#/history`; one change set open beside the list at `#/history?set=<id>` and one change at `?change=<id>`, the changes bobr made itself at `#/history?actor=upstream`, one kind at `?kind=<kind>`, the search at `?q=` |
 | Settings | Members and roles | `#/access` |
 | Settings | Channels | `#/channels` |
 | Settings | Observability | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
@@ -257,6 +259,8 @@ A new thing with more than one common shape starts on a choice of templates. `Te
 ### Empty states and hints name the button
 
 An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). Where the app has the button, the empty list offers it: Calls and Traces with nothing in them yet offer "Send a call", which opens the quickstart at `#/quickstart`, with "Read the quickstart" beside it, and a Spend page with no spend yet offers "Send your first call". It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
+
+A list with nothing in it says so with the kit's `EmptyState` (or `ListBody`'s `empty`): an icon, a title, one sentence, and exactly one filled or outline button, with at most one quiet link beside it. No table is left to its own fallback ("No vendors"), and no list to a plain line of text. `web/src/test/everyEmptyList.test.tsx` opens every tab and every part of a tab on the emptied demo (`?fixture=empty`) and fails on a list that says less; a new part of a tab adds its address there.
 
 ## The fixtures demo
 

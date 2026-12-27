@@ -4,7 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
-import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import type { Change } from '../../api/types';
+import { callerTerm, callsByOperation, callsHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
+
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const SINCE = '2026-12-21T00:00:00Z';
@@ -23,6 +27,13 @@ describe('the reads', () => {
 
   it('asks for the failed attempts by vendor', () => {
     expect(errorsSpec('support-bot', SINCE)).toEqual({ measures: ['errors'], by: ['vendor'], where: 'caller:support-bot -status:ok', since: SINCE });
+  });
+
+  it("names a renamed key's former names beside its name, so its calls from before the rename count", () => {
+    expect(callerTerm('helper-bot', ['support-bot'])).toBe('caller:helper-bot,support-bot');
+    expect(callerTerm('helper-bot', [])).toBe('caller:helper-bot');
+    expect(tileSpec('helper-bot', SINCE, ['support-bot', 'old bot']).where).toBe('caller:helper-bot,support-bot,"old bot"');
+    expect(errorsSpec('helper-bot', SINCE, ['support-bot']).where).toBe('caller:helper-bot,support-bot -status:ok');
   });
 
   it('starts the daily read 13 days before today', () => {
@@ -91,10 +102,86 @@ describe('dailySpend', () => {
   });
 });
 
+describe('callsHref', () => {
+  it("opens the month's calls under every name a renamed key had, and the plain link of a key never renamed", () => {
+    expect(callsHref('helper-bot', ['support-bot'], NOW)).toBe('#/calls?q=caller%3Ahelper-bot%2Csupport-bot&since=2026-12-01&until=2027-01-01');
+    expect(callsHref('support-bot', [], NOW)).toBe('#/calls?q=caller%3Asupport-bot&since=2026-12-01&until=2027-01-01');
+  });
+});
+
+describe('callsByOperation', () => {
+  const row = (key: string, calls: number, over: Partial<SpendRow> = {}) => ({ key, calls, cost_usd: 1, ...over } as SpendRow);
+
+  it('ranks the operations by calls, whatever they cost, and sums every call', () => {
+    const got = callsByOperation([row('support.reply', 3, { cost_usd: 90 }), row('support.tag', 400, { cost_usd: 0.02 }), row('support.idle', 0)]);
+    expect(got.bars).toEqual([{ key: 'support.tag', calls: 400 }, { key: 'support.reply', calls: 3 }]);
+    expect(got.total).toBe(403);
+  });
+
+  it('keeps the ten busiest and sums the rest into Others, so the total is every call', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => row(`op.${i + 1}`, i + 1));
+    const got = callsByOperation(rows);
+    expect(got.bars.map((b) => b.key)).toEqual(['op.12', 'op.11', 'op.10', 'op.9', 'op.8', 'op.7', 'op.6', 'op.5', 'op.4', 'op.3', undefined]);
+    expect(got.bars.at(-1)).toEqual({ calls: 3 });
+    expect(got.total).toBe(78);
+  });
+
+  it("counts the server's own others row and the calls with no operation in Others", () => {
+    const got = callsByOperation([row('support.reply', 5), row('', 40, { others: true }), row('', 2)]);
+    expect(got.bars).toEqual([{ key: 'support.reply', calls: 5 }, { calls: 42 }]);
+    expect(got.total).toBe(47);
+    expect(callsByOperation([])).toEqual({ bars: [], total: 0 });
+  });
+});
+
+describe('dayLabel', () => {
+  it('writes a UTC day as that day, also west of UTC where its midnight is the evening before', () => {
+    const tz = process.env.TZ;
+    try {
+      for (const zone of ['America/New_York', 'UTC', 'Asia/Tokyo']) {
+        process.env.TZ = zone;
+        expect(dayLabel('2026-12-15')).toBe('Dec 15');
+        expect(dayLabel('2026-12-01')).toBe('Dec 1');
+        expect(dailySpend([], NOW).buckets.map(dayLabel).at(-1)).toBe('Dec 27');
+      }
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+});
+
 describe('recentTraceIds', () => {
   it('takes the first five distinct trace ids, in the order the calls come', () => {
     const calls = ['a', 'a', '', 'b', undefined, 'c', 'b', 'd', 'e', 'f'].map((trace_id) => ({ trace_id }));
     expect(recentTraceIds(calls)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(recentTraceIds([])).toEqual([]);
+  });
+});
+
+describe("a key's renames, from its change rows", () => {
+  // The server moves a key's rows to its new name, so every row of a key carries the name it has now.
+  const row = (name: string, renamed_from?: string, kind = 'key') => ({ kind, name, renamed_from }) as Change;
+  const rows = [
+    row('helper-bot', 'support-2'), row('helper-bot', 'support-bot'), row('helper-bot'),
+    row('ci-bot', 'ci-bot'), row('ci-bot', 'ci-2'), // renamed to ci-2 and back
+    row('helper-bot', 'a-model', 'model'),
+  ];
+
+  it('lists the names a key had, newest rename first, never its own and each once', () => {
+    expect(formerNames(rows, 'helper-bot')).toEqual(['support-2', 'support-bot']);
+    expect(formerNames(rows, 'ci-bot')).toEqual(['ci-2']);
+    expect(formerNames([...rows, row('helper-bot', 'support-bot')], 'helper-bot')).toEqual(['support-2', 'support-bot']);
+    expect(formerNames(rows, 'batch-bot')).toEqual([]);
+  });
+
+  it('finds the name a key has now from one it had, and nothing for a name no key had', () => {
+    expect(renamedTo(rows, 'support-bot')).toBe('helper-bot');
+    expect(renamedTo(rows, 'support-2')).toBe('helper-bot');
+    expect(renamedTo(rows, 'ci-2')).toBe('ci-bot');
+    // Its own name again after a rename back: the key is at this name, nothing to follow.
+    expect(renamedTo(rows, 'ci-bot')).toBeUndefined();
+    expect(renamedTo(rows, 'a-model')).toBeUndefined();
+    expect(renamedTo(rows, 'nobody')).toBeUndefined();
   });
 });

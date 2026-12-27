@@ -2,15 +2,55 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What an agent's page asks the server, and how it reads the answers.
-import type { SpendRow } from '../../api/types';
-import { count, delta, duration, money, NONE, percent } from '../../lib/format';
+import type { Change, SpendRow } from '../../api/types';
+import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
+import { callerLink, callsLink, monthOf } from '../spend/data';
 
 const DAY = 86_400_000;
 
-// callerTerm is the filter term of one caller's calls: "caller:support-bot".
-export const callerTerm = (name: string): string => termOf({ key: 'caller', op: 'eq', values: [name] });
+// callerTerm is the filter term of one caller's calls: "caller:support-bot". former are the names a renamed key had
+// (formerNames): a call keeps the name its key had when it was made, and the query and the call list match a
+// caller as written, so the term names each, any of which matches: "caller:helper-bot,support-bot". The spend
+// report needs none of it: the server reads a former name there as the key's own.
+export const callerTerm = (name: string, former: string[] = []): string => termOf({ key: 'caller', op: 'eq', values: [name, ...former] });
+
+// formerNames are the names the key called name had, newest rename first, from the key change rows. The server
+// moves a key's rows to its new name, so each rename of it reads name with the name before in renamed_from; a key
+// renamed back has its own name there, which is no former name. No other key can take one: the server refuses it.
+export function formerNames(changes: Change[], name: string): string[] {
+  const out: string[] = [];
+  for (const c of changes) {
+    if (c.kind === 'key' && c.name === name && c.renamed_from && c.renamed_from !== name && !out.includes(c.renamed_from)) out.push(c.renamed_from);
+  }
+  return out;
+}
+
+// formerByKey is formerNames for every renamed key at once, by the name the key has now: a list reads it per row.
+export function formerByKey(changes: Change[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const c of changes) {
+    if (c.kind !== 'key' || !c.renamed_from || c.renamed_from === c.name) continue;
+    const had = out.get(c.name) ?? [];
+    if (!had.includes(c.renamed_from)) out.set(c.name, [...had, c.renamed_from]);
+  }
+  return out;
+}
+
+// callsHref is the caller's calls this month on the Calls page, as callerLink is, under every name a renamed key
+// had (former, as formerNames reads them): the Calls page matches a caller as written too. A key that was never
+// renamed keeps callerLink's address.
+export function callsHref(name: string, former: string[], now: Date): string {
+  if (!former.length) return callerLink(name, now);
+  const m = monthOf(null, now);
+  return callsLink(m.start, m.end, { q: callerTerm(name, former) });
+}
+
+// renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
+export function renamedTo(changes: Change[], former: string): string | undefined {
+  return changes.find((c) => c.kind === 'key' && c.renamed_from === former && c.name !== former)?.name;
+}
 
 // The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
 // or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
@@ -23,13 +63,13 @@ const TILES: { measure: string; label: string; write(v: number): string; change?
 ];
 
 // tileSpec is the four tiles in one query. error_rate and call_latency_p95_ms read calls, so the grain is calls.
-export function tileSpec(name: string, since: string): QuerySpec {
-  return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name), since, compare: 'previous' };
+export function tileSpec(name: string, since: string, former: string[] = []): QuerySpec {
+  return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name, former), since, compare: 'previous' };
 }
 
 // errorsSpec is the caller's failed attempts by vendor.
-export function errorsSpec(name: string, since: string): QuerySpec {
-  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name)} -status:ok`, since };
+export function errorsSpec(name: string, since: string, former: string[] = []): QuerySpec {
+  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name, former)} -status:ok`, since };
 }
 
 export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }
@@ -73,6 +113,32 @@ export function dailySpend(rows: SpendRow[], now: Date): { buckets: string[]; we
     week: days.map((t) => cost.get(dayOf(t)) ?? 0),
     before: days.map((t) => cost.get(dayOf(t - 7 * DAY)) ?? 0),
   };
+}
+
+// OPS_LIMIT is the most keys one spend read keeps. The read of an agent's operations asks for them all: the
+// server keeps the costliest, and the card ranks by calls, so a cut there could drop the busiest operation.
+export const OPS_LIMIT = 1000;
+
+// OperationBar is one line of Calls by operation: an operation, or with no key the sum of the rest.
+export interface OperationBar { key?: string; calls: number }
+
+// callsByOperation ranks a caller's operations by calls and keeps the top busiest. The rest is one last bar
+// with no key: the operations past the top, the server's own others row, and the calls that name no
+// operation. total is every call, so it is the same count as the page's Calls tile.
+export function callsByOperation(rows: SpendRow[], top = 10): { bars: OperationBar[]; total: number } {
+  const named = rows.filter((r) => !r.others && r.key && r.calls > 0).sort((a, b) => b.calls - a.calls || (a.key! < b.key! ? -1 : 1));
+  const bars: OperationBar[] = named.slice(0, top).map((r) => ({ key: r.key!, calls: r.calls }));
+  const total = rows.reduce((n, r) => n + Math.max(0, r.calls), 0);
+  const rest = total - bars.reduce((n, b) => n + b.calls, 0);
+  if (rest > 0) bars.push({ calls: rest });
+  return { bars, total };
+}
+
+// dayLabel is one of dailySpend's buckets, a UTC day, as "Dec 15". dateShort reads local time, so it gets the
+// local midnight of that date: west of UTC the day's own midnight is the evening before.
+export function dayLabel(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return dateShort(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString());
 }
 
 // recentTraceIds is the first n distinct trace ids of a caller's calls, newest first as the calls come.

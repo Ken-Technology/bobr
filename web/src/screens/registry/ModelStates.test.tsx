@@ -80,11 +80,13 @@ describe('model upstream states', () => {
   ])('says the state of %s in an amber line above Price, with a way to the inbox on its kind', async (model, words, kind) => {
     renderWithApp({ hash: `#/models/${model}`, routes: [...upstreamModelRoutes(), ...registry] });
     const line = await notice();
-    expect(line.classList.contains('rg-unmet')).toBe(true);
-    expect(line.querySelector('.rg-unmet-h')?.textContent).toMatch(words);
+    // The kit's warning note: an amber box whose icon says what kind of line it is, the sentence in the text's color.
+    expect(line.className).toBe('note warn rg-upn');
+    expect(line.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(line.querySelector(':scope > span')?.textContent).toMatch(words);
     expect(line.nextElementSibling?.classList.contains('rg-top')).toBe(true);
     expect(within(line).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
-    expect(document.querySelector('.props')?.textContent).not.toContain('Upstream');
+    expect(document.querySelector('header.hdr .hdr-facts')?.textContent).not.toContain('Upstream');
   });
 
   it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {
@@ -106,8 +108,8 @@ describe('model upstream states', () => {
     expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
     expect(within(row).queryByRole('link', { name: 'Open in inbox' })).toBeNull();
     // The line names the model bobr added, not the vendor's id at a vendor.
-    expect(row.querySelector('.rg-unmet-h')?.textContent).toBe('A newer version of small-1 is out, added as model small-1-1214.Review switch');
-    expect([...row.querySelectorAll('.rg-unmet-h .mono')].map((m) => m.textContent)).toEqual(['small-1', 'small-1-1214']);
+    expect(row.querySelector(':scope > span')?.textContent).toBe('A newer version of small-1 is out, added as model small-1-1214.Review switch');
+    expect([...row.querySelectorAll(':scope > span .mono')].map((m) => m.textContent)).toEqual(['small-1', 'small-1-1214']);
   });
 
   it('gives a read person no Review switch', async () => {

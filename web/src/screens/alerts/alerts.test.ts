@@ -3,9 +3,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filterRows, readListText } from '../../ui/listTools';
+import { statusOf } from '../../ui/status';
 import {
   type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, formatValue, lastChange, lastHourOpen, measureTitle,
-  minutesOf, minutesWords, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, valueText, windowWords, worstState,
+  minutesOf, minutesWords, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord, valueText, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -19,17 +20,23 @@ describe('sentence', () => {
   it('says the rule as a sentence', () => {
     expect(sentence(spec({ measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 } }))).toBe('Cost is over $5.00 in the last 60 minutes');
     expect(sentence(spec({}))).toBe('Error rate is over 20% in the last 5 minutes');
-    expect(sentence(spec({ measure: 'calls', window: '1h', condition: { op: '<', value: 1 } }))).toBe('Calls are under 1 in the last 60 minutes');
+    // A window reads in the unit it is written in: hours as hours, minutes as minutes.
+    expect(sentence(spec({ measure: 'calls', window: '1h', condition: { op: '<', value: 1 } }))).toBe('Calls are under 1 in the last 1 hour');
+    expect(sentence(spec({ measure: 'cost_usd', window: '2h', condition: { op: '>', value: 5 } }))).toBe('Cost is over $5.00 in the last 2 hours');
+    expect(sentence(spec({ measure: 'cost_usd', window: '120m', condition: { op: '>', value: 5 } }))).toBe('Cost is over $5.00 in the last 120 minutes');
   });
 
   it('reads every op, unit and window', () => {
     expect(sentence(spec({ measure: 'latency_p95_ms', window: '30s', condition: { op: '>=', value: 2500 } })))
       .toBe('Latency p95 is at or over 2.5 s in the last 0.5 minutes');
     expect(sentence(spec({ measure: 'fallback_share', window: '24h', condition: { op: '<=', value: 0.05 } })))
-      .toBe('Fallback share is at or under 5.0% in the last 1,440 minutes');
+      .toBe('Fallback share is at or under 5.0% in the last 24 hours');
     expect(sentence(spec({ measure: 'price_drift', window: '1m', condition: { op: '>', value: 0.1 } })))
       .toBe('Price drift is over 10% in the last 1 minute');
-    expect(sentence(spec({ measure: 'cost_usd', window: '2h', condition: { op: '>', value: 40 } }))).toBe('Cost is over $40.00 in the last 120 minutes');
+    expect(sentence(spec({ measure: 'cost_usd', window: '2h', condition: { op: '>', value: 40 } }))).toBe('Cost is over $40.00 in the last 2 hours');
+    // Hours that are not whole, and hours with minutes, read in minutes.
+    expect(sentence(spec({ measure: 'cost_usd', window: '1h30m', condition: { op: '>', value: 40 } }))).toBe('Cost is over $40.00 in the last 90 minutes');
+    expect(sentence(spec({ measure: 'cost_usd', window: '1.5h', condition: { op: '>', value: 40 } }))).toBe('Cost is over $40.00 in the last 90 minutes');
     // A comparison and a window it cannot read stay as written.
     expect(sentence(spec({ measure: 'calls', window: '10m', condition: { op: '!=' as never, value: 0 } }))).toBe('Calls are != 0 in the last 10 minutes');
     expect(sentence(spec({ window: 'soon' }))).toBe('Error rate is over 20% in the last soon');
@@ -37,10 +44,12 @@ describe('sentence', () => {
 
   it('says a change against the window before and against a week ago', () => {
     const cost = spec({ measure: 'cost_usd', window: '1h', condition: { op: '>', value: 50 } });
-    expect(sentence({ ...cost, compare: 'previous' })).toBe('Cost change is over 50% against the 60 minutes before');
-    expect(sentence({ ...cost, compare: 'week' })).toBe('Cost change is over 50% against the same 60 minutes a week ago');
+    expect(sentence({ ...cost, compare: 'previous' })).toBe('Cost change is over 50% against the hour before');
+    expect(sentence({ ...cost, compare: 'week' })).toBe('Cost change is over 50% against the same hour a week ago');
+    expect(sentence({ ...cost, window: '60m', compare: 'previous' })).toBe('Cost change is over 50% against the 60 minutes before');
+    expect(sentence({ ...cost, window: '2h', compare: 'week' })).toBe('Cost change is over 50% against the same 2 hours a week ago');
     expect(sentence(spec({ measure: 'calls', window: '1h', compare: 'week', condition: { op: '<', value: -30 } })))
-      .toBe('Calls change is under -30% against the same 60 minutes a week ago');
+      .toBe('Calls change is under -30% against the same hour a week ago');
   });
 
   it('reads a window in minutes, and a Go duration in seconds', () => {
@@ -108,7 +117,7 @@ describe('valueText', () => {
     expect(valueText(-12.04, compare)).toBe('-12%');
     expect(valueText(50, compare)).toBe('50%');
     expect(sentence(spec({ measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 33.333333 } })))
-      .toBe('Cost change is over 33.3% against the 60 minutes before');
+      .toBe('Cost change is over 33.3% against the hour before');
   });
 });
 
@@ -242,9 +251,21 @@ describe('the list filter', () => {
     }
   });
 
-  it('counts the states the footer names, leaving out the ones no alert is in', () => {
-    expect(stateTally(all, NOW)).toBe('1 firing, 1 muted, 1 off');
+  it('counts the states the footer names as the marks show them, leaving out the ones no alert is in', () => {
+    // Two rows carry the firing mark, one of them muted: the footer counts both and says so.
+    expect(all.filter((a) => stateOf(a, NOW).status === 'firing').map((a) => a.name)).toEqual(['Shop-Errors', 'cost-spike']);
+    expect(stateTally(all, NOW)).toBe('2 firing, 1 of them muted, 1 off');
     expect(stateTally([firing, idle], NOW)).toBe('1 firing');
     expect(stateTally([idle], NOW)).toBe('');
+    // Every firing alert muted, and one that is muted without firing.
+    expect(stateTally([muted], NOW)).toBe('1 firing and muted');
+    const hushed = status({ name: 'hushed', spec: spec({ muted_until: '2026-11-25T15:00:00Z' }), states: [st('ok')] });
+    expect(stateTally([firing, hushed], NOW)).toBe('1 firing, 1 muted');
+    expect(stateTally([firing, muted, hushed, off], NOW)).toBe('2 firing, 1 of them muted, 1 more muted, 1 off');
+  });
+
+  it('says each state in the kit\'s words', () => {
+    expect(['ok', 'pending', 'firing', 'resolved', 'none', 'off', 'bad_filter'].map(stateWord)).toEqual(['OK', 'Pending', 'Firing', 'Resolved', 'No data', 'Off', 'Bad filter']);
+    for (const s of ['ok', 'pending', 'firing', 'off', 'bad_filter', 'muted']) expect(stateWord(s)).toBe(statusOf(s, { of: 'alert' }).word);
   });
 });

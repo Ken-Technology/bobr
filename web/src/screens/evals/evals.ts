@@ -5,7 +5,7 @@
 // orders and formats them, and computes no score, interval or gate.
 import type { components, operations } from '../../api/schema';
 import type { Principal } from '../../api/types';
-import { count } from '../../lib/format';
+import { count, NONE } from '../../lib/format';
 
 type S = components['schemas'];
 export type EvalRun = S['EvalRun'];
@@ -42,22 +42,36 @@ export type RunCaseCounts = S['RunCaseCounts'];
 export type CaseAnswer = S['CaseAnswer'];
 export type JudgeReason = S['JudgeReason'];
 
-// fmtScore is a score to 3 decimals, "-" when there is none.
-export function fmtScore(n: number | null | undefined): string {
-  return n === null || n === undefined ? '-' : n.toFixed(3);
+// MINUS is the minus sign lib/format writes a number under zero with (its delta); it keeps the sign to itself, so
+// the score formats below, which it has no format for yet, name the same sign here. Never the hyphen a keyboard
+// types: that one reads as a dash, and an empty cell's dash as a minus.
+export const MINUS = '\u2212';
+
+// signed is a number to 3 decimals without its sign, and whether it is under zero once rounded.
+function signed(n: number): { body: string; under: boolean } {
+  const body = Math.abs(n).toFixed(3);
+  return { body, under: n < 0 && Number(body) !== 0 };
 }
 
-// fmtInterval is "[0.804, 0.983]", "-" when either end is missing.
+// fmtScore is a score to 3 decimals, under zero with a real minus sign; the table's dash when there is none.
+export function fmtScore(n: number | null | undefined): string {
+  if (n === null || n === undefined) return NONE;
+  const { body, under } = signed(n);
+  return (under ? MINUS : '') + body;
+}
+
+// fmtInterval is "[0.804, 0.983]"; the table's dash when either end is missing.
 export function fmtInterval(low: number | null | undefined, high: number | null | undefined): string {
-  if (low === null || low === undefined || high === null || high === undefined) return '-';
+  if (low === null || low === undefined || high === null || high === undefined) return NONE;
   return `[${fmtScore(low)}, ${fmtScore(high)}]`;
 }
 
-// fmtDiff is a diff signed to 3 decimals: "+0.030", "-0.012", "+0.000"; "-" when there is none.
+// fmtDiff is a diff signed to 3 decimals, "+0.030" and "\u22120.012", as lib/format's delta signs a change: one
+// that rounds to nothing has no sign, "0.000". The table's dash when there is none.
 export function fmtDiff(n: number | null | undefined): string {
-  if (n === null || n === undefined) return '-';
-  const body = Math.abs(n).toFixed(3);
-  return (n < 0 && Number(body) !== 0 ? '-' : '+') + body;
+  if (n === null || n === undefined) return NONE;
+  const { body, under } = signed(n);
+  return (under ? MINUS : Number(body) === 0 ? '' : '+') + body;
 }
 
 // plural is a count and its noun: "1 repeat", "34 cases", "2 losses" with many.

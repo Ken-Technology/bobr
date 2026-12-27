@@ -22,7 +22,7 @@ import { type LevelSource, levelShown } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { useBulk } from '../../ui/BulkBar';
+import { type ListAction, useBulk } from '../../ui/BulkBar';
 import { Chip, DurationChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
@@ -276,6 +276,22 @@ function GroupLine({ name, object, canGroup, onEdit, onRename }: {
   );
 }
 
+// thenShows is a list action whose drawer, once applied, first calls show: the list shows the column the action
+// changed, then hears the answer as it would have. useBulk keeps the action it was given at the click, so the
+// drawer drawn here is one component for as long as it is open.
+function thenShows<T>(a: ListAction<T>, show: () => void): ListAction<T> {
+  const Drawer = a.Drawer;
+  return {
+    ...a,
+    Drawer: (p) => (
+      <Drawer {...p} onApplied={(res, message) => {
+        show();
+        p.onApplied(res, message);
+      }} />
+    ),
+  };
+}
+
 export function OperationList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canGroup = can(session, editRole('group'));
@@ -329,11 +345,16 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   // One selection for the list, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
   const sel = useSelection(tools.scope, rows.map(nameOf));
-  const bulk = useBulk({
-    noun: 'operations', actions: opsActions(r), picked: rows.filter((v) => sel.selected.has(v.name)),
-    onClear: sel.clear, reload: r.reload, dock: 'foot',
-  });
   const cols = useColumns('operations', columns(r, levelSource(r).levels, use));
+  // Set thinking changes a column that starts hidden: once it is applied the column is shown, as if ticked in the
+  // columns menu, so the result is on the page. A column already shown is left alone.
+  const showThinking = () => {
+    if (cols.menu.hidden.has('thinking')) cols.menu.onToggle('thinking');
+  };
+  const bulk = useBulk({
+    noun: 'operations', actions: opsActions(r).map((a) => (a.key === 'thinking' ? thenShows(a, showThinking) : a)),
+    picked: rows.filter((v) => sel.selected.has(v.name)), onClear: sel.clear, reload: r.reload, dock: 'foot',
+  });
   // useBulk takes its own last answer away as the next action's drawer opens. The rename's toast is this page's
   // own: a bulk drawer that opens, or the next rename, takes it away the same way.
   const drawerOpen = bulk.drawer !== null;
@@ -364,7 +385,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     <>
       <SectionHeader
         tab="operations"
-        counts={r.loading || r.error !== undefined ? undefined : { operations: views.length }}
+        counts={{ operations: r.loading || r.error !== undefined ? undefined : views.length }}
         actions={(canGroup || canEdit) && (
           <>
             {canGroup && <Button size="sm" onClick={() => setEditing({})}>New group</Button>}

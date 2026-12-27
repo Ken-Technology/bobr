@@ -4899,7 +4899,14 @@ export interface paths {
          *     `change`. A view is not a config change: this takes no
          *     `X-Bobr-Reason` and has no dry run. A dashboard is a view whose
          *     `page` is `dashboard`: it sends `charts` and no `query`, and the
-         *     list sent replaces the stored one.
+         *     list sent replaces the stored one. With `expected_updated_at`, the
+         *     `updated_at` the client read, the write fails with `conflict` (409)
+         *     unless the stored view still has it: a view written or deleted since
+         *     is not replaced. Read the view again and send the change again.
+         *     Without it the write replaces whatever is stored. A dashboard never
+         *     replaces a view of one query of the same owner and name, nor the
+         *     reverse: that answers `conflict` too, with a message that says which
+         *     the stored one is.
          */
         put: operations["putView"];
         post?: never;
@@ -16334,6 +16341,11 @@ export interface components {
             query?: components["schemas"]["QuerySpec"];
             /** @description The charts of a dashboard, in its order; the list replaces the stored one. Only a dashboard takes them. */
             charts?: components["schemas"]["DashboardChart"][];
+            /**
+             * Format: date-time
+             * @description Write only if the stored view's `updated_at` is this, as the client read it. A view written or deleted since answers 409.
+             */
+            expected_updated_at?: string;
         };
         ViewDeleted: {
             name: string;
@@ -16569,6 +16581,23 @@ export interface components {
             tools: string[];
             agents: string[];
             failed_steps: string[];
+            /**
+             * @description Whether a step at the top of the trace's tree failed itself: a span
+             *     with no parent (when every span has one, the root), or, in a trace
+             *     with no span, a call. A top span around one call to bobr and nothing
+             *     else fails with that call. A trace whose `status` is `error` and
+             *     whose `root_status` is `ok` went on after the steps that failed.
+             *     Left out of a summary stored before bobr kept it.
+             * @enum {string}
+             */
+            root_status?: "ok" | "error";
+            /**
+             * @description The name of the step the trace failed in: of its failed steps the
+             *     deepest, then the one that started first, as `failing` of the trace
+             *     orders them. Left out when no step failed, and of a summary stored
+             *     before bobr kept it.
+             */
+            first_failed_step?: string;
             /** @description The trace reached `max_spans_per_trace`, so later spans were dropped. */
             truncated: boolean;
             /** @description A span or ledger row of the trace is sensitive. */
@@ -26446,6 +26475,7 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     deleteView: {
