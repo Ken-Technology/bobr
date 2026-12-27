@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -573,6 +573,21 @@ describe('trace list', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
     await waitFor(() => expect(location.hash).toBe('#/traces?q=tag%3Abeta&order=-cost_usd&range=30d'));
     expect(within(table()).getByRole('columnheader', { name: /Cost/ }).getAttribute('aria-sort')).toBe('descending');
+  });
+
+  it('takes a custom range from the range chip: From and To, in UTC, become the dates of the address', async () => {
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?range=7d&q=status%3Aerror' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-24T10:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-24T11:00' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    // The dates replace the range and keep the filter.
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror&since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z'));
+    await waitFor(() => expect(asked(calls).at(-1)!.get('since')).toBe('2026-11-24T10:00:00Z'));
+    expect(asked(calls).at(-1)!.get('until')).toBe('2026-11-24T11:00:00Z');
+    expect(await screen.findByRole('button', { name: 'Time range: Nov 24, 10:00 - Nov 24, 11:00 UTC' })).toBeTruthy();
   });
 
   it('picking a range drops the dates, and a header press changes the order', async () => {

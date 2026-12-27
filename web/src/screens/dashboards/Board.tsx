@@ -85,6 +85,8 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // Closing a chart, or stepping to another, drops how it compared and ranked.
   const shut = { chart: undefined, compare: undefined, order: undefined };
   const onRange = (range: string) => go({ range, since: undefined, until: undefined });
+  // A custom range from the chip is a fixed window, which wins over the range in the address.
+  const onDates = (since: string, until: string) => go({ since, until });
   const clear = <Button onClick={() => go({ where: '' })}>Clear filter</Button>;
   const refresh = () => {
     clock.refresh();
@@ -98,7 +100,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // each one a person stepped through.
   const step = (to: ChartDef) => replaceHash(dashHref({ ...a, ...shut, chart: to.key }));
   // The open chart covers the dashboard's bar on a phone, so its own bar has the range chip too.
-  const range = <DashRange address={a} onRange={onRange} />;
+  const range = <DashRange address={a} onRange={onRange} onDates={onDates} />;
 
   return (
     <div className="dash">
@@ -106,7 +108,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
       <div className="dash-bar">
         {tabs}
         <DashBar address={a} group={group} groups={groups}
-          onRange={onRange}
+          onRange={onRange} onDates={onDates}
           onGroup={(g) => go({ group: g === own ? undefined : g === 'none' ? null : g })}
           onWhere={(w) => go({ where: w })} />
       </div>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RangeChip, shortRange } from './RangeChip';
 
@@ -166,6 +166,132 @@ describe('RangeChip', () => {
     // The caller's own text for a custom range is shown whole too.
     rerender(<RangeChip value="1 Dec to 7 Dec" options={OPTIONS} onChange={() => undefined} />);
     expect(screen.getByRole('button', { name: 'Time range: 1 Dec to 7 Dec' }).querySelector('.pick-v')!.className).toBe('pick-v whole');
+  });
+
+  it('is small when asked, for a peek\'s bar', () => {
+    render(<RangeChip size="sm" value="24h" options={OPTIONS} onChange={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Time range: Last 24 hours' }).className).toBe('btn out sm pick');
+  });
+
+  it('offers "Last hour" first when asked and the list has none, and never twice', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const days = OPTIONS.slice(1);
+    const { rerender } = render(<RangeChip hour value="7d" options={days} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days']);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Last hour' }));
+    expect(onChange).toHaveBeenCalledWith('1h');
+    // The chosen hour is on the chip as any other range.
+    rerender(<RangeChip hour value="1h" options={days} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last hour' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Last hour' }).getAttribute('aria-checked')).toBe('true');
+    await user.keyboard('{Escape}');
+    // A list that has the hour keeps its own row, where it put it.
+    rerender(<RangeChip hour value="7d" options={[{ value: 'all', label: 'All time' }, ...OPTIONS]} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['All time', 'Last hour', 'Last 24 hours', 'Last 7 days']);
+    await user.keyboard('{Escape}');
+    // Not asked for, it is not offered.
+    rerender(<RangeChip value="7d" options={days} onChange={onChange} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last 24 hours', 'Last 7 days']);
+  });
+
+  it('offers a custom range when asked: a row under the list that opens From and To, in UTC, applied with one button', async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    const onChange = vi.fn();
+    render(<RangeChip value="24h" options={OPTIONS} onChange={onChange} onCustom={onCustom} />);
+    const chip = screen.getByRole('button', { name: 'Time range: Last 24 hours' });
+    await user.click(chip);
+    // It opens as the menu it always was, with one more row after a line.
+    const menu = screen.getByRole('menu', { name: 'Time range' });
+    expect(within(menu).getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days']);
+    const row = within(menu).getByRole('menuitem', { name: 'Custom range' });
+    expect(row.previousElementSibling!.getAttribute('role')).toBe('separator');
+    expect(menu.querySelector('input')).toBeNull();
+    await user.click(row);
+    // The fields make it a dialog; the ranges stay above them, as plain buttons.
+    const panel = screen.getByRole('dialog', { name: 'Time range' });
+    expect(within(panel).queryByRole('menuitem', { name: 'Custom range' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Last 24 hours' }).getAttribute('aria-pressed')).toBe('true');
+    const from = within(panel).getByLabelText('From') as HTMLInputElement;
+    const to = within(panel).getByLabelText('To') as HTMLInputElement;
+    expect([from.type, to.type]).toEqual(['datetime-local', 'datetime-local']);
+    expect(document.activeElement).toBe(from);
+    expect(within(panel).getByText('Times are in UTC')).toBeTruthy();
+    fireEvent.change(from, { target: { value: '2026-12-26T10:00' } });
+    fireEvent.change(to, { target: { value: '2026-12-26T12:30' } });
+    await user.click(within(panel).getByRole('button', { name: 'Apply' }));
+    // The times are read in UTC, as the lists write theirs, and handed over as the address holds them.
+    expect(onCustom).toHaveBeenCalledWith('2026-12-26T10:00:00Z', '2026-12-26T12:30:00Z');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(chip);
+    // Opened again it is the menu again.
+    await user.click(chip);
+    expect(screen.getByRole('menu', { name: 'Time range' }).querySelector('input')).toBeNull();
+    // A range still picks from under open fields.
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    await user.click(screen.getByRole('button', { name: 'Last 7 days' }));
+    expect(onChange).toHaveBeenCalledWith('7d');
+  });
+
+  it('starts a custom range from the dates the chip shows, and applies it with Enter in a field', async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    const dates = { value: 'dates', label: 'Dec 26, 10:00 - Dec 26, 12:00', since: '2026-12-26T10:00:00Z', until: '2026-12-26T12:00:00.000Z' };
+    render(<RangeChip value="dates" options={[...OPTIONS, dates]} onChange={() => undefined} onCustom={onCustom} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Dec 26, 10:00 - Dec 26, 12:00' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    const from = screen.getByLabelText('From') as HTMLInputElement;
+    const to = screen.getByLabelText('To') as HTMLInputElement;
+    expect([from.value, to.value]).toEqual(['2026-12-26T10:00', '2026-12-26T12:00']);
+    fireEvent.change(to, { target: { value: '2026-12-26T18:00' } });
+    to.focus();
+    await user.keyboard('{Enter}');
+    expect(onCustom).toHaveBeenCalledWith('2026-12-26T10:00:00Z', '2026-12-26T18:00:00Z');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says what a custom range lacks under its field, and applies nothing until it has a start and a later end', async () => {
+    const user = userEvent.setup();
+    const onCustom = vi.fn();
+    render(<RangeChip value="24h" options={OPTIONS} onChange={() => undefined} onCustom={onCustom} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    const panel = screen.getByRole('dialog', { name: 'Time range' });
+    const from = within(panel).getByLabelText('From') as HTMLInputElement;
+    const to = within(panel).getByLabelText('To') as HTMLInputElement;
+    const apply = within(panel).getByRole('button', { name: 'Apply' });
+    await user.click(apply);
+    expect(from.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(from.getAttribute('aria-describedby')!)!.textContent).toBe('Pick a start.');
+    // The field with the problem has the focus.
+    expect(document.activeElement).toBe(from);
+    fireEvent.change(from, { target: { value: '2026-12-26T10:00' } });
+    await user.click(apply);
+    expect(from.getAttribute('aria-invalid')).toBeNull();
+    expect(document.getElementById(to.getAttribute('aria-describedby')!)!.textContent).toBe('Pick an end.');
+    expect(document.activeElement).toBe(to);
+    fireEvent.change(to, { target: { value: '2026-12-26T10:00' } });
+    await user.click(apply);
+    expect(document.getElementById(to.getAttribute('aria-describedby')!)!.textContent).toBe('Pick an end after the start.');
+    expect(onCustom).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Time range' })).toBeTruthy();
+    fireEvent.change(to, { target: { value: '2026-12-27T10:00' } });
+    await user.click(apply);
+    expect(onCustom).toHaveBeenCalledWith('2026-12-26T10:00:00Z', '2026-12-27T10:00:00Z');
+  });
+
+  it('draws the caller\'s own custom fields in place of its own when given both', async () => {
+    const user = userEvent.setup();
+    render(<RangeChip value="24h" options={OPTIONS} onChange={() => undefined} onCustom={() => undefined} custom={<input type="date" aria-label="Day" />} />);
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
+    const panel = screen.getByRole('dialog', { name: 'Time range' });
+    expect(within(panel).getByLabelText('Day')).toBeTruthy();
+    expect(within(panel).queryByText('Custom range')).toBeNull();
   });
 
   it('is hidden beside an open peek, as the rest of a toolbar but its search', () => {

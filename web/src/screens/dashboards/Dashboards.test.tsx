@@ -143,6 +143,25 @@ describe('dashboards', () => {
     expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before$/);
   });
 
+  it('offers the last hour and a custom range in the range chip: a window of the address, or From and To as a fixed one', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/vendors?where=operation%3Asupport.*' });
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days']);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Last hour' }));
+    expect(location.hash).toBe('#/dashboards/vendors?range=1h&where=operation%3Asupport.*');
+    // The chosen hour is the chip's own row, not a second one at the end of the list.
+    await user.click(await screen.findByRole('button', { name: 'Time range: Last hour' }));
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days']);
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-10T00:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-12T06:30' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    // The fixed window wins over the range, and the filter stays.
+    expect(location.hash).toBe('#/dashboards/vendors?since=2026-11-10T00%3A00%3A00Z&until=2026-11-12T06%3A30%3A00Z&where=operation%3Asupport.*');
+    expect(await screen.findByRole('button', { name: 'Time range: Nov 10, 00:00 - Nov 12, 06:30' })).toBeTruthy();
+    expect(queries(calls).slice(-1).map((q) => [q.since, q.until])).toEqual([['2026-11-10T00:00:00Z', '2026-11-12T06:30:00Z']]);
+  });
+
   it('draws a request that fails in its own cards, and asks every request again from one of them', async () => {
     const query = analyticsFixtures().find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
     let down = true;

@@ -373,7 +373,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           // A name in both groups is open as the person's own.
           if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
+      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges} hour
+        onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} field={field} fields={fields} error={refused} onField={setPicked} onApply={search} />
