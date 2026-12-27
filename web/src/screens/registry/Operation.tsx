@@ -2,26 +2,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
-// (Changes). The header says its status by the last 24 hours, as its row on the list does, and the Overview opens
-// on those 24 hours in the kit's stat tiles, each a link to the calls behind it.
+// (Changes).
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
 import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
-import { ago, count, duration, money, NONE, percent } from '../../lib/format';
+import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Chip } from '../../ui/Chip';
-import { callsHref, EntityLink } from '../../ui/EntityLink';
+import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
-import { StatTile } from '../../ui/StatTile';
-import { StatusMark } from '../../ui/StatusIcon';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
@@ -38,7 +35,6 @@ import {
   effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, needWords, type PickPolicy, type PrivacyCheck, privacyText, reasonWords,
   type Source, unmetHeadline,
 } from './registry';
-import { health, type OpUse, useOpUse } from './opsUse';
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
@@ -87,7 +83,7 @@ function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           <div key={x.name} className="var">
             <div className="vh">
               <span className={cx('vtag', tag(i))}>{letter(i)}</span>
-              <span className="vn">{x.name}</span>
+              <span className="vn mono">{x.name}</span>
               <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
             <div className="spec">{ownText(x.settings) || "Runs the operation's settings."}</div>
@@ -370,10 +366,9 @@ function settingValue(k: SettingKey, v: unknown): ReactNode {
   if (k === 'prompt' && v && typeof v === 'object' && typeof (v as PromptRef).name === 'string') {
     const p = v as PromptRef;
     // The name breaks only after a slash and before the @, as settingWords breaks it.
-    // A prompt's name is a name, in the text's font; its version or label is the id beside it, in the code font.
     return (
-      <span>
-        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr /><span className="mono">@{p.version ? `v${p.version}` : p.label || 'production'}</span>
+      <span className="mono">
+        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr />@{p.version ? `v${p.version}` : p.label || 'production'}
       </span>
     );
   }
@@ -404,33 +399,9 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-// Day is the operation's last 24 hours as useOpUse read them.
-type Day = ReturnType<typeof useOpUse>;
-
-// DayTiles is the operation's last 24 hours, the numbers its row on the list has, in one row of the kit's tiles:
-// each opens the calls behind it, which the call list shows for the same 24 hours. The error rate opens the calls
-// that failed. A read that failed keeps the tiles, each a dash that says so: the page under them is whole.
-function DayTiles({ name, day }: { name: string; day: Day }) {
-  const u: OpUse = day.use;
-  const calls = callsHref({ operation: name });
-  const hint = day.unread ? 'Could not be read' : undefined;
-  const tiles: { label: string; value: string; href: string }[] = [
-    { label: 'Calls, 24 hours', value: u.calls === undefined ? NONE : count(u.calls), href: calls },
-    { label: 'p95, 24 hours', value: u.p95 === undefined ? NONE : duration(u.p95), href: calls },
-    { label: 'Error rate, 24 hours', value: u.errorRate === undefined ? NONE : percent(u.errorRate), href: callsHref({ operation: name, outcome: 'failed' }) },
-    { label: 'Cost, 24 hours', value: u.cost === undefined ? NONE : money(u.cost), href: calls },
-  ];
-  return (
-    <div className="tiles">
-      {tiles.map((t) => <StatTile key={t.label} {...t} hint={hint} loading={day.loading} />)}
-    </div>
-  );
-}
-
-function Overview({ r, v, day, onTenancy, onOperation }: {
+function Overview({ r, v, onTenancy, onOperation }: {
   r: Registry;
   v: OpView;
-  day: Day;
   onTenancy?: () => void;
   onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
 }) {
@@ -444,8 +415,7 @@ function Overview({ r, v, day, onTenancy, onOperation }: {
   };
   return (
     <>
-      <DayTiles name={v.name} day={day} />
-      <div className="two">
+      <div className="two rg-first">
         <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
         <ThinkingCard v={v} model={run.spec} run={run.model} onChange={onOperation && (() => onOperation('thinking'))} />
       </div>
@@ -534,8 +504,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   const canEdit = can(session, editRole('operation'));
   const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
-  // The last 24 hours of its calls, asked once the registry holds the operation: the header's status and the tiles.
-  const day = useOpUse(o ? name : undefined);
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
@@ -572,16 +540,11 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
-  // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as an
-  // outlined chip that opens the Changes tab, its status, the tabs, then the actions: See its calls for everyone,
-  // and for an editor the More menu, which holds Rename and Delete, then the page's one filled button, Edit, as
-  // the model's and the vendor's pages have them. Under the bar is the line of facts, a chip each: the version is
-  // not one of them, the chip beside the name says it.
+  // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
+  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename and Delete, then
+  // the page's one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line
+  // of facts, a chip each: the version is not one of them, the chip beside the name says it.
   const spec = o && opView(r, o).spec;
-  // The status is the list row's: one mark and one word, with the whole sentence as its title. Nothing while the
-  // 24 hours load or when they could not be read.
-  const state = o && !day.loading && !day.unread ? health(day.use, false) : undefined;
-  const stateWord = state && (state.value === 'ok' ? 'Serving' : state.value === 'error' ? 'Failing' : 'No calls');
   const header = (
     <PageHeader
       icon="ops"
@@ -589,34 +552,28 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       title={name}
       label={name}
       status={o && (
-        <>
-          <Chip mono outline href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
-            title={`Version ${o.version}, open its changes`}>
-            v{o.version}
-          </Chip>
-          {state && <StatusMark value={state.value} word label={stateWord} title={state.label} />}
-        </>
+        <Chip mono href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
+          title={`Version ${o.version}, open its changes`}>
+          v{o.version}
+        </Chip>
       )}
       tabs={o && <Tabs value={tab} tabs={tabs} />}
       facts={o && spec && (
         <>
           <Fact label="Group"><EntityLink kind="group" name={spec.group} preview={false} /></Fact>
           <Fact label="Type">{TYPE_LABEL[spec.type] ?? spec.type}</Fact>
-          {o.former_names?.length ? <Fact label="Formerly">{o.former_names.join(', ')}, which calls can still use</Fact> : null}
+          {o.former_names?.length ? <Fact label="Formerly"><span className="mono">{o.former_names.join(', ')}</span>, which calls can still use</Fact> : null}
           <Fact label="Sensitive">{spec.sensitive ? 'Yes, never stored' : 'No'}</Fact>
           <Fact label="Updated">{o.updated_by}, {ago(o.updated_at)}</Fact>
         </>
       )}
-      actions={o && (
+      actions={o && canEdit && (
         <>
-          <Button size="sm" href={callsHref({ operation: name })}>See its calls</Button>
-          {canEdit && (
-            <MoreMenu label={`More for operation ${name}`} items={[
-              { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
-              { key: 'delete', label: 'Delete', danger: true, run: () => setDeleting(true) },
-            ]} />
-          )}
-          {canEdit && <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>}
+          <MoreMenu label={`More for operation ${name}`} items={[
+            { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+            { key: 'delete', label: 'Delete', danger: true, run: () => setDeleting(true) },
+          ]} />
+          <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
     />
@@ -648,7 +605,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <Overview
               r={r}
               v={v}
-              day={day}
               onOperation={canEdit ? openEditor : undefined}
               onTenancy={canEdit ? () => setTenancy(true) : undefined}
             />

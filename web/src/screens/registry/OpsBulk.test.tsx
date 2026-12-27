@@ -65,20 +65,18 @@ describe('operations: selecting rows', () => {
   it('lists the vendors each operation calls, in route order, narrowed by its own vendor order', async () => {
     renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const row = async (name: string) => (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
-    // Each vendor is a tag and each arrow says a new tier: the words as the route reads, tier by tier.
-    const vendors = async (name: string) => [...((await row(name)).querySelector('.rg-vendors')?.children ?? [])]
-      .map((el) => el.textContent).join(', ').replace(/, →, /g, ' → ');
+    const vendors = async (name: string) => (await row(name)).querySelector('.rg-route')?.textContent;
     await screen.findByRole('link', { name: 'support.reply' });
     // The checkbox column's header is the hidden word Select; the flags column has none. Thinking and Type start hidden.
     expect(within(screen.getByRole('table', { name: 'Operations' })).getAllByRole('columnheader').filter((h) => !h.classList.contains('dtbl-ck')).map((h) => h.textContent).filter(Boolean))
-      .toEqual(['Status', 'Name', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
+      .toEqual(['Status', 'Name', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
     expect(await vendors('support.reply')).toBe('fake-a, fake-b → fake-c');
     expect(await vendors('agents.plan')).toBe('fake-c → fake-a'); // its own vendor order
     expect(await vendors('lead.fit')).toBe('fake-b'); // its own order, within small-1's route
     expect(await vendors('support.draft')).toBe('fake-b → fake-a'); // small-1, from group support
     const link = within(await row('agents.plan')).getByRole('link', { name: 'fake-c' });
     expect(link.getAttribute('href')).toBe('#/vendors/fake-c');
-    expect(link.className).toBe('chip ol'); // a vendor's tag, as the Models list draws a route
+    expect(link.className).toBe('ent'); // a vendor's name, in the text's font
   });
 
   it("follows a family to its current model's route, warns in amber when a vendor order names a vendor off the route, and leaves a model it cannot find empty", async () => {
@@ -98,15 +96,14 @@ describe('operations: selecting rows', () => {
     };
     renderWithApp({ routes: [ops, families, ...ROUTES], hash: '#/operations' });
     const row = async (name: string) => (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
-    expect([...(await row('agents.family')).querySelectorAll('.rg-vendors > *')].map((el) => el.textContent)).toEqual(['fake-a', 'fake-b', '→', 'fake-c']);
+    expect((await row('agents.family')).querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
     const stray = await row('agents.stray');
-    expect(stray.querySelector('.rg-vendors')).toBeNull();
+    expect(stray.querySelector('.rg-route')).toBeNull();
     const warn = stray.querySelector('.rg-warn') as HTMLElement;
-    // A vendor's name is a name: in the text's font, as everywhere.
     expect(warn.textContent).toBe('fake-x is not on the route');
-    expect(warn.querySelector('.mono')).toBeNull();
+    expect(warn.querySelector('.mono')?.textContent).toBe('fake-x');
     const gone = await row('agents.gone');
-    expect(gone.querySelector('.rg-vendors, .rg-warn')).toBeNull();
+    expect(gone.querySelector('.rg-route, .rg-warn')).toBeNull();
   });
 
   it('marks a sensitive operation with a grey Sensitive chip, where the A/B chip sits', async () => {

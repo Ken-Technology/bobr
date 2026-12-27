@@ -2,26 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { daySpec, health, opSpec } from './opsUse';
+import { daySpec, health } from './opsUse';
 
 describe('daySpec', () => {
-  it('asks for the calls and the cost of every operation from the top of the hour, 24 hours back', () => {
+  it('asks for the calls of every operation from the top of the hour, 24 hours back', () => {
     const at = Date.parse('2026-12-27T10:40:12Z');
-    // One query, so the calls, the p95, the error rate and the cost of a row are of one range.
     expect(daySpec(at)).toEqual({
-      grain: 'calls', measures: ['calls', 'error_rate', 'call_latency_p95_ms', 'cost_usd'], by: ['operation'],
+      grain: 'calls', measures: ['calls', 'error_rate', 'call_latency_p95_ms'], by: ['operation'],
       since: '2026-12-26T10:00:00.000Z', limit: 50, order: '-calls',
     });
     // A redraw within the hour asks the same question, so nothing is sent again.
     expect(daySpec(at + 15 * 60_000)).toEqual(daySpec(at));
-  });
-
-  it("asks the same 24 hours for one operation by its name, for the operation's page", () => {
-    const at = Date.parse('2026-12-27T10:40:12Z');
-    expect(opSpec('support.reply', at)).toEqual({
-      grain: 'calls', measures: ['calls', 'error_rate', 'call_latency_p95_ms', 'cost_usd'], where: 'operation:support.reply',
-      since: '2026-12-26T10:00:00.000Z',
-    });
   });
 });
 

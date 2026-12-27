@@ -20,21 +20,11 @@
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }
-/* The Vendors column: each vendor a tag, as the Models list draws a route, with an arrow between two tiers. The
-   tags wrap between two of them, never inside one. */
-.rg .rg-vendors{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
-.rg .rg-then{color:var(--faint)}
-/* The scope switch's counts, quiet beside each type, as the Models list's. */
-.rg .rg-types .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
-/* "Calls, 24 hours" and "p95" are two headers: 20px between them, as the mock, where the cells' own padding
-   leaves 12px. The p95's number is plain and at the right, as every number of this list. */
-.rg .rg-n-p95{display:inline-block;min-width:44px;padding-left:8px}
+/* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
+.rg .rg-vendors a{white-space:nowrap}
 
-/* A phone row: the name and the cost, then the tags (A/B, Sensitive), the model, the vendors after their header,
-   and the three numbers. The headers "Calls, 24 hours" and "Error rate" are too long for that line, so each
-   number is followed by its noun. A row with no tag leaves no gap where its tags would be. */
+/* A phone row is two lines: the name and the cost, then the model, the calls, the p95 and the error rate. The
+   headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is followed by its noun. */
 @media (max-width:767px){
-  .rg :is(.rg-n-calls,.rg-n-errors,.rg-n-p95)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
-  .rg .rg-n-p95{min-width:0;padding-left:0}
-  .rg .dtbl-row > td:has(> .dtbl-v > .rg-noflag){display:none}
+  .rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
 }
