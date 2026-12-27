@@ -235,8 +235,11 @@ function live(typed: string, fields: FilterField[]): string {
 export interface ListToolsOptions<T> {
   path: string; // the list's address, without "#/": "operations", "evals/runs"
   rows: readonly T[] | undefined; // every row, or undefined while they load
-  fields: ListField<T>[]; // what a person can filter by; a constant, or kept with useMemo, keeps rows the same array between draws
-  text(row: T): string | readonly (string | null | undefined)[]; // what the plain words search
+  // What a person can filter by. A field's key is also its parameter in the address, so it is neither "q" nor a
+  // name in keep. With fields and text both constants (or kept with useMemo and useCallback), rows is the same
+  // array from one draw to the next until the rows or the filter change.
+  fields: ListField<T>[];
+  text(row: T): string | readonly (string | null | undefined)[]; // what the plain words search: the name, and what else a row is looked up by
   noun: string | readonly [one: string, many: string]; // the rows' word, for the count: ['operation', 'operations']
   keep?: string[]; // address parameters that are no part of the filter and stay through a change of it: a sort order, a tab
 }

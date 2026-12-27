@@ -131,7 +131,9 @@ function FilteredList() {
   const route = useRoute();
   const tools = useListTools({ path: [route.path, ...route.rest].join('/'), rows: OPS, fields: OP_FIELDS, text: opText, noun: OP_NOUN, keep: ['open'] });
   return (
-    <div className="kit-frame" style={{ display: 'flex', flexDirection: 'column', height: 452, overflow: 'visible' }}>
+    // A frame with a height, as a page gives its list: the list scrolls inside its body, and the panels of the
+    // toolbar open over it. The 1px keeps the frame's own line clear of the footer's fill.
+    <div className="kit-frame" style={{ display: 'flex', flexDirection: 'column', height: 452, padding: 1 }}>
       <Toolbar label="Operations">
         <SearchField {...tools.search} placeholder="Search operations" help />
         <FilterBuilder {...tools.builder} />
