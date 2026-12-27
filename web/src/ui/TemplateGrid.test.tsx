@@ -37,6 +37,54 @@ describe('TemplateGrid', () => {
     expect(onPick).toHaveBeenLastCalledWith('chat');
   });
 
+  it('draws a template that cannot be used faint, with the reason as its second line, and does not pick it', async () => {
+    const onPick = vi.fn();
+    const user = userEvent.setup();
+    render(<TemplateGrid label="Start from a template" onPick={onPick} templates={[
+      ...TEMPLATES,
+      { key: 'judge', title: 'Judge', hint: 'Scores an answer from 1 to 5.', icon: 'check' as const, disabled: true, reason: 'No model of this project lists the type evaluation.' },
+    ]} />);
+    const card = screen.getByRole('button', { name: 'Judge' });
+    // it keeps the focus and its name, so the reason is heard; it is said to be off, never the disabled attribute
+    expect([card.className, card.getAttribute('aria-disabled'), card.hasAttribute('disabled')]).toEqual(['tcard off', 'true', false]);
+    expect(document.getElementById(card.getAttribute('aria-describedby')!)!.textContent).toBe('No model of this project lists the type evaluation.');
+    expect(within(card).queryByText('Scores an answer from 1 to 5.')).toBeNull();
+    await user.click(card);
+    card.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onPick).not.toHaveBeenCalled();
+    // the others are as they were
+    expect(screen.getByRole('button', { name: 'Classifier' }).getAttribute('aria-disabled')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Classifier' }));
+    expect(onPick).toHaveBeenCalledWith('classify');
+    // disabled with no reason keeps its hint
+    render(<TemplateGrid label="More" onPick={onPick} templates={[{ key: 'x', title: 'Later', hint: 'Not yet.', disabled: true }]} />);
+    const later = screen.getByRole('button', { name: 'Later' });
+    expect(document.getElementById(later.getAttribute('aria-describedby')!)!.textContent).toBe('Not yet.');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.tcard.off{cursor:default}');
+    // the icon and the title are faint; the reason is read at its full color
+    expect(css).toContain('.tcard.off .tcard-kind,.tcard.off .tcard-t b{opacity:.5}');
+    expect(css).toContain('.tcard.off:hover{background:var(--surface);box-shadow:var(--sh-card)}');
+  });
+
+  it('gives the scratch card a second line and an icon of its own when asked, and the plus alone otherwise', () => {
+    const { rerender } = render(<TemplateGrid label="Start from a template" templates={TEMPLATES} onPick={() => undefined}
+      scratch={{ label: 'Empty operation', hint: 'Every field as bobr starts it.', icon: 'ops' as const, onPick: () => undefined }} />);
+    const card = screen.getByRole('button', { name: 'Empty operation' });
+    expect(document.getElementById(card.getAttribute('aria-describedby')!)!.textContent).toBe('Every field as bobr starts it.');
+    const drawn = card.querySelector('.tcard-kind svg')!.innerHTML;
+    rerender(<TemplateGrid label="Start from a template" templates={TEMPLATES} onPick={() => undefined} scratch={{ label: 'Empty operation', onPick: () => undefined }} />);
+    const plain = screen.getByRole('button', { name: 'Empty operation' });
+    expect(plain.getAttribute('aria-describedby')).toBeNull();
+    expect(plain.querySelector('small')).toBeNull();
+    // the icon asked for is not the plus
+    expect(plain.querySelector('.tcard-kind svg')!.innerHTML).not.toBe(drawn);
+  });
+
   it('names a template whose key has a space in it', () => {
     render(<TemplateGrid label="Start from a template" templates={[{ key: 'chat reply', title: 'Chat reply', hint: 'Answers a person.' }]} onPick={() => undefined} />);
     const card = screen.getByRole('button', { name: 'Chat reply' });

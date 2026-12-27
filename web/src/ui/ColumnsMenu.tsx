@@ -3,7 +3,9 @@
 
 // ColumnsMenu is the columns button of a list's toolbar: a popover that lists each column with a box, ticked when
 // the column is shown. A fixed column is listed, ticked, and cannot change. A long list gets a search field, and a
-// table with no columns says so. The caller keeps which columns are hidden (ui/columns.ts does, per list).
+// table with no columns says so. The caller keeps which columns are hidden (ui/columns.ts does, per list). "Reset
+// columns" is offered while a column is hidden, or, when the caller says so with changed, while the choice differs
+// from how the list starts: a list may start with columns off, and those are no choice to undo.
 // LayoutMenu is the button after it, the last of the toolbar: the list's row height, comfortable or compact, which
 // ui/columns.ts's useDensity keeps per list and DataTable's density prop draws.
 import { type ReactElement, useRef, useState } from 'react';
@@ -16,6 +18,7 @@ import { Popover } from './Popover';
 export interface ColumnsMenuProps {
   columns: { key: string; label: string; fixed?: boolean }[];
   hidden: ReadonlySet<string>;
+  changed?: boolean; // the choice differs from how the list starts; unset, a hidden column is a change
   onToggle(key: string): void;
   onReset(): void;
 }
@@ -26,7 +29,7 @@ const ICON = ('columns' in ICONS ? 'columns' : 'table') as string as IconName;
 const SEARCH_FROM = 9;
 
 // List is the popover's body, a component of its own so the search starts empty each time the menu opens.
-function List({ columns, hidden, onToggle, onReset, off }: ColumnsMenuProps & { off: number }) {
+function List({ columns, hidden, changed, onToggle, onReset, off }: ColumnsMenuProps & { off: number }) {
   const [q, setQ] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const want = q.trim().toLowerCase();
@@ -51,7 +54,7 @@ function List({ columns, hidden, onToggle, onReset, off }: ColumnsMenuProps & { 
       </ul>
       {!shown.length && <p className="cols-none">{columns.length ? 'No column matches.' : 'No columns.'}</p>}
       <div className="cols-foot">
-        <Button size="xs" variant="ghost" disabled={!off} onClick={() => {
+        <Button size="xs" variant="ghost" disabled={!(changed ?? off > 0)} onClick={() => {
           onReset();
           // The button is about to be disabled, and a disabled button hears no key: the focus goes back up the list.
           box.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus();
