@@ -119,6 +119,28 @@ describe('Popover', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Last hour' }));
   });
 
+  it('slides back in by what sticks out at a side of the screen, and stays put when it fits', async () => {
+    const user = userEvent.setup();
+    let left = window.innerWidth - 100;
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('pop') ? new DOMRect(left, 40, 220, 100) : new DOMRect();
+    });
+    render(<Menu />);
+    const button = screen.getByRole('button', { name: 'Sort' });
+    await user.click(button);
+    // 120px are off the right side, and it keeps 8px to the side.
+    expect(screen.getByRole('menu').style.getPropertyValue('translate')).toBe('-128px');
+    await user.click(button);
+    left = -20;
+    await user.click(button);
+    expect(screen.getByRole('menu').style.getPropertyValue('translate')).toBe('28px');
+    await user.click(button);
+    left = 300;
+    await user.click(button);
+    expect(screen.getByRole('menu').style.getPropertyValue('translate')).toBe('');
+    rect.mockRestore();
+  });
+
   it('closes on a press outside and when the focus moves outside, and not on a press inside', async () => {
     const user = userEvent.setup();
     render(<Menu role="dialog" />);

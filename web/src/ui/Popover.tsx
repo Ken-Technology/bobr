@@ -5,8 +5,8 @@
 // on a press outside, when the focus moves outside, and on Escape, which gives the focus back to the button and goes
 // no further, so a drawer around it stays open. Opening it puts the focus on the element marked data-autofocus, else
 // on its first control. The arrow keys move between its rows (.menu-row, or anything marked .pop-row). Children that
-// are a function get close, to call when something was chosen. Styled by styles/menus.css.
-import { type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+// are a function get close, to call when something was chosen. It never sticks out at a side of the screen.
+import { type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import '../styles/menus.css';
 
 export interface PopoverButton { 'aria-haspopup': 'menu' | 'dialog'; 'aria-expanded': boolean; onClick(): void }
@@ -29,10 +29,18 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
   const wrap = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
-  // An opened popover takes the focus; a press outside it closes it.
-  useEffect(() => {
-    if (!open) return;
-    (panel.current?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current?.querySelector<HTMLElement>(CONTROL))?.focus();
+  // An opened popover never leaves the screen: it slides back in by what sticks out at the left or the right, keeping
+  // 8px to the side. Then it takes the focus. A press outside it closes it.
+  useLayoutEffect(() => {
+    const p = panel.current;
+    if (!open || !p) return;
+    const r = p.getBoundingClientRect();
+    // The opening animation draws it a little smaller than it will be.
+    const grow = Math.max(0, (p.offsetWidth - r.width) / 2);
+    const over = r.right + grow - (window.innerWidth - 8);
+    const dx = over > 0 ? -over : Math.max(0, 8 - (r.left - grow));
+    if (r.width && dx) p.style.setProperty('translate', `${dx}px`);
+    (p.querySelector<HTMLElement>('[data-autofocus]') ?? p.querySelector<HTMLElement>(CONTROL))?.focus();
     const onDown = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false);
     };
