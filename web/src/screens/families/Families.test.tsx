@@ -1033,7 +1033,7 @@ describe('families', () => {
     const models = within(title).getAllByRole('link');
     expect(title.textContent).toBe(`${models[0].textContent} → ${models[1].textContent}`);
     expect(models.map((a) => [a.className, a.getAttribute('href')])).toEqual(
-      models.map((a) => ['ent mono', `#/models/${a.textContent}`]));
+      models.map((a) => ['ent', `#/models/${a.textContent}`]));
   });
 
   it('drops a Load more that was still running when the page reads its messages again', async () => {

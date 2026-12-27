@@ -130,6 +130,9 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
    checkbox. Child selectors from the table's own columns and rows, so a table inside a cell or a sub-row is not
    reached, and a table that keeps every column stays whole when one inside it marks a column. */
 .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > col:not([data-keep]),.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}
+/* twoLine: the row's second line (the title column's under). Off everywhere but beside an open peek on a wide
+   screen, where it says what the dropped columns said. */
+.dtbl .dtbl-under{display:none}
 /* a row of group names with no kept group shows nothing there, so the header row under it takes the top line back */
 .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > thead > .dtbl-grp:not(:has(> [data-keep])) + .dtbl-hd > *{border-top:1px solid var(--line)}
 
@@ -151,6 +154,9 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
      fits beside a name */
   .dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}
   .dtbl.brief th:last-child:not(:first-child),.dtbl.brief td:last-child:not(:first-child){padding-left:6px}
+  /* a number at the right keeps 20px clear of the words before it: the 12px between two cells let a name run
+     into the number after it */
+  .dtbl.brief > * > tr > :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > *{border-top:0}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :first-child{border-top-left-radius:10px}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :last-child{border-top-right-radius:10px}
@@ -159,6 +165,7 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
      one line, or the name's 100% would wrap them. Not on a phone, where the name is a card's title and wraps. */
   .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > td{white-space:nowrap}
+  .peek-layout[data-peek] .peek-list .dtbl .dtbl-under{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;line-height:1.4;color:var(--muted)}
   /* the name's 100% would also squeeze the box and the icon after it to their contents */
   .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck{min-width:36px}
   .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck + .dtbl-ic{min-width:30px}
@@ -265,7 +272,7 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl.brief.two.can-sel .dtbl-row,.dtbl.brief.two .dtbl-row:has(> .dtbl-ic){padding-left:44px}
   .dtbl.brief.two .dtbl-row::before{display:block}
   .dtbl.brief.two .dtbl-row > .dtbl-ic{top:11px;bottom:auto;left:16px;height:21px}
-  .dtbl.brief.two .dtbl-row > td:not(.dtbl-ic){order:4}
+  .dtbl.brief.two .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){order:4}
   .dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}
   .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}
   .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td.dtbl-named:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:grid}

@@ -99,6 +99,27 @@ describe('LineChart', () => {
     expect(texts('g:not(.ch-thr) > text')).toEqual(['0', '1,000', '2,000', '3,000']);
   });
 
+  it('names a threshold in the legend instead of over its line when asked, with a dashed swatch of the line\'s color', async () => {
+    const { rerender } = draw({ threshold: { value: 2000, label: 'Threshold 2,000', legend: true } });
+    // The line keeps its name for a screen reader and has no words on the plot.
+    const thr = screen.getByLabelText('Threshold 2,000');
+    expect(thr.tagName.toLowerCase()).toBe('line');
+    expect(plot().querySelector('.ch-thr text')).toBeNull();
+    const entry = [...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].at(-1)!;
+    expect(entry.textContent).toBe('Threshold 2,000');
+    expect(entry.querySelector('i')!.className).toBe('ch-thr-k');
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" threshold={{ value: 2000, label: 'Warn at 2,000', tone: 'warn', legend: true }} />);
+    expect([...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].at(-1)!.querySelector('i')!.className).toBe('ch-thr-k warn');
+    // Without it the label stays over the line and the legend has no entry for it.
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" threshold={{ value: 2000, label: 'Threshold 2,000' }} />);
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toContain('Threshold');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/charts.css`, 'utf8');
+    expect(css).toContain('.ch-legend i.ch-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 5px,transparent 5px 9px)}');
+    expect(css).toContain('.ch-legend i.ch-thr-k.warn{background:repeating-linear-gradient(90deg,var(--amber-dot) 0 5px,transparent 5px 9px)}');
+  });
+
   it('writes the threshold label over the right end of its line, where the line ends', () => {
     draw({ threshold: { value: 2000, label: 'Threshold 2,000' } });
     const thr = screen.getByLabelText('Threshold 2,000');

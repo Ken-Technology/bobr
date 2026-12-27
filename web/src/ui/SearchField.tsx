@@ -40,6 +40,7 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // a prefix) and then shows help itself: the keys the screen takes only typed. help as true is the grammar alone.
 // help as a list of forms (SEARCH_FORMS.exact, or a form of the list's own) shows those and no other: a list whose
 // server takes one exact value per key does not offer "-key:value". help false, like no help, draws no button.
+// helpTitle is the title over the forms, "Typed filters" unless said: a search of plain words names its own.
 // keys are the keys the list's filter takes ("group", "model"): the help names them after the forms, so "key" is
 // no riddle. A list on ui/listTools.tsx gets them with the rest of its search props.
 // keyMenu adds the picker of a filter key, for a list whose filter is typed as key:value: a small menu before the
@@ -51,7 +52,7 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // Beside a peek the pickers and the help are hidden. Extra props go to the input: an id replaces the field's own,
 // an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
 // own.
-export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, keyMenu, error, help, keys, id: given,
+export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, keyMenu, error, help, helpTitle = 'Typed filters', keys, id: given,
   'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
   onChange(text: string): void;
@@ -63,6 +64,7 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   keyMenu?: readonly { key: string; label: string }[];
   error?: string;
   help?: ReactNode | SearchForm[];
+  helpTitle?: string;
   keys?: readonly string[];
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'placeholder'>) {
   const own = useId();
@@ -177,7 +179,7 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
             <button type="button" className="srch-q" aria-label="Search help" title="Search help" {...b}><Icon name="info" size={14} /></button>
           )}>
             <div className="srch-tip">
-              <div className="pop-lbl" role="presentation">Typed filters</div>
+              <div className="pop-lbl" role="presentation">{helpTitle}</div>
               <dl className="srch-gram">
                 {(forms ?? GRAMMAR).map(({ term, says }) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
               </dl>

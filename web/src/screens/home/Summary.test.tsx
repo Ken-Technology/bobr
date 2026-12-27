@@ -208,8 +208,8 @@ describe("Home's summary on the demo", () => {
     await waitFor(() => expect(rowsOf(name).map((r) => r.children[2].querySelector('a.chip.ol')?.textContent)).toEqual(want));
     const tag = rowsOf(name)[want.findIndex(Boolean)].children[2].querySelector<HTMLAnchorElement>('a.chip.ol')!;
     expect(tag.getAttribute('href')).toBe(`#/models/${tag.textContent}`);
-    // The tag is the model's name in the code font after the kind's icon, as every list tags a model.
-    expect([tag.querySelector('svg') !== null, tag.querySelector('.mono')!.textContent]).toEqual([true, tag.textContent]);
+    // The tag is the model's name in the text face after the kind's icon, as every list tags a model.
+    expect([tag.querySelector('svg') !== null, tag.querySelector('.mono')]).toEqual([true, null]);
   });
 
   it('opens a card from every name: an agent, an operation, a model, a trace and a budget', async () => {

@@ -229,6 +229,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <ChartCard title="p95 latency" subtitle="Hours with no calls left out">
           <LineChart series={P95} buckets={HOURS} format={duration} label="p95 latency" height={H} />
         </ChartCard>
+        <ChartCard title="Error rate" subtitle="The threshold named in the legend, off its line: a limit that only warns">
+          <LineChart series={RATE} buckets={HOURS} format={percent} label="Error rate against a warning" threshold={{ value: 0.05, label: `Warns over ${percent(0.05)} for 10 minutes`, tone: 'warn', legend: true }} height={H} />
+        </ChartCard>
         <Clickable />
         <ChartCard title="Calls by outcome" subtitle="Per day, today so far">
           <BarChart

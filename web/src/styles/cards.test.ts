@@ -58,11 +58,12 @@ describe('cards.css', () => {
     expect(under).not.toContain('nowrap');
   });
 
-  it('shows a link tile\'s chevron on hover and on keyboard focus, and always on a phone, which has neither', async () => {
+  it('shows a link tile\'s chevron at every width, and darker under the pointer and on keyboard focus', async () => {
     const css = await sheet('cards.css');
-    expect(css).toContain('.tile-l .go{margin-left:auto;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}');
-    expect(css).toContain('a.tile:hover .go,a.tile:focus-visible .go{opacity:1}');
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.tile-l .go{opacity:1}');
+    // It says the tile is a link before a pointer rests on it: a tile that hid it until hover read as a plain number.
+    expect(css).toContain('.tile-l .go{margin-left:auto;color:var(--faint);transition:color 150ms var(--ease)}');
+    expect(css).toContain('a.tile:hover .go,a.tile:focus-visible .go{color:var(--muted)}');
+    expect(css).not.toMatch(/\.tile-l \.go\{[^}]*opacity/);
   });
 
   it('breaks a long word in a radio card or a template card inside the card', async () => {

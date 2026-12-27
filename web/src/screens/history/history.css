@@ -12,10 +12,6 @@
 .hs .hs-line{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .hs .dtbl.compact .hs-line,.hs [data-peek] .hs-line{-webkit-line-clamp:1}
 .hs .hs-line .mono{font-size:12.5px}
-/* the object and who made the change, as the row's second line beside an open change, where the table drops their
-   columns; anywhere else the columns say it */
-.hs .hs-line2{display:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.4;color:var(--muted)}
-.hs [data-peek] .hs-line2{display:block}
 /* the object: the kind in grey, the name in the text color, on one line (its tooltip holds all of it). A link takes
    the kit's linked-name look. */
 .hs .hs-obj{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

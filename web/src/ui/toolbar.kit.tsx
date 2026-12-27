@@ -83,7 +83,8 @@ function OneHeight() {
         <RangeChip value={range} options={RANGES} onChange={setRange} />
         <Select aria-label="Suite" style={{ width: 180 }} value={suite} onChange={setSuite}
           options={[{ value: 'support-quality', label: 'support-quality' }, { value: 'search-answers', label: 'search-answers' }]} />
-        <SearchField value={q} onChange={setQ} placeholder="Search runs" />
+        <SearchField value={q} onChange={setQ} placeholder="Search runs" helpTitle="What it searches"
+          help={[{ term: 'words', says: 'Runs whose suite or note has every word' }]} />
         <Button size="sm">Compare</Button>
         <Button>Start a run</Button>
       </Toolbar>

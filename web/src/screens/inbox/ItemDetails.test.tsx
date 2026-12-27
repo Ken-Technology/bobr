@@ -184,8 +184,8 @@ describe('item details, edges', () => {
     expect(href('support-errors')).toBe('#/alerts/support-errors');
     expect(href('tone')).toBe('#/judges/tone');
     expect(href('run-q2')).toBe('#/evals/runs/run-q2');
-    // Only an id is in the code font: the model and the run.
-    expect([...document.querySelectorAll('.ib-meta .mono')].map((e) => e.textContent)).toEqual(['small-1', 'run-q2']);
+    // Only an id is in the code font: the run. A model's name is a name.
+    expect([...document.querySelectorAll('.ib-meta .mono')].map((e) => e.textContent)).toEqual(['run-q2']);
     expect(screen.getAllByRole('link')).toHaveLength(6);
     expect(document.querySelector('.ib-meta')?.textContent)
       .toBe('Touchesmodel small-1; vendor fake-a; budget fake-a-monthly; alert support-errors; judge tone; run run-q2; override acme/support.reply');

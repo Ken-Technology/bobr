@@ -206,8 +206,8 @@ describe('Settings > History', () => {
 
   it('names the object and who made the change in each row while one is open beside the list', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/history' });
-    const line = (row: HTMLElement) => row.querySelector('.hs-line2')?.textContent;
-    expect(line(entry(REVERT_LINE))).toBeUndefined(); // the columns say it while nothing is open
+    // The table's own second line (twoLine): its sheet shows it only beside an open peek, where the columns are gone.
+    const line = (row: HTMLElement) => row.querySelector('.dtbl-under')?.textContent;
     await user.click(entry(REVERT_LINE).querySelector('a.dtbl-link') as HTMLElement);
     await peek('model small-1');
     expect(line(entry(REVERT_LINE))).toBe('model small-1 · bo@example.com');

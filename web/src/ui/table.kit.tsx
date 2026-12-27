@@ -406,6 +406,16 @@ export const kit: { title: string; render(): ReactNode }[] = [
             </div>
             <small>beside a peek with grouped headers: a group with no kept column goes, with its columns</small>
           </div>
+          <div className="kit-it" style={{ flex: '0 1 340px' }}>
+            <div className="kit-frame">
+              <div className="peek-layout" data-peek="">
+                <div className="peek-list">
+                  <DataTable twoLine rows={RUNS} columns={[STATE, { ...NAME, under: (r) => `${count(r.steps)} steps · ${r.model}` }, STARTED, TOOK, STEPS, MODEL]} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[1].id} />
+                </div>
+              </div>
+            </div>
+            <small>twoLine beside a peek: a second line under the name says what the dropped columns said, in grey, on one line</small>
+          </div>
           <div className="kit-it grow">
             <div className="card">
               <DataTable rows={RUNS.slice(0, 2)} columns={[STATE, NAME, TOOK, COST]} rowKey={id} label="Traces" />

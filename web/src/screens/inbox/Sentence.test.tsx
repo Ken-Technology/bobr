@@ -21,10 +21,10 @@ describe('inbox sentence', () => {
     const vendor = screen.getByRole('link', { name: 'fake-b' });
     expect([vendor.getAttribute('href'), vendor.className]).toEqual([entityHref('vendor', 'fake-b'), 'ent']);
     const model = screen.getByRole('link', { name: 'small-1' });
-    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'small-1'), 'ent mono']);
+    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'small-1'), 'ent']);
     const id = screen.getByText('small-1-1214');
     expect([id.tagName, id.className]).toEqual(['SPAN', 'mono']); // a vendor's id has no page
-    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214', 'small-1']);
+    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214']);
   });
 
   it('leaves a name whose kind has no page as plain words', () => {
