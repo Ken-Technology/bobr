@@ -51,7 +51,7 @@
 .sht-body{display:flex;flex:1;align-items:flex-start;min-height:0;overflow:auto}
 .sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}
 .sht-aside{position:sticky;top:0;flex:0 0 min(360px,40%);height:100%;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
-.sht-aside h3{margin:0;font-size:14px;font-weight:600}
+.sht-aside > h3{margin:0;font-size:14px;font-weight:600}
 .sht-aside > p{margin:2px 0 16px;font-size:13px;color:var(--muted)}
 .sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
 /* a footer whose one child is hidden has nothing to say, and is not drawn */

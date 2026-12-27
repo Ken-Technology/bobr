@@ -229,18 +229,57 @@ describe('Peek', () => {
     expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
   });
 
-  it('gives way in order when the bar is narrow: meta, keys, position, the id chip, action labels, and the title last', async () => {
+  it('draws each fact of the meta as its own part of the bar, so a full bar drops them one at a time', () => {
+    const { rerender } = render(<Peek title="support.reply" onClose={nothing} meta="Dec 27, 00:40">x</Peek>);
+    const facts = () => [...document.querySelector('.peek .ph .pk-meta > span')!.children];
+    // Text is one fact, in a part of its own.
+    expect(facts().map((f) => [f.tagName, f.className, f.textContent])).toEqual([['SPAN', '', 'Dec 27, 00:40']]);
+    // Several facts, however the screen groups them: each element is a part as it is, each text gets one, and
+    // what draws nothing is no part.
+    rerender(
+      <Peek title="support.reply" onClose={nothing} meta={<><time title="Started, UTC">00:40:12</time>{false}<><a className="ent" href="#/traces/users/user-7">user-7</a>{null}sess-42</></>}>
+        x
+      </Peek>,
+    );
+    expect(facts().map((f) => [f.tagName, f.className, f.textContent])).toEqual([['TIME', '', '00:40:12'], ['A', 'ent', 'user-7'], ['SPAN', '', 'sess-42']]);
+    expect(document.querySelector('.peek .ph .pk-meta')!.textContent).toBe('00:40:12user-7sess-42');
+    // A meta that draws nothing has no place in the bar.
+    rerender(<Peek title="support.reply" onClose={nothing} meta={<>{false}{null}</>}>x</Peek>);
+    expect(document.querySelector('.peek .ph .pk-meta')).toBeNull();
+  });
+
+  it('gives way in order when the bar is narrow: keys, the facts last first, the id chip, the position, action labels, and the title last', async () => {
     const css = await sheet('peek.css');
-    // The title's place is a size container: the keys and the position follow the peek's own width.
+    // The title's place is a size container: what goes follows the peek's own width, not the window's.
     expect(css).toMatch(/\.peek \.ph-t\{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min\(240px,50%\);[^}]*container-type:inline-size/);
-    expect(css).toContain('@container (max-width:519px){\n  .pk-keys{display:none}\n}');
-    expect(css).toContain('@container (max-width:439px){\n  .pk-pos{display:none}\n}');
-    // The meta is whole or gone: its box wraps it to a second line, which is cut off.
+    // A 452px peek beside its list (its title's place is about 370px) keeps the position, "2 of 46": the keys go
+    // first, under 520px; the facts and the id chip under 340px; the position only under 280px.
+    const wide = css.slice(css.indexOf('@media (min-width:768px){\n  @container'));
+    expect(wide.slice(0, wide.indexOf('\n}\n') + 2)).toBe([
+      '@media (min-width:768px){',
+      '  @container (max-width:519px){',
+      '    .pk-keys{display:none}',
+      '  }',
+      '  @container (max-width:339px){',
+      '    .pk-meta,.pk-id{display:none}',
+      '  }',
+      '  @container (max-width:279px){',
+      '    .pk-pos{display:none}',
+      '  }',
+      '}',
+    ].join('\n'));
+    expect(css).not.toContain('@container (max-width:439px)');
+    // The facts are parts of one line that wraps what does not fit onto a line that is not shown: each is whole
+    // or gone, the last first, so the time (the first) is the last to go. The box gives way before the id chip.
     expect(css).toContain('.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}');
     expect(css).toContain('.pk-meta{flex-shrink:1000000}');
+    expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
+    expect(css).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
     // The id chip is cut down to 56px before the title is cut at all, and the title may be cut to nothing.
     expect(css).toContain('.pk-id > *{flex:0 1000 auto;min-width:56px;margin-left:8px}');
     expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    // The position is never cut: it is whole until the rule above takes it.
+    expect(css).toContain('.pk-pos{flex:none}');
     // A text button among the actions shrinks with an ellipsis, and keeps 36px.
     expect(css).toContain('.peek .ph > .btn{display:block;flex:0 1000 auto;min-width:36px;overflow:hidden;text-overflow:ellipsis;align-content:center}');
     // Close and the icons are flex:none items of the bar (kit.css, .ibtn), so nothing pushes them out of it.
@@ -257,6 +296,56 @@ describe('Peek', () => {
     expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
     expect(phone).toMatch(/\.peek \.ph > \.btn\{order:3;flex:0 1 auto;height:36px;min-height:36px;/);
     expect(phone).toContain('.peek .ph .ibtn{width:40px;height:40px}');
+    // Every fact is shown there, on as many lines as they take, and a long one is cut inside its line.
+    expect(phone).toContain('.pk-meta{order:1;margin:2px 0 8px;line-height:22px;height:auto;min-height:22px}');
+    expect(phone).toContain('.pk-meta > span > *{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}');
+    // The rules that drop the facts and the id by the bar's width are not a phone's.
+    expect(phone).not.toContain('@container');
+  });
+
+  it("puts a picker among the actions (a chart's range) on a phone's second line, under the title", async () => {
+    const { RangeChip } = await import('./RangeChip');
+    render(
+      <Peek title="Calls" onClose={nothing} onCopyLink={nothing}
+        actions={<RangeChip value="7d" onChange={nothing} options={[{ value: '24h', label: 'Last 24 hours' }, { value: '7d', label: 'Last 7 days' }]} />}>
+        x
+      </Peek>,
+    );
+    // The chip is a part of the bar itself, a popover's wrapper around its picker button: what the rule names.
+    const chip = screen.getByRole('button', { name: 'Time range: Last 7 days' });
+    expect(chip.matches('.peek .ph > .pop-wrap > .btn.pick')).toBe(true);
+    const css = await sheet('peek.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // It is as wide as its value, and beside the title it left the title two letters. It takes the line after the
+    // title's, where the id and the time are, as tall as a text action; the icons stay on the first line.
+    expect(phone).toContain('.peek .ph > .pop-wrap:has(> .pick){order:3;margin:0 0 6px 6px}');
+    expect(phone).toContain('.peek .ph > .pop-wrap > .pick{height:36px}');
+    expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
+    // At desktop widths it stays in the bar, among the actions.
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('.pop-wrap');
+  });
+
+  it('starts at the top of a phone: the page header over the layout is not drawn while a peek covers the list', async () => {
+    const css = await sheet('peek.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain(':has(> .peek-layout[data-peek]) > .hdr{display:none}');
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('.hdr');
+    // The rule names the shell's markup: a page is its header and, beside it, the layout. It holds while the peek
+    // is open and lets go when it closes, so the header is back with the list.
+    const Page = ({ open }: { open: boolean }) => (
+      <div className="page">
+        <header className="hdr">Calls</header>
+        <PeekLayout peek={open ? <Peek title="support.reply" onClose={nothing}>x</Peek> : undefined}>list</PeekLayout>
+      </div>
+    );
+    const { rerender } = render(<Page open />);
+    const hidden = () => document.querySelector(':has(> .peek-layout[data-peek]) > .hdr');
+    expect(hidden()).toBe(document.querySelector('.hdr'));
+    rerender(<Page open={false} />);
+    expect(hidden()).toBeNull();
+    // A peek that floats (drawn in the list, not in the layout's slot) covers the page by itself: no header goes.
+    rerender(<div className="page"><header className="hdr">Calls</header><PeekLayout><Peek title="support.reply" onClose={nothing}>x</Peek></PeekLayout></div>);
+    expect(hidden()).toBeNull();
   });
 });
 
