@@ -55,7 +55,7 @@ export function MoreMenu({ items, label = 'More', placement = 'down' }: { items:
     <div className="more" ref={box} onKeyDown={onKeyDown}>
       <IconButton icon="more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
-        <div className={placement === 'up' ? 'more-list up' : 'more-list'} role="menu" aria-label={label}>
+        <div className={placement === 'up' ? 'more-list flip' : 'more-list'} role="menu" aria-label={label}>
           {items.map((it) => (
             <button key={it.key} type="button" role="menuitem" tabIndex={-1} className={it.danger ? 'menu-row danger' : 'menu-row'}
               aria-labelledby={`${uid}-${it.key}`} aria-describedby={it.hint ? `${uid}-${it.key}-hint` : undefined}

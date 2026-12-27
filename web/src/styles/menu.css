@@ -5,7 +5,7 @@
    are kit.css's .menu-row, two lines tall when they carry a hint. */
 .more{position:relative;flex:none}
 .more-list{position:absolute;top:calc(100% + 4px);right:0;z-index:25;min-width:220px;max-width:min(320px,calc(100vw - 24px));padding:6px;border-radius:12px;background:var(--raised);box-shadow:var(--sh-menu);animation:sin 160ms var(--ease) backwards}
-.more-list.up{top:auto;right:auto;bottom:calc(100% + 6px);left:0}
+.more-list.flip{top:auto;right:auto;bottom:calc(100% + 6px);left:0}
 .more-list .menu-row{height:auto;min-height:36px;padding:6px 10px;align-items:flex-start}
 .more-list .menu-row svg{flex:none;margin-top:2px}
 .more-list .menu-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
