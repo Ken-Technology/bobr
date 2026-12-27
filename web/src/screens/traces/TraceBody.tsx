@@ -15,13 +15,16 @@
 // and Enter picks the row. On a "more" row Enter, Space and Right show the steps it holds back, and the focus
 // is on the first of them. Each row says where it is in the tree (TreeRow).
 // traceStatus is the trace's one status, for whatever names the trace: the peek's bar, the page's header.
-// TraceNotes is what to know before trusting a trace's numbers, for the same two: under the page's totals, and
-// under the peek's bar.
+// TraceNotes is what to know before trusting a trace's numbers, as chips that say the rest when hovered, focused
+// or pressed: the page draws them in its line of totals, and the peek hands them to this body (notes), which
+// draws them after the steps' title, so neither takes a line of the screen from the steps.
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { copyText } from '../../ui/copyByField';
+import { Chip } from '../../ui/Chip';
+import { Term } from '../../ui/form';
 import { Icon, IconButton, Segmented } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -59,22 +62,23 @@ export function copyLink() {
   void copyText(location.href).then((ok) => (ok ? done() : failed()));
 }
 
+// TraceFlag is one thing to know about a trace, as a chip of the line it sits in: a word or two, and the
+// sentence behind it as the kit's Term shows one, on hover, on keyboard focus and on a press. The chip is a
+// tab stop, so the sentence is reached without a pointer, and a screen reader reads it as the chip's description.
+export function TraceFlag({ label, help, icon, tone }: { label: string; help: string; icon?: 'warn' | 'lock'; tone?: 'warn' }): ReactElement {
+  return <Term help={help} className="tv-flag"><Chip icon={icon} tone={tone}>{label}</Chip></Term>;
+}
+
 // TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the
-// summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Nothing for a
-// trace that is whole and summarised.
+// summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Each is an amber
+// chip (TraceFlag), not a line of the page. Nothing for a trace that is whole and summarised.
 export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
   if (!t.stale && !t.truncated) return null;
   return (
-    <div className="tv-notes">
-      {/* The kit's warning note: its icon says what kind of line it is. */}
-      <p className="note warn">
-        <Icon name="warn" size={14} />
-        <span className="tv-notes-t">
-          {t.stale && <span>Summary not built yet; numbers may still change</span>}
-          {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
-        </span>
-      </p>
-    </div>
+    <>
+      {t.stale && <TraceFlag tone="warn" icon="warn" label="Summary pending" help="Summary not built yet; numbers may still change" />}
+      {t.truncated && <TraceFlag tone="warn" label={`First ${count(t.spans)} steps`} help={`Only the first ${count(t.spans)} steps are kept`} />}
+    </>
   );
 }
 
@@ -195,7 +199,7 @@ function shown(rows: TreeItem[], shut: Set<string>): TreeItem[] {
   return out;
 }
 
-export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, onTab, sections, onStep, onOpenStep }: {
+export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, onTab, sections, onStep, onOpenStep, notes }: {
   traceId: string;
   detail: TraceDetail;
   view: TraceLayout;
@@ -207,6 +211,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   sections?: StepTab[]; // the picked step's sections that start open; StepDetail's own choice without it
   onStep?(id: string): void; // a row was picked: its span id, or its call's id
   onOpenStep(id: string): void; // the graph opened a run
+  notes?: ReactNode; // what to know about the trace (TraceNotes), after the steps' title: the trace beside its list
 }): ReactElement {
   const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? stepOf(detail, focus)?.folds : []));
   // The rows the person folded away with the Left key: each hides the steps under it.
@@ -361,6 +366,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const head = (
     <div className="trb-head">
       Steps
+      {notes && <span className="trb-notes">{notes}</span>}
       <span className="sd-sp" />
       <Segmented<TraceLayout> iconOnly label="View" value={view} options={views} onChange={onView} />
     </div>
@@ -369,6 +375,8 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
     // The trace's scores and comments are read once here, for every step shown while it is open.
     <FeedbackLists traceId={traceId}>
       <div className={`traces-page trb${whole ? ' all' : ''}${menu ? ' picking' : ''}`}>
+        {/* On a phone the steps are a menu, so what the wide screen says over them is said here, over the step. */}
+        {notes && <div className="trb-notes top">{notes}</div>}
         {why && <p className="trb-why top">{why}</p>}
         {!whole && row && (
           <div className="trb-pick">

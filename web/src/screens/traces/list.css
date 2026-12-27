@@ -23,13 +23,10 @@
 .tl .tl-name > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* a block and not the chip's flex box, so a long step name ends in an ellipsis; its tooltip names every step */
 .tl .tl-why{display:inline-block;flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;line-height:20px}
-/* beside an open trace the list is the status, the name and the time. The failed step stays, as it is what made
-   the row worth opening, and it stays on the name's line, so a failed row is as high as any other: the name and
-   the chip share the column, each cut with an ellipsis when both do not fit (the chip keeps its first letters),
-   and the open trace says the step whole */
-.tl .peek-layout[data-peek] .tl-name{gap:6px}
+/* beside an open trace the list is the status, the name and the time. The column is the name's: the list draws
+   no failed step there (TraceList.tsx), so a name is whole where the full list had it whole, and the open trace
+   says the step in a sentence */
 .tl .peek-layout[data-peek] .tl-name > a{flex:0 1 auto;max-width:100%}
-.tl .peek-layout[data-peek] .tl-why{flex:0 1 auto;min-width:56px;max-width:100%}
 /* a trace's text matches: a line of chips under its name, wrapping within the name's column. A chip is never
    wider than that column: a long step name is cut inside it, and the side that matched stays whole */
 .tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:440px;margin-top:4px}
@@ -40,12 +37,9 @@
 /* the trace list's table, by its name, so no other table of these pages is reached. Its cells stay on one line
    because its columns say nowrap (the kit's dtbl-nw); a table wider than its list scrolls sideways inside it */
 @media (min-width:768px){
-  /* thirteen columns: 3px at each side of a cell, not the table's 10px, so they fit a 1280px window. The columns
-     that sit side by side as text are chips or ids, which keep their own room */
-  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:3px}
-  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:3px}
-  /* a number set at the right of its column would run into the text that starts the next one */
-  .tl .dtbl[aria-label="Traces"] :is(th,td).r + :is(th,td):not(.r){padding-left:12px}
+  /* the cells keep the table's own padding, 10px at each side: the nine columns the list starts with fit a
+     1280px window with it, so two cells' texts are never nearer than 20px and the status mark sits before the
+     name as in every list. This sheet narrows nothing in the full list */
   /* beside an open trace Started is the last column drawn: a small time at the right, 12px from the trace, and
      as narrow as its header, so the name has the room. The header and a row mark their own parts that fold
      (the unit, the date) with pk-hide */

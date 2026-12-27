@@ -172,42 +172,39 @@ describe('eval actions', () => {
     }
   });
 
-  it('is held on a sensitive trace: the buttons keep their place and the focus, a press does nothing, and the reason is a line of the page', async () => {
+  it('is not drawn on a sensitive trace: no button that could do nothing, and a chip in the trace\'s line says why', async () => {
     const secret: FixtureRoute = {
       method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: true } } }),
     };
     const { user, calls } = renderWithApp({ routes: [secret, ...routes(), ...fixtures], hash: HASH });
-    const why = 'Sensitive trace: no dataset or label keeps its text';
-    // The words are on the page, under the header: not a tooltip, which a phone and a keyboard never see.
-    const line = await screen.findByRole('note');
-    expect(line.textContent).toBe(why);
-    expect(line.classList.contains('note')).toBe(true); // the kit's note
-    expect(line.closest('header')).toBeNull();
-    for (const name of ['Add trace to dataset', 'Send to labels']) {
-      const b = await action(name);
-      expect((b as HTMLButtonElement).disabled).toBe(false); // held, so the keyboard still reaches it
-      expect(b.getAttribute('aria-disabled')).toBe('true');
-      expect(b.getAttribute('title')).toBeNull();
-      expect(document.getElementById(b.getAttribute('aria-describedby')!)).toBe(line);
-      b.focus();
-      expect(document.activeElement).toBe(b);
-      await user.click(b);
-      await user.keyboard('{Enter}');
-    }
-    expect(screen.queryByRole('dialog', { name: /dataset|labels/ })).toBeNull();
+    const chip = await screen.findByText('Sensitive', { selector: '.chip' });
+    // The chip sits in the line of the trace's totals, under the header: no strip of its own on the page.
+    expect(chip.closest('.tv-meta')).toBeTruthy();
+    expect(screen.queryByRole('note')).toBeNull();
+    for (const name of ['Add trace to dataset', 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
+    // The sentence is the chip's description, and the keyboard reaches it: the chip is a tab stop that shows it.
+    const word = chip.closest<HTMLElement>('.term')!;
+    const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
+    expect([tip.getAttribute('role'), tip.textContent]).toEqual(['tooltip', 'Sensitive trace: no dataset or label keeps its text']);
+    expect(tip.hidden).toBe(true);
+    expect(word.tabIndex).toBe(0);
+    word.focus();
+    await waitFor(() => expect(tip.hidden).toBe(false));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(tip.hidden).toBe(true));
+    // A pointer shows it too.
+    await user.hover(word);
+    await waitFor(() => expect(tip.hidden).toBe(false));
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
   });
 
-  it('a session with a sensitive trace holds its two buttons and says why over its tiles', async () => {
+  it('a session with a sensitive trace has no eval button and says why with the same chip, after its status', async () => {
     renderWithApp({ routes: [...routes(), ...fixtures], hash: '#/traces/sessions/sess-42' });
-    const line = await screen.findByRole('note');
-    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
-    expect(line.compareDocumentPosition(document.querySelector('.tl-tiles')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const name of ['Add session to dataset', 'Send to labels']) {
-      const b = await action(name);
-      expect(b.getAttribute('aria-disabled')).toBe('true');
-      expect(document.getElementById(b.getAttribute('aria-describedby')!)).toBe(line);
-    }
+    const chip = await screen.findByText('Sensitive', { selector: '.chip' });
+    expect(chip.closest('header')).toBe(screen.getByRole('heading', { name: 'sess-42' }).closest('header'));
+    expect(document.getElementById(chip.closest('.term')!.getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Sensitive session: no dataset or label keeps its text');
+    for (const name of ['Add session to dataset', 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it('the session view sends at most 100 traces', async () => {

@@ -66,6 +66,14 @@ function chartRows(chart: HTMLElement): string[][] {
   return [...table.tBodies[0].rows].map((r) => [...r.cells].map((c) => c.textContent ?? ''));
 }
 
+// limitTone is the color of the limit's line and its label: the kit's red, or amber for one that stops nothing.
+function limitTone(card: HTMLElement): string {
+  const thr = card.querySelector('.ch-thr') as SVGGElement;
+  const [line, label] = ['line', 'text'].map((t) => thr.querySelector(t)!.getAttribute('style') ?? '');
+  if (line.includes('--amber-dot') && label.includes('--amber')) return 'amber';
+  return line || label ? `${line} ${label}` : 'red';
+}
+
 // heldDetail answers the budget detail as routes do, after gate opens when hold(req) is true, and
 // with change(body) applied to its answer.
 function heldDetail(routes: FixtureRoute[], hold: (req: ApiRequest) => boolean, gate: Promise<void>, change = (b: BudgetStatus) => b): FixtureRoute {
@@ -99,7 +107,10 @@ describe('budget detail screen', () => {
     const now = new Date();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
-    expect(await screen.findByText(/^Dollars of calls through bobr with vendor fake-a, month of \w+ \d{4}, UTC$/)).toBeTruthy();
+    // The sentence is the explain answer's own words, with the vendor it counts a link to that vendor's page.
+    const sentence = document.querySelector('.bdt-sentence') as HTMLElement;
+    await waitFor(() => expect(sentence.textContent).toMatch(/^Dollars of calls through bobr with vendor fake-a, month of \w+ \d{4}, UTC$/));
+    expect(within(sentence).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(screen.getByText('Window: month, UTC')).toBeTruthy();
     const resets = new Date(budgetDetails(now).get('fake-a-monthly')!.status.resets_at!);
     expect(screen.getByText(`Resets ${MONTHS[resets.getUTCMonth()]} 1, 00:00 UTC`)).toBeTruthy();
@@ -115,7 +126,12 @@ describe('budget detail screen', () => {
 
     cleanup();
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
-    expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
+    // The model the calls move to is a link to it.
+    const moved = await screen.findByText('When spent, calls run on');
+    expect(moved.textContent).toBe('When spent, calls run on small-1');
+    expect(within(moved).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    // So is the operation in the sentence.
+    expect(within(document.querySelector('.bdt-sentence') as HTMLElement).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
     expect(screen.getByText('Hard', { selector: '.bdt-badges *' }).className).toBe('chip sm ol');
 
@@ -127,6 +143,21 @@ describe('budget detail screen', () => {
     expect(screen.queryByText(/^Resets/)).toBeNull();
   });
 
+  it('links the names a budget counts in its sentence, never the same word elsewhere in it', async () => {
+    const now = new Date();
+    const at = budgetDetails(now).get('fake-a-monthly')!;
+    // A group named calls and an operation named like it: each links to its own page, and "Dollars of calls" is words.
+    const odd: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets/fake-a-monthly',
+      reply: () => ({ body: { ...at.status, spec: { ...at.status.spec, match: { group: ['calls'], operation: ['calls', 'month'], caller: ['ci-bot'] } } } }) };
+    const why: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets/fake-a-monthly/explain',
+      reply: () => ({ body: { ...at.explain, sentence: 'dollars of calls through bobr in group calls of operation calls or month made by ci-bot, month of December 2026, UTC' } }) };
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [odd, why, ...routesAt(now)] });
+    const words = 'Dollars of calls through bobr in group calls of operation calls or month made by ci-bot, month of December 2026, UTC';
+    await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toBe(words));
+    const links = [...document.querySelectorAll('.bdt-sentence a')].map((l) => [l.textContent, l.getAttribute('href')!.split('&')[0]]);
+    expect(links).toEqual([['calls', '#/operations?group=calls'], ['calls', '#/operations/calls'], ['month', '#/operations/month'], ['ci-bot', '#/calls?q=caller%3Aci-bot']]);
+  });
+
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
     const st = await screen.findByText('Over, not blocking', { selector: '.bdt-badges .bud-st' });
@@ -136,7 +167,10 @@ describe('budget detail screen', () => {
     expect(st.querySelector('[role="img"]')).toBeNull();
     // Its tooltip is the state's sentence, as on the list.
     expect(st.getAttribute('title')).toMatch(/^Over, not blocking: spent, but its calls still go through/);
-    expect(within(screen.getByRole('table', { name: 'Buckets' })).getAllByText('Over, not blocking', { selector: '.bud-st' })).toHaveLength(2);
+    // Each bucket says its own with the mark that leads its row, and no word beside it.
+    const buckets = screen.getByRole('table', { name: 'Buckets' });
+    expect(within(buckets).getAllByRole('img', { name: 'Over, not blocking' }).map((m) => m.closest('td')!.classList.contains('dtbl-ic'))).toEqual([true, true]);
+    expect(within(buckets).queryByText('Over, not blocking')).toBeNull();
     expect(document.querySelector('.mtr-fill.fail')).toBeNull();
     expect(document.querySelectorAll('.mtr-fill').length).toBeGreaterThan(0);
     expect(document.querySelector('.bdt [data-tone="fail"]')).toBeNull();
@@ -225,9 +259,11 @@ describe('budget detail screen', () => {
     await screen.findByRole('table', { name: 'Buckets' });
     expect(bucketLinks()).toEqual(['tenant t-new', 'tenant t-sw', 'tenant t-big']);
     expect(screen.getByText('Showing', { exact: false }).textContent).toBe(CAPTION);
-    // Each bucket reads as words, its value in mono: tenant `t-new`.
+    // Each bucket reads as words, its tenant a link to that tenant's page. In the table the row is the link.
     const caption = screen.getByText('Showing', { exact: false });
-    expect([...caption.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['t-big', 't-new', 't-sw']);
+    expect([...caption.querySelectorAll('a')].map((e) => [e.textContent, e.getAttribute('href')]))
+      .toEqual([['t-big', '#/tenants/t-big'], ['t-new', '#/tenants/t-new'], ['t-sw', '#/tenants/t-sw']]);
+    expect(screen.getByRole('table', { name: 'Buckets' }).querySelectorAll('td a, th a a')).toHaveLength(0);
 
     const search = screen.getByLabelText('Search buckets');
     expect(search.getAttribute('placeholder')).toBe('Search buckets by tenant');
@@ -384,7 +420,8 @@ describe('budget detail screen', () => {
     const cap = await screen.findByRole('list', { name: 'Alert timeline' });
     expect(within(cap).getByText('Switched: calls run on small-1')).toBeTruthy();
     expect(within(cap).getByText('Blocked a call')).toBeTruthy();
-    expect(within(cap).getAllByText('t-new', { selector: '.mono' }).map((e) => e.parentElement?.textContent)).toContain('tenant t-new');
+    const tenant = within(cap).getAllByRole('link', { name: 't-new' })[0];
+    expect([tenant.parentElement?.textContent, tenant.getAttribute('href')]).toEqual(['tenant t-new', '#/tenants/t-new']);
     expect(within(cap).queryByText('tenant=t-new')).toBeNull();
 
     cleanup();
@@ -408,7 +445,9 @@ describe('budget detail screen', () => {
   it('shows explain with no drift as a sentence, the SQL folded away, and copies the SQL', async () => {
     const now = new Date();
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
-    expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
+    // A count that matches is plain text, not a colored paragraph: only a count that is apart is a warning.
+    expect((await screen.findByText(NO_DRIFT)).className).toBe('bdt-drift');
+    expect(await cssOf('budget.css')).not.toMatch(/bdt-drift[^{]*\{[^}]*green/);
     const explain = card('Explain');
     expect(within(explain).queryByText('Counter')).toBeNull();
     expect(within(explain).queryByText('Ledger sum')).toBeNull();
@@ -477,6 +516,50 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('heading', { name: 'Untrusted spend' })).toBeNull();
   });
 
+  it("titles the chart by what the budget counts, draws the limit in the budget's tone, and expands to a dashboard chart", async () => {
+    const now = new Date();
+    // metered-op counts calls and is soft: the chart is titled Calls, and its limit's line is amber.
+    renderWithApp({ hash: '#/budget/metered-op', routes: routesAt(now) });
+    const calls = (await screen.findByRole('heading', { name: 'Calls in this window' })).closest('section.cc') as HTMLElement;
+    expect(screen.queryByRole('heading', { name: 'Spend in this window' })).toBeNull();
+    expect(limitTone(calls)).toBe('amber');
+    const status = budgetDetails(now).get('metered-op')!.status;
+    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1`);
+    // Expand opens the same count large: calls, of the operation it counts, over the window so far.
+    const expand = within(calls).getByRole('link', { name: 'Expand Calls in this window' });
+    const to = new URLSearchParams(expand.getAttribute('href')!.split('?')[1]);
+    expect(expand.getAttribute('href')!.startsWith('#/dashboards')).toBe(true);
+    expect([to.get('measure'), to.get('by'), to.get('since')]).toEqual(['calls', 'operation', status.window_start.replace(/\.\d+Z$/, 'Z')]);
+    expect(decodeURIComponent(expand.getAttribute('href')!)).toContain('operation:support.classify');
+    // The tone is the kit's threshold's own (warn): the sheet restyles no part of the chart.
+    expect(await cssOf('budget.css')).not.toMatch(/\.ch-/);
+
+    // tenant-cap is hard and switches model: it does not block, so its line is amber too. A budget in dollars is Spend.
+    cleanup();
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
+    const spend = (await screen.findByRole('heading', { name: 'Spend in this window' })).closest('section.cc') as HTMLElement;
+    expect(limitTone(spend)).toBe('amber');
+    const exp = new URLSearchParams(within(spend).getByRole('link', { name: 'Expand Spend in this window' }).getAttribute('href')!.split('?')[1]);
+    // It splits by tenant: a line a tenant, of the bucket the chart shows.
+    expect([exp.get('measure'), exp.get('by')]).toEqual(['cost_usd', 'tenant']);
+
+    // watch counts tokens: no one measure of a dashboard adds them up, so its chart has no expand.
+    cleanup();
+    renderWithApp({ hash: '#/budget/watch', routes: routesAt(now) });
+    const tokens = (await screen.findByRole('heading', { name: 'Tokens in this window' })).closest('section.cc') as HTMLElement;
+    expect(within(tokens).queryByRole('link', { name: /^Expand/ })).toBeNull();
+  });
+
+  it('draws the limit of a budget that blocks in red, the kit\'s own', async () => {
+    const hard: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/budgets/fake-a-monthly',
+      reply: () => { const st = budgetDetails().get('fake-a-monthly')!.status; return { body: { ...st, spec: { ...st.spec, hard: true } } }; },
+    };
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [hard, ...routesAt()] });
+    const card = (await screen.findByRole('heading', { name: 'Spend in this window' })).closest('section.cc') as HTMLElement;
+    expect(limitTone(card)).toBe('red');
+  });
+
   it('leaves out what is not built yet', async () => {
     renderWithApp({
       hash: '#/budget/fake-a-monthly',
@@ -492,7 +575,7 @@ describe('budget detail screen', () => {
     expect(await screen.findByText(/^The daily burn is not available yet/)).toBeTruthy();
     expect(screen.getByText('Limit $5.00 per month')).toBeTruthy();
     // The sentence falls back to the scope and window in words.
-    expect(screen.getByText('Counts vendor fake-a, each month')).toBeTruthy();
+    expect(document.querySelector('.bdt-sentence')!.textContent).toBe('Counts vendor fake-a, each month');
     // Without the days the line runs straight from the window's start to now: each step adds the same amount.
     const chart = screen.getByRole('img', { name: /^Spend \$4\.10 of \$5\.00/ });
     expect(chart.querySelector('path[data-series="spent"]')).not.toBeNull();
@@ -675,23 +758,24 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/tenant-cap?bucket=tenant%3Dt-big', routes: routesAt() });
     const table = await screen.findByRole('table', { name: 'Buckets' });
     expect(table.className).toContain('dtbl brief');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Bucket', 'Spent', 'Limit', 'Used', 'State']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['State', 'Bucket', 'Spent', 'Limit', 'Used']);
     const row = within(table).getByRole('link', { name: 'tenant t-big' }).closest('tr') as HTMLElement;
     expect(within(table).getByRole('link', { name: 'tenant t-big' }).getAttribute('href')).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big');
     expect(row.getAttribute('aria-current')).toBe('true');
     expect(within(table).getAllByRole('row').filter((r) => r.getAttribute('aria-current')).length).toBe(1);
     // t-big spent $2.40 of $3.00: exactly at its 80% mark, a hair under it in floating point. The server says
-    // alert, and the bar is amber as the mark beside it.
-    expect(within(row).getByText('Alert', { selector: '.bud-st' }).querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
+    // alert, and the bar, grey as every bar, has an amber end as the mark beside it is amber.
+    expect(within(row).getByRole('img', { name: 'Alert' }).getAttribute('data-tone')).toBe('warn');
     const meter = within(row).getByRole('meter', { name: 'tenant=t-big used' });
     expect(meter.getAttribute('aria-valuetext')).toBe('80% used');
-    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
+    const fills = (m: HTMLElement) => [...m.closest('.bud-bar')!.querySelectorAll('.mtr-fill')].map((f) => f.className);
+    expect(fills(meter)).toEqual(['mtr-fill warn', 'mtr-fill']);
     // The summary's bar, of the bucket shown, says the same.
-    expect(screen.getByRole('meter', { name: 'tenant-cap used' }).querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
-    // On a phone a row is one line: the name, what it spent and its state; the limit and the bar are a wide screen's.
+    expect(fills(screen.getByRole('meter', { name: 'tenant-cap used' }))).toEqual(['mtr-fill warn', 'mtr-fill']);
+    // On a phone a row is one line: the mark, the name and what it spent; the limit and the bar are a wide screen's.
     const cells = [...row.querySelectorAll('td, th')].map((c) => c.className);
     expect(cells.filter((c) => c.includes('hide-phone'))).toHaveLength(2);
-    expect(cells.at(-1)).toContain('dtbl-aside');
+    expect(cells[2]).toContain('dtbl-aside');
     // The search is the kit's field, in the text font.
     const search = screen.getByLabelText('Search buckets');
     expect(search.closest('.srch')).not.toBeNull();

@@ -3,9 +3,10 @@
 
 // The burn chart: a bucket's cumulative spend in the current window against its limit, as the kit's line chart
 // draws it. The spend is the first series, with a light area under it, and the forecast a dashed line from now, in
-// the muted gray of a comparison. The limit is the chart's threshold and the room from the first alert mark up to it
-// the chart's band. The kit reads a moment under the pointer, on a touch screen and from the keyboard, draws the
-// legend, and keeps the hidden table of the values for a screen reader.
+// the muted gray of a comparison. The limit is the chart's threshold, red for a budget that blocks and amber for one
+// that does not (soft), and the room from the first alert mark up to it the chart's band. The kit reads a moment
+// under the pointer, on a touch screen and from the keyboard, draws the legend, and keeps the hidden table of the
+// values for a screen reader.
 import { dateShort, timeOfDay } from '../../lib/format';
 import { axisText } from '../../ui/charts/axis';
 import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
@@ -18,12 +19,13 @@ export interface BurnChartProps {
   start: number; // the window's start, ms
   end: number; // where the time axis ends, ms
   limit: number;
+  soft?: boolean; // the limit stops nothing: its line is amber, not red
   alertAt: number[]; // the shares of the limit that alert
   metric?: BudgetMetric;
   ariaLabel: string;
 }
 
-export function BurnChart({ points, forecast, start, end, limit, alertAt, metric, ariaLabel }: BurnChartProps) {
+export function BurnChart({ points, forecast, start, end, limit, soft, alertAt, metric, ariaLabel }: BurnChartProps) {
   const burn = burnSeries(points, forecast, start, end);
   // A moment is a bucket of the chart, named by its time: the axis writes its date, or its time of day when the
   // window spans two days or less, and the reading its date and time.
@@ -41,7 +43,7 @@ export function BurnChart({ points, forecast, start, end, limit, alertAt, metric
       axis={(v) => axisText(v, metric ?? 'usd')}
       tick={(iso) => (short ? timeOfDay(iso).slice(0, 5) : dateShort(iso))}
       when={dateTime}
-      threshold={{ value: limit, label: `Limit ${amountOf(metric, limit)}` }}
+      threshold={{ value: limit, label: `Limit ${amountOf(metric, limit)}`, tone: soft ? 'warn' : 'fail' }}
       band={alertBand(alertAt, limit)}
     />
   );

@@ -29,7 +29,7 @@ import { QuotaCell, useQuotas } from '../keys/quota';
 import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
 import {
-  failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30,
+  failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30, SPEND_WORD,
   type TenantKeyItem, type TenantKeyList, tenantState, useAll, useStale,
 } from './tenants';
 
@@ -37,7 +37,8 @@ const CRUMBS = [{ label: 'Tenants', href: href('tenants') }];
 const MODE_TITLE = { fallback: "calls move to the operator's key when this key fails", exclusive: 'this key or an error' };
 const LEVEL = { account: 'account', request: 'on request' } as const;
 const PRIVACY = 'An override for this tenant sets a privacy requirement';
-const PAYER: Record<string, string> = { operator: 'Operator', tenant: "Tenant's keys" };
+// Who paid, as the Spend by payer table names it: the words of the tiles and of the list's columns, without "Spend".
+const PAYER: Record<string, string> = { operator: 'Operator', tenant: 'Tenant keys' };
 
 // Ask is a final change waiting for its yes: what the dialog says, the write, and the toast after it.
 interface Ask { title: string; text: string; label: string; danger?: boolean; said: string; send(reason?: string): Promise<unknown>; done(): void }
@@ -101,32 +102,41 @@ function claims(k: TenantKeyItem): ReactNode {
   return <span className="tn-claims">{chips.map((t) => <Chip key={t} size="sm" outline title={p.evidence || undefined}>{t}</Chip>)}</span>;
 }
 
+// lastError is a key's last error in words: "auth, 6 min ago"; nothing for a key with none.
+function lastError(k: TenantKeyItem): string | undefined {
+  const h = k.health;
+  return h?.last_error_at ? `${h.last_error_kind ?? 'error'}, ${ago(h.last_error_at)}` : undefined;
+}
+
 // keyColumns are a key's cells. The keys and the picks are the kit's short table in a card (brief), as the
 // overrides and the spend tables are. On a phone a brief row is one line, which has no room for what a key has to
 // say, and a key has no page of its own to say it on: these two tables ask the kit for the second line
 // (twoLine). So on a phone a key is two lines: its vendor, hint and calls, then whether it is verified, its mode,
 // its last good call, its last error and its buttons.
+// A key's state is its row's leading mark: red while it fails, green once verified, an empty ring before that. The
+// cells after it are plain words.
 function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | undefined): Column<TenantKeyItem>[] {
   const other = (k: TenantKeyItem) => (k.mode === 'exclusive' ? 'fallback' : 'exclusive');
   return [
+    { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (k) => (
+      failing(k) ? <StatusMark tone="fail" label={`Failing: ${lastError(k)}`} /> : <StatusMark value={k.verified === 'ok' ? 'verified' : 'unverified'} />
+    ) },
     { key: 'vendor', header: 'Vendor', phone: 'title', cell: (k) => <EntityLink kind="vendor" name={k.vendor} />,
       after: (k) => <Chip size="sm" mono title="The end of the key">…{k.hint}</Chip> },
-    { key: 'verified', header: 'Verified', phone: 'line', phoneLabel: false, cell: (k) => <StatusMark value={k.verified === 'ok' ? 'verified' : 'unverified'} word /> },
+    { key: 'verified', header: 'Verified', phone: 'line', phoneLabel: false, cell: (k) => (k.verified === 'ok' ? 'Verified' : 'Unverified') },
     { key: 'mode', header: 'Mode', phone: 'line', cell: (k) => {
       const mode = k.mode === 'exclusive' ? 'exclusive' : 'fallback';
-      return <Chip size="sm" outline title={MODE_TITLE[mode]}>{mode}</Chip>;
+      return <span className="tn-kind" title={MODE_TITLE[mode]}>{mode}</span>;
     } },
     { key: 'claims', header: 'Claims', phone: 'hide', cell: claims },
-    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '120px', cell: (k) => `${ago(k.created_at)} by ${k.created_by}` },
+    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '210px', cell: (k) => `${ago(k.created_at)} by ${k.created_by}` },
     { key: 'ok', header: 'Last OK', phone: 'line', cut: true, cell: (k) => (k.health?.last_ok_at ? ago(k.health.last_ok_at) : undefined) },
+    // An error the key recovered from is quieter than one it still has.
     { key: 'err', header: 'Last error', phone: 'line', cell: (k) => {
-      const h = k.health;
-      if (!h?.last_error_at) return undefined;
-      const text = `${h.last_error_kind ?? 'error'}, ${ago(h.last_error_at)}`;
-      // Red while no call has gone through since; an error the key recovered from is only told.
-      return failing(k) ? <StatusMark tone="fail" word={text} /> : <span className="tn-quiet">{text}</span>;
+      const text = lastError(k);
+      return text && !failing(k) ? <span className="tn-quiet">{text}</span> : text;
     } },
-    { key: 'calls', header: 'Calls, 30 days', align: 'right', phone: 'end', cell: (k) => (k.health ? count(k.health.calls_30d) : undefined) },
+    { key: 'calls', header: 'Calls, 30 days', align: 'right', phone: 'end', phoneLabel: true, cell: (k) => (k.health ? count(k.health.calls_30d) : undefined) },
     ...(act ? [{
       key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
       cell: (k: TenantKeyItem) => (
@@ -160,15 +170,23 @@ function deletePickPath(p: Pick): string {
   return '/admin/v1/picks?' + q.toString();
 }
 
+// STALE_WHY is what a stale pick means, as its mark and its word say on hover.
+const STALE_WHY = "The operation no longer allows this model: calls run on the operation's model";
+
+// pickColumns are a stored pick's cells, its state first: amber when stale, an empty ring when nothing checked it.
 function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) => void) | undefined): Column<Pick>[] {
   return [
+    { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (p) => {
+      const s = stale.get(pickId(p));
+      return s ? <StatusMark value="stale" title={STALE_WHY} /> : s === false ? <StatusMark tone="ok" label="In use" /> : <StatusMark tone="none" label="Not checked" />;
+    } },
     { key: 'scope', header: 'Scope', phone: 'title', cell: (p) => <Target operation={p.operation} group={p.group} entity={p.entity} /> },
     { key: 'model', header: 'Model', phone: 'line', cell: (p) => <EntityLink kind="model" name={p.model} /> },
     { key: 'set', header: 'Set', phone: 'line', cell: (p) => `by ${p.set_by}, ${ago(p.set_at)}` },
     { key: 'stale', header: 'Stale', phone: 'end', cell: (p) => {
       const s = stale.get(pickId(p));
       if (s === false) return undefined;
-      return s ? <StatusMark value="stale" word title="The operation no longer allows this model: calls run on the operation's model" /> : <span className="tn-quiet">Not checked</span>;
+      return s ? <span title={STALE_WHY}>Stale</span> : <span className="tn-quiet">Not checked</span>;
     } },
     ...(del ? [{
       key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
@@ -297,23 +315,25 @@ export function TenantDetail({ tenant }: { tenant: string }) {
             {q && <EntityLink kind="budget" name={q.budget} variant="tag" />}
           </>
         )}
+        // More comes before the page's one filled button, which says what it does to the tenant as it is: it
+        // sets a quota, or changes the one that is set.
         actions={(
           <>
-            {admin && <Button variant="primary" onClick={() => open('set')}>Set quota</Button>}
             <MoreMenu items={[
               { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(calls) },
               ...(admin && q ? [{ key: 'unquota', label: 'Remove quota', icon: 'trash' as const, danger: true, run: () => open('remove') }] : []),
             ]} />
+            {admin && <Button variant="primary" onClick={() => open('set')}>{q ? 'Change the quota' : 'Set quota'}</Button>}
           </>
         )}
       />
       <div className="scroll">
         <div className="content tn-page">
           <div className="tiles">
-            <StatTile label="Spend, 30 days" value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
+            <StatTile label={SPEND_WORD.all} value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label="Calls, 30 days" value={total ? count(total.calls) : NONE} loading={!answered(payer)} href={calls} />
-            <StatTile label="Paid by the operator" value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />
-            <StatTile label="Paid by its keys" value={total ? money(paidBy('tenant')) : NONE} loading={!answered(payer)} />
+            <StatTile label={SPEND_WORD.operator} value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />
+            <StatTile label={SPEND_WORD.tenant} value={total ? money(paidBy('tenant')) : NONE} loading={!answered(payer)} />
           </div>
           <Card role="group" aria-label="Quota">
             <CardHeader title="Quota" />
