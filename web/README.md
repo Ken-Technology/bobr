@@ -25,7 +25,7 @@ You need Node 24 (`.node-version`) and pnpm; `packageManager` in `package.json` 
 | `src/styles/` | The tokens (`tokens.css`, the colors of both themes) and the shared parts' styles. A class is one name for the whole app: `classClash.test.ts` fails when a kit sheet and another sheet take the same one. |
 | `src/kit/` | The kit page, `#/kit`, which only the demo has. |
 | `src/lib/` | `useApi` and `format.ts`, the only place screens format numbers and times. |
-| `src/screens/<name>/` | One folder per screen: `index.tsx` exports `screens`, the routes it draws; `fixtures.ts` may export `fixtures`. The shell finds them; a screen becomes a tab with one line in `src/shell/sections.ts` (see `docs/web.md`). |
+| `src/screens/<name>/` | One folder per screen: `index.tsx` exports `screens`, the routes it draws; `fixtures.ts` may export `fixtures`. Three folders have no `index.tsx` and hold parts other screens draw: `analytics`, `capacity` and `settings`. The shell finds them; a screen becomes a tab with one line in `src/shell/sections.ts` (see `docs/web.md`). |
 | `src/fixtures/` | The fixtures `pnpm demo` and the tests answer requests from, with each screen's own. |
 | `src/test/` | The tests over the whole app: no editor opens on JSON (`everyEditor.test.tsx`, `noJsonForAPerson.test.ts`) and a linked name and an amount look one way everywhere (`oneLook.test.ts`). `render.tsx` draws a screen on the fixtures for a test. |
 | `static/index.html` | The page a binary built without the app serves. |
