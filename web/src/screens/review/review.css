@@ -67,3 +67,5 @@
   .rv .rv-pick .field-err{margin-left:0}
   .rv .rv-lead{padding:0 16px 10px}
 }
+/* The warning over a form that would skip the guard on a price that moves more than ten times. */
+.rv .rv-guarded{margin:0}
