@@ -4,11 +4,12 @@
 // The experiment list, built as every list of the app is: the section header, one toolbar (the search, the filters,
 // the columns and the row height), then the table in the box it scrolls in. Every experiment of the project is a
 // row, newest started first and drafts last, with its state as the status mark, its current phase and the summary
-// of its newest stored report. The list asks once, for every experiment, and filters in the browser (useListTools):
+// of its newest stored report: the split check, the primary metric's change and the verdict, a column each. A cell
+// holds one line per fact, two at most, so the rows share a height. The list asks once, for every experiment, and filters in the browser (useListTools):
 // the state and the operation sit in the address under their keys, the plain words of the search under q. New
 // experiment, for the change role, opens the experiment form (ExperimentForm.tsx) over the list, on the operation
 // the address names; a created draft opens its page.
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
@@ -17,7 +18,6 @@ import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -41,7 +41,7 @@ const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
 const DAY = 86400e3;
 
-// What the split check and a verdict mean, on their chips' tooltips. Their words and tones are not here, nor the
+// What the split check and a verdict mean, on their marks' tooltips. Their words and tones are not here, nor the
 // experiment's state: ui/status.ts reads them, the split check as a split's and an arm's verdict as a comparison's.
 const SPLIT_TITLE: Record<string, string> = {
   ok: 'Units per arm match the weights',
@@ -53,6 +53,9 @@ const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',
   guardrail: 'An arm broke a guardrail',
 };
+
+// weights is the arms of a phase with their weights: "default 90 / low-thinking 10".
+const weights = (p: NonNullable<Summary['phase']>) => p.arms.map((a) => `${a} ${lookup(p.weights, a) ?? 0}`).join(' / ');
 
 const stateOf = (e: Summary) => e.spec.state ?? 'draft';
 
@@ -89,37 +92,55 @@ function change(c: Comparison): { value: string; interval: string } {
   return { value, interval: 'no interval' };
 }
 
-// Primary is the primary metric's change for each treatment arm. An untrustworthy or guardrail
-// verdict of the experiment replaces each arm's own verdict.
-function Primary({ e }: { e: Summary }) {
+// overruled is the experiment's verdict that replaces each arm's own: an untrustworthy split or a broken guardrail.
+function overruled(e: Summary): string | undefined {
   const status = e.verdict?.status;
-  const over = status === 'untrustworthy' || status === 'guardrail' ? status : undefined;
+  return status === 'untrustworthy' || status === 'guardrail' ? status : undefined;
+}
+
+// Primary is the primary metric's name over its change, one line per treatment arm. An experiment with no report
+// yet names the metric it will be read by all the same.
+function Primary({ e }: { e: Summary }) {
   const comparisons = e.primary?.comparisons ?? [];
+  const old = e.phase && e.report_phase !== undefined && e.report_phase !== e.phase.number;
   return (
-    <>
-      <span className="mono exl-metric-name">{e.primary?.metric ?? e.spec.primary.metric}</span>
-      <span className="exl-cmp">
-        <span className="exl-lines">
-          {comparisons.length === 0 && <span className="faint">No comparison yet</span>}
-          {comparisons.map((c) => {
-            const { value, interval } = change(c);
-            const verdict = statusOf(c.verdict, { of: 'comparison' });
-            return (
-              <span key={c.variant} className="exl-line">
-                {comparisons.length > 1 && <span className="mono exl-arm">{c.variant}</span>}
-                <span className="exl-chg">{value}</span>
-                <span className="exl-ci">{interval}</span>
-                {!over && <Chip tone={verdict.tone}>{verdict.word}</Chip>}
-              </span>
-            );
-          })}
-        </span>
-        {over && <Chip tone={statusOf(over).tone} title={VERDICT_TITLE[over]}>{statusOf(over).word}</Chip>}
+    <span className="exl-metric">
+      <span>
+        <span className="mono exl-metric-name">{e.primary?.metric ?? e.spec.primary.metric}</span>
+        {old && <span className="exl-sub">{` Report of phase ${e.report_phase}`}</span>}
       </span>
-      {e.phase && e.report_phase !== undefined && e.report_phase !== e.phase.number && (
-        <span className="exl-sub">{`Report of phase ${e.report_phase}`}</span>
-      )}
-    </>
+      {!reported(e) && <span className="muted">No report yet</span>}
+      {reported(e) && comparisons.length === 0 && <span className="muted">No comparison yet</span>}
+      {reported(e) && comparisons.map((c) => {
+        const { value, interval } = change(c);
+        return (
+          <span key={c.variant} className="exl-line">
+            {comparisons.length > 1 && <span className="exl-arm">{c.variant}</span>}
+            <span className="exl-chg">{value}</span>
+            <span className="exl-ci">{interval}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+// Verdict is what the report concludes: a mark and its word per treatment arm, on the line of the arm's change, or
+// the one verdict that overrules them.
+function Verdict({ e }: { e: Summary }) {
+  const over = overruled(e);
+  if (over) return <StatusMark value={over} word title={VERDICT_TITLE[over]} />;
+  const comparisons = e.primary?.comparisons ?? [];
+  const many = comparisons.length > 1;
+  return (
+    <span className={many ? 'exl-res many' : 'exl-res'}>
+      {comparisons.map((c) => (
+        <span key={c.variant} className="exl-line">
+          {many && <span className="exl-arm">{c.variant}</span>}
+          <StatusMark value={c.verdict} of="comparison" word />
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -147,34 +168,28 @@ const COLUMNS: Column<Summary>[] = [
     cell: (e) => <EntityLink kind="operation" name={e.spec.operation} variant="tag" />,
   },
   {
-    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: false,
+    key: 'phase', header: 'Phase', phone: 'line', phoneLabel: false, nowrap: true,
     cell: (e) => (e.phase ? (
       <span className="exl-phase">
         <span>{`Phase ${e.phase.number}`}</span>
-        {/* Each arm and its weight stay on one line; a long list wraps between arms. A phone row has no room for
-            them beside the phase: they are on the experiment's page. */}
-        <span className="mono exl-sub exl-w hide-phone">
-          {e.phase.arms.map((a, i) => (
-            <Fragment key={a}>
-              {i > 0 && ' / '}
-              <span className="exl-nw">{`${a} ${lookup(e.phase!.weights, a) ?? 0}`}</span>
-            </Fragment>
-          ))}
-        </span>
+        {/* The arms and their weights, in the text face, on one line, a long one cut with the whole of it on the tooltip. A phone row
+            has no room for them beside the phase: they are on the experiment's page. */}
+        <span className="exl-sub exl-w hide-phone" title={weights(e.phase)}>{weights(e.phase)}</span>
       </span>
     ) : <span className="muted">Not started</span>),
   },
-  { key: 'days', header: 'Running', phone: 'end', cell: (e) => daysRunning(e, Date.now()) },
+  { key: 'days', header: 'Running', phone: 'end', align: 'right', nowrap: true, cell: (e) => daysRunning(e, Date.now()) },
   {
-    key: 'split', header: 'Split', phone: 'line', phoneLabel: true,
-    cell: (e) => {
-      const split = e.split ? statusOf(e.split, { of: 'split' }) : undefined;
-      return reported(e) && split ? <Chip tone={split.tone} title={SPLIT_TITLE[e.split!]}>{split.word}</Chip> : null;
-    },
+    key: 'split', header: 'Split', phone: 'line', phoneLabel: false, nowrap: true,
+    cell: (e) => (e.split ? <StatusMark value={e.split} of="split" word title={SPLIT_TITLE[e.split]} /> : null),
   },
   {
-    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: false,
-    cell: (e) => (reported(e) ? <span className="exl-metric"><Primary e={e} /></span> : <span className="muted">No report yet</span>),
+    key: 'metric', header: 'Primary metric', phone: 'line', phoneLabel: false, nowrap: true,
+    cell: (e) => <Primary e={e} />,
+  },
+  {
+    key: 'result', header: 'Result', phone: 'line', phoneLabel: false, nowrap: true,
+    cell: (e) => (overruled(e) || e.primary?.comparisons?.length ? <Verdict e={e} /> : null),
   },
 ];
 

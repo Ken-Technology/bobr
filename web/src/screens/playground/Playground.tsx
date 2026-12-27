@@ -122,6 +122,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const [asked, setAsked] = useState(0);
   const inputs = useRef<HTMLDivElement>(null);
   const messagesBox = useRef<HTMLDivElement>(null);
+  const columns = useRef<HTMLDivElement>(null);
   const afterRemove = useRef<number | null>(null);
   const why = useId();
 
@@ -151,6 +152,12 @@ export function Playground({ query }: { query: URLSearchParams }) {
   useEffect(() => {
     if (asked) inputs.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [asked]);
+  // The outputs of a run come into view as it starts and as its answers arrive: under the settings of three columns,
+  // or on a phone, they are below the fold. Nothing moves when they show already.
+  const answered = entries.some((e) => e.result);
+  useEffect(() => {
+    if (busy || answered) columns.current?.querySelector('.pg-out')?.scrollIntoView?.({ block: 'nearest' });
+  }, [busy, answered]);
   // A removed message takes its Remove with it: the focus goes to the Remove in its place, or to Add message.
   useEffect(() => {
     const to = afterRemove.current;
@@ -297,7 +304,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
             </div>
           )}
 
-          <div className="pg-cols" data-n={entries.length}>
+          <div className="pg-cols" data-n={entries.length} ref={columns}>
             {entries.map((e, i) => (
               <Column
                 key={e.key}
@@ -309,6 +316,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
                 models={modelNames}
                 opModel={opModelOf(r, e.col.operation)}
                 result={e.result}
+                busy={busy}
                 onChange={(col) => update(e.key, (x) => ({ ...x, col }))}
                 onRemove={entries.length > 1 ? () => setEntries(entries.filter((x) => x.key !== e.key)) : undefined}
                 onSaved={() => {

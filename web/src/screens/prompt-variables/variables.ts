@@ -16,7 +16,7 @@ export const many = (n: number, noun: string) => `${count(n)} ${noun}${n === 1 ?
 export const promptText = (p: { prompt: string; version: number }) => `${p.prompt} v${p.version}`;
 export const promptHref = (p: { prompt: string; version: number }) => `${href('prompts', p.prompt)}?version=${p.version}`;
 
-// optionalWords says how many of the prompts that use v leave it optional, as its pill does: "optional" when every one
+// optionalWords says how many of the prompts that use v leave it optional, as the list's cell does: "optional" when every one
 // does, "optional in 2 of 3" when some do, and nothing when every one requires it.
 export function optionalWords(v: PromptVariableUse): string | undefined {
   const n = v.prompts.length - requiredIn(v);

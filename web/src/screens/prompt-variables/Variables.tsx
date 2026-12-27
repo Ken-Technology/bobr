@@ -10,8 +10,8 @@
 // when it is committed (Enter, or the focus leaving), one request per filter. The plain words are matched on the
 // page: a row stays when its variable, a prompt that uses it or a description holds each of them.
 // Download CSV saves the rows shown. PromptVariablesCard is the same CSV as a card on Settings > Export.
-// A prompt is named as EntityLink names things, in the color of the text around it, but links to the version
-// read, which EntityLink cannot.
+// A prompt is the outlined tag EntityLink draws for one, but it names the version read and links to it, which
+// EntityLink cannot.
 // A variable is read, not worked on, so a row opens beside the list, as a trace does: #/prompt-variables/<name>
 // is the list with that variable's peek, which says for each prompt whether it requires the variable, its default
 // and its description. That is where a default that differs is spelled out: the cell says "Differs" and nothing
@@ -23,12 +23,13 @@ import { count, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Button, Card, CardHeader, EmptyState, Icon, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, Icon } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { filterRows, fromAddress, readListText, toAddress } from '../../ui/listTools';
@@ -37,7 +38,6 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { KeyValues } from '../../ui/ValueRows';
 import { PromptParts } from '../prompts/PromptParts';
-import '../../styles/entity.css';
 import {
   defaultOf, descriptionOf, many, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
   variablesCsv,
@@ -58,13 +58,12 @@ const varText = (v: PromptVariableUse) => [v.name, ...v.prompts.flatMap((p) => [
 
 const byName = (a: PromptVariableUse, b: PromptVariableUse) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-// PromptRef is one version of a prompt as a link to it: the name as plain text, as every list names a record, then
-// the version in grey.
+// PromptRef is one version of a prompt as a link to it: the prompt's tag, with the version in grey after the name.
 function PromptRef({ p }: { p: { prompt: string; version: number } }) {
-  return <a className="ent" href={promptHref(p)}>{p.prompt} <span className="pv-ver">v{p.version}</span></a>;
+  return <Chip icon="prompt" outline href={promptHref(p)}>{p.prompt} <span className="mono pv-ver">v{p.version}</span></Chip>;
 }
 
-// A variable's name keeps the code font: it is an identifier a template writes. On a phone the Optional pill sits
+// A variable's name keeps the code font: it is an identifier a template writes. On a phone the Optional word sits
 // at the right of the name, and the other cells follow with their labels.
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
@@ -73,7 +72,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     // A variable every prompt requires has the faint dash, which a phone card leaves out.
     cell: (v) => {
       const words = optionalWords(v);
-      return words ? <Pill tone="neutral">{words}</Pill> : <span className="none pv-req">{NONE}</span>;
+      return words ? <span className="muted">{words}</span> : <span className="none pv-req">{NONE}</span>;
     },
   },
   {
@@ -82,7 +81,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     phoneLabel: true,
     cell: (v) => {
       const d = defaultOf(v);
-      if (d.text !== undefined) return <span className="mono">{d.text}</span>;
+      if (d.text !== undefined) return d.text;
       // Each prompt's own default is in the variable's peek, a press on the row away: no tooltip holds it.
       if (d.differs) return 'Differs';
       return null;
@@ -92,14 +91,8 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     key: 'prompts',
     header: 'Used by',
     phoneLabel: true,
-    keep: true, // beside an open peek the list keeps the name, the Optional pill and the prompts
-    cell: (v) =>
-      v.prompts.map((p, i) => (
-        <span key={p.prompt}>
-          {i > 0 && ', '}
-          <PromptRef p={p} />
-        </span>
-      )),
+    keep: true, // beside an open peek the list keeps the name, the Optional word and the prompts
+    cell: (v) => <span className="pr-used">{v.prompts.map((p) => <PromptRef key={p.prompt} p={p} />)}</span>,
   },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
 ];
@@ -149,7 +142,7 @@ function VariablePeek({ name, v, loaded, position, onPrev, onNext, onClose }: {
               <PromptRef p={p} />
               <KeyValues plain rows={[
                 ['Required', p.required ? 'Yes' : 'No, optional'],
-                ['Default', p.default ? <span className="mono">{p.default}</span> : <span className="none">{NONE}</span>],
+                ['Default', p.default || <span className="none">{NONE}</span>],
                 ['Description', p.description || <span className="none">{NONE}</span>],
               ]} />
             </li>

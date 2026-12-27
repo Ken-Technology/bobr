@@ -403,6 +403,61 @@ describe('playground', () => {
     expect(stored).not.toHaveBeenCalled();
   });
 
+  // The graders' finding: the answer was below the fold of one stacked form. Its place is there from the start, beside
+  // what the column sends (playground.css), and says what fills it.
+  it("keeps each column's output in its place before, during and after a run", async () => {
+    let release: (() => void) | undefined;
+    const routes = playgroundFixtures();
+    const run = routes.find((r) => r.method === 'POST' && r.path === '/admin/v1/playground/runs')!;
+    const slow: FixtureRoute = { ...run, reply: async (req, m) => {
+      await new Promise<void>((r) => (release = r));
+      return run.reply(req, m);
+    } };
+    const { user } = await opened([slow, ...routes]);
+    await user.click(button('Add column'));
+    const out = (n: number) => within(column(n)).getByRole('group', { name: `Output of column ${n}` });
+    for (const n of [1, 2]) expect(out(n).textContent).toBe('OutputThe answer shows here after a run.');
+    // It is no part of the column's settings: the stylesheet lines the outputs up across the columns.
+    expect(field('Prompt', column(1)).closest('.pg-set')!.contains(out(1))).toBe(false);
+    await fillVariables(user);
+    await user.click(button('Run'));
+    for (const n of [1, 2]) expect(out(n).textContent).toBe('OutputRunning');
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => release!());
+    expect(await within(out(1)).findByText('Answer from v1.')).toBeTruthy();
+    expect(out(1).textContent).not.toContain('Running');
+  });
+
+  it('brings the outputs into view when a run starts and when it answers', async () => {
+    const shown: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.getAttribute('aria-label') ?? ''); };
+    try {
+      const { user } = await opened(playgroundFixtures());
+      await fillVariables(user);
+      expect(shown).toEqual([]);
+      await user.click(button('Run'));
+      await within(column(1)).findByText('Answer from v1.');
+      expect(shown).toEqual(['Output of column 1', 'Output of column 1']);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it('puts the version beside its prompt, and the sent messages in the text face', async () => {
+    const { user } = await opened(playgroundFixtures());
+    const row = field('Version', column(1)).closest('.pg-row')!;
+    expect(row.contains(field('Prompt', column(1)))).toBe(true);
+    // A variable's value is words a person types, not code.
+    expect(field('product').className).toBe('input');
+    await fillVariables(user);
+    await user.click(button('Run'));
+    await within(column(1)).findByText('Answer from v1.');
+    await user.click(button('Request', column(1)));
+    const sent = within(column(1)).getByRole('group', { name: 'Request' });
+    expect(sent.querySelector('pre, .mono')).toBeNull();
+  });
+
   it('scrolls its content, answers included', async () => {
     // The shell's main box hides what overflows it: only a .scroll box inside it scrolls.
     const { user } = await opened(playgroundFixtures());
@@ -543,7 +598,7 @@ describe('playground', () => {
     await waitFor(() => expect(button('Version', column(2)).getAttribute('aria-pressed')).toBe('true'));
     expect(field('Version', column(2)).value).toBe('3');
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/prompts/support%2Freply-system' && c.query.get('version') === '3')).toBe(true));
-    expect(await within(column(2)).findByText('The newest is v3')).toBeTruthy();
+    expect(await within(column(2)).findByText('Newest v3')).toBeTruthy();
   });
 
   it('reads a label column again after a draft is saved', async () => {

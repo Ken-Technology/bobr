@@ -95,7 +95,7 @@ export function Examples({ spec, onChange }: {
                     {names.map((name) => (
                       <td key={name} data-name={name}>
                         <input
-                          className="input mono"
+                          className="input"
                           aria-label={`Example ${n} ${name}`}
                           value={lookup(e.variables, name) ?? ''}
                           autoComplete="off"

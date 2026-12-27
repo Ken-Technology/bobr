@@ -78,7 +78,7 @@ export function TrafficShares(p: { variants: string[]; control: string; value: R
               <span className="ts-n">
                 <span className={`ts-sw ts-c${i % COLORS}`} aria-hidden="true" />
                 <span className="mono ts-name">{v}</span>
-                {v === p.control && <Chip outline>Control</Chip>}
+                {v === p.control && <Chip outline>control</Chip>}
                 {n === 0 && <span className="ts-none">no traffic</span>}
               </span>
               <input type="range" className="ts-range" min={0} max={100} step={1} value={Math.min(100, Math.max(0, n))}
