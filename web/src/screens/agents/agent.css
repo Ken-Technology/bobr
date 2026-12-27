@@ -19,8 +19,6 @@
 /* the quota: what was spent, over the bar, over what the limit is */
 .agp .agp-quota{display:flex;flex-direction:column;gap:6px}
 .agp .agp-big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em;color:var(--text);font-variant-numeric:tabular-nums}
-/* the quota's bar takes the card's width; in a list it is held to 160px */
-.agp .agp-quota .agp-bar{max-width:none;height:6px}
 .agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
 .agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
 @media (max-width:1023px){

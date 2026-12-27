@@ -368,8 +368,31 @@ describe("an agent's page", () => {
     const quota = card('Quota');
     expect(within(quota).getByText(/^of \$3,000\.00 a month\. .+ used/)).toBeTruthy();
     expect(within(quota).getByText(/^At the limit: switch to .+\. Alerts at \d+%\.$/)).toBeTruthy();
+    // Its bar is the kit's meter, which says the share the sentence under it says.
+    const meter = within(quota).getByRole('meter', { name: 'Quota used' });
+    expect(meter.className).toBe('mtr');
+    expect(meter.getAttribute('aria-valuetext')).toMatch(/^\d+% used$/);
+    expect(within(quota).getByText(new RegExp(` ${meter.getAttribute('aria-valuetext')}`))).toBeTruthy();
+    expect(quota.querySelector('.qt-bar, .agp-bar')).toBeNull();
     expect(within(quota).getByRole('link', { name: /quota\.caller\.support-bot/ }).getAttribute('href')).toMatch(/^#\/budget\//);
     expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota']);
+  });
+
+  it("draws the quota's meter grey, amber from its alert on and red past its limit", async () => {
+    const quotaAt = (share: number): FixtureRoute => ({
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ body: { quotas: [{ budget: 'quota.caller.support-bot', caller: 'support-bot', limit_usd: 100, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: share * 100, share }] } }),
+    });
+    for (const [share, fill, text] of [[0.5, 'mtr-fill', '50% used'], [0.8, 'mtr-fill warn', '80% used'], [1.38, 'mtr-fill fail', '138% used']] as const) {
+      await renderSettled({ routes: [quotaAt(share), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+      const meter = within(card('Quota')).getByRole('meter', { name: 'Quota used' });
+      expect(meter.querySelector('.mtr-fill')?.className, text).toBe(fill);
+      expect(meter.getAttribute('aria-valuetext')).toBe(text);
+      // Past the limit the bar is full, and nothing is left to say.
+      expect((meter.querySelector('.mtr-fill') as HTMLElement).style.width).toBe(share > 1 ? '100%' : `${share * 100}%`);
+      expect(within(card('Quota')).queryByText(/ left\.$/) === null).toBe(share > 1);
+      cleanup();
+    }
   });
 
   it("names the tenant a key is bound to, and says when it has no grant and no quota", async () => {

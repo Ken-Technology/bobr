@@ -29,6 +29,7 @@ import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
+import { Meter } from '../../ui/Meter';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { renameAction } from '../../ui/RenameDrawer';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
@@ -213,8 +214,8 @@ type Facts = [key: string, value: ReactNode][];
 
 type Quotas = ReturnType<typeof useQuotas>;
 
-// QuotaCard is the caller's quota: what it spent as the card's large amount, over the quota's bar (the qt
-// classes of keys/quota.css) and what the limit is and does.
+// QuotaCard is the caller's quota: what it spent as the card's large amount, over the kit's meter (amber from
+// the quota's alert on, red past its limit, as in the list) and what the limit is and does.
 function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas; revoked: boolean; actions?: ReactNode }) {
   if (!quotas.data) {
     return (
@@ -232,11 +233,7 @@ function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas;
     <FactCard title="Quota" icon="gauge" actions={actions}>
       <div className="agp-quota">
         <span className="agp-big">{money(q.spent_usd)}</span>
-        <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'}>
-          <span className="qt-bar agp-bar" aria-hidden="true">
-            <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
-          </span>
-        </span>
+        <Meter value={q.share} label="Quota used" text={`${percent(q.share)} used`} tone={over ? 'fail' : warn ? 'warn' : undefined} />
         <p>of {limitText(q.limit_usd)} {perWindow(q.window)}. {percent(q.share)} used{left > 0 ? `, ${money(left)} left` : ''}.</p>
       </div>
       <p>At the limit: {atLimitWords(q)}. Alerts at {percent(q.alert_at)}.</p>
