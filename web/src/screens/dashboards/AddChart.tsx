@@ -81,8 +81,8 @@ export function chartOf(d: Draft): DashboardChart {
 }
 
 // Preview draws the draft as its card will be: its own request over the dashboard's range and filter, with
-// the chart's own grouping. It is a picture: a press on a point or a name would leave the sheet and lose the
-// form, so nothing in it takes a press or the focus.
+// the chart's own grouping. A press on a point or a name would leave the sheet and lose the form, so the chart
+// is drawn with no link: it still reads under a pointer, by keyboard and to a screen reader.
 function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddress }): ReactElement {
   const clock = useClock(`${address.range} ${address.since ?? ''} ${address.until ?? ''}`);
   const scope: Scope = { ...windowOf(address, clock.now), where: address.where };
@@ -97,13 +97,11 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       <h3>Preview</h3>
       <p>{c ? `Over the dashboard's range${address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.` : 'Pick a metric to see the chart here.'}</p>
       {c && a && (
-        <div inert>
-          <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
-            empty={none ? (ofTraces(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
-            total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}>
-            {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} />}
-          </ChartCard>
-        </div>
+        <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
+          empty={none ? (ofTraces(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+          total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}>
+          {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
+        </ChartCard>
       )}
     </>
   );

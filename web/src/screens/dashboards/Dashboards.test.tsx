@@ -67,7 +67,7 @@ describe('dashboards', () => {
     expect(card('Cost').getByRole('table', { name: 'Cost' })).toBeTruthy();
   });
 
-  it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the measure', async () => {
+  it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the chart opened large', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens' });
     expect(cards()).toEqual(['Cost', 'Cost per call', 'Input tokens', 'Output tokens', 'Reasoning tokens', 'Wasted cost']);
     expect(queries(calls).map((q) => [q.grain, q.by, q.order, q.compare])).toEqual([['calls', ['operation'], '-cost_usd', undefined], [undefined, ['operation'], '-cost_usd', undefined]]);
@@ -95,7 +95,7 @@ describe('dashboards', () => {
     const rows = [...tip.querySelectorAll('a.r')].map((a) => a.getAttribute('href')!);
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.every((h) => h.includes('operation') && h.endsWith(day))).toBe(true);
-    expect(card('Cost per call').getByRole('link', { name: 'Expand Cost per call' }).getAttribute('href')).toBe('#/analytics?measure=cost_per_call_usd&by=operation&range=7d');
+    expect(card('Cost per call').getByRole('link', { name: 'Expand Cost per call' }).getAttribute('href')).toBe('#/dashboards/cost-and-tokens?chart=cost_per_call_usd');
     expect(screen.queryAllByRole('link').filter((a) => a.classList.contains('tile'))).toEqual([]);
   });
 

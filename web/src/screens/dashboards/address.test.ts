@@ -43,4 +43,12 @@ describe('the address of a dashboard', () => {
     expect(dashHref(fixed)).toBe('#/dashboards?since=2026-11-01T00%3A00%3A00Z&until=2026-11-08T00%3A00%3A00Z&group=none');
     expect(read(dashHref(fixed))).toEqual(fixed);
   });
+
+  it('keeps how the open chart compares and ranks only while a chart is open', () => {
+    const open = { name: 'errors', range: '7d', where: '', chart: 'errors', compare: 'week' as const, order: 'change' as const };
+    expect(dashHref(open)).toBe('#/dashboards/errors?chart=errors&compare=week&order=change');
+    expect(read(dashHref(open))).toEqual(open);
+    expect(dashHref({ ...open, chart: undefined })).toBe('#/dashboards/errors');
+    expect(read('#/dashboards/errors?chart=errors&compare=previous&order=value')).toEqual({ name: 'errors', range: '7d', where: '', chart: 'errors' });
+  });
 });

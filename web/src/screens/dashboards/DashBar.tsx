@@ -66,6 +66,15 @@ function GroupBy({ value, options, onChange }: { value: string; options: GroupOp
   );
 }
 
+// DashRange is the dashboard's range chip: the bar's, and the open chart's own, which covers the bar on a phone.
+export function DashRange({ address: a, onRange }: { address: DashAddress; onRange(range: string): void }): ReactElement {
+  // A fixed window in the address is one more row of the range menu, the one chosen.
+  const dates = a.since && a.until ? `${utcStamp(a.since)} - ${utcStamp(a.until)}` : '';
+  // The option carries its dates, so the closed chip shows them short ("Nov 10 to 12") and whole in its title.
+  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : RANGE_OPTIONS;
+  return <RangeChip value={dates ? 'dates' : a.range} options={ranges} onChange={(r) => r !== 'dates' && onRange(r)} />;
+}
+
 // DashBar draws the three controls. group is the grouping drawn now, one of groups' values; onRange, onGroup
 // and onWhere say what the person picked, and the page writes the address.
 export function DashBar({ address: a, group, groups, onRange, onGroup, onWhere }: {
@@ -76,13 +85,9 @@ export function DashBar({ address: a, group, groups, onRange, onGroup, onWhere }
   onGroup(group: string): void;
   onWhere(where: string): void;
 }): ReactElement {
-  // A fixed window in the address is one more row of the range menu, the one chosen.
-  const dates = a.since && a.until ? `${utcStamp(a.since)} - ${utcStamp(a.until)}` : '';
-  // The option carries its dates, so the closed chip shows them short ("Nov 10 to 12") and whole in its title.
-  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : RANGE_OPTIONS;
   return (
     <Toolbar label="Dashboard" className="dash-tb">
-      <RangeChip value={dates ? 'dates' : a.range} options={ranges} onChange={(r) => r !== 'dates' && onRange(r)} />
+      <DashRange address={a} onRange={onRange} />
       <GroupBy value={group} options={groups} onChange={onGroup} />
       <FilterBuilder fields={DASH_FIELDS} value={a.where} onChange={(w) => onWhere(w.trim())} />
     </Toolbar>
