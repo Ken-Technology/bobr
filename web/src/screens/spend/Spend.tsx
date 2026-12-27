@@ -6,18 +6,28 @@
 // GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
 // is on two vendors' rows, so the count comes from the total. For the current month, a card under the figures lists
 // the budgets near a limit (NearLimit.tsx).
-import { type ReactNode, useRef, useState } from 'react';
+// Under the header is one toolbar: the month (previous, a menu of the last twelve, next) where a list has its range,
+// then the filter, built from the two keys the report takes. Both live in the address. The breakdown is the kit's
+// table in a card, with its columns menu and row height beside the dimension it is split by.
+import { type ReactNode, useRef } from 'react';
 import type { SpendReport } from '../../api/types';
 import { count, dateShort, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Segmented } from '../../ui/kit';
-import { CALL_FACETS } from '../calls/calls';
+import { type Filters, filtersFrom } from '../../ui/filter';
+import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
+import { Button, Card, CardHeader, Icon, IconButton, Segmented } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { fromAddress, toAddress } from '../../ui/listTools';
+import { RangeChip } from '../../ui/RangeChip';
+import { Toolbar } from '../../ui/Toolbar';
+import { QUICKSTART } from '../quickstart/Quickstart';
 import { Chart } from './Chart';
 import { NearLimit } from './NearLimit';
 import {
@@ -25,22 +35,27 @@ import {
 } from './data';
 
 type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'caller' | 'variant';
-const BY: { value: By; label: string }[] = [
-  { value: 'group', label: 'Group' },
-  { value: 'operation', label: 'Operation' },
-  { value: 'model', label: 'Model' },
-  { value: 'vendor', label: 'Vendor' },
-  { value: 'tenant', label: 'Tenant' },
-  { value: 'caller', label: 'Caller' },
-  { value: 'variant', label: 'Variant' },
+// many is the dimension's plural, as the breakdown's states and its count say it.
+const BY: { value: By; label: string; many: string }[] = [
+  { value: 'group', label: 'Group', many: 'Groups' },
+  { value: 'operation', label: 'Operation', many: 'Operations' },
+  { value: 'model', label: 'Model', many: 'Models' },
+  { value: 'vendor', label: 'Vendor', many: 'Vendors' },
+  { value: 'tenant', label: 'Tenant', many: 'Tenants' },
+  { value: 'caller', label: 'Caller', many: 'Callers' },
+  { value: 'variant', label: 'Variant', many: 'Variants' },
 ];
-// A key opens its calls only when the calls screen filters by its dimension: variant and caller are not
-// among them.
-const opens = (b: By) => CALL_FACETS.some((f) => f.key === b);
-const FACETS: Facet[] = [
-  { key: 'group', label: 'group' },
-  { key: 'operation', label: 'operation' },
+// A key opens its calls only when the calls list filters by its dimension (#/calls?group=, ?operation=, ?model=,
+// ?vendor=, ?tenant=): a caller and a variant have no such filter.
+const OPENS: readonly By[] = ['group', 'operation', 'model', 'vendor', 'tenant'];
+const opens = (b: By) => OPENS.includes(b);
+// What the spend report filters by. A field's key is the report's parameter and the address's.
+const FIELDS: FilterField[] = [
+  { key: 'group', label: 'Group' },
+  { key: 'operation', label: 'Operation' },
 ];
+// MONTHS is how many months the month menu lists, this month first.
+const MONTHS = 12;
 const DAY = 86_400_000;
 
 function sum<T>(items: T[], f: (t: T) => number): number {
@@ -61,8 +76,25 @@ function change(cur: number, prev: number): string {
 // none, and the screen then sums the rows.
 type Total = SpendReport['total'] | undefined;
 
-// Shown is the last answer the screen drew, kept while the next one loads so the page does not blank.
-interface Shown { by: By; month: string; cur: Row[]; curTotal: Total; prev: Row[] }
+// Shown is the last answer the screen drew, kept while the next one loads so the page does not blank. filtered says
+// whether that answer was asked with a filter: an answer with no rows is "nothing matches" or "no spend" by it, not
+// by the filter the address has by now.
+interface Shown { by: By; month: string; filtered: boolean; cur: Row[]; curTotal: Total; prev: Row[] }
+
+// emptyOf is what a month with no spend says, and the one way on. With nothing in the month before either, the
+// current month is a project that has made no call yet: it is sent to the quickstart.
+function emptyOf(month: Month, prevMonth: Month, isCurrent: boolean, prevSpent: boolean, toPrev: () => void, toNow: () => void): ListEmpty {
+  if (!isCurrent) {
+    return { icon: 'dollar', title: `No spend in ${month.long}`, body: 'No call went through the gateway that month.',
+      action: <Button onClick={toNow}>Back to this month</Button> };
+  }
+  if (prevSpent) {
+    return { icon: 'dollar', title: `No spend in ${month.name} yet`, body: 'Calls made this month show here with what they cost.',
+      action: <Button onClick={toPrev}>See {prevMonth.name}</Button> };
+  }
+  return { icon: 'dollar', title: 'No spend yet', body: 'Every call that goes through the gateway shows here with what it cost.',
+    action: <Button variant="primary" href={QUICKSTART}>Send your first call</Button> };
+}
 
 export function Spend({ query }: { query: URLSearchParams }) {
   const now = new Date();
@@ -73,15 +105,16 @@ export function Spend({ query }: { query: URLSearchParams }) {
   const byParam = query.get('by');
   const by: By = BY.some((b) => b.value === byParam) ? (byParam as By) : 'group';
   const key = query.get('key') || undefined;
-  const filters = filtersFrom(query, FACETS);
-  const [free, setFree] = useState('');
+  const filters = filtersFrom(query, FIELDS);
 
   const ask = (m: Month) => ({ by, interval: 'day', since: isoMidnight(m.start), until: isoMidnight(m.end), ...filters });
   const cur = useApi<SpendReport>('/admin/v1/spend', ask(month));
   const prev = useApi<SpendReport>('/admin/v1/spend', ask(prevMonth));
 
   const last = useRef<Shown | null>(null);
-  if (cur.data && prev.data) last.current = { by, month: month.key, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
+  if (cur.data && prev.data) {
+    last.current = { by, month: month.key, filtered: Object.keys(filters).length > 0, cur: cur.data.rows, curTotal: cur.data.total, prev: prev.data.rows };
+  }
   const shown = last.current?.month === month.key ? last.current : null;
 
   // at is this screen's address with changes to the hash query; undefined removes a parameter.
@@ -97,16 +130,31 @@ export function Spend({ query }: { query: URLSearchParams }) {
   const go = (changes: Record<string, string | undefined>) => navigate(at(changes));
   const toMonth = (m: Month) => go({ month: m.key === thisMonth.key ? undefined : m.key });
 
-  const onFilter = (next: Filters, text: string) => {
-    setFree(text);
-    go(Object.fromEntries(FACETS.map((f) => [f.key, next[f.key]])));
+  // The builder holds the filter as one text, "group:support operation:support.reply"; the address holds each value
+  // under its key, as it always has.
+  const onFilter = (text: string) => {
+    const next = toAddress(text, '', FIELDS).filters;
+    go(Object.fromEntries(FIELDS.map((f) => [f.key, next[f.key]])));
   };
+  const clearFilter = () => go(Object.fromEntries(FIELDS.map((f) => [f.key, undefined])));
+
+  // The month menu: this month and the eleven before it, and the shown month when it is older.
+  const months: Month[] = [thisMonth];
+  while (months.length < MONTHS) months.push(previousMonth(months[months.length - 1]));
+  if (!months.some((m) => m.key === month.key)) months.push(month);
 
   const error = cur.error ?? prev.error;
-  let body: ReactNode = null;
-  if (error) {
-    body = <ErrorState error={error} onRetry={() => { cur.reload(); prev.reload(); }} />;
-  } else if (shown) {
+  const empty = emptyOf(month, prevMonth, isCurrent, !!shown?.prev.length, () => toMonth(prevMonth), () => toMonth(thisMonth));
+  // The column holds the page, or one state in its place: the first read on its way, a read that failed, or a month
+  // with nothing to show and nothing to compare it with.
+  let state = true;
+  let body: ReactNode;
+  if (error || !shown) {
+    body = <ListBody label="Spend" loading={!error} error={error} onRetry={() => { cur.reload(); prev.reload(); }} count={0} />;
+  } else if (!shown.cur.length && !shown.prev.length && !shown.filtered) {
+    body = <ListBody label="Spend" count={0} empty={empty} />;
+  } else {
+    state = false;
     body = (
       <View
         month={month}
@@ -119,7 +167,9 @@ export function Spend({ query }: { query: URLSearchParams }) {
         cur={shown.cur}
         curTotal={shown.curTotal}
         prev={shown.prev}
-        clearHref={Object.keys(filters).length ? at(Object.fromEntries(FACETS.map((f) => [f.key, undefined]))) : undefined}
+        empty={empty}
+        filtered={shown.filtered}
+        onClear={clearFilter}
         onBy={(b) => go({ by: b === 'group' ? undefined : b, key: undefined })}
         onKey={(k) => go({ key: k === key ? undefined : k })}
         segBy={by}
@@ -129,24 +179,19 @@ export function Spend({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="spend">
-      <SectionHeader
-        tab="spend"
-        actions={
-          <>
-            <IconButton icon="chevr" label="Previous month" className="spend-back" onClick={() => toMonth(prevMonth)} />
-            <Button size="sm" icon="cal" onClick={() => toMonth(thisMonth)}>{month.long}</Button>
-            <IconButton icon="chevr" label="Next month" disabled={isCurrent} onClick={() => toMonth(nextMonth(month))} />
-          </>
-        }
-      />
+      <SectionHeader tab="spend" />
+      <Toolbar label="Spend">
+        <span className="sp-month" role="group" aria-label="Month">
+          <IconButton icon="chevr" label="Previous month" className="sp-step sp-back" onClick={() => toMonth(prevMonth)} />
+          <RangeChip label="Month" value={month.key} options={months.map((m) => ({ value: m.key, label: m.long }))}
+            onChange={(k) => toMonth(monthOf(k, now))} />
+          <IconButton icon="chevr" label="Next month" className="sp-step" disabled={isCurrent} onClick={() => toMonth(nextMonth(month))} />
+        </span>
+        <FilterBuilder fields={FIELDS} value={fromAddress(filters, '', FIELDS)} onChange={onFilter} />
+      </Toolbar>
       <div className="scroll">
-        <div className="content">
-          <div className="spend-filter">
-            <FilterBar facets={FACETS} value={filters} free={free} onChange={onFilter} placeholder="Filter spend" />
-            {free.trim() !== '' && <p className="spend-hint">Filter with group: or operation:.</p>}
-          </div>
-          {body}
-        </div>
+        {/* The kit's wide column: it starts at the toolbar's left edge at every width. */}
+        <div className={state ? 'content wide sp-col sp-state' : 'content wide sp-col'}>{body}</div>
       </div>
     </div>
   );
@@ -164,7 +209,9 @@ interface ViewProps {
   cur: Row[];
   curTotal: Total;
   prev: Row[];
-  clearHref?: string; // the address without the filter, when one is set
+  empty: ListEmpty; // what the breakdown says when the month has no spend
+  filtered: boolean; // the rows were asked with a filter
+  onClear(): void; // takes the filter away
   onBy(b: By): void;
   onKey(k: string): void;
 }
@@ -173,7 +220,7 @@ interface ViewProps {
 // have none.
 const PAGE: Partial<Record<By, EntityKind>> = { group: 'group', operation: 'operation', model: 'model', vendor: 'vendor', tenant: 'tenant' };
 
-function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, clearHref, onBy, onKey }: ViewProps) {
+function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, empty, filtered, onClear, onBy, onKey }: ViewProps) {
   const phone = usePhone();
   const today = isCurrent ? now.getUTCDate() : undefined;
   const total = sum(cur, (r) => r.cost_usd);
@@ -270,31 +317,27 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
 
       <div className="spend-gap" />
 
-      <Card>
-        <CardHeader title="Breakdown">
-          {phone ? (
-            // Seven options do not fit a phone's width as a pill: there the picker is a select.
-            <select className="input" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
-              {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-            </select>
-          ) : (
-            <Segmented<By> label="Break down by" value={segBy} options={BY} onChange={onBy} />
-          )}
-        </CardHeader>
-        <Breakdown
-          by={by}
-          rows={totalsByKey(cur)}
-          prev={totalsByKey(prev, today)}
-          total={total}
-          prevShort={prevShort}
-          selected={key}
-          link={opens(by) ? (k) => callsLink(month.start, month.end, { ...filters, [by]: k }) : undefined}
-          onKey={onKey}
-          empty={clearHref ? `No calls in ${isCurrent ? month.name : month.long} match this filter.`
-            : isCurrent ? `No calls in ${month.name} yet.` : `No calls in ${month.long}.`}
-          clearHref={clearHref}
-        />
-      </Card>
+      <Breakdown
+        by={by}
+        rows={totalsByKey(cur)}
+        prev={totalsByKey(prev, today)}
+        total={total}
+        prevShort={prevShort}
+        selected={key}
+        link={opens(by) ? (k) => callsLink(month.start, month.end, { ...filters, [by]: k }) : undefined}
+        onKey={onKey}
+        empty={empty}
+        filtered={filtered}
+        onClear={onClear}
+        picker={phone ? (
+          // Seven options do not fit a phone's width as a pill: there the picker is a select.
+          <select className="input sp-by" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
+            {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+          </select>
+        ) : (
+          <Segmented<By> label="Break down by" value={segBy} options={BY} onChange={onBy} />
+        )}
+      />
     </>
   );
 }
@@ -303,58 +346,75 @@ function failed(n: number): string {
   return n === 1 ? '1 failed attempt' : `${count(n)} failed attempts`;
 }
 
-function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, empty, clearHref }: {
+// The others row and a row with no key (calls refused before they had one) have nothing to select, and the calls
+// list cannot filter for an empty value, so they have no link either.
+const plain = (t: KeyTotal) => t.others || t.key === '';
+
+// Breakdown is the card under the chart: the month's keys of one dimension, the costliest first, in the kit's table.
+// Its header holds what the table is split by (picker), then which columns show and how tall the rows are. The table
+// is in the server's order and has no sort. The row of the key on the chart is marked with a class of this screen
+// (sp-on), which the sheet tints: DataTable's activeKey would scroll the page to it when the address names a key.
+function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, empty, filtered, onClear, picker }: {
   by: By;
   rows: KeyTotal[];
   prev: KeyTotal[];
   total: number;
   prevShort: string;
   selected?: string;
-  link?: (key: string) => string; // none when the calls screen cannot filter by the dimension
+  link?: (key: string) => string; // none when the calls list cannot filter by the dimension
   onKey(key: string): void;
-  empty: string;
-  clearHref?: string;
+  empty: ListEmpty;
+  filtered: boolean;
+  onClear(): void;
+  picker: ReactNode;
 }) {
-  if (!rows.length) {
-    return <EmptyState className="spend-empty" title={empty} action={clearHref && <a className="link" href={clearHref}>Clear the filter</a>} />;
-  }
+  const dim = BY.find((b) => b.value === by)!;
+  const [density, setDensity] = useDensity('spend');
+  const page = PAGE[by];
   const before = new Map(prev.filter((t) => !t.others).map((t) => [t.key, t.cost]));
-  return (
-    <div className="spend-bd">
-      <div className="tr th">
-        <span>{BY.find((b) => b.value === by)!.label}</span>
-        <span>Calls</span>
-        <span>Spend</span>
-        <span>Share</span>
-        <span>vs {prevShort}</span>
-      </div>
-      {rows.map((t) => {
+  // The four totals keep a width of their own, so they stand together at the right and the name has the rest.
+  const columns: Column<KeyTotal>[] = [
+    { key: 'name', header: dim.label, hideable: false,
+      cell: (t) => (plain(t) ? <span className="muted">{t.others ? 'Others' : `No ${by}`}</span> : (
+        <span className="sp-nm">
+          {/* The row's own name is plain text, not a tag: a link to its page for a record that has one (EntityLink's
+              text variant, its default), and words for a caller and a variant, which have none. */}
+          {page ? <EntityLink kind={page} name={t.key} className="sp-key" title={t.key} /> : <span className="sp-key" title={t.key}>{t.key}</span>}
+          <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="sp-pick" aria-pressed={t.key === selected} onClick={() => onKey(t.key)} />
+        </span>
+      )) },
+    { key: 'calls', header: 'Calls', align: 'right', width: '112px', phone: 'line', phoneLabel: true,
+      cell: (t) => (plain(t) || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>) },
+    { key: 'spend', header: 'Spend', align: 'right', width: '132px', phone: 'end', phoneLabel: false, cell: (t) => money(t.cost) },
+    { key: 'share', header: 'Share', align: 'right', width: '132px', phone: 'line', phoneLabel: true,
+      cell: (t) => {
         const share = total > 0 ? t.cost / total : 0;
-        const on = !t.others && t.key === selected;
-        // A row with no key (calls refused before they had one) has nothing to select, and the calls
-        // list cannot filter for an empty value, so it has no link either.
-        const plain = t.others || t.key === '';
-        return (
-          <div key={t.others ? '\u0000others' : t.key} className={on ? 'tr on' : 'tr'}>
-            {plain ? (
-              <span className="nm muted">{t.others ? 'Others' : `No ${by}`}</span>
-            ) : (
-              <span className="nm">
-                {link
-                  ? <a className="ent mono spend-key" href={link(t.key)} title={t.key}>{t.key}</a>
-                  : <span className="mono spend-key" title={t.key}>{t.key}</span>}
-                <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="spend-pick" aria-pressed={on} onClick={() => onKey(t.key)} />
-              </span>
-            )}
-            <span className="muted">
-              {plain || !link ? count(t.calls) : <a className="spend-num" href={link(t.key)} aria-label={`Calls of ${t.key}`}>{count(t.calls)}</a>}
-            </span>
-            <span>{money(t.cost)}</span>
-            <span className="share"><span className="bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>
-            <span className="muted">{t.others ? '' : change(t.cost, before.get(t.key) ?? 0)}</span>
-          </div>
-        );
-      })}
-    </div>
+        return <span className="sp-share"><span className="sp-bar"><i style={{ width: `${Math.min(100, share * 100)}%` }} /></span>{percent(share)}</span>;
+      } },
+    { key: 'change', header: `vs ${prevShort}`, align: 'right', width: '104px', phone: 'line', phoneLabel: true,
+      cell: (t) => (t.others ? null : change(t.cost, before.get(t.key) ?? 0)) },
+  ];
+  const cols = useColumns('spend', columns);
+  // The footer counts the keys: the others row and a row with no key are rows, not keys. ListBody says its count
+  // whenever that is not under the total, so the keys are both. A breakdown of only such rows has rows and no key
+  // to count: it passes no count, which draws the table with no footer and never the empty state.
+  const keys = rows.filter((t) => !plain(t)).length;
+  const counted = rows.length === 0 ? 0 : keys || undefined;
+  return (
+    <Card>
+      <CardHeader title="Breakdown">
+        {picker}
+        <span className="sp-tools">
+          <ColumnsMenu {...cols.menu} />
+          <LayoutMenu density={density} onDensity={setDensity} />
+        </span>
+      </CardHeader>
+      <ListBody className="sp-bd" label={dim.many} density={density} count={counted} total={counted}
+        noun={[dim.label.toLowerCase(), dim.many.toLowerCase()]} filtered={filtered} onClear={onClear} empty={empty}>
+        <DataTable label={`Spend by ${dim.label.toLowerCase()}`} rows={rows} columns={cols.columns}
+          rowKey={(t) => (t.others ? '\u0000others' : t.key)} density={density}
+          rowClass={(t) => (!plain(t) && t.key === selected ? 'sp-on' : undefined)} />
+      </ListBody>
+    </Card>
   );
 }

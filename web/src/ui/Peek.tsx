@@ -9,7 +9,7 @@
 // A peek does not navigate: it calls onPrev, onNext and onClose and the screen changes the address. A
 // screen pushes a history entry when a peek opens and replaces the address on previous and next (and on
 // a step or a tab inside it), so Back closes the peek and never replays every row a person moved through.
-import { createContext, type HTMLAttributes, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
+import { Children, createContext, Fragment, type HTMLAttributes, isValidElement, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
 import { usePhone } from '../lib/usePhone';
 import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
 import { MoreMenu } from './MoreMenu';
@@ -39,6 +39,15 @@ function byKeyboard(el: Element | null): el is HTMLElement {
   }
 }
 
+// factsOf is the meta as the facts it holds: each element as it is, each run of text in a part of its own, and
+// nothing for what draws nothing. A fragment is its children, so a screen may group the facts as it likes.
+function factsOf(meta: ReactNode): ReactNode[] {
+  return Children.toArray(meta).flatMap((node) => {
+    if (isValidElement<{ children?: ReactNode }>(node)) return node.type === Fragment ? factsOf(node.props.children) : [node];
+    return node === '' ? [] : [<span>{node}</span>];
+  });
+}
+
 // InLayout says a peek is the one a PeekLayout draws beside its list, where it may cover the list and needs a way
 // back. A peek drawn inside the layout's list or toolbar is not that one: it floats.
 const InLayout = createContext(false);
@@ -51,11 +60,15 @@ const InLayout = createContext(false);
 // The bar reads, from the left: previous and next (with K and J beside them), position ("2 of 14"),
 // status (a StatusIcon), the title, idChip (an id as text is drawn as a copy chip; a node is drawn as it
 // is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with
-// onCopyLink), the link to the full page (with expandHref) and Close. When the bar is too narrow the meta
-// goes first, then the keys, then the position; the id chip is cut to its first letters; the labels of the
-// actions are cut; and last the title is cut with an ellipsis. Close never leaves the bar. On a phone the
-// id chip, the meta and the text actions sit on a second line, full size, and Copy link is a row of a More
-// menu at the end of the bar, where its icon has no room.
+// onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
+// element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
+// When the bar is too narrow the keys go first; then the facts, one at a time, the last first; then the id
+// chip, cut to its first letters and then gone; and only then the position, so a 452px peek beside its
+// list still says "2 of 46". After that the labels of the actions are cut, and last the title, with an
+// ellipsis. Close never leaves the bar. On a phone the id chip and the facts sit under the title, full
+// size, text actions and a picker among the actions (a RangeChip) on the line after, and Copy link is a row
+// of a More menu at the end of the bar, where its icon has no room. A peek in a layout starts at the top of
+// a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
 // J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
 // another peek or panel stays as it is. A key typed in a field, held with Ctrl, Cmd or Alt, or already
 // used does nothing; neither does one pressed while a dialog or drawer (aria-modal) is open over the
@@ -133,6 +146,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   };
   const moves = Boolean(onPrev || onNext || position);
   const has = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== '';
+  const facts = factsOf(meta);
   const panel = (
     <Panel
       {...rest}
@@ -156,7 +170,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
           {has(status) && <span className="pk-st">{status}</span>}
           <span id={titleId} className="pk-t" tabIndex={-1}>{title}</span>
           {has(idChip) && <span className="pk-id">{typeof idChip === 'string' ? <IdChip value={idChip} /> : idChip}</span>}
-          {has(meta) && <span className="pk-go pk-meta"><span>{meta}</span></span>}
+          {facts.length > 0 && <span className="pk-go pk-meta"><span>{facts.map((fact, i) => <Fragment key={i}>{fact}</Fragment>)}</span></span>}
           <span className="pk-brk" />
         </>
       }

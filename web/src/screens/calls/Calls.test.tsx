@@ -746,7 +746,7 @@ describe('calls: the toolbar', () => {
     await user.clear(name);
     await user.type(name, 'cost-by-operation');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(form.textContent).toContain('Cost by operation is a view of the analytics page. Pick another name.');
+    expect(form.textContent).toContain('Cost by operation is a saved chart view. Pick another name.');
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 

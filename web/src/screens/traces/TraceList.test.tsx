@@ -1217,12 +1217,12 @@ describe('trace list', () => {
         ? (name.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '') : [];
       return [...described, ...within(form).queryAllByRole('alert').map((a) => a.textContent ?? '')].filter(Boolean);
     };
-    expect(announced()).toEqual(['My costs is a view of the analytics page. Pick another name.']);
+    expect(announced()).toEqual(['My costs is a saved chart view. Pick another name.']);
     // A view of the person's own named like another page's shared one would open in its place there.
     await user.clear(name);
     await user.type(name, 'cost-by-operation');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(announced()).toEqual(['Cost by operation is a view of the analytics page. Pick another name.']);
+    expect(announced()).toEqual(['Cost by operation is a saved chart view. Pick another name.']);
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
