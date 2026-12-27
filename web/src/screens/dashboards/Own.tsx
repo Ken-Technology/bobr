@@ -155,10 +155,10 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
     follow.current = undefined;
   }, [stored.charts]);
 
-  // put makes one change to the charts, draws what was stored, reads the list again and says what happened. When someone else stored the
-  // dashboard first, changeDashboard makes the change on what it holds now, and the person hears of it only when
-  // that cannot be done: the page then reads the list again too, so it draws what is stored. undo, when given, is
-  // what the toast's Undo changes and says.
+  // put makes one change to the charts, draws what was stored, reads the list again and says what happened. When
+  // someone else stored the dashboard first, changeDashboard makes the change on what it holds now, and the person
+  // hears of it only when that cannot be done: the page then reads the list again too, so it draws what is stored.
+  // undo, when given, is what the toast's Undo changes and says.
   async function put(change: Change, done: string, undo?: { change: Change; done: string }): Promise<void> {
     try {
       held.current = await changeDashboard(held.current, change);
