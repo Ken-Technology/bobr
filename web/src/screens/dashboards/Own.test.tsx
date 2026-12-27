@@ -698,6 +698,8 @@ describe("the project's own dashboards", () => {
     await user.click(create);
     await waitFor(() => expect(location.hash).toBe('#/dashboards/support-team'));
     expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/support-team?shared=true', '', []]]);
+    // The write only creates: the server refuses it when a dashboard of the name was stored meanwhile.
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!)).toEqual({ page: 'dashboard', query: {}, charts: [], expected_absent: true });
     expect(await screen.findByText('Created the dashboard Support team.')).toBeTruthy();
     expect(await screen.findByText('No charts yet')).toBeTruthy();
     expect(screen.getByText('Add the first chart: pick a metric, a grouping and a chart type.')).toBeTruthy();
@@ -716,14 +718,97 @@ describe("the project's own dashboards", () => {
     await user.click(ask.getByRole('button', { name: 'Delete dashboard' }));
     // Overview keeps the range.
     await waitFor(() => expect(location.hash).toBe('#/dashboards?range=24h'));
-    expect(writes(calls)).toEqual([['DELETE', '/admin/v1/views/support-costs', '', undefined]]);
+    // The delete names the updated_at the page read, so it removes only the dashboard the person saw.
+    expect(writes(calls)).toEqual([['DELETE', '/admin/v1/views/support-costs', 'expected_updated_at=2026-11-20T09%3A00%3A00Z', undefined]]);
     expect(await screen.findByText('Deleted the dashboard Support costs.')).toBeTruthy();
     await waitFor(() => expect(strip().queryByRole('link', { name: 'Support costs' })).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await strip().findByRole('link', { name: 'Support costs' })).toBeTruthy();
     expect(writes(calls).at(-1)!.slice(0, 2)).toEqual(['PUT', '/admin/v1/views/support-costs']);
     expect(writes(calls).at(-1)![3]!.map((c) => c.title)).toEqual(SAVED);
+    // Put back as a new dashboard: it replaces none that took the name meanwhile.
+    expect(JSON.parse(calls.findLast((c) => c.method === 'PUT')!.body!)).toMatchObject({ expected_absent: true });
     expect(await screen.findByText('Put back the dashboard Support costs.')).toBeTruthy();
+  });
+
+  it("say a dashboard of the name exists now, and show it, when someone made one since the list was read", async () => {
+    const views: SavedView[] = [shared('ops', [calls1])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/ops' });
+    // Someone else stores the project's dashboard Team, with two charts, after this page read the list.
+    views.push({ ...shared('team', [calls1, { ...calls1, title: 'Errors' }]), updated_at: '2026-11-24T10:00:00Z', updated_by: 'bo@example.com' });
+    await user.click(strip().getByRole('button', { name: 'New dashboard' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New dashboard' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'Team');
+    await user.click(dialog.getByRole('button', { name: 'Create dashboard' }));
+    // The page's own list has no Team, so the name passes its check; the server refuses the write.
+    expect(await dialog.findByText('A dashboard named Team exists now.')).toBeTruthy();
+    // The field says it, as it says a name the page's own check refuses.
+    expect(dialog.getByRole('textbox', { name: 'Name' }).getAttribute('aria-invalid')).toBe('true');
+    expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/team?shared=true', '', []]]);
+    // Their charts are as they stored them, and the list is read again: the strip shows the dashboard.
+    expect(views.find((v) => v.name === 'team')!.charts!.map((c) => c.title)).toEqual(['Calls', 'Errors']);
+    expect(await strip().findByRole('link', { name: 'Team' })).toBeTruthy();
+    // The dialog stays open with what was typed, and the page stays where it was.
+    expect((dialog.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Team');
+    expect(location.hash).toBe('#/dashboards/ops');
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it("keep a colleague's chart on a delete: the dialog says the dashboard changed, and Undo puts back what was stored", async () => {
+    const errors: DashboardChart = { title: 'Errors', type: 'number', span: 1, query: { measures: ['errors'] } };
+    const views = [shared('team', [calls1])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    // A colleague adds a chart while this page still shows one.
+    views[0] = { ...views[0], charts: [calls1, errors], updated_at: '2026-11-24T10:00:00Z', updated_by: 'bo@example.com' };
+    await menu(user, 'More for Team', 'Delete dashboard');
+    const ask = within(await screen.findByRole('dialog', { name: 'Delete Team?' }));
+    expect(ask.getByText('Its chart goes with it, for everyone in the project. The calls they count stay.')).toBeTruthy();
+    await user.click(ask.getByRole('button', { name: 'Delete dashboard' }));
+    // Refused: nothing is deleted, the dialog says why, and behind it the page draws what the dashboard holds now.
+    expect((await ask.findByRole('alert')).textContent).toBe('Someone changed the dashboard Team since this page read it. Look at what it holds now, then delete it again.');
+    expect(views[0].charts).toHaveLength(2);
+    await waitFor(() => expect(cards()).toEqual(['Calls', 'Errors']));
+    expect(await ask.findByText('Its 2 charts go with it, for everyone in the project. The calls they count stay.')).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards/team');
+    // Asked again, the delete names what the page read since, and goes through.
+    await user.click(ask.getByRole('button', { name: 'Delete dashboard' }));
+    await waitFor(() => expect(location.hash).toBe('#/dashboards'));
+    expect(writes(calls).map((w) => w.slice(0, 3))).toEqual([
+      ['DELETE', '/admin/v1/views/team', 'shared=true&expected_updated_at=2026-11-20T09%3A00%3A00Z'],
+      ['DELETE', '/admin/v1/views/team', 'shared=true&expected_updated_at=2026-11-24T10%3A00%3A00Z'],
+    ]);
+    expect(views).toEqual([]);
+    // Undo puts back both charts, the colleague's with it.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Put back the dashboard Team.')).toBeTruthy();
+    expect(views[0].charts!.map((c) => c.title)).toEqual(['Calls', 'Errors']);
+  });
+
+  it('put back what the delete answered, and leave a dashboard that took the name since as it is', async () => {
+    const errors: DashboardChart = { title: 'Errors', type: 'number', span: 1, query: { measures: ['errors'] } };
+    const views = [shared('team', [calls1])];
+    // The server answers the dashboard as it was stored when it went: here with a chart this page never drew.
+    const answered: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/views/team',
+      reply: () => {
+        const [view] = views.splice(0, 1);
+        return { body: { name: 'team', deleted: true, view: { ...view, charts: [calls1, errors] } } };
+      },
+    };
+    const { calls, user } = await renderSettled({ routes: [answered, ...overViews(views)], hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Calls']);
+    await menu(user, 'More for Team', 'Delete dashboard');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete Team?' })).getByRole('button', { name: 'Delete dashboard' }));
+    expect(await screen.findByText('Deleted the dashboard Team.')).toBeTruthy();
+    // Someone else makes a dashboard under the name before Undo is pressed.
+    views.push({ ...shared('team', [{ ...calls1, title: 'Theirs' }]), updated_at: '2026-11-24T10:05:00Z', updated_by: 'bo@example.com' });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    const toast = await screen.findByText('A dashboard named Team exists now. The deleted one was not put back.');
+    expect(toast.closest('.toast')!.className).toContain('err');
+    // The put-back held what the delete answered, and replaced nothing: theirs is as they stored it, and in the strip.
+    expect(writes(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/team?shared=true', '', [calls1, errors]]);
+    expect(views[0].charts!.map((c) => c.title)).toEqual(['Theirs']);
+    expect(await strip().findByRole('link', { name: 'Team' })).toBeTruthy();
   });
 
   it("show the project's dashboard to a reader with nothing to change it, and let them make their own", async () => {
