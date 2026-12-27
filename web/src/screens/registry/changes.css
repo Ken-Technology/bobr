@@ -25,6 +25,8 @@
    across only: each of these keeps its own top margin (registry.css). */
 .rg .rg-changes .chg{row-gap:0}
 .rg .rg-changes .chg > .why,.rg .rg-changes .chg > .rg-route-after,.rg .rg-changes .chg > .rg-revert{grid-column:2 / -1}
+/* the revert form's refusal is the kit's red line (.field-err), without a paragraph's margin */
+.rg .rg-revert .field-err{margin:0}
 @media (max-width:767px){
   /* the buttons stay last, under the note */
   .rg .rg-changes .chg > .rg-chg-acts{order:1;margin-top:12px}
