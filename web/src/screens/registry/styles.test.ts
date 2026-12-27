@@ -136,11 +136,14 @@ describe('registry stylesheets', () => {
     expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
   });
 
-  it("keeps the Models list's toolbar inside a phone's page, with the type chips in the kit's scrolling row", async () => {
+  it("leaves the Models list's toolbar, its docked bar of ticked rows and its hidden status header to the kit", async () => {
     const css = await sheet('models-bulk.css');
-    expect(phone(css)).toContain('.rg .mb-tb > *{min-width:0;max-width:100%}');
-    expect(phone(css)).toContain('.rg .mb-tb .filter{flex:none;width:100%}');
+    expect(css).not.toContain('.mb-tb');
     expect(css).not.toContain('.mb-chip');
+    // The bar is the kit's dock "foot" and the header the kit's class sr: the sheet has no rule for either.
+    expect(css).not.toContain('.bulk-bar');
+    expect(css).not.toContain('.mb-dock');
+    expect(css).not.toContain('.mb-sr');
   });
 
   it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {
