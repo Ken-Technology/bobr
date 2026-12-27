@@ -186,11 +186,11 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, { ...REPLY, no_batch: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
-    expect(screen.getByText('Saved operation support.reply.', { selector: '[role="status"]' })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
-    // Opening a drawer again clears the line.
-    await openEdit(user, 'support.reply');
+    // The save is said once, by the toast: the page's own status line stays empty.
+    expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved operation support.reply.']);
+    expect(screen.getByText('support.reply', { selector: '.toast .mono, .toast code' })).toBeTruthy();
     expect(document.querySelector('.rg-done')?.textContent).toBe('');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
 
   it('offers only the levels of the model the operation and its variants run, in the vendors\' words', async () => {
@@ -527,7 +527,7 @@ describe('operation form', () => {
     const saved = puts(calls).at(-1)!;
     expect(saved.query.has('dry_run')).toBe(false);
     expect(saved.headers['X-Bobr-Reason'] ?? '').toBe('');
-    expect(screen.getByText('Saved operation support.classify.', { selector: '[role="status"]' })).toBeTruthy();
+    expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved operation support.classify.']);
 
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));

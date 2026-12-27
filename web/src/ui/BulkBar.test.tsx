@@ -120,15 +120,18 @@ describe('useBulk', () => {
     expect(move.title).toBe('Move one at a time');
   });
 
-  it('says each apply in a toast, and a new action leaves the last one', async () => {
+  it('says an apply in a toast, and a new action takes the last toast away as its drawer opens', async () => {
     const user = userEvent.setup();
     render(<><ToastHost /><List picked={['support.reply']} onClear={() => undefined} reload={() => undefined} /></>);
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(await screen.findByText(/^Moved/)).toBeTruthy();
-    // A new action does not take the last answer away: its Undo is still good.
+    // The last answer does not lie over the new drawer; its undo is in History.
     await user.click(screen.getByRole('button', { name: 'Move to group' }));
-    expect(screen.getByText(/^Moved/)).toBeTruthy();
+    expect(screen.queryByText(/^Moved/)).toBeNull();
+    // The next apply is said as its own toast.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findAllByText(/^Moved/)).toHaveLength(1);
   });
 });
 
