@@ -14,8 +14,12 @@
 // or its summary is not built yet (TraceNotes): the row that opened it said neither.
 // A step is a place in the trace, not a page: picking one replaces the address, so Back closes the trace
 // and never replays every step a person looked at.
+// How the steps are drawn (the tree, the timeline, the graph) is the list's to keep, in its address: view says
+// it and onView hears the switch, so a reload and a link open the same view. A caller that passes neither gets
+// a peek that keeps the view itself.
 // A trace the server does not have (404) is a state of its own: the bar says "Trace not found" and keeps the id
-// as its chip, the body says why in the app's words, and the one action goes back to the list. Asking again
+// as its chip, the body is the kit's empty state with why in the app's words, and its one action goes back to
+// the list. Asking again
 // would answer the same, and the trace has no page and no link worth copying, so the bar offers neither. Any
 // other error says what the server said and offers "Try again".
 import { type FocusEvent, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -29,7 +33,7 @@ import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
 import { listHref, listParams } from './list';
-import { copyLink, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { copyLink, NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -40,10 +44,15 @@ const firstLine = (e: FocusEvent<HTMLElement>) => {
   if (line) line.scrollTop = 0;
 };
 
-export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClose, onStep, onTab }: {
+const LAYOUTS: TraceLayout[] = ['tree', 'timeline', 'graph'];
+
+export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, onNext, onClose, onStep, onTab, onView, onOpenStep }: {
   traceId: string;
   span?: string; // the address's step: a span id, a call node id or a call id
   tab?: string; // the address's tab of that step
+  view?: string; // the address's view of the steps: timeline or graph; anything else is the tree
+  onView?(view: TraceLayout): void; // the view switch was pressed: the caller keeps the view
+  onOpenStep?(id: string): void; // the graph opened a run: the caller shows the tree at that step
   position?: string;
   onPrev?(): void;
   onNext?(): void;
@@ -66,8 +75,11 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
   const current = answer?.id === traceId && answer.tick === tick ? answer : undefined;
   const detail = current?.data;
   const steps = detail ? detail.spans.length + detail.calls.length : 0;
-  // The view stays as the person moves through the rows. The graph needs two steps.
-  const [picked, setView] = useState<TraceLayout>('tree');
+  // The view stays as the person moves through the rows: the caller's when it keeps one, else the peek's own.
+  // The graph needs two steps.
+  const [own, setOwn] = useState<TraceLayout>('tree');
+  const picked = onView ? LAYOUTS.find((v) => v === asked) ?? 'tree' : own;
+  const setView = onView ?? setOwn;
   const view: TraceLayout = picked === 'graph' && steps < 2 ? 'tree' : picked;
   const { query } = useRoute();
   // The list's address with this step in it takes the place of the one on screen; the list is then told,
@@ -82,18 +94,26 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
   let body: ReactNode;
   if (missing) {
     body = (
-      <EmptyState className="tp-state" icon="trace" title="This trace is not stored." action={<Button size="sm" onClick={onClose}>Back to traces</Button>}>
+      // The list's header keeps the page's one filled button, so the way back is outlined.
+      <EmptyState className="tp-state" icon="trace" title="This trace is not stored" action={<Button size="sm" onClick={onClose}>Back to Traces</Button>}>
         It is older than the kept period, or the id is wrong.
       </EmptyState>
     );
   } else if (current?.error !== undefined) body = <ErrorState className="tp-state" error={current.error} onRetry={() => setTick((t) => t + 1)} />;
   else if (!detail) body = <div className="tp-state" aria-busy="true" aria-label="Loading" />;
-  else if (!steps) body = <EmptyState className="tp-state" title="This trace has no steps." />;
+  else if (!steps) {
+    body = (
+      <EmptyState className="tp-state" icon="trace" title={NO_STEPS.title} action={<Button size="sm" icon="sync" onClick={() => setTick((n) => n + 1)}>Check again</Button>}>
+        {NO_STEPS.body}
+      </EmptyState>
+    );
+  }
   else {
     body = (
       <TraceBody key={traceId} traceId={traceId} detail={detail} view={view} focus={span ?? ''} onView={setView} tab={stepTabOf(tab)} onTab={onTab} onStep={pick}
         onOpenStep={(id) => {
           // A run of the graph is a step of the tree.
+          if (onOpenStep) return onOpenStep(id);
           setView('tree');
           pick(id);
         }} />

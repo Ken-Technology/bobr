@@ -11,6 +11,7 @@ import { utcStamp, utcWhen } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
+import { shortRange } from '../../ui/RangeChip';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
 
 type S = components['schemas'];
@@ -23,6 +24,8 @@ export type UserDetail = S['UserDetail'];
 export type TraceTextMatch = S['TraceTextMatch'];
 export type TraceGrain = 'traces' | 'spans';
 
+// ALL_TIME is the range with no start: every trace the project keeps.
+export const ALL_TIME = 'all';
 export const PAGE = 50; // a list asks for 50 rows a page and pages on with cursor
 const HOUR = 3_600_000;
 const STEP: Record<string, number> = { hour: HOUR, day: 24 * HOUR, week: 168 * HOUR };
@@ -57,14 +60,17 @@ export function failedIn(t: Pick<TraceSummary, 'errors' | 'failed_steps' | 'firs
   return t.failed_steps.length ? { step: t.failed_steps[0], more: t.failed_steps.length - 1 } : undefined;
 }
 
+// RANGES are the ranges the trace, session and user lists share with the call list: four that end now, and all
+// time, which has no start (hours 0). The address names one under range=; none is the last 24 hours.
 export const RANGES = [
   { value: '1h', label: '1 hour', hours: 1 }, { value: '24h', label: '24 hours', hours: 24 },
   { value: '7d', label: '7 days', hours: 168 }, { value: '30d', label: '30 days', hours: 720 },
+  { value: ALL_TIME, label: 'all time', hours: 0 },
 ];
-// RANGE_OPTIONS are the ranges as the toolbar's chip names them.
+// RANGE_OPTIONS are the ranges as the toolbar's chip names them, in its order; the chip adds its custom range.
 export const RANGE_OPTIONS = [
   { value: '1h', label: 'Last hour' }, { value: '24h', label: 'Last 24 hours' },
-  { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' },
+  { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' }, { value: ALL_TIME, label: 'All time' },
 ];
 export const NEWEST = '-started_at';
 export const ORDERS = [
@@ -72,9 +78,32 @@ export const ORDERS = [
   { value: '-duration_ms', label: 'Duration' }, { value: '-errors', label: 'Errors' },
 ];
 
-// rangeSince is the start of a range ending now; an unknown range is 24 hours.
-export function rangeSince(range: string | null, now: Date): string {
-  return iso(now.getTime() - (RANGES.find((r) => r.value === range) ?? RANGES[1]).hours * HOUR);
+// rangeSince is the start of a range ending now; an unknown range is 24 hours. All time has no start: undefined.
+export function rangeSince(range: string | null, now: Date): string | undefined {
+  const hours = (RANGES.find((r) => r.value === range) ?? RANGES[1]).hours;
+  return hours ? iso(now.getTime() - hours * HOUR) : undefined;
+}
+
+// rangeView is the range an address shows, for the toolbar's chip and the words of the page: its dates when it has
+// any (a drill-through, a custom range), else the range it names, else the last 24 hours. value is the chip's
+// pick ('dates' for dates) and options the chip's list, with the dates as one more row. label names it as the
+// chip does ("Last 24 hours", "Dec 21 to 27"). tail ends a sentence that counts rows: "in the last 24 hours",
+// "from Dec 21 to 27", "since Dec 21"; nothing for all time, where the rows are simply all there are.
+export function rangeView(p: { range?: string | null; since?: string; until?: string }) {
+  const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until ? `Until ${at(p.until)}` : '';
+  const named = RANGE_OPTIONS.find((r) => r.value === p.range) ?? RANGE_OPTIONS[1];
+  if (!dates) {
+    return { dated: false, value: named.value, options: RANGE_OPTIONS, label: named.label, tail: named.value === ALL_TIME ? '' : `in the ${named.label.toLowerCase()}` };
+  }
+  const short = shortRange(p.since, p.until) || dates;
+  const tail = /^(Since|Until) /.test(short) ? short[0].toLowerCase() + short.slice(1) : `${short.includes(' to ') ? 'from' : 'on'} ${short}`;
+  return { dated: true, value: 'dates', options: [...RANGE_OPTIONS, { value: 'dates', label: dates, since: p.since, until: p.until }], label: short, tail };
+}
+
+// counted is a list's rows in words for its footer, as [one, many]: "trace in the last 24 hours", "traces in the
+// last 24 hours". The kit writes the number before it.
+export function counted(one: string, many: string, tail: string): [string, string] {
+  return [`${one} ${tail}`.trim(), `${many} ${tail}`.trim()];
 }
 
 // timeOf is the address's since or until, left out when Date.parse cannot read it.
@@ -84,7 +113,7 @@ export function timeOf(query: URLSearchParams, key: 'since' | 'until'): string |
 }
 
 // listQuery is the list request of an address: since and until when it has either, else the range's
-// since; the order (newest first by default) and the filter as q.
+// since (none for all time); the order (newest first by default) and the filter as q.
 export function listQuery(query: URLSearchParams, now: Date): Query {
   const [since, until] = [timeOf(query, 'since'), timeOf(query, 'until')];
   const order = ORDERS.find((o) => o.value === query.get('order'))?.value ?? NEWEST;
@@ -93,9 +122,11 @@ export function listQuery(query: URLSearchParams, now: Date): Query {
 }
 
 // The list's address: its filter, its dates or range, its order and the open saved view, then the trace
-// open beside the list (peek), that trace's step (span) and the step's tab.
-export interface ListParams { q?: string; since?: string; until?: string; order?: string; range?: string; view?: string; peek?: string; span?: string; tab?: string }
-const LIST_KEYS = ['q', 'since', 'until', 'order', 'range', 'view', 'peek', 'span', 'tab'] as const;
+// open beside the list (peek), that trace's step (span), the step's tab and how the steps are drawn (layout).
+// layout is how the open trace's steps are drawn (timeline, graph; the tree is written as nothing). The trace's
+// own page calls it view=, which here is the open saved view's name.
+export interface ListParams { q?: string; since?: string; until?: string; order?: string; range?: string; view?: string; peek?: string; span?: string; tab?: string; layout?: string }
+const LIST_KEYS = ['q', 'since', 'until', 'order', 'range', 'view', 'peek', 'span', 'tab', 'layout'] as const;
 
 // listParams reads the address. A since or until Date.parse cannot read is left out, as the request leaves it out.
 export function listParams(query: URLSearchParams): ListParams {
@@ -142,10 +173,16 @@ export function listKey(p: ListParams): string {
   });
 }
 
+// EPOCH is the start a saved view keeps for all time: a view's window is a duration (1h, 7d), and a view with
+// neither a window nor dates keeps the range of the page it is opened on, so "all time" is a start no trace is
+// older than.
+const EPOCH = '1970-01-01T00:00:00Z';
+
 // viewQuery is what a saved view keeps of the address. measures holds traces because the view check needs
 // one known measure; the list reads the rest. A view takes window or since and until, never both.
 export function viewQuery(p: ListParams): QuerySpec {
-  const time = p.since || p.until ? { ...(p.since ? { since: p.since } : {}), ...(p.until ? { until: p.until } : {}) } : { window: p.range ?? '24h' };
+  const time = p.since || p.until ? { ...(p.since ? { since: p.since } : {}), ...(p.until ? { until: p.until } : {}) }
+    : p.range === ALL_TIME ? { since: EPOCH } : { window: p.range ?? '24h' };
   return { measures: ['traces'], ...(p.q ? { where: p.q } : {}), order: p.order ?? NEWEST, ...time };
 }
 
@@ -155,6 +192,8 @@ export function viewQuery(p: ListParams): QuerySpec {
 export function viewParams(v: { name: string; query: QuerySpec }, now?: ListParams): ListParams {
   const q = v.query;
   const ranged = !!(q.window || q.since || q.until);
+  // A view saved on all time opens all time.
+  if (q.since === EPOCH && !q.until && !q.window) return { q: q.where || undefined, order: q.order && q.order !== NEWEST ? q.order : undefined, range: ALL_TIME, view: v.name };
   return {
     q: q.where || undefined, order: q.order && q.order !== NEWEST ? q.order : undefined,
     range: ranged ? (q.window && q.window !== '24h' && RANGES.some((r) => r.value === q.window) ? q.window : undefined) : now?.range,

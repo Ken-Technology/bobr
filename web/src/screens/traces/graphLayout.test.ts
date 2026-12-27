@@ -59,19 +59,19 @@ describe('graph layout', () => {
     // control is the x of an arc's first control point; a cubic reaches 3/4 of the way to it.
     const control = (path: string) => Number(path.match(/C (-?[\d.]+)/)![1]);
     const b = placed(l, 'b');
-    expect(control(first.path) * 0.75 + (b.x + 200) * 0.25).toBeCloseTo(b.x + 200 + 40, 0);
+    expect(control(first.path) * 0.75 + (b.x + NODE_W) * 0.25).toBeCloseTo(b.x + NODE_W + 40, 0);
     expect((control(second.path) - control(first.path)) * 0.75).toBeCloseTo(16, 0);
   });
 
-  it('places boxes 24 px apart in a layer, centered on the widest, and layers 96 px apart', () => {
+  it('places boxes 24 px apart in a layer, centered on the widest, and layers 72 px apart', () => {
     const l = layoutGraph(graphWide(3));
     const [root, ...tools] = l.nodes;
     expect(tools.map((n) => n.layer)).toEqual([1, 1, 1]);
     expect(tools[1].x - tools[0].x).toBe(NODE_W + NODE_GAP);
     expect(tools[2].x - tools[1].x).toBe(NODE_W + NODE_GAP);
-    expect(NODE_W + NODE_GAP).toBe(224);
+    expect(NODE_W + NODE_GAP).toBe(256);
     expect(tools[1].y - root.y).toBe(NODE_H + LAYER_GAP);
-    expect(NODE_H + LAYER_GAP).toBe(148);
+    expect(NODE_H + LAYER_GAP).toBe(128);
     expect(tools[0].x).toBe(0);
     expect(root.x).toBe(tools[1].x); // centered: the middle of three
     expect(l.width).toBe(3 * NODE_W + 2 * NODE_GAP);

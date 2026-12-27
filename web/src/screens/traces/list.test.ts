@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byFor, dayOf, failedIn, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, summaryStatus, timeOf, type TraceSummary, traceDrillHref, traceTokens,
-  viewParams, viewPath, viewQuery } from './list';
+import { ALL_TIME, byFor, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, orderOf, PAGE, RANGE_OPTIONS, rangeSince, rangeView, sortOf, summaryStatus,
+  timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams, viewPath, viewQuery } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -158,6 +158,46 @@ describe('the trace list address', () => {
   it('leaves out a since or until it cannot read', () => {
     expect(listParams(new URLSearchParams('since=nonsense&until=2026-11-24T11:00:00Z'))).toMatchObject({ since: undefined, until: '2026-11-24T11:00:00Z' });
   });
+
+  it('keeps how the open trace draws its steps, under a key of its own: view names the saved view', () => {
+    const p = listParams(new URLSearchParams('view=my-errors&peek=abc&layout=graph'));
+    expect([p.view, p.peek, p.layout]).toEqual(['my-errors', 'abc', 'graph']);
+    expect(listHref(p)).toBe('#/traces?view=my-errors&peek=abc&layout=graph');
+    // It is the open trace's, not the list's: the rows are the same with it.
+    expect(listKey({ peek: 'abc', layout: 'graph' })).toBe(listKey({}));
+  });
+});
+
+describe('the range of a list', () => {
+  it('is the last hour, 24 hours, 7 days, 30 days or all time, the last 24 hours by default', () => {
+    expect(RANGE_OPTIONS.map((r) => r.label)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days', 'All time']);
+    expect(rangeView({}).value).toBe('24h');
+    expect(rangeView({ range: '90m' }).value).toBe('24h');
+    expect(rangeSince('1h', NOW)).toBe('2026-11-24T09:20:00Z');
+    expect(rangeSince('nonsense', NOW)).toBe('2026-11-23T10:20:00Z');
+  });
+
+  it('all time has no start, and nothing to say after a count', () => {
+    expect(rangeSince(ALL_TIME, NOW)).toBeUndefined();
+    expect(listQuery(new URLSearchParams('range=all'), NOW)).toMatchObject({ since: undefined });
+    expect(rangeView({ range: ALL_TIME })).toMatchObject({ dated: false, value: 'all', label: 'All time', tail: '' });
+    expect(counted('trace', 'traces', rangeView({ range: ALL_TIME }).tail)).toEqual(['trace', 'traces']);
+  });
+
+  it('says a named range after a count as the chip names it', () => {
+    expect(rangeView({ range: '7d' })).toMatchObject({ dated: false, value: '7d', label: 'Last 7 days', tail: 'in the last 7 days' });
+    expect(counted('trace', 'traces', rangeView({}).tail)).toEqual(['trace in the last 24 hours', 'traces in the last 24 hours']);
+  });
+
+  it('dates stand in place of the range: one more row of the chip, and the footer says them short', () => {
+    const week = rangeView({ range: '7d', since: '2026-11-21T00:00:00Z', until: '2026-11-28T00:00:00Z' });
+    expect(week).toMatchObject({ dated: true, value: 'dates', label: 'Nov 21 to 27', tail: 'from Nov 21 to 27' });
+    expect(week.options.map((o) => o.value)).toEqual(['1h', '24h', '7d', '30d', 'all', 'dates']);
+    expect(week.options.at(-1)).toMatchObject({ since: '2026-11-21T00:00:00Z', until: '2026-11-28T00:00:00Z' });
+    expect(rangeView({ since: '2026-11-26T00:00:00Z', until: '2026-11-27T00:00:00Z' }).tail).toBe('on Nov 26');
+    expect(rangeView({ since: '2026-11-21T00:00:00Z' }).tail).toBe('since Nov 21');
+    expect(rangeView({ until: '2026-11-21T00:00:00Z' }).tail).toBe('until Nov 21');
+  });
 });
 
 describe('the trace list order', () => {
@@ -250,6 +290,15 @@ describe('a saved traces view', () => {
       .toMatchObject({ range: '7d', since: undefined });
     expect(viewParams({ name: 'fixed', query: { measures: ['traces'], since: '2026-11-01T00:00:00Z' } }, { range: '7d' }))
       .toMatchObject({ range: undefined, since: '2026-11-01T00:00:00Z' });
+  });
+
+  it('keeps all time as a start no trace is older than, since a view\'s window is a length of time', () => {
+    const saved = viewQuery({ q: 'status:error', range: ALL_TIME });
+    expect(saved).toEqual({ measures: ['traces'], where: 'status:error', order: '-started_at', since: '1970-01-01T00:00:00Z' });
+    expect(viewParams({ name: 'ever', query: saved })).toEqual({ q: 'status:error', order: undefined, range: 'all', view: 'ever' });
+    // A view saved on its own dates from then on still opens those dates.
+    expect(viewParams({ name: 'fixed', query: { measures: ['traces'], since: '1970-01-01T00:00:00Z', until: '2026-11-01T00:00:00Z' } }))
+      .toMatchObject({ range: undefined, since: '1970-01-01T00:00:00Z', until: '2026-11-01T00:00:00Z' });
   });
 
   it('is stored under its name, shared or not', () => {

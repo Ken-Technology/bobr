@@ -1,8 +1,9 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The traces screen. Every rule sits under .traces-page, or under .sd (a step's detail, calls/CallParts.tsx) and
-   .tv-panel (the graph's node panel), which are drawn wherever a step is, so nothing else reaches the other screens. */
+/* The traces screen. Every rule sits under .traces-page, or under .sd (a step's detail, calls/CallParts.tsx), which
+   is drawn wherever a step is, so nothing else reaches the other screens. The graph's node panel (.tv-panel) is
+   the kit's panel with the kit's rows and section in it. */
 .traces-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .traces-page .tv-wait{min-height:120px}
 .traces-page > .empty{padding-bottom:64px}
@@ -13,9 +14,9 @@
 .traces-page .tv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .traces-page .tv-meta-at{margin:0 6px;white-space:nowrap}
 .traces-page .tv-meta-k{display:inline-flex;align-items:baseline;gap:6px;min-width:0;margin-right:6px}
-.tv-panel .tv-facts a{font-weight:500;overflow-wrap:anywhere}
-.traces-page .tv-notes,.trp .tv-notes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:none;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-.traces-page .tv-notes-i,.trp .tv-notes-i{display:inline-flex;margin-right:-8px;color:var(--amber)}
+/* the notes are the kit's warning note (.note.warn) in a strip of the page's gutters; two notes share its line and wrap */
+.traces-page :is(.tv-notes,.tv-held),.trp .tv-notes{flex:none;margin:0;padding:8px 20px;border-bottom:1px solid var(--line)}
+.traces-page .tv-notes-t,.trp .tv-notes-t{display:flex;flex-wrap:wrap;gap:2px 14px;min-width:0}
 /* the trace's id in the page's header is its first letters, as in the peek's bar, so the trace's name keeps the
    line; the whole id is what a press copies */
 .tv-page .tv-hdr .idchip{max-width:132px}
@@ -51,19 +52,22 @@
 /* in the step's header the reason is a chip of the measures line; a long one is cut with an ellipsis */
 .sd .sd-meta > .tv-why{display:block;line-height:22px;text-overflow:ellipsis}
 
-/* the graph's node panel keeps its small headings; a step's sections have their own titles */
-.traces-page .tv-panel :not(.fsec-h) > h3,.sd .tv-fb h3{margin:18px 0 8px;font-size:12px;font-weight:600;color:var(--muted)}
-.sd .tv-fb:first-child h3{margin-top:4px}
+/* inside a step's section, its parts (Media, Step attributes, Events) and the two lists of its Feedback are the
+   kit's Section drawn small: a quiet title over its rows, with no rule and no padding of its own */
+.sd :is(.sd-part,.tv-fb).fsec{padding:0;border-top:0}
+.sd :is(.sd-part,.tv-fb) > .fsec-h{min-height:0;margin:16px 0 6px}
+.sd :is(.sd-part,.tv-fb) > .fsec-h h3{font-size:12px;font-weight:600;letter-spacing:0;color:var(--muted)}
+.sd :is(.sd-part,.tv-fb) > .fsec-body{display:block;margin-top:0}
+.sd .tv-fb:first-child > .fsec-h{margin-top:4px}
 
 /* a span's parts in a step's detail (StepDetail.tsx). They sit under .sd, the detail's root, so they draw the same
-   on the trace page and beside the trace list; the graph's node panel (.tv-panel) shares the facts and the note. */
+   on the trace page and beside the trace list. */
 .sd .tv-err{margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:var(--red-bg);color:var(--red);overflow-wrap:anywhere}
-.tv-panel .tv-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px}
-.tv-panel .tv-facts dt{color:var(--muted)}
-.tv-panel .tv-facts dd{margin:0;overflow-wrap:anywhere}
 /* a step's own facts and its attributes are KeyValues rows; a link among them reads as one */
 .sd .tv-own a{font-weight:500}
-:is(.sd,.tv-panel) :is(.tv-none,.tv-note){display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+.sd :is(.tv-none,.tv-note){display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+/* a note of the step (attributes not kept, comments not kept) is the kit's, a line under what it is about */
+.sd :is(.tv-dropped,.tv-fb-kept){margin-top:12px}
 .sd .tv-media{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .sd .tv-media img,.sd .tv-media video{max-width:100%;border-radius:8px}
 .sd .tv-media audio{width:100%}
@@ -181,7 +185,7 @@
   .traces-page .tv-tm-row button{padding-top:6px;padding-bottom:8px}
   .sd .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page .tv-row{--step:9px;--cap:8}
-  .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}
+  .traces-page :is(.tv-meta,.tv-notes,.tv-held){padding-left:14px;padding-right:14px}
   .traces-page .tv-tm-tick:nth-child(even){display:none}
   /* a trace opened from the list covers it. The picked step is the first thing on the screen: over it sit why
      the trace failed and the step picker, which names the step, says where it is among the steps, moves to the
@@ -208,19 +212,10 @@
   .panel.trp .pk-nav{display:none}
 }
 
-/* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words. A phone
-   draws its short form. So does the trace's own page under 1440px, where the header line also holds the trace's
-   id and status: the sentence is then the note's tooltip, and the two buttons' */
-.ev-why{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.ev-why-s{display:none}
-@media (max-width:767px){
-  .ev-why-l{display:none}
-  .ev-why-s{display:inline}
-}
-@media (max-width:1439px){
-  .tv-page .ev-why-l{display:none}
-  .tv-page .ev-why-s{display:inline}
-}
+/* why the eval actions are held on a sensitive trace or session: the kit's note (.note), a line of the page under
+   its header. On a trace's page it has its own strip (.tv-held), as the trace's warnings have theirs; on a session's
+   page it sits over the tiles */
+.tl .ev-why{margin:0 0 16px}
 /* an eval action's popover: its rows are the kit's; while they load it holds its height, and its empty line is padded */
 .ev-pop .ev-wait{min-height:36px}
 .ev-pop .ev-none{margin:0;padding:8px 10px;font-size:12.5px;overflow-wrap:anywhere}

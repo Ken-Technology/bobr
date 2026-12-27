@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { duration, NONE } from '../../lib/format';
@@ -82,8 +82,11 @@ describe('sessions', () => {
     // One status: the mark. A session with a failed trace or call is failing, and its count of them is red.
     expect(within(rows[0]).getByRole('img', { name: '1 error' }).getAttribute('data-tone')).toBe('fail');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' }).getAttribute('data-tone')).toBe('ok');
-    expect(rows[0].querySelector('.dtbl-bad')!.textContent).toBe('1');
-    expect(rows[1].querySelector('.dtbl-bad')).toBeNull();
+    // The errors and the cost are chips, as the trace list draws a row's measures: red above zero, plain for none.
+    const chipsOf = (row: HTMLElement) => [...row.querySelectorAll('td .chip')].map((c) => [c.textContent, c.classList.contains('fail')]);
+    expect(chipsOf(rows[0])).toEqual([['$0.01', false], ['1', true]]);
+    expect(chipsOf(rows[1])).toEqual([['$0.0021', false], ['0', false]]);
+    expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(table.querySelector('.st')).toBeNull(); // no dot-and-word status
     expect(within(rows[0]).getByRole('rowheader').textContent).toBe('sess-42');
     const shown = cells(rows[0]);
@@ -95,12 +98,13 @@ describe('sessions', () => {
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // one toolbar: the range, the scope, Add filter, then the columns and the row height. No second row of
-    // tabs, no search field, no cards of the page's own.
+    // one toolbar: the range, the scope, the search, Add filter, then the columns and the row height. No second
+    // row of tabs, no cards of the page's own.
     const bar = screen.getByRole('toolbar', { name: 'Sessions' });
     const order = [
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('group', { name: 'Scope' }),
+      within(bar).getByRole('textbox', { name: 'Search sessions' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),
       within(bar).getByRole('button', { name: 'Row height: Comfortable' }),
@@ -112,7 +116,6 @@ describe('sessions', () => {
       .toEqual([['All', 'false'], ['Sessions', 'true'], ['Users', 'false']]);
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Session cards' })).toBeNull();
-    expect(within(bar).queryByRole('textbox')).toBeNull();
 
     expect(Date.parse(sent(calls)[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
     expect(sent(calls)[0].query.get('limit')).toBe('50');
@@ -136,10 +139,9 @@ describe('sessions', () => {
     const table = await screen.findByRole('table', { name: 'Sessions' });
     const cellOf = (header: string) => within(rowsOf(table)[0]).getAllByRole('cell').find((c) => c.querySelector('.dtbl-lbl')?.textContent === header)!;
     expect(cellOf('Last').classList.contains('dtbl-aside')).toBe(true); // at the end of the first line
-    for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) {
-      expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
-      expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true); // "Traces 2"
-    }
+    for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
+    for (const h of ['Traces', 'Calls', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true); // "Traces 2"
+    expect(cellOf('Cost').classList.contains('dtbl-named')).toBe(false); // its chip says dollars: "$0.01" needs no name
     for (const h of ['User', 'First (UTC)']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
   });
 
@@ -191,13 +193,26 @@ describe('sessions', () => {
     expect(empty.querySelector('.empty-b')?.textContent).toBe('A session is every trace and call sent with the same session id.');
     const actions = [...empty.querySelectorAll('.empty-a > *')];
     expect(actions.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Show the last 30 days', '#/traces/sessions?range=30d']]);
+    expect(actions[0].classList.contains('pri')).toBe(true); // the page's one filled button: its header has none
     expect(screen.getByRole('toolbar', { name: 'Sessions' })).toBeTruthy(); // the toolbar stays over an empty list
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
 
     cleanup();
     renderWithApp({ routes: [none], hash: '#/traces/sessions?range=30d' });
     expect(await screen.findByText('No sessions in the last 30 days')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show all time' }).getAttribute('href')).toBe('#/traces/sessions?range=all');
+
+    // With no session at all, the way on is the traces.
+    cleanup();
+    renderWithApp({ routes: [none], hash: '#/traces/sessions?range=all' });
+    expect(await screen.findByText('No sessions yet')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'See all traces' }).getAttribute('href')).toBe('#/traces');
+
+    // Dates with no session offer the longest range too.
+    cleanup();
+    renderWithApp({ routes: [none], hash: '#/traces/sessions?since=2026-11-01T00%3A00%3A00Z&until=2026-11-08T00%3A00%3A00Z' });
+    expect(await screen.findByText('No sessions in this range')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show the last 30 days' }).getAttribute('href')).toBe('#/traces/sessions?range=30d');
   });
 
   it('a filter that matches nothing offers to clear it and keeps the range', async () => {
@@ -211,11 +226,11 @@ describe('sessions', () => {
 
   it('a filter the server refuses shows its message in the list\'s place and keeps the chips', async () => {
     const refuse: FixtureRoute = {
-      method: 'GET', path: '/admin/v1/sessions', reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'unknown key status' } } }),
+      method: 'GET', path: '/admin/v1/sessions', reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'tag takes one value' } } }),
     };
-    renderWithApp({ routes: [refuse], hash: '#/traces/sessions?q=status%3Aerror' });
+    renderWithApp({ routes: [refuse], hash: '#/traces/sessions?q=tag%3Aa%2Cb' });
     const refusal = await screen.findByRole('alert');
-    expect(refusal.textContent).toContain('unknown key status');
+    expect(refusal.textContent).toContain('tag takes one value');
     expect(refusal.querySelector('.empty-t')?.textContent).toBe('This filter was refused');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Sessions' })).toBeNull();
@@ -225,12 +240,12 @@ describe('sessions', () => {
   it('a filter refused after rows were shown takes those rows away: they answered another filter', async () => {
     const picky: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions',
-      reply: (req) => (req.query.get('q') ? { status: 400, body: { error: { code: 'invalid', message: 'unknown key status' } } } : { body: { sessions: [S42] } }),
+      reply: (req) => (req.query.get('q') ? { status: 400, body: { error: { code: 'invalid', message: 'tag takes one value' } } } : { body: { sessions: [S42] } }),
     };
     renderWithApp({ routes: [picky, detail], hash: '#/traces/sessions' });
     await screen.findByRole('table', { name: 'Sessions' });
-    location.hash = '#/traces/sessions?q=status%3Aerror';
-    expect((await screen.findByRole('alert')).textContent).toContain('unknown key status');
+    location.hash = '#/traces/sessions?q=tag%3Aa%2Cb';
+    expect((await screen.findByRole('alert')).textContent).toContain('tag takes one value');
     expect(screen.queryByRole('table', { name: 'Sessions' })).toBeNull();
   });
 
@@ -276,13 +291,94 @@ describe('sessions', () => {
     const { calls, user } = renderWithApp({ routes: [paged, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
     const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+    // The API gives no total: the rows loaded so far, of what, and a button that names its page.
     expect(said()).toBe('2 loaded');
-    screen.getByRole('button', { name: 'Load more' }).focus();
+    expect(document.querySelector('.lbody-foot .lbody-more')?.textContent).toBe('of the sessions in the last 24 hours');
+    screen.getByRole('button', { name: 'Load 50 more' }).focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(said()).toBe('3 sessions')); // every page is here: the rows by their word
+    await waitFor(() => expect(said()).toBe('3 sessions in the last 24 hours')); // every page is here: one sentence, with the range
     expect(sent(calls).at(-1)!.query.get('cursor')).toBe('2');
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull();
+    expect(document.querySelector('.lbody-foot .lbody-more')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(within(rowsOf(table)[2]).getByRole('link', { name: 'sess 4/2' })));
+  });
+
+  it('the search looks in the ids of the rows in the browser, loads the pages that are left, and asks the server nothing new', async () => {
+    const { calls, user } = renderWithApp({ routes: [paged, detail], hash: '#/traces/sessions?range=7d' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    expect(rowsOf(table)).toHaveLength(2);
+    const before = history.length;
+    const box = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search sessions' });
+    await user.type(box, '4/2');
+    // The one session with it is on the next page: the page loads it, so no row is passed over.
+    await waitFor(() => expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['sess 4/2']));
+    expect(location.hash).toBe('#/traces/sessions?range=7d&q=4%2F2'); // as it is typed, in place of the address
+    expect(history.length).toBe(before);
+    expect(sent(calls).map((c) => [c.query.get('q'), c.query.get('cursor')])).toEqual([[null, null], [null, '2']]);
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('1 of 3 sessions in the last 7 days');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(history.length).toBe(before + 1)); // settled: one step of the history
+
+    // A user's id is on the row too.
+    await user.clear(box);
+    await user.type(box, 'user-8');
+    await waitFor(() => expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['sess-99']));
+
+    // Words no row has: the filtered empty state, whose button clears the search and leaves the range.
+    await user.clear(box);
+    await user.type(box, 'nobody{Enter}');
+    expect(await screen.findByText('No sessions match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces/sessions?range=7d'));
+    await waitFor(() => expect(box.value).toBe(''));
+    expect(rowsOf(await screen.findByRole('table', { name: 'Sessions' }))).toHaveLength(3);
+  });
+
+  it('a filter typed in the search joins the chips on Enter and goes to the server; one the list cannot read says why', async () => {
+    const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    const box = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search sessions' });
+    await user.type(box, 'user:user-7');
+    expect(sent(calls)).toHaveLength(1); // a filter being typed waits for the commit
+    expect(location.hash).toBe('#/traces/sessions');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/traces/sessions?q=user%3Auser-7'));
+    await waitFor(() => expect(sent(calls).at(-1)!.query.get('q')).toBe('user:user-7'));
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: User is user-7' })).toBeTruthy();
+    expect(box.value).toBe('');
+
+    await user.type(box, 'cost:cheap{Enter}');
+    expect(await screen.findByText('Cost takes a number.')).toBeTruthy();
+    expect(location.hash).toBe('#/traces/sessions?q=user%3Auser-7');
+    expect(sent(calls).at(-1)!.query.get('q')).toBe('user:user-7');
+  });
+
+  it('a custom range is the kit\'s, written as dates in the address and sent as they are; All time sends none', async () => {
+    const { calls, user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions?since=2026-11-21T00%3A00%3A00Z&until=2026-11-28T00%3A00%3A00Z&q=user%3Auser-7' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    expect([sent(calls)[0].query.get('since'), sent(calls)[0].query.get('until')]).toEqual(['2026-11-21T00:00:00Z', '2026-11-28T00:00:00Z']);
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions from Nov 21 to 27');
+    // The closed chip says the dates short; the whole stamps are its name.
+    const chip = screen.getByRole('button', { name: 'Time range: Nov 21, 00:00 - Nov 28, 00:00 UTC' });
+    expect(chip.textContent).toContain('Nov 21 to 27');
+    await user.click(chip);
+    expect((await screen.findAllByRole('menuitemradio')).map((o) => o.textContent))
+      .toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days', 'All time', 'Nov 21, 00:00 - Nov 28, 00:00 UTC']);
+    // The kit's own row opens From and To, which start at the dates shown; Apply writes the new ones.
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    const to = await screen.findByLabelText<HTMLInputElement>('To');
+    expect([screen.getByLabelText<HTMLInputElement>('From').value, to.value]).toEqual(['2026-11-21T00:00', '2026-11-28T00:00']);
+    fireEvent.change(to, { target: { value: '2026-11-23T00:00' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces/sessions?since=2026-11-21T00%3A00%3A00Z&until=2026-11-23T00%3A00%3A00Z&q=user%3Auser-7'));
+    await waitFor(() => expect(sent(calls).at(-1)!.query.get('until')).toBe('2026-11-23T00:00:00Z'));
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions from Nov 21 to 22');
+    await user.click(screen.getByRole('button', { name: /^Time range: / }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'All time' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces/sessions?range=all&q=user%3Auser-7')); // the filter stays
+    await waitFor(() => expect(sent(calls).at(-1)!.query.has('since')).toBe(false));
+    expect(sent(calls).at(-1)!.query.has('until')).toBe(false);
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('3 sessions');
   });
 
   it('a session shows its totals, its traces in order with their text, and its calls outside traces', async () => {
@@ -396,12 +492,13 @@ describe('sessions', () => {
 });
 
 describe('sessions: eval actions', () => {
-  it('the header holds the two actions, disabled when a trace is sensitive', async () => {
+  it('the header holds the two actions, held when a trace is sensitive, with the reason in a line of the page', async () => {
     renderWithApp({ routes: [detail], hash: '#/traces/sessions/sess-42' });
     let header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
     for (const name of ['Add session to dataset', 'Send to labels']) {
-      expect((await within(header).findByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+      expect((await within(header).findByRole('button', { name })).getAttribute('aria-disabled')).toBeNull();
     }
+    expect(screen.queryByRole('note')).toBeNull();
 
     const secret: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions/sess-42',
@@ -410,9 +507,16 @@ describe('sessions: eval actions', () => {
     cleanup();
     renderWithApp({ routes: [secret, detail], hash: '#/traces/sessions/sess-42' });
     header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
+    // The sentence is the reason line of the two held buttons: words on the page, over the tiles, which each
+    // button is described by.
+    const line = await screen.findByRole('note');
+    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
+    expect(header.contains(line)).toBe(false);
+    expect(line.compareDocumentPosition(screen.getByRole('link', { name: 'Traces, 2' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const name of ['Add session to dataset', 'Send to labels']) {
-      expect((await within(header).findByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+      const b = await within(header).findByRole('button', { name });
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(b.getAttribute('aria-describedby')).toBe(line.id);
     }
-    expect(within(header).getByText('Sensitive session: no dataset or label keeps its text')).toBeTruthy();
   });
 });

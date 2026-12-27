@@ -71,7 +71,7 @@ describe('eval actions', () => {
     await waitFor(() => expect(choices(menu)).toEqual(['agent-gold']));
     expect(screen.queryByRole('complementary', { name: 'Add trace to dataset' })).toBeNull(); // no side panel
     await user.click(within(menu).getByText('agent-gold'));
-    expect(await screen.findByText('Added 1 to agent-gold. 0 changed, 2 unchanged, 1 skipped (no text).')).toBeTruthy();
+    expect(await screen.findByText('Added 1 case to the dataset agent-gold. 0 changed, 2 unchanged, 1 skipped (no text).')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Add trace to dataset' })).toBeNull();
     expect(document.activeElement).toBe(await action('Add trace to dataset')); // the focus is back on the button
     const [post] = posts(calls, FROM);
@@ -88,10 +88,10 @@ describe('eval actions', () => {
       await user.click(within(menu).getByText('agent-quality'));
     };
     await send();
-    expect(await screen.findByText('Queued 1 trace for agent-quality.')).toBeTruthy();
+    expect(await screen.findByText('Queued 1 trace for the rubric agent-quality.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());
     await send();
-    expect(await screen.findByText('Queued nothing for agent-quality: it is already in the queue.')).toBeTruthy();
+    expect(await screen.findByText('Queued nothing for the rubric agent-quality: it is already in the queue.')).toBeTruthy();
     expect(posts(calls, ENQUEUE).map(body)).toEqual([
       { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } }, { rubric: 'agent-quality', traces: { trace_ids: [AGENT_TRACE] } },
     ]);
@@ -108,10 +108,10 @@ describe('eval actions', () => {
       await user.click(await within(await screen.findByRole('dialog', { name: 'Send to labels' })).findByText('agent-quality'));
     };
     await send();
-    expect(await screen.findByText('Queued 3 traces for agent-quality.')).toBeTruthy();
+    expect(await screen.findByText('Queued 3 traces for the rubric agent-quality.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());
     await send();
-    expect(await screen.findByText('Queued nothing for agent-quality: it was skipped.')).toBeTruthy();
+    expect(await screen.findByText('Queued nothing for the rubric agent-quality: it was skipped.')).toBeTruthy();
   });
 
   it('the keyboard opens the menu, moves through its choices and picks one; Escape closes it', async () => {
@@ -132,7 +132,7 @@ describe('eval actions', () => {
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(within(again).getByText('agent-quality').closest('button'));
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('Queued 1 trace for agent-quality.')).toBeTruthy();
+    expect(await screen.findByText('Queued 1 trace for the rubric agent-quality.')).toBeTruthy();
     expect(posts(calls, ENQUEUE)).toHaveLength(1);
   });
 
@@ -172,21 +172,42 @@ describe('eval actions', () => {
     }
   });
 
-  it('is disabled on a sensitive trace', async () => {
+  it('is held on a sensitive trace: the buttons keep their place and the focus, a press does nothing, and the reason is a line of the page', async () => {
     const secret: FixtureRoute = {
       method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: true } } }),
     };
     const { user, calls } = renderWithApp({ routes: [secret, ...routes(), ...fixtures], hash: HASH });
     const why = 'Sensitive trace: no dataset or label keeps its text';
+    // The words are on the page, under the header: not a tooltip, which a phone and a keyboard never see.
+    const line = await screen.findByRole('note');
+    expect(line.textContent).toBe(why);
+    expect(line.classList.contains('note')).toBe(true); // the kit's note
+    expect(line.closest('header')).toBeNull();
     for (const name of ['Add trace to dataset', 'Send to labels']) {
       const b = await action(name);
-      expect((b as HTMLButtonElement).disabled).toBe(true);
-      expect(b.getAttribute('title')).toBe(why);
+      expect((b as HTMLButtonElement).disabled).toBe(false); // held, so the keyboard still reaches it
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(b.getAttribute('title')).toBeNull();
+      expect(document.getElementById(b.getAttribute('aria-describedby')!)).toBe(line);
+      b.focus();
+      expect(document.activeElement).toBe(b);
       await user.click(b);
+      await user.keyboard('{Enter}');
     }
-    expect(screen.getByText(why)).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: /dataset|labels/ })).toBeNull();
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
+  });
+
+  it('a session with a sensitive trace holds its two buttons and says why over its tiles', async () => {
+    renderWithApp({ routes: [...routes(), ...fixtures], hash: '#/traces/sessions/sess-42' });
+    const line = await screen.findByRole('note');
+    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
+    expect(line.compareDocumentPosition(document.querySelector('.tl-tiles')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const name of ['Add session to dataset', 'Send to labels']) {
+      const b = await action(name);
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(document.getElementById(b.getAttribute('aria-describedby')!)).toBe(line);
+    }
   });
 
   it('the session view sends at most 100 traces', async () => {
@@ -202,7 +223,7 @@ describe('eval actions', () => {
     const menu = await screen.findByRole('dialog', { name: 'Send to labels' });
     await waitFor(() => expect(choices(menu)).toEqual(['session-quality']));
     await user.click(within(menu).getByText('session-quality'));
-    expect(await screen.findByText('Queued 1 trace for session-quality.')).toBeTruthy();
+    expect(await screen.findByText('Queued 1 trace for the rubric session-quality.')).toBeTruthy();
     expect(body(posts(calls, ENQUEUE)[0])).toEqual({ rubric: 'session-quality', traces: { trace_ids: traces.slice(0, 100).map((t) => t.trace_id) } });
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send to labels' })).toBeNull());

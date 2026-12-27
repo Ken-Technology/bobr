@@ -19,13 +19,17 @@ const nodeNamed = (svg: HTMLElement, name: string) => nodesOf(svg).find((g) => g
 const edgesOf = (svg: HTMLElement) => [...svg.querySelectorAll<SVGPathElement>('path.graph-edge')];
 const graphRoute = (reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/graph`, reply });
 const modes = () => screen.getByRole('group', { name: 'Graph mode' });
-// box is the drawing's viewBox as numbers: x, y, width, height.
+// box is the drawing's viewBox as numbers: x, y, width, height. It is the graph's own size and never changes.
 const box = (svg: HTMLElement) => svg.getAttribute('viewBox')!.split(' ').map(Number);
-// fit is the viewBox Fit gives a graph: the layout and 24 px round it.
-const fit = (g: Parameters<typeof layoutGraph>[0]) => {
+// own is that box for a graph: the layout and 24 px round it.
+const own = (g: Parameters<typeof layoutGraph>[0]) => {
   const l = layoutGraph(g);
   return [-24, -24, l.width + 48, l.height + 48];
 };
+// size is how large the drawing is on the page, in pixels: its own size times the zoom.
+const size = (svg: HTMLElement) => [Number(svg.getAttribute('width')), Number(svg.getAttribute('height'))];
+// canvas is the box the drawing scrolls in.
+const canvas = (svg: HTMLElement) => svg.parentElement as HTMLElement;
 
 describe('trace view: graph', () => {
   afterEach(() => {
@@ -37,12 +41,12 @@ describe('trace view: graph', () => {
     const svg = await drawing();
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }).getAttribute('aria-pressed')).toBe('true');
     expect(nodesOf(svg).map((g) => g.getAttribute('aria-label'))).toEqual([
-      'invoke_agent support-bot, 1 run, 0 errors, 3.7 s total, $0.00',
-      'chat, 1 run, 0 errors, 800 ms total, $0.0012',
-      'execute_tool lookup_order, 1 run, 0 errors, 150 ms total, $0.00',
-      'retrieval, 1 run, 0 errors, 200 ms total, $0.00',
-      'execute_tool refund, 1 run, 1 error, 100 ms total, $0.00',
-      'support.reply, 1 run, 0 errors, 2.2 s total, $0.03',
+      'invoke_agent support-bot, 1 run, 0 errors, 3.7 s total, $0.03',
+      'chat small-1, 1 run, 0 errors, 800 ms total, $0.0012',
+      'execute_tool lookup_order, 1 run, 0 errors, 150 ms total',
+      'retrieval, 1 run, 0 errors, 200 ms total',
+      'execute_tool refund, 1 run, 1 error, 100 ms total',
+      'chat large-1, 1 run, 0 errors, 2.2 s total, $0.03',
     ]);
     const graphCalls = calls.filter((c) => c.path === `/admin/v1/traces/${AGENT_TRACE}/graph`);
     expect(graphCalls.map((c) => c.query.get('mode'))).toEqual(['aggregated']);
@@ -59,10 +63,36 @@ describe('trace view: graph', () => {
     expect(svg.querySelectorAll('path.graph-edge-next')).toHaveLength(4);
     expect(svg.querySelectorAll('.graph-loop')).toHaveLength(0);
     expect(svg.querySelectorAll('.graph-count')).toHaveLength(0); // every count is 1
-    const chat = nodeNamed(svg, 'chat');
+    const chat = nodeNamed(svg, 'chat small-1');
     expect(chat.querySelector('svg.i')).toBeTruthy(); // the type icon
     expect(chat.textContent).toContain('×1');
     expect(chat.textContent).toContain('$0.0012');
+    // A step with no cost of its own says none, as its row in the tree does.
+    expect(nodeNamed(svg, 'retrieval').textContent).not.toContain('$');
+  });
+
+  it("a node says its step's name and cost as the tree's row of that step does", async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces/t/${AGENT_TRACE}` });
+    const tree = await screen.findByRole('list', { name: 'Steps' });
+    // Each row's name with its model, and the cost on its chip when it shows one.
+    const said = [...tree.querySelectorAll('.tv-row')].map((li) => {
+      const cost = [...li.querySelectorAll('.tv-chips .chip')].map((c) => c.textContent!).find((t) => t.startsWith('$'));
+      return `${li.querySelector('.tv-name')!.textContent}${cost ? `, ${cost}` : ''}`;
+    });
+    expect(said[0]).toBe('invoke_agent support-bot, $0.03'); // the root holds the cost of the steps under it
+    expect(said[said.length - 1]).toBe('chat large-1, $0.03'); // a call through the gateway is named by its span and its model
+    await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }));
+    const nodes = nodesOf(await drawing()).map((g) => {
+      const [name, , , , cost] = g.getAttribute('aria-label')!.split(', ');
+      return `${name}${cost ? `, ${cost}` : ''}`;
+    });
+    expect(nodes).toEqual(said);
+  });
+
+  it('a node whose steps the trace does not hold keeps the name and the cost the graph gives', async () => {
+    const other = graphRoute(() => ({ body: { ...graphAgentRun, nodes: [gnode('a', { name: 'plan', span_ids: ['not-in-the-trace'], subtree_cost_usd: 0.5 })], edges: [] } }));
+    renderWithApp({ routes: [other, ...routes], hash: hashOf(AGENT_TRACE) });
+    expect(nodesOf(await drawing()).map((g) => g.getAttribute('aria-label'))).toEqual(['plan, 1 run, 0 errors, 0 ms total, $0.50']);
   });
 
   it('the loop trace draws the loop mark and the back arc; Expanded draws the chain', async () => {
@@ -71,8 +101,8 @@ describe('trace view: graph', () => {
     expect(nodesOf(svg)).toHaveLength(3);
     const marked = nodesOf(svg).filter((g) => g.querySelector('.graph-loop'));
     expect(marked.map((g) => g.getAttribute('aria-label'))).toEqual([
-      'chat, 12 runs, 0 errors, 9.6 s total, $0.01, loop',
-      'execute_tool lookup_order, 12 runs, 0 errors, 1.8 s total, $0.00, loop',
+      'chat small-1, 12 runs, 0 errors, 9.6 s total, $0.01, loop',
+      'execute_tool lookup_order, 12 runs, 0 errors, 1.8 s total, loop',
     ]);
     expect(marked[0].querySelector('.graph-loop title')?.textContent).toBe('Loop');
     const arcs = svg.querySelectorAll('path.graph-arc');
@@ -126,7 +156,7 @@ describe('trace view: graph', () => {
   it('Tab reaches the first node, Enter opens its panel, and a run opens the Tree at that span', async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    screen.getByRole('button', { name: 'Fit' }).focus();
+    screen.getByRole('button', { name: 'Reset zoom' }).focus();
     await user.tab();
     const root = nodesOf(svg)[0];
     expect(document.activeElement).toBe(root);
@@ -137,7 +167,10 @@ describe('trace view: graph', () => {
     const panel = await screen.findByRole('complementary', { name: 'invoke_agent support-bot' });
     expect(root.querySelector('rect')!.classList.contains('graph-selected')).toBe(true);
     const facts = Object.fromEntries([...panel.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]));
-    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '3.7 s', 'p95 time': '3.7 s', 'Subtree cost': '$0.03', Loop: 'no' });
+    // Cost is what the node's box says, the steps under it included; the node's own is beside it.
+    expect(facts).toMatchObject({ Type: 'agent', Runs: '1', Errors: '0', 'Total time': '3.7 s', 'p95 time': '3.7 s', Cost: '$0.03', 'Own cost': '$0.00', Loop: 'No' });
+    expect(panel.querySelector('dl')!.className).toContain('kv'); // the kit's rows of keys and values
+    expect(within(panel).getByRole('heading', { name: 'Runs' })).toBeTruthy();
     expect(within(panel).queryByText(/more in the Tree/)).toBeNull();
 
     await user.click(within(panel).getByRole('button', { name: 'Run 1 · b7ad6b7169203331' }));
@@ -148,106 +181,118 @@ describe('trace view: graph', () => {
     const many = { ...graphAgentRun, nodes: graphAgentRun.nodes.map((n, i) => (i === 1 ? { ...n, count: 25 } : n)) };
     const { user } = renderWithApp({ routes: [graphRoute(() => ({ body: many })), ...routes], hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    nodeNamed(svg, 'chat').focus();
+    nodeNamed(svg, 'chat small-1').focus();
     await user.keyboard(' ');
-    const panel = await screen.findByRole('complementary', { name: 'chat' });
+    const panel = await screen.findByRole('complementary', { name: 'chat small-1' });
     expect(within(panel).getAllByRole('button', { name: /^Run \d+ · / })).toHaveLength(1);
     expect(within(panel).getByText('and 24 more in the Tree')).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('complementary', { name: 'chat' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'chat small-1' })).toBeNull();
   });
 
-  it('the wheel zooms through the viewBox and Fit restores it', async () => {
+  it("the drawing is its own size, so a node's text is the page's size; Ctrl and the wheel zoom in and Reset zoom goes back", async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    const fit = svg.getAttribute('viewBox');
-    const [, , w, h] = fit!.split(' ').map(Number);
-    fireEvent.wheel(svg, { deltaY: 100 });
-    const out = svg.getAttribute('viewBox')!.split(' ').map(Number);
-    expect(out[2]).toBeCloseTo(w * 1.1);
-    expect(out[3]).toBeCloseTo(h * 1.1);
-    fireEvent.wheel(svg, { deltaY: -100 });
-    fireEvent.wheel(svg, { deltaY: -100 });
-    expect(svg.getAttribute('viewBox')!.split(' ').map(Number)[2]).toBeCloseTo(w / 1.1);
-    await user.click(screen.getByRole('button', { name: 'Fit' }));
-    expect(svg.getAttribute('viewBox')).toBe(fit);
+    const [, , w, h] = box(svg);
+    expect(box(svg)).toEqual(own(graphAgentRun));
+    expect(size(svg)).toEqual([w, h]); // one unit of the layout is one pixel: nothing is scaled down to fit
+    fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    expect(size(svg)[0]).toBeCloseTo(w * 1.1);
+    expect(size(svg)[1]).toBeCloseTo(h * 1.1);
+    fireEvent.wheel(canvas(svg), { deltaY: -100, metaKey: true });
+    expect(size(svg)[0]).toBeCloseTo(w * 1.21);
+    expect(box(svg)).toEqual(own(graphAgentRun)); // the zoom is the drawing's size, never its viewBox
+    await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
+    expect(size(svg)).toEqual([w, h]);
   });
 
-  it('the wheel stops the page scrolling, and zoom stays between a twentieth and four times the fitted width', async () => {
+  it('a plain wheel scrolls the box; the zoom stays between the drawing\'s own size and four times it', async () => {
     renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
     const [, , w, h] = box(svg);
-    expect(fireEvent.wheel(svg, { deltaY: 100 })).toBe(false); // its default, the page's scroll, is prevented
-    for (let i = 0; i < 40; i++) fireEvent.wheel(svg, { deltaY: 100 });
-    expect(box(svg)[2]).toBeCloseTo(w * 4);
-    expect(box(svg)[3]).toBeCloseTo(h * 4);
-    for (let i = 0; i < 80; i++) fireEvent.wheel(svg, { deltaY: -100 });
-    expect(box(svg)[2]).toBeCloseTo(w / 20);
-    expect(box(svg)[3]).toBeCloseTo(h / 20);
+    expect(fireEvent.wheel(canvas(svg), { deltaY: 100 })).toBe(true); // left to the browser: it scrolls the box
+    expect(size(svg)).toEqual([w, h]);
+    expect(fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true })).toBe(false); // the page itself must not zoom
+    for (let i = 0; i < 40; i++) fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true });
+    expect(size(svg)).toEqual([w, h]); // never under its own size: the text is never smaller than the page's
+    for (let i = 0; i < 80; i++) fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    expect(size(svg)[0]).toBeCloseTo(w * 4);
+    expect(size(svg)[1]).toBeCloseTo(h * 4);
   });
 
-  it('a mode change starts the new layout fitted', async () => {
+  it('a mode change starts the new layout at its own size', async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    expect(box(svg)).toEqual(fit(graphAgentRun));
-    fireEvent.wheel(svg, { deltaY: 100 });
-    expect(box(svg)).not.toEqual(fit(graphAgentRun));
+    expect(box(svg)).toEqual(own(graphAgentRun));
+    fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    expect(size(svg)).not.toEqual(own(graphAgentRun).slice(2));
     await user.click(within(modes()).getByRole('button', { name: 'Expanded' }));
-    await waitFor(() => expect(box(screen.getByRole('group', { name: 'Agent graph' }))).toEqual(fit(graphAgentRunExpanded)));
+    await waitFor(() => expect(box(screen.getByRole('group', { name: 'Agent graph' }))).toEqual(own(graphAgentRunExpanded)));
+    expect(size(screen.getByRole('group', { name: 'Agent graph' }))).toEqual(own(graphAgentRunExpanded).slice(2));
   });
 
-  it('dragging the background pans; a right button does not', async () => {
+  it('dragging the background scrolls the box; a right button does not', async () => {
     renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    const [x, y, w] = box(svg);
-    // jsdom lays nothing out, so a pixel is one viewBox unit.
+    const at = canvas(svg);
+    at.scrollLeft = 50;
+    at.scrollTop = 60;
     fireEvent.pointerDown(svg, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 110, clientY: 120 });
     fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', button: 0 });
-    expect(box(svg).slice(0, 3)).toEqual([x - 10, y - 20, w]);
+    expect([at.scrollLeft, at.scrollTop]).toEqual([40, 40]); // the drawing follows the pointer
+    expect(size(svg)).toEqual(box(svg).slice(2));
 
     fireEvent.pointerDown(svg, { pointerId: 1, pointerType: 'mouse', button: 2, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 150, clientY: 150 });
-    expect(box(svg).slice(0, 3)).toEqual([x - 10, y - 20, w]);
+    expect([at.scrollLeft, at.scrollTop]).toEqual([40, 40]);
   });
 
-  it('a pinch with one finger on a node zooms; a node pressed alone does not pan and stays a click', async () => {
+  it('a pinch with one finger on a node zooms; a node pressed alone does not scroll and stays a click', async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
+    const at = canvas(svg);
+    at.scrollLeft = 50;
     const root = nodesOf(svg)[0];
-    const before = box(svg);
+    const [w, h] = size(svg);
     fireEvent.pointerDown(root, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(svg, { pointerId: 1, pointerType: 'mouse', clientX: 40, clientY: 40 });
     fireEvent.pointerUp(svg, { pointerId: 1, pointerType: 'mouse', button: 0 });
-    expect(box(svg)).toEqual(before);
+    expect(at.scrollLeft).toBe(50);
+    expect(size(svg)).toEqual([w, h]);
     await user.click(root);
     expect(await screen.findByRole('complementary', { name: 'invoke_agent support-bot' })).toBeTruthy();
 
-    // Fingers 100 px apart, the first on a node, move to 200 px apart: the drawing zooms in twice.
+    // Fingers 100 px apart, the first on a node, move to 200 px apart: the drawing is twice its size.
     fireEvent.pointerDown(root, { pointerId: 11, pointerType: 'touch', button: 0, clientX: 0, clientY: 0 });
     fireEvent.pointerDown(svg, { pointerId: 12, pointerType: 'touch', button: 0, clientX: 100, clientY: 0 });
     fireEvent.pointerMove(svg, { pointerId: 12, pointerType: 'touch', clientX: 200, clientY: 0 });
-    expect(box(svg)[2]).toBeCloseTo(before[2] / 2);
-    expect(box(svg)[3]).toBeCloseTo(before[3] / 2);
+    expect(size(svg)[0]).toBeCloseTo(w * 2);
+    expect(size(svg)[1]).toBeCloseTo(h * 2);
+    // Back together, and closer than they started: it stops at its own size.
+    fireEvent.pointerMove(svg, { pointerId: 12, pointerType: 'touch', clientX: 20, clientY: 0 });
+    expect(size(svg)).toEqual([w, h]);
   });
 
-  it('a long name is cut by characters, never inside an emoji', async () => {
-    const name = `${'x'.repeat(21)}${'\u{1F600}'.repeat(5)}`; // 26 characters, 31 UTF-16 units: one past the 25 that fit
+  it('a long name is cut by characters, never inside an emoji, and its whole text is the node\'s title', async () => {
+    const name = `${'x'.repeat(22)}${'\u{1F600}'.repeat(5)}`; // 27 characters, 32 UTF-16 units: one past the 26 that fit
     const one = graphRoute(() => ({ body: { ...graphAgentRun, nodes: [gnode('a', { name })], edges: [] } }));
     renderWithApp({ routes: [one, ...routes], hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    expect(svg.querySelector('.graph-name')!.textContent).toBe(`${'x'.repeat(21)}\u{1F600}...`);
+    const text = svg.querySelector('.graph-name')!;
+    expect(text.querySelector('title')!.textContent).toBe(name);
+    expect([...text.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')).toBe(`${'x'.repeat(22)}\u{1F600}...`);
   });
 
-  it('at 390 px the drawing fills the width and the toolbar stays above it', async () => {
+  it('at 390 px the drawing keeps its size and scrolls in its box, and the toolbar stays above it', async () => {
     vi.stubGlobal('innerWidth', 390);
     window.dispatchEvent(new Event('resize'));
     renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    expect(svg.getAttribute('width')).toBe('100%');
-    const bar = screen.getByRole('button', { name: 'Fit' }).closest('.graph-bar')!;
+    expect(size(svg)).toEqual(own(graphAgentRun).slice(2)); // wider than the phone: the box scrolls, the text stays readable
+    expect(canvas(svg).classList.contains('graph-canvas')).toBe(true); // overflow: auto and touch-action: none
+    const bar = screen.getByRole('button', { name: 'Reset zoom' }).closest('.graph-bar')!;
     expect(bar.contains(modes())).toBe(true);
     expect(bar.compareDocumentPosition(svg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(svg.classList.contains('graph-svg')).toBe(true); // touch-action: none, so a drag pans the drawing
   });
 });

@@ -14,6 +14,7 @@ import type { CSSProperties, ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { Icon, type IconName } from '../../ui/kit';
+import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { errorWords } from '../calls/calls';
 import { type CallNode, type TraceSpan, type TreeItem, TYPE_ICON } from './traces';
@@ -83,7 +84,7 @@ export function StepName({ row }: { row: StepRow }): ReactElement {
 // recovered, and its mark says how many failed.
 export function stepStatus(row: StepRow, below = 0): { value: string; ended: boolean; label?: string } {
   if (row.failed || !below) return { value: row.status, ended: row.ended };
-  return { value: 'recovered', ended: row.ended, label: `Recovered: ${count(below)} ${below === 1 ? 'step' : 'steps'} under it failed` };
+  return { value: 'recovered', ended: row.ended, label: `Recovered: ${countText(below, below, 'steps')} under it failed` };
 }
 
 // StepChips is a step's measures, in the order a narrow row keeps them: the time (red on a failed step),
@@ -153,7 +154,7 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
     return (
       <li className="tv-row tv-more" style={depthOf(item.depth)} aria-level={place?.level}>
         <button type="button" className="tv-main" tabIndex={stop ? 0 : -1} onClick={() => onMore(item.parent)}>
-          {folded ? `Show ${count(item.hidden)} ${item.hidden === 1 ? 'step' : 'steps'}` : `show ${count(item.hidden)} more`}
+          {folded ? `Show ${countText(item.hidden, item.hidden, 'steps')}` : `show ${count(item.hidden)} more`}
         </button>
       </li>
     );

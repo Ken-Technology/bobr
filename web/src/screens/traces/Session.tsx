@@ -4,7 +4,8 @@
 // One session's page, #/traces/sessions/<session_id>: its totals as tiles, its facts, its traces in start
 // order with the root's input and output text as message cards (no text when the trace is sensitive or has
 // none), and its calls outside any trace as a table in a card. The Errors tile opens what it counts: the
-// session's failed traces, or its failed calls when no trace failed.
+// session's failed traces, or its failed calls when no trace failed. A session with a sensitive trace holds the
+// header's two eval buttons, and says why in a line over the tiles (EvalReason).
 import type { CallRow } from '../../api/types';
 import { count, money, NONE, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -18,7 +19,7 @@ import { MessageCard } from '../../ui/MessageCard';
 import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
-import { EvalActions } from './evalActions';
+import { EvalActions, EvalReason } from './evalActions';
 import { at, listHref, type SessionDetail, summaryStatus } from './list';
 import { ErrorsMark } from './Sessions';
 
@@ -54,6 +55,7 @@ const CALL_COLUMNS: Column<CallRow>[] = [
 export function Session({ id }: { id: string }) {
   const { data, error, reload } = useApi<SessionDetail>(`/admin/v1/sessions/${encodeURIComponent(id)}`);
   const byStart = [...(data?.traces ?? [])].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+  const sensitive = byStart.some((t) => t.sensitive);
   let body;
   if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
@@ -74,6 +76,8 @@ export function Session({ id }: { id: string }) {
     body = (
       <div className="scroll">
         <div className="content">
+          {/* Why the header's two buttons are held, in words on the page. */}
+          <EvalReason subject="session" sensitive={sensitive} />
           <div className="tiles tl-tiles">
             <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
             <StatTile label="Calls" value={count(s.calls)} />
@@ -125,7 +129,7 @@ export function Session({ id }: { id: string }) {
       {/* The from-traces and enqueue routes take at most 100 ids: a longer session sends its first 100 by start. */}
       <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.session.errors} word />} actions={data && (
         <EvalActions subject="session" traceIds={byStart.slice(0, 100).map((t) => t.trace_id)}
-          sensitive={byStart.some((t) => t.sensitive)} name={data.session.session_id} />
+          sensitive={sensitive} name={data.session.session_id} />
       )} />
       {body}
     </div>
