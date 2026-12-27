@@ -24,14 +24,14 @@ import { Section } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { SearchField } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
-import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, dayIn, fillTone, scopeParts, ticks, usedText } from '../budgets/budgets';
+import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, dayIn, fillTone, scopeParts, ticks, usedText, usedWord } from '../budgets/budgets';
 import { BudgetEditor } from '../budgets/BudgetForm';
 import { BudgetBar, BudgetMark, named, ScopeName, TYPE_WORD } from '../budgets/Budgets';
 import { adhocHref } from '../dashboards/adhoc';
 import { DEFAULT_RANGE } from '../dashboards/address';
 import { isNotBuilt } from '../registry/registry';
 import {
-  alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  alertBand, alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
   focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
 } from './budget';
 import { BurnChart } from './BurnChart';
@@ -85,6 +85,9 @@ function Linked({ text, spec }: { text: string; spec: BudgetSpec }) {
 const MEASURE: Partial<Record<string, string>> = { usd: 'cost_usd', calls: 'calls' };
 // The burn chart's title names what the budget counts.
 const BURN_TITLE: Record<string, string> = { usd: 'Spend in this window', calls: 'Calls in this window', tokens: 'Tokens in this window' };
+// What other apps posted and the budget never counts, by what the budget counts in.
+const UNTRUSTED_TITLE: Record<string, string> = { usd: 'Untrusted spend', calls: 'Untrusted calls', tokens: 'Untrusted tokens' };
+const NOTHING_IN: Record<string, string> = { usd: 'No spend in', calls: 'No calls in', tokens: 'No tokens in' };
 const HOUR = 3_600_000;
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
 
@@ -226,7 +229,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
               )}
               {st?.untrusted_spent !== undefined && (
                 <Card className="bdt-card">
-                  <CardHeader title="Untrusted spend" />
+                  <CardHeader title={UNTRUSTED_TITLE[st.spec.metric ?? 'usd'] ?? UNTRUSTED_TITLE.usd} />
                   <p className={st.untrusted_spent > 0 ? 'bdt-line' : 'bdt-line muted'}>
                     {amountOf(st.spec.metric, st.untrusted_spent)} in rows other apps posted. They never count toward this budget.
                   </p>
@@ -259,10 +262,12 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   );
 }
 
-// Meter is a used share as the list's bar (BudgetBar), with a tick at each alert_at: grey, tinted only past the
-// first alert mark, red there once spent only when the budget blocks.
-function Meter({ used, at, label, blocking, state }: { used: number; at: number[]; label: string; blocking: boolean; state: BudgetLevel }) {
-  return <BudgetBar used={used} at={at} label={label} tone={fillTone(used, at, blocking, state)} />;
+// Meter is a used share as the list's bar (BudgetBar), with a tick at each alert_at, each saying what it marks:
+// grey, tinted only past the first alert mark, red there once spent only when the budget blocks. Past the limit it
+// marks the limit, which limit names. With pct the percent is written beside the bar (a bucket's row); the
+// summary's line under its bar writes it.
+function Meter({ used, at, label, blocking, state, limit, pct }: { used: number; at: number[]; label: string; blocking: boolean; state: BudgetLevel; limit: string; pct?: boolean }) {
+  return <BudgetBar used={used} at={at} label={label} tone={fillTone(used, at, blocking, state)} titled limit={limit} pct={pct} />;
 }
 
 function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus; asked: string | null; explain?: BudgetExplain }) {
@@ -287,9 +292,10 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
         )}
       </div>
       <div className="bdt-sum-used">
-        <div className="lb">Spent</div>
+        {/* Dollars are spent; calls and tokens are used. */}
+        <div className="lb">{usedWord(m)}</div>
         <div className="big">{amountOf(m, st.spent)}</div>
-        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} state={st.state} />
+        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} state={st.state} limit={amountOf(m, st.limit)} />
         <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
       </div>
     </Card>
@@ -302,9 +308,11 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
   const line = forecastLine(focus.status, now);
   const caption = focus.why === 'closest' ? 'the next bucket forecast to run out' : focus.why === 'most' ? 'the most used bucket' : '';
   const m = st.spec.metric ?? 'usd';
+  // Where the budget alerts is said in words here: the chart draws the limit alone.
+  const alerts = alertBand(ticks(st.spec), focus.status.limit)?.label;
   return (
     <ChartCard className="bdt-burn" title={BURN_TITLE[m] ?? BURN_TITLE.usd}
-      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}`}
+      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}${alerts ? `. ${alerts} of the limit.` : ''}`}
       total={amountOf(st.spec.metric, focus.status.spent)} expandHref={expandHref(st, focus.bucket, now)}>
       {caption && (
         <p className="bdt-caption">
@@ -424,12 +432,12 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const columns: Column<BudgetBucket>[] = [
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, cell: (b) => <BudgetMark spec={spec} state={b.state} /> },
     { key: 'bucket', header: 'Bucket', cell: (b) => <BucketName bucket={b.bucket} /> },
-    { key: 'spent', header: 'Spent', align: 'right', phone: 'end', cell: (b) => amount(spec.metric, b.spent) },
+    { key: 'spent', header: usedWord(spec.metric), align: 'right', phone: 'end', cell: (b) => amount(spec.metric, b.spent) },
     { key: 'limit', header: 'Limit', align: 'right', phone: 'hide', cell: (b) => amount(spec.metric, b.limit) },
-    { key: 'used', header: 'Used', phone: 'hide', cell: (b) => (
+    // A budget in calls or tokens has "Used" for the amount, so its bar's column is the share.
+    { key: 'used', header: usedWord(spec.metric) === 'Used' ? 'Share' : 'Used', phone: 'hide', cell: (b) => (
       <span className="bdt-u">
-        <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} blocking={blocks(spec)} state={b.state} />
-        <span className="bdt-pct">{percent(b.used)}</span>
+        <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} blocking={blocks(spec)} state={b.state} limit={amountOf(spec.metric, b.limit)} pct />
       </span>
     ) },
   ];
@@ -443,7 +451,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
     if (!found) body = <p className="bdt-quiet">No loaded bucket holds "{text.trim()}". Press Enter to look it up.</p>;
     else if (found.pending) body = <p className="bdt-quiet">Looking up <BucketName bucket={found.bucket} /></p>;
     else if (found.error) body = <p className="bdt-quiet">{found.error}</p>;
-    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in <BucketName bucket={found.bucket} /> this window</p>;
+    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">{NOTHING_IN[spec.metric ?? 'usd'] ?? NOTHING_IN.usd} <BucketName bucket={found.bucket} /> this window</p>;
     else if (found.row) body = table([found.row]);
   } else if (!rows.length) {
     body = <EmptyState className="sm" icon="budget" title="No buckets yet">A bucket shows here once a call this budget counts is made in this window.</EmptyState>;

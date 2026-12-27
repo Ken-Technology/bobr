@@ -223,7 +223,7 @@ describe('budget detail screen', () => {
     expect(none.querySelector('a,button') ?? calm.querySelector('a,button')).toBeNull();
   });
 
-  it('draws the burn as the kit\'s line chart in a chart card: the spend, the forecast dashed, the limit and where it alerts', async () => {
+  it('draws the burn as the kit\'s line chart in a chart card: the spend, the forecast dashed and the limit, with where it alerts in words', async () => {
     const now = new Date();
     const { calls } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
     const status = budgetDetails(now).get('fake-a-monthly')!.status;
@@ -239,12 +239,15 @@ describe('budget detail screen', () => {
     // The forecast is the dashed, muted line of a comparison.
     expect(chart.querySelector('path[data-series="forecast"]')!.getAttribute('class')).toBe('ch-line ch-compare');
     expect(chart.querySelector('.ch-thr text')!.textContent).toBe('Limit $5.00');
-    expect(chart.querySelector('.ch-band-t')!.textContent).toBe('Alerts from 80%');
+    // No band is drawn from the first alert mark up to the limit: it had no entry in the legend and read as data.
+    // The card's line of words says where the budget alerts.
+    expect(chart.querySelector('.ch-band, .ch-band-t')).toBeNull();
+    expect(cc.querySelector('.cc-t p')!.textContent).toMatch(/^Running total since \w+ \d+\. Alerts from 80% of the limit\.$/);
     expect([...within(cc).getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Spent', 'Forecast']);
     expect(document.querySelector('.bdt-legend, .bdt-tip, .bdt-chart')).toBeNull();
     // A screen reader gets the values as a table, from the kit: the window's start, now, and the limit when it runs out.
     const rows = chartRows(chart);
-    expect(within(cc).getByRole('table', { name: /^Spend \$4\.10 of \$5\.00 so far this month.*Limit \$5\.00, Alerts from 80% \$4\.00 to \$5\.00$/ })).toBeTruthy();
+    expect(within(cc).getByRole('table', { name: /^Spend \$4\.10 of \$5\.00 so far this month.*Limit \$5\.00$/ })).toBeTruthy();
     expect(rows[0]).toEqual([dateTime(status.window_start), '$0.00', '']);
     expect(rows.filter((r) => r[1] === '$4.10' && r[2] === '$4.10')).toHaveLength(1);
     expect(rows.find((r) => r[2] === '$5.00')).toEqual([dateTime(out), '', '$5.00']);
@@ -398,6 +401,41 @@ describe('budget detail screen', () => {
     expect(tip()).toBeNull();
   });
 
+  it('says Used, never Spent, on the page of a budget counted in calls', async () => {
+    renderWithApp({ hash: '#/budget/metered-op', routes: routesAt() });
+    await screen.findByText('Limit 7 calls per month');
+    const sum = document.querySelector('.bdt-sum-used') as HTMLElement;
+    expect(sum.querySelector('.lb')!.textContent).toBe('Used');
+    expect(sum.querySelector('.big')!.textContent).toBe('9 calls');
+    const cc = (await screen.findByRole('heading', { name: 'Calls in this window' })).closest('section.cc') as HTMLElement;
+    await waitFor(() => expect(within(cc).getByRole('list', { name: 'Legend' }).textContent).toContain('Used'));
+    // The page under its header: the crumb line names the Spend section, which is the app's word, not the budget's.
+    expect((document.querySelector('.bdt-page')!.textContent ?? '').match(/Spen[dt]/g)).toBeNull();
+
+    // A budget in dollars keeps the word.
+    cleanup();
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
+    await screen.findByText('Limit $5.00 per month');
+    expect(document.querySelector('.bdt-sum-used .lb')!.textContent).toBe('Spent');
+  });
+
+  it('fills the summary card: its facts are a line each beside what was spent, and each tick of its bar says what it marks', async () => {
+    renderWithApp({ hash: '#/budget/metered-op', routes: routesAt() });
+    await screen.findByText('Limit 7 calls per month');
+    expect([...document.querySelectorAll('.bdt-facts li')].map((li) => li.textContent)).toEqual(['Limit 7 calls per month', 'Window: month, UTC', expect.stringMatching(/^Resets \w+ 1, 00:00 UTC$/)]);
+    const css = await cssOf('budget.css');
+    // One fact a line: the three are as tall as the figure, its bar and its line, so no band is left under them.
+    expect(css).toMatch(/\.bdt \.bdt-facts\{[^}]*flex-direction:column[^}]*\}/);
+    expect(css).not.toMatch(/\.bdt \.bdt-facts\{[^}]*flex-wrap/);
+    const bar = screen.getByRole('meter', { name: 'metered-op used' }).closest('.bud-bar') as HTMLElement;
+    expect([...bar.querySelectorAll('.bud-at')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 50% of the limit', 'Alerts at 80% of the limit']);
+    // 9 of 7 calls: the bar stands for all nine, and the limit is marked where it was passed.
+    expect([Math.round(parseFloat(bar.querySelector<HTMLElement>('.bud-limit')!.style.left)), bar.querySelector('.bud-limit')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
+    // The line under the bar writes the percent, so the bar has none beside it.
+    expect(document.querySelector('.bdt-sum-used .bud-pct')).toBeNull();
+    expect(document.querySelector('.bdt-sum-used .dl')!.textContent).toBe('129% of 7 calls used');
+  });
+
   it('shows the alert timeline with delivery state', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
@@ -409,7 +447,9 @@ describe('budget detail screen', () => {
     cleanup();
     renderWithApp({ hash: '#/budget/watch', routes: routesAt(now) });
     const watch = await screen.findByRole('list', { name: 'Alert timeline' });
-    expect(within(watch).getByText('Spent')).toBeTruthy();
+    // watch counts tokens, which are used up, not spent.
+    expect(within(watch).getByText('Used up')).toBeTruthy();
+    expect(within(watch).queryByText('Spent')).toBeNull();
     await waitFor(() => expect(within(watch).getByText('Kept, no channel named')).toBeTruthy()); // watch names no channel
     // What the budget did then is a chip, worded as its type is everywhere.
     expect(within(watch).getByText('Observe').className).toBe('chip sm');
@@ -524,7 +564,7 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('heading', { name: 'Spend in this window' })).toBeNull();
     expect(limitTone(calls)).toBe('amber');
     const status = budgetDetails(now).get('metered-op')!.status;
-    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1`);
+    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1. Alerts at 50% and 80% of the limit.`);
     // Expand opens the same count large: calls, of the operation it counts, over the window so far.
     const expand = within(calls).getByRole('link', { name: 'Expand Calls in this window' });
     const to = new URLSearchParams(expand.getAttribute('href')!.split('?')[1]);
@@ -759,6 +799,9 @@ describe('budget detail screen', () => {
     const table = await screen.findByRole('table', { name: 'Buckets' });
     expect(table.className).toContain('dtbl brief');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['State', 'Bucket', 'Spent', 'Limit', 'Used']);
+    // The percent beside a bucket's bar is the bar's own, as on the Budgets list.
+    expect(within(table).getByRole('link', { name: 'tenant t-big' }).closest('tr')!.querySelector('.bud-meter > .bud-pct')!.textContent).toBe('80%');
+    expect(document.querySelector('.bdt-pct')).toBeNull();
     const row = within(table).getByRole('link', { name: 'tenant t-big' }).closest('tr') as HTMLElement;
     expect(within(table).getByRole('link', { name: 'tenant t-big' }).getAttribute('href')).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big');
     expect(row.getAttribute('aria-current')).toBe('true');
