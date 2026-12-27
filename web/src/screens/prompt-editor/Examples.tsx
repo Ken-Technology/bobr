@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The sample inputs of a draft, which the render check renders: one row per example, one input per
-// variable. An empty value is left out of the example.
-import { Button } from '../../ui/kit';
+// variable. An empty value is left out of the example. With no example yet the card says what one is
+// and offers the first; after that "Add example" sits under the table.
+import { useEffect, useRef } from 'react';
+import { Button, EmptyState } from '../../ui/kit';
 import { declaredOrInferred } from '../prompts/shared/template';
 import type { PromptExample, PromptSpec } from '../prompts/shared/types';
 
@@ -43,15 +45,34 @@ export function Examples({ spec, onChange }: {
     else variables[name] = value;
     set(i, { ...examples[i], variables });
   };
+  // The first Add example and the last Remove leave with the press: the button under the focus is not drawn
+  // again. The focus then goes to what took its place, the new example's name or the empty state's button.
+  const root = useRef<HTMLDivElement>(null);
+  const replaced = useRef(false);
+  useEffect(() => {
+    if (!replaced.current) return;
+    replaced.current = false;
+    root.current?.querySelector<HTMLElement>(examples.length ? 'input' : 'button')?.focus();
+  }, [examples.length]);
   const remove = (i: number) => {
     const rest = examples.filter((_, j) => j !== i);
+    replaced.current = !rest.length;
     onChange(rest.length ? rest : undefined);
   };
+  const addOne = () => {
+    replaced.current = !examples.length;
+    onChange([...examples, { name: freeName(examples), variables: {} }]);
+  };
 
+  const add = (
+    <Button size="sm" disabled={examples.length >= MAX_EXAMPLES} onClick={addOne}>Add example</Button>
+  );
   return (
-    <div className="pe-examples">
+    <div className="pe-examples" ref={root}>
       {examples.length === 0 ? (
-        <p className="pe-note">No examples yet. An example is a set of sample values the render check fills the template with.</p>
+        <EmptyState className="sm" icon="table" title="No examples yet." action={add}>
+          An example is a set of sample values the render check fills the template with.
+        </EmptyState>
       ) : (
         <div className="pe-scroll-x">
           <table className="pe-table pe-etable" aria-label="Examples">
@@ -92,11 +113,7 @@ export function Examples({ spec, onChange }: {
           </table>
         </div>
       )}
-      <div className="pe-acts">
-        <Button size="sm" disabled={examples.length >= MAX_EXAMPLES} onClick={() => onChange([...examples, { name: freeName(examples), variables: {} }])}>
-          Add example
-        </Button>
-      </div>
+      {examples.length > 0 && <div className="pe-acts">{add}</div>}
     </div>
   );
 }

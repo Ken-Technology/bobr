@@ -84,6 +84,21 @@ describe('prompt editor', () => {
     expect((await editorOf('Template')).state.doc.toString()).toBe(V2);
     expect(variableNames()).toEqual(['product', 'customer_name']);
     expect(screen.getByText('draft of v2')).toBeTruthy();
+    const h1 = screen.getByRole('heading', { level: 1, name: 'support/reply-system' });
+    const head = h1.closest('header')!;
+    // The name is plain text; what the page holds is a chip beside it, outside the title.
+    expect(h1.querySelector('.mono')).toBeNull();
+    const chip = within(head).getByText('draft of v2');
+    expect(chip.classList.contains('chip')).toBe(true);
+    expect(h1.contains(chip)).toBe(false);
+    // Save is the page's one filled button, and the last of the header's actions.
+    expect([...document.querySelectorAll('.pe .btn.pri')].map((b) => b.textContent)).toEqual(['Save']);
+    expect(head.querySelector('.acts')?.lastElementChild?.textContent).toBe('Save');
+    // The shell starts the line at the project and the section; the page adds its list.
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
+    expect(within(crumbs).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('support/reply-system');
     // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
@@ -91,7 +106,7 @@ describe('prompt editor', () => {
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 
-  it("names the prompt alone in the breadcrumb line: the title's pill is not part of its name", async () => {
+  it("names the prompt alone in the breadcrumb line: the chip beside the title is not part of its name", async () => {
     renderWithApp({ hash: REPLY, routes: editorFixtures() });
     expect(await screen.findByText('draft of v2')).toBeTruthy();
     const here = screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('.crumb-here')!;
@@ -319,6 +334,8 @@ describe('prompt editor', () => {
       type: 'text', text: V2.replace('You', 'We'), variables: VARS, description: 'Support replies', tags: ['support', 'replies'],
     });
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Freply-system'));
+    // SaveVersion says it, on the prompt's page the editor opened.
+    expect((await screen.findByText('Saved version 3 of support/reply-system.')).closest('.toasts .toast')).toBeTruthy();
   });
 
   // A locked prompt refuses a save below admin with 403 forbidden (internal/prompts/rules.go lockRule).
@@ -337,11 +354,17 @@ describe('prompt editor', () => {
     expect(within(dialog).getByLabelText<HTMLInputElement>('Note (optional)').value).toBe('Say we');
     expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
     expect(location.hash).toBe(REPLY);
+    // A refusal stays in the dialog: nothing was saved, so no toast says so.
+    expect(screen.queryByText(/^Saved version \d+ of /)).toBeNull();
   });
 
   it('starts a new prompt', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
     const name = await screen.findByLabelText('Name');
+    // Continue is the page's one filled button, in the header; it submits the form under it.
+    const newHead = screen.getByRole('heading', { level: 1, name: 'New prompt' }).closest('header')!;
+    expect([...document.querySelectorAll('.pe .btn.pri')].map((b) => b.textContent)).toEqual(['Continue']);
+    expect(within(newHead).getByRole('button', { name: 'Continue' })).toBeTruthy();
     await user.type(name, 'Bad Name');
     await user.click(button('Continue'));
     expect(screen.getByText('Use segments of a-z, 0-9, ., _ and - joined by /')).toBeTruthy();
@@ -367,6 +390,46 @@ describe('prompt editor', () => {
     expect(body.expected_version).toBe(0);
     expect(body.spec).toEqual({ type: 'chat', messages: [{ role: 'system', content: '' }, { placeholder: 'messages' }] });
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Fnew'));
+    expect((await screen.findByText('Saved version 1 of support/new.')).closest('.toasts .toast')).toBeTruthy();
+  });
+
+  it('starts a new prompt with Enter in Name', async () => {
+    const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
+    const name = await screen.findByLabelText('Name');
+    await waitFor(() => expect(sent(calls, 'GET', '/admin/v1/prompts')).toHaveLength(1));
+    await waitFor(() => expect(button('Continue').disabled).toBe(false));
+    await user.type(name, 'support/enter{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/prompt-edit/support%2Fenter'));
+  });
+
+  it('gives a name that is no prompt yet a way to start it', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Fghost' });
+    const box = (await screen.findByText('support/ghost does not exist yet.')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('Pick its type and start it as a new prompt.');
+    expect(within(box).getByRole('group', { name: 'Type' })).toBeTruthy();
+    expect(within(box).getByRole('button', { name: 'Start support/ghost as a new prompt' })).toBeTruthy();
+    // The header has no Save on this page, so the start is its one filled button.
+    expect([...document.querySelectorAll('.pe .btn.pri')].map((b) => b.textContent)).toEqual(['Start support/ghost as a new prompt']);
+  });
+
+  it('offers Add example once: in the empty state, then under the table', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    await editorOf('Template');
+    const card = screen.getByRole('heading', { name: 'Examples' }).closest('.card') as HTMLElement;
+    const box = within(card).getByText('No examples yet.').closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('An example is a set of sample values the render check fills the template with.');
+    expect(within(card).getAllByRole('button', { name: 'Add example' })).toHaveLength(1);
+    await user.click(within(box).getByRole('button', { name: 'Add example' }));
+    expect(within(card).queryByText('No examples yet.')).toBeNull();
+    expect(within(card).getAllByRole('button', { name: 'Add example' })).toHaveLength(1);
+    // The pressed button left with the empty state: the focus goes on to the new example, and back to the
+    // button when the last example is removed.
+    expect(document.activeElement).toBe(input('Example 1 name'));
+    await user.click(button('Remove example 1'));
+    expect(document.activeElement).toBe(within(card).getByRole('button', { name: 'Add example' }));
+    expect(within(card).getByText('No examples yet.')).toBeTruthy();
   });
 
   it('starts no prompt before the list of prompts answers', async () => {
