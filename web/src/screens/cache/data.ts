@@ -18,7 +18,7 @@ export const WINDOWS: { value: CrWindowName; label: string; hours: number }[] = 
 ];
 
 // REASON_WORDS are the bypass reasons (cache_reason, X-Bobr-Cache-Reason; internal/respcache/rules.go) in words.
-const REASON_WORDS: Record<string, string> = {
+export const REASON_WORDS: Record<string, string> = {
   operation_off: 'the cache is off for the operation',
   not_chat: 'not a chat call',
   sensitive: 'the call is sensitive',
