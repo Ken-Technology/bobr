@@ -64,6 +64,12 @@ describe('sections', () => {
     expect(ALL_SECTIONS.map((s) => [s.label, s.tabs.map((t) => t.label)])).toEqual(PINS);
   });
 
+  it("draw Inbox with the inbox icon, and give a tab an icon of its own where the palette shows one", () => {
+    expect(SECTIONS.find((x) => x.key === 'inbox')!.icon).toBe('inbox');
+    const tab = (path: string) => ALL_SECTIONS.flatMap((x) => x.tabs).find((t) => t.path === path)!;
+    expect([tab('keys').icon, tab('alerts').icon, tab('calls').icon]).toEqual(['key', 'bell', undefined]);
+  });
+
   it('sit in three groups', () => {
     expect(SECTIONS.map((s) => [s.label, s.group])).toEqual(GROUPS);
   });

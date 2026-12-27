@@ -7,8 +7,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { api } from '../api/client';
 import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
-import { HeaderRoot } from '../ui/kit';
+import { HeaderRoot, PageHeader } from '../ui/kit';
 import { recent } from './recent';
+import { guardNavigation } from './route';
+import { SectionHeader } from './SectionHeader';
 import { initials } from './Shell';
 import { phoneBar, SECTIONS } from './sections';
 
@@ -22,11 +24,17 @@ const onBar = phoneBar(SECTIONS);
 const barLabels = onBar.map((x) => x.label);
 const moreLabels = SECTIONS.filter((x) => !onBar.includes(x)).map((x) => x.label);
 const PAGES = 'Search pages, operations, models, agents...';
+const ANA = 'ana@example.com';
 
 // Root prints what the shell gives a page's header as its first breadcrumb.
 function Root() {
   const h = useContext(HeaderRoot);
-  return <p data-testid="root">{h?.root ? `${h.root.label} ${h.root.href}` : 'none'}</p>;
+  return (
+    <>
+      <p data-testid="root">{h?.root ? `${h.root.label} ${h.root.href}` : 'none'}</p>
+      <p data-testid="project">{h?.project ? `${h.project.label} ${h.project.href}` : 'none'}</p>
+    </>
+  );
 }
 
 // objects answers a kind's list with objects of these names.
@@ -43,9 +51,17 @@ const asReader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
 };
 
+// row is the palette's row with this name and this word beside it, each read from its own part of the row.
+const row = (name: string, hint: string) => screen.getAllByRole('option').find((o) => o.querySelector('span')?.textContent === name && o.querySelector('small')?.textContent === hint);
+
 // groups are the open palette's groups, and labels their names in order.
 const groups = () => within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('group');
 const labels = () => groups().map((g) => g.firstElementChild!.textContent);
+
+// onPhone makes the window a phone's width for the test: the shell asks matchMedia, which jsdom has none of.
+function onPhone() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+}
 
 // Viewed is a page that reports itself as a header with breadcrumbs does.
 function Viewed() {
@@ -58,6 +74,7 @@ describe('shell', () => {
   afterEach(() => {
     found.screen = undefined;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('lists the project, Search, the sections in three groups, and the person', async () => {
@@ -78,6 +95,10 @@ describe('shell', () => {
     expect(within(side).getByText('ana@example.com')).toBeTruthy();
     expect(within(side).getByText('Admin')).toBeTruthy();
     expect(within(side).getByText('AN')).toBeTruthy();
+    // The person's row is the account button alone, so the name has the row's width: the theme is in its menu.
+    const account = within(side).getByRole('button', { name: 'Account' });
+    expect([...account.parentElement!.children]).toEqual([account]);
+    expect(within(side).queryByRole('group', { name: 'Theme' })).toBeNull();
   });
 
   it('opens the project menu, which names the project and copies its name', async () => {
@@ -89,9 +110,10 @@ describe('shell', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true');
     const menu = screen.getByRole('menu', { name: 'Project' });
     expect(within(menu).getByText('demo')).toBeTruthy();
+    expect(within(menu).getByText('This project')).toBeTruthy();
     await user.click(within(menu).getByRole('menuitem', { name: 'Copy project name' }));
     expect(await navigator.clipboard.readText()).toBe('demo');
-    expect(await screen.findByText('Project name copied')).toBeTruthy();
+    expect(await screen.findByText('Copied the project name.')).toBeTruthy();
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(button);
     // Escape closes it too, and the focus goes back to the button.
@@ -128,7 +150,11 @@ describe('shell', () => {
     ]));
     // An agent is a key that is not a plain call key and is not revoked.
     expect(await screen.findByText('support-bot')).toBeTruthy();
-    expect(screen.getByText('Calls this month')).toBeTruthy();
+    // A row says what it is, never a label that wants a number.
+    expect(screen.queryByText('Calls this month')).toBeNull();
+    expect(row('support-bot', 'Agent')).toBeTruthy();
+    expect(row('support.reply', 'Operation')).toBeTruthy();
+    expect(row('large-1', 'Model')).toBeTruthy();
     // A prompt and a budget are listed by name too.
     expect(await screen.findByText('support/reply')).toBeTruthy();
     expect(await screen.findByText('support')).toBeTruthy(); // the budget; "Budgets" alone would also be the Spend tab's line
@@ -139,7 +165,8 @@ describe('shell', () => {
     await user.type(box, 'support.cl');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(location.hash).toBe('#/operations/support.classify'));
-    expect(recent('demo')[0]).toMatchObject({ href: '#/operations/support.classify', label: 'support.classify' });
+    expect(recent('demo', ANA)[0]).toMatchObject({ href: '#/operations/support.classify', label: 'support.classify', kind: 'Operation' });
+    expect(recent('demo')).toEqual([]);
     // The next time it opens, the picked operation is first under Recently viewed.
     await user.keyboard('{Control>}k{/Control}');
     await screen.findByPlaceholderText(PAGES);
@@ -182,22 +209,26 @@ describe('shell', () => {
   it('keeps what a page reports as viewed, and the palette lists it under Recently viewed', async () => {
     found.screen = { path: 'operations', render: () => <Viewed /> };
     const { user } = renderWithApp({ hash: '#/operations/support.reply' });
-    await waitFor(() => expect(recent('demo')[0]).toMatchObject({ href: '#/operations/support.reply', label: 'support.reply' }));
+    await waitFor(() => expect(recent('demo', ANA)[0]).toMatchObject({ href: '#/operations/support.reply', label: 'support.reply' }));
     await user.click(within(await screen.findByRole('complementary')).getByRole('button', { name: 'Search' }));
     await screen.findByPlaceholderText(PAGES);
     expect(await screen.findByText('Recently viewed')).toBeTruthy();
-    expect(screen.getByText('support.reply')).toBeTruthy();
+    // The page told no kind: its address does.
+    expect(row('support.reply', 'Operation')).toBeTruthy();
   });
 
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {
     found.screen = { path: 'prompts', render: () => <Root /> };
     renderWithApp({ hash: '#/prompts/support' });
     expect((await screen.findByTestId('root')).textContent).toBe('Operations #/operations');
+    // Before it stands the project, which opens the first page of the sidebar.
+    expect(screen.getByTestId('project').textContent).toBe('demo #/inbox');
     found.screen = { path: 'nowhere', render: () => <Root /> };
     act(() => {
       location.hash = '#/nowhere';
     });
     await waitFor(() => expect(screen.getByTestId('root').textContent).toBe('none'));
+    expect(screen.getByTestId('project').textContent).toBe('demo #/inbox');
   });
 
   it('lists the bar entries on the phone bar, and More opens the others, Settings, the theme and Sign out', async () => {
@@ -275,7 +306,7 @@ describe('shell', () => {
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
     expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
+    expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
   });
 
   it('lights Monitoring for Alerts, and Settings for Notifications', async () => {
@@ -338,19 +369,24 @@ describe('shell', () => {
 
   it('switches the theme and remembers it', async () => {
     const { user } = renderWithApp({ search: '?theme=dark' });
-    await user.click(await screen.findByRole('button', { name: 'Light theme' }));
+    // The switch is in the account menu.
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    expect(within(menu).getByRole('group', { name: 'Theme' })).toBeTruthy();
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Light theme' }));
     expect(document.documentElement.className).toBe('light');
     expect(localStorage.getItem('bobr-theme')).toBe('light');
     expect(window.location.search).toBe('?theme=light');
     expect(window.location.hash).toBe('#/spend');
-    expect(screen.getByRole('button', { name: 'Light theme' }).getAttribute('aria-pressed')).toBe('true');
+    // The menu stays open, so the person sees the theme they picked and can pick the other.
+    expect(within(menu).getByRole('menuitemradio', { name: 'Light theme' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(menu).getByRole('menuitemradio', { name: 'Dark theme' }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('signs out from the person menu', async () => {
     const { calls, user } = renderWithApp();
     await user.click(await screen.findByRole('button', { name: 'Account' }));
     const menu = screen.getByRole('menu');
-    expect(within(menu).getByText('demo')).toBeTruthy();
     // A key another tab kept while this server signed in with keys: signing out removes it too.
     localStorage.setItem('bobr-key', 'bobr_other_tab');
     await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
@@ -379,6 +415,241 @@ describe('shell', () => {
     await act(() => api.get('/admin/v1/ended').catch(() => undefined));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+  });
+
+  // The menus of the sidebar: the project's and the account's.
+  const focused = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
+
+  it('moves the focus into an opened menu, and walks it with the arrows, Home, End and a typed letter', async () => {
+    const { user } = renderWithApp();
+    const account = await screen.findByRole('button', { name: 'Account' });
+    await user.click(account);
+    expect(focused()).toBe('Light theme');
+    await user.keyboard('{ArrowDown}');
+    expect(focused()).toBe('Dark theme');
+    await user.keyboard('{ArrowDown}');
+    expect(focused()).toBe('Sign out');
+    // Around the ends.
+    await user.keyboard('{ArrowDown}');
+    expect(focused()).toBe('Light theme');
+    await user.keyboard('{ArrowUp}');
+    expect(focused()).toBe('Sign out');
+    await user.keyboard('{Home}');
+    expect(focused()).toBe('Light theme');
+    await user.keyboard('{End}');
+    expect(focused()).toBe('Sign out');
+    await user.keyboard('d');
+    expect(focused()).toBe('Dark theme');
+    await user.keyboard('s');
+    expect(focused()).toBe('Sign out');
+    expect(screen.getByRole('menu', { name: 'Account' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(account);
+  });
+
+  it('opens a menu from its button with the arrow keys: down on its first line, up on its last', async () => {
+    const { user } = renderWithApp();
+    const account = await screen.findByRole('button', { name: 'Account' });
+    account.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('menu', { name: 'Account' })).toBeTruthy();
+    expect(focused()).toBe('Sign out');
+    await user.keyboard('{Escape}');
+    const project = screen.getByRole('button', { name: 'Project demo' });
+    project.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menu', { name: 'Project' })).toBeTruthy();
+    expect(focused()).toBe('Copy project name');
+    await user.keyboard('c');
+    expect(focused()).toBe('Copy project name');
+  });
+
+  it('keeps one menu open: the focus leaving a menu closes it, and so does the other menu', async () => {
+    const { user } = renderWithApp();
+    const side = await screen.findByRole('complementary');
+    await user.click(within(side).getByRole('button', { name: 'Project demo' }));
+    expect(screen.getByRole('menu', { name: 'Project' })).toBeTruthy();
+    // Tab goes on to Search, and the menu does not stay open behind the focus.
+    await user.tab();
+    expect(document.activeElement).toBe(within(side).getByRole('button', { name: 'Search' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    await user.click(within(side).getByRole('button', { name: 'Project demo' }));
+    await user.click(within(side).getByRole('button', { name: 'Account' }));
+    expect(screen.getAllByRole('menu').map((m) => m.getAttribute('aria-label'))).toEqual(['Account']);
+  });
+
+  it('closes an open menu when the palette opens over it, so Escape leaves nothing open', async () => {
+    const { user } = renderWithApp();
+    await user.click(await screen.findByRole('button', { name: 'Project demo' }));
+    await user.keyboard('{Control>}k{/Control}');
+    expect(await screen.findByPlaceholderText(PAGES)).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByPlaceholderText(PAGES)).toBeNull());
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes a menu on Escape without closing a panel under it', async () => {
+    const onKey = vi.fn();
+    document.addEventListener('keydown', onKey);
+    try {
+      const { user } = renderWithApp();
+      await user.click(await screen.findByRole('button', { name: 'Account' }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(onKey.mock.calls.filter(([e]) => (e as KeyboardEvent).key === 'Escape')).toEqual([]);
+    } finally {
+      document.removeEventListener('keydown', onKey);
+    }
+  });
+
+  // The breadcrumb line of a page: its links, then the page's own name.
+  const line = () => {
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    return [...within(nav).getAllByRole('link').map((a) => `${a.textContent} ${a.getAttribute('href')}`), nav.querySelector('.crumb-here')?.getAttribute('data-label')];
+  };
+
+  it("starts every page's breadcrumb line at the project: the section on its first tab, then the tab on another", async () => {
+    found.screen = { path: 'calls', render: () => <SectionHeader tab="calls" /> };
+    renderWithApp({ hash: '#/calls' });
+    await screen.findByRole('heading', { name: 'Calls' });
+    expect(line()).toEqual(['demo #/inbox', 'Calls']);
+    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
+    act(() => {
+      location.hash = '#/traces';
+    });
+    await waitFor(() => expect(line()).toEqual(['demo #/inbox', 'Calls #/calls', 'Traces']));
+    // The title is still the section's, with its tabs.
+    expect(screen.getByRole('heading', { level: 1, name: 'Calls' })).toBeTruthy();
+    // A section with one tab is that page.
+    found.screen = { path: 'inbox', render: () => <SectionHeader tab="inbox" /> };
+    act(() => {
+      location.hash = '#/inbox';
+    });
+    await waitFor(() => expect(line()).toEqual(['demo #/inbox', 'Inbox']));
+  });
+
+  it("writes an object's page as project, section, object, and a page outside the sections under the project", async () => {
+    found.screen = { path: 'operations', render: () => <PageHeader title="support.reply" crumbs={[{ label: 'Operations', href: '#/operations' }]} /> };
+    renderWithApp({ hash: '#/operations/support.reply' });
+    await screen.findByRole('heading', { name: 'support.reply' });
+    expect(line()).toEqual(['demo #/inbox', 'Operations #/operations', 'support.reply']);
+    found.screen = undefined;
+    act(() => {
+      location.hash = '#/nope';
+    });
+    await screen.findByText('Nothing here');
+    expect(line()).toEqual(['demo #/inbox', 'Not found']);
+  });
+
+  it('keeps a tab page out of Recently viewed: only an object is a viewed page', async () => {
+    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
+    renderWithApp({ hash: '#/traces' });
+    await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(recent('demo', ANA)).toEqual([]);
+  });
+
+  it("has a Search button at the end of the header's top line on a phone, which opens the palette in one tap and gets the focus back", async () => {
+    onPhone();
+    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
+    const { user } = renderWithApp({ hash: '#/traces' });
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    const search = within(crumbs).getByRole('button', { name: 'Search' });
+    expect(crumbs.lastElementChild).toBe(search);
+    await user.click(search);
+    // A phone's field says "Search": the sentence is cut at that width.
+    const field = await screen.findByRole('combobox', { name: 'Search' });
+    expect(field.getAttribute('placeholder')).toBe('Search');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("has no Search button in the header on a wider window: the sidebar's is there", async () => {
+    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
+    renderWithApp({ hash: '#/traces' });
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Search' })).toHaveLength(1);
+  });
+
+  it('puts the focus on More when the palette opened from the More sheet closes', async () => {
+    onPhone();
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    const more = within(bar).getByRole('button', { name: 'More' });
+    await user.click(more);
+    await user.click(within(screen.getByRole('dialog', { name: 'More' })).getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('combobox', { name: 'Search' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
+    expect(document.activeElement).toBe(more);
+  });
+
+  it('does not keep a picked page as viewed when the page with unsaved changes holds the person back', async () => {
+    const { user } = renderWithApp();
+    const side = await screen.findByRole('complementary');
+    const guard = vi.fn(() => true);
+    const lift = guardNavigation(guard);
+    try {
+      await user.click(within(side).getByRole('button', { name: 'Search' }));
+      await user.type(await screen.findByPlaceholderText(PAGES), 'Vendors');
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(guard).toHaveBeenCalled());
+      await waitFor(() => expect(location.hash).toBe('#/spend'));
+      expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+      expect(recent('demo', ANA)).toEqual([]);
+    } finally {
+      lift();
+    }
+    // Let through, the pick is kept once the page is there.
+    await user.click(within(side).getByRole('button', { name: 'Search' }));
+    await user.type(await screen.findByPlaceholderText(PAGES), 'Vendors');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/vendors'));
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/vendors']));
+  });
+
+  it('keeps Recently viewed for the person who viewed: the next person on the browser sees none of it', async () => {
+    found.screen = { path: 'operations', render: () => <Viewed /> };
+    renderWithApp({ hash: '#/operations/support.reply', routes: [asReader] });
+    await waitFor(() => expect(recent('demo', 'bo@example.com')).toHaveLength(1));
+    expect(recent('demo', ANA)).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual(['bobr-recent:demo:bo%40example.com']);
+  });
+
+  it('forgets Recently viewed on sign-out', async () => {
+    found.screen = { path: 'operations', render: () => <Viewed /> };
+    const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(recent('demo', ANA)).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
+  });
+
+  it('forgets Recently viewed when the session ends', async () => {
+    found.screen = { path: 'operations', render: () => <Viewed /> };
+    renderWithApp({
+      hash: '#/operations/support.reply',
+      routes: [{ method: 'GET', path: '/admin/v1/ended', reply: () => ({ status: 401, body: { error: { code: 'unauthorized', message: 'session ended' } } }) }],
+    });
+    await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
+    await act(() => api.get('/admin/v1/ended').catch(() => undefined));
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
+  });
+
+  it('never squeezes the rows of the sidebar: in a short window its list scrolls', async () => {
+    // jsdom lays nothing out, so this reads the sheet: a row keeps its height, and the list is what gives way.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/shell.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.side .nv,.side .nav-div{flex:none}');
+    expect(fs.readFileSync(`${dir}/../styles/kit.css`, 'utf8')).toContain('.nav{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;overflow:auto');
   });
 
   it('writes initials', () => {

@@ -182,11 +182,17 @@ export function IdChip({ value, label = 'id', className, onClick, ...rest }: { v
   );
 }
 
-// HeaderRoot is what the shell tells every PageHeader under it. root is the first crumb of each page, drawn unless
-// the page's own first crumb, or the title of a page with no crumbs, already has its label. viewed hears each page
-// that has crumbs, for the list of recently viewed pages; it must be a stable function. With no provider a header
-// draws only its own crumbs.
-export const HeaderRoot = createContext<{ root?: { label: string; href: string }; viewed?(v: { href: string; label: string }): void } | null>(null);
+// HeaderRoot is what the shell tells every PageHeader under it. project is the first link of every page's line,
+// before the root. root is the next crumb of each page, drawn unless the page's own first crumb, or the name of a
+// page with no crumbs, already has its label. viewed hears each page that has crumbs, for the list of recently
+// viewed pages; it must be a stable function. end is drawn at the end of the line (the shell's Search button on a
+// phone). With no provider a header draws only its own crumbs.
+export const HeaderRoot = createContext<{
+  root?: { label: string; href: string };
+  viewed?(v: { href: string; label: string }): void;
+  project?: { label: string; href: string };
+  end?: ReactNode;
+} | null>(null);
 
 // PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
 // the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
@@ -215,6 +221,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   const label = given ?? read;
   const deep = !!crumbs?.length;
   const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
+  const project = ctx?.project;
   const viewed = ctx?.viewed;
   useEffect(() => {
     if (deep && label && viewed) viewed({ href: window.location.hash, label });
@@ -222,13 +229,19 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   const sep = <span className="sep" aria-hidden="true">/</span>;
   return (
     <header {...rest} className={cx('hdr', className)}>
-      {(root || deep) && (
+      {(project || root || deep) && (
         <nav className="hdr-crumbs" aria-label="Breadcrumb">
-          {root && <a className="crumb-root" href={root.href}>{root.label}</a>}
+          {project && <a className="crumb-root" href={project.href}>{project.label}</a>}
+          {root && (
+            <>
+              {project && sep}
+              <a className="crumb-root" href={root.href}>{root.label}</a>
+            </>
+          )}
           {crumbs?.map((c, i) => (
             // Two crumbs may open one address, so the place is part of the key.
             <Fragment key={`${i} ${c.href}`}>
-              {(root || i > 0) && sep}
+              {(project || root || i > 0) && sep}
               <a className="crumb" href={c.href}>{c.label}</a>
             </Fragment>
           ))}
@@ -238,6 +251,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
               <span className="crumb-here" aria-hidden="true" data-label={label} />
             </>
           )}
+          {ctx?.end}
         </nav>
       )}
       <div className="hdr-bar">
