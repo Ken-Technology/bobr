@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // useListTools is the one bridge between a list the browser filters itself (every row is loaded: operations,
-// models, vendors, the catalog, prompts, experiments, eval runs, suites, judges, datasets, budgets) and the shared
-// toolbar. A page gives it the rows, the fields a person can filter by, each with the way to read it off a row,
-// and what the plain words search. It gives back the rows the filter leaves, the props to spread on SearchField,
-// FilterBuilder and ListBody, and the count in words.
+// models, vendors, prompts, experiments, suites, judges, datasets, budgets) and the shared toolbar. A page gives
+// it the rows, the fields a person can filter by, each with the way to read it off a row, and what the plain
+// words search. It gives back the rows the filter leaves, the props to spread on SearchField, FilterBuilder and
+// ListBody, and the count in words.
+//
+// It is not for a list the server pages (traces, calls, the catalog, eval runs: a limit and a cursor): filtering
+// the loaded page here would pass over the rows not loaded yet. Such a list sends its filter to the server, keeps
+// it in the address with ui/listFilter.ts, and may use the pure parts of this file (readListText, toAddress,
+// fromAddress, countText).
 //
 //   const tools = useListTools({ path: 'operations', rows, fields: FIELDS, text: (o) => [o.name], noun: ['operation', 'operations'] });
 //   <Toolbar label="Operations">
