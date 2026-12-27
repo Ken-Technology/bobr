@@ -31,10 +31,10 @@
 // opens the list filtered: one exact value per field under its key (#/operations?group=support) and the rest
 // under q: the terms that form cannot hold, then the plain words (q=-type:embedding calls:>=100 reply).
 //
-// A list that passes searchIn gets the field's picker of what the plain words look in ("Name", then the other
-// things a row is looked up by), as the Traces list has it: the words then search only the field picked, the
-// first one unless the address says another under the parameter "in" (#/alerts?in=channel&q=ops), so a link and
-// a reload keep the pick. The props of the picker come with search, so the page changes nothing but the call.
+// The plain words look in one text of a row (text), whatever the list. A person who wants one field writes its
+// key, which the search field's key menu offers (SearchField's keyMenu, given the list's fields). The address
+// parameter "in", which once named the one field the words looked in, is read by nothing: an old link that holds
+// it just searches, and the next change of the filter leaves it out.
 //
 // The search field holds the plain words. Each keystroke narrows the rows at once and replaces the address in
 // place; a commit (Enter, or the focus leaving the field) makes the typed text one step of the history, so Back
@@ -48,7 +48,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
 import { lookup } from '../lib/lookup';
-import { replaceHash, useRoute } from '../shell/route';
+import { replaceHash } from '../shell/route';
 import { type Filter, type Filters, isFilterNumber, parseTerm, splitTerms, termOf } from './filter';
 import type { FilterField } from './FilterBuilder';
 import { oneOf as oneRow } from './ListBody';
@@ -60,14 +60,6 @@ export type ListValue = string | number | boolean | null | undefined | readonly 
 // ListField is a field of the filter builder with get, the way to read it off a row. A number field (number)
 // compares as a number; every other value is compared as text, the case counting, as the server compares.
 export type ListField<T> = FilterField & { get(row: T): ListValue };
-
-// ListSearchIn is one thing the search field's picker offers: its value in the address, its word in the picker
-// ("Name") and the text of a row the plain words look in when it is picked.
-export interface ListSearchIn<T> { value: string; label: string; text(row: T): string | readonly (string | null | undefined)[] }
-
-// SEARCH_IN is the address parameter that holds the pick, when it is not the first field. A page that writes
-// its list's address itself (to open a row beside the list) carries it with the filter.
-export const SEARCH_IN = 'in';
 
 // ListText is a filter text as the list reads it.
 export interface ListText {
@@ -271,10 +263,6 @@ export interface ListToolsOptions<T> {
   text(row: T): string | readonly (string | null | undefined)[]; // what the plain words search: the name, and what else a row is looked up by
   noun: string | readonly [one: string, many: string]; // the rows' word, for the count: ['operation', 'operations']
   keep?: string[]; // address parameters that are no part of the filter and stay through a change of it: a sort order, a tab
-  // What the search field's picker offers, the default first ("Name"). With it the plain words look only in the
-  // text of the one picked, and text is what they look in for a list that passes none. No field's key is "in",
-  // the parameter the pick is kept under. A constant, as fields is.
-  searchIn?: readonly ListSearchIn<T>[];
 }
 
 export interface ListTools<T> {
@@ -284,11 +272,10 @@ export interface ListTools<T> {
   counts: string; // "12 of 40 operations", or "40 operations" with no filter
   filtered: boolean; // a term or a word is applied
   scope: string; // the filter as text, for useSelection: a new filter starts the ticks over
-  // spread on SearchField; the page adds placeholder, and help for the grammar. fields, field and onField are the
-  // picker's, there for a list that passed searchIn.
+  // spread on SearchField; the page adds placeholder, help for the grammar, and keyMenu (its fields) for the
+  // menu that writes a key
   search: {
     value: string; onChange(text: string): void; onCommit(text: string): void; error?: string;
-    fields?: { value: string; label: string }[]; field?: string; onField?(value: string): void;
     keys: readonly string[]; // the fields' keys, which the field's help names
   };
   // spread on FilterBuilder: the terms are its chips; the plain words stay in the search field
@@ -301,14 +288,8 @@ export interface ListTools<T> {
 
 const NONE: readonly never[] = [];
 
-export function useListTools<T>({ path, rows: given, fields, text, noun, keep, searchIn }: ListToolsOptions<T>): ListTools<T> {
-  // The pick of what the search looks in stays in the address through every change of the filter, as keep does.
-  const scopes = searchIn?.length ? searchIn : undefined;
-  const kept = useMemo(() => (scopes ? [...(keep ?? []), SEARCH_IN] : keep), [scopes, keep]);
-  const address = useListFilter(path, fields, kept ? { keep: kept } : undefined);
-  const asked = useRoute().query.get(SEARCH_IN);
-  const picked = scopes?.find((f) => f.value === asked) ?? scopes?.[0];
-  const looksIn = picked?.text ?? text;
+export function useListTools<T>({ path, rows: given, fields, text, noun, keep }: ListToolsOptions<T>): ListTools<T> {
+  const address = useListFilter(path, fields, keep ? { keep } : undefined);
   const whole = fromAddress(address.filters, address.q, fields);
   const read = useMemo(() => readListText(whole, fields, 'address'), [whole, fields]);
   const terms = read.terms.map(termOf).join(' ');
@@ -331,19 +312,15 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
   // way, and is the new rest.
   const scope = [terms, read.search].filter(Boolean).join(' ');
   const trail = useRef<{ rest: string; was: string; wrote: string } | undefined>(undefined);
-  // pick is a new pick of what the search looks in: the address then holds it, or nothing for the first field.
-  const write = (nextTerms: string, search: string, how: 'replace' | 'push' | 'commit', pick?: string) => {
+  const write = (nextTerms: string, search: string, how: 'replace' | 'push' | 'commit') => {
     const next = toAddress(nextTerms, search, fields);
-    if (pick !== undefined) next.filters[SEARCH_IN] = pick === scopes?.[0].value ? '' : pick;
     const now = window.location.hash;
     const typing = trail.current?.wrote === now ? trail.current : undefined;
     const rest = typing?.rest ?? now;
     const was = typing?.was ?? scope;
     if (how === 'replace') {
       address.onChange(next.filters, next.q, 'replace');
-      // A pick is settled as it is made, unlike text half typed: the entry it is written in is the one Back
-      // returns to after the next step.
-      trail.current = pick === undefined ? { rest, was, wrote: window.location.hash } : undefined;
+      trail.current = { rest, was, wrote: window.location.hash };
       return;
     }
     // A step of the history: the entry the typing replaced gets its address back, and the new one follows it.
@@ -358,7 +335,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
 
   const keys = useMemo(() => fields.map((f) => f.key), [fields]);
   const all = given ?? (NONE as readonly T[]);
-  const rows = useMemo(() => filterRows(all, read, fields, looksIn), [all, read, fields, looksIn]);
+  const rows = useMemo(() => filterRows(all, read, fields, text), [all, read, fields, text]);
   const filtered = read.terms.length > 0 || read.words.length > 0;
   const clear = () => {
     setTyped('');
@@ -375,8 +352,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
     total,
     counts: countText(count, total, noun),
     filtered,
-    // The pick is part of what the rows are, when it is not the first field and there is text to look for.
-    scope: picked && picked !== scopes?.[0] && read.search ? `${SEARCH_IN}:${picked.value} ${scope}` : scope,
+    scope,
     search: {
       keys,
       value: typed,
@@ -398,15 +374,6 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
         if (typedNow.terms.length) setTyped(typedNow.search);
         write(merged(read.terms, typedNow.terms).map(termOf).join(' '), typedNow.search, 'commit');
       },
-      ...(scopes && picked ? {
-        fields: scopes.map(({ value, label }) => ({ value, label })),
-        field: picked.value,
-        // A pick with words to look for shows other rows: one step of the history. With none nothing changes
-        // but the picker, and the address takes it in place.
-        onField: (value: string) => {
-          if (value !== picked.value) write(terms, read.search, read.words.length ? 'push' : 'replace', value);
-        },
-      } : undefined),
     },
     builder: { fields, value: terms, onChange: (value) => write(value, read.search, 'push') },
     body: { count, total, noun: nouns, filtered, onClear: clear },

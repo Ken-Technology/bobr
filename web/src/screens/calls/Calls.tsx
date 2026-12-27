@@ -40,7 +40,7 @@ import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
   viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
-import { CALL_FIELDS, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { CALL_FIELDS, CALL_KEY_MENU, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -187,7 +187,7 @@ function Search({ q, field, error, onField, onApply, onOpen }: {
     onApply(next, true);
   };
   return (
-    <SearchField value={text} placeholder="Search calls" fields={SEARCH_FIELDS} field={field} onField={pick} help={SEARCH_HELP}
+    <SearchField value={text} placeholder="Search calls" fields={SEARCH_FIELDS} field={field} onField={pick} keyMenu={CALL_KEY_MENU} help={SEARCH_HELP}
       error={errors.join(' ') || error}
       onChange={(v) => {
         setText(v);

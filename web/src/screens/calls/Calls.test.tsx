@@ -760,6 +760,31 @@ describe('calls: the toolbar', () => {
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
   });
 
+  it('has the key menu in the search field: a pick writes a filter key and its colon, and Enter makes the chip', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    const menu = screen.getByRole('menu', { name: 'Filter by a field' });
+    // The keys Add filter offers, in its order, each in words with what it writes; the keys that are only typed
+    // (op, finish_reason) are in the help.
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([
+      'Statusstatus:', 'Operationoperation:', 'Modelmodel:', 'Vendorvendor:', 'Callercaller:', 'Groupgroup:', 'Tiertier:', 'Attemptattempt:',
+      'Cachecache:', 'Error kinderror:', 'Costcost:', 'Durationlatency:', 'TTFTttft:', 'Tokenstokens:', 'Tenanttenant:', 'Payerpayer:',
+      'Trace idtrace_id:', 'Sessionsession_id:', 'Batch jobjob_id:',
+    ]);
+    await user.click(within(menu).getByRole('menuitem', { name: /^Vendor/ }));
+    expect(search().value).toBe('vendor:');
+    expect(document.activeElement).toBe(search());
+    // The key and its colon are half a term: a pause applies nothing.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(window.location.hash).toBe('#/calls');
+    await user.paste('fake-a');
+    await user.keyboard('{Enter}');
+    expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a');
+    expect(within(chips()).getByRole('button', { name: 'Remove filter: Vendor is fake-a' })).toBeTruthy();
+    expect(search().value).toBe('');
+  });
+
   it('names a typed key in words on its chip, as it names the keys Add filter offers', async () => {
     renderWithApp({ routes, hash: '#/calls?q=finish_reason%3Alength%20op%3Asupport.reply%20latency%3A%3E%3D3000' });
     await screen.findByRole('toolbar', { name: 'Calls' });

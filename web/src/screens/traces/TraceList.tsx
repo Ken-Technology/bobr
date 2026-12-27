@@ -45,7 +45,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
@@ -131,7 +131,7 @@ function Search({ q, field, fields, error, onField, onApply }: {
   };
   return (
     <SearchField value={text} onChange={setText} onCommit={() => apply.current(true)} placeholder="Search traces" fields={fields} field={field}
-      onField={pick} error={error} help={SEARCH_HELP} />
+      onField={pick} keyMenu={TRACE_KEY_MENU} error={error} help={SEARCH_HELP} />
   );
 }
 

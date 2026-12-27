@@ -576,6 +576,30 @@ describe('trace list', () => {
     expect(hashQuery().get('q')).toBe('status:error -tag:beta meta.plan:pro');
   });
 
+  it('has the key menu in the search field: a pick writes a filter key and its colon, and Enter makes the chip', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    const menu = screen.getByRole('menu', { name: 'Filter by a field' });
+    // The keys Add filter offers, in its order, each in words with what it writes; the keys that are only typed
+    // (text, type) are in the help.
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([
+      'Statusstatus:', 'Costcost:', 'Durationduration:', 'Tokenstokens:', 'Tooltool:', 'Useruser:', 'Sessionsession:', 'Tagtag:',
+      'Environmentenvironment:', 'Namename:', 'Operationoperation:', 'Modelmodel:', 'Agentagent:', 'Stepstep:', 'Failed stepfailed:',
+      'Stepssteps:', 'Callscalls:', 'Tenanttenant:', 'Releaserelease:', 'Trace idtrace_id:', 'Sensitivesensitive:',
+    ]);
+    await user.click(within(menu).getByRole('menuitem', { name: /^Status/ }));
+    expect(search().value).toBe('status:');
+    expect(document.activeElement).toBe(search());
+    // The key and its colon are half a term: a pause applies nothing.
+    await new Promise((r) => setTimeout(r, 450));
+    expect(location.hash).toBe('#/traces');
+    await user.type(search(), 'error{Enter}');
+    expect(hashQuery().get('q')).toBe('status:error');
+    expect(search().value).toBe('');
+  });
+
   it('a term half typed waits for Enter: a pause neither filters by it nor takes it out of the field', async () => {
     atEnd();
     const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
