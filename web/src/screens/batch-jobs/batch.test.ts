@@ -53,6 +53,12 @@ describe('etaOf', () => {
     const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 90, running: 0, succeeded: 10, failed: 0, canceled: 0 } });
     expect(etaOf(j, new Date(min(60)))).toBe('about 9 h');
   });
+
+  it('has a short form for a table cell, without "about"', () => {
+    const j = job({ state: 'running', started_at: iso(0), counts: { total: 100, queued: 50, running: 25, succeeded: 20, failed: 5, canceled: 0 } });
+    expect(etaOf(j, new Date(min(10)), 'short')).toBe('30 min');
+    expect(etaOf(j, new Date(min(10)))).toBe('about 30 min');
+  });
 });
 
 describe('timelineOf', () => {

@@ -23,6 +23,8 @@ const cellsOf = (name: string) => {
   return [...row.children].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
 };
 const namesShown = () => [...document.querySelectorAll('tbody tr')].map((r) => r.children[0].textContent);
+// counted is the list's count, at the foot of the box it scrolls in.
+const counted = () => document.querySelector('.lbody-foot [role="status"]')!.textContent;
 
 // answering is the variables route answering body, whatever the query.
 const answering = (body: unknown): FixtureRoute[] => [{ method: 'GET', path: '/admin/v1/prompt-variables', reply: () => ({ body }) }];
@@ -54,15 +56,12 @@ describe('Prompts > Variables', () => {
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
-    expect(link.querySelector('.mono')!.textContent).toBe('onboarding/welcome');
+    expect(link.querySelector('.mono')).toBeNull();
     expect([link.className, link.querySelector('.pv-ver')!.textContent]).toEqual(['ent', 'v3']);
-    expect(screen.getByText('7 variables across 4 prompts.')).toBeTruthy();
-    const sub = screen.getByRole('navigation', { name: 'Prompts' });
-    expect(sub.classList.contains('pr-parts')).toBe(true);
-    expect([sub.querySelector('.seg') !== null, sub.querySelector('.tabs') === null]).toEqual([true, true]);
-    const on = within(sub).getByRole('link', { name: 'Variables' });
-    expect([on.getAttribute('aria-current'), on.className]).toEqual(['page', 'on']);
-    expect(within(sub).getByRole('link', { name: 'All prompts' }).getAttribute('href')).toBe('#/prompts');
+    expect(counted()).toBe('7 variables across 4 prompts');
+    const sub = within(screen.getByRole('toolbar', { name: 'Variables' })).getByRole('group', { name: 'Prompts' });
+    expect(within(sub).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['All prompts', 'false'], ['Variables', 'true']]);
+    expect(screen.queryByRole('navigation', { name: 'Prompts' })).toBeNull();
     expect(document.querySelector('.tabs.subnav')).toBeNull();
     // The page lights Operations > Prompts.
     const tabs = screen.getByRole('navigation', { name: 'Operations' });
@@ -75,7 +74,7 @@ describe('Prompts > Variables', () => {
     expect(calls.some((c) => c.path === '/admin/v1/prompt-variables' && c.query.get('label') === 'production')).toBe(true);
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'product', 'tone']);
     expect(cellsOf('product')[3]).toBe('support/reply-system v1');
-    expect(screen.getByText('5 variables across 3 prompts.')).toBeTruthy();
+    expect(counted()).toBe('5 variables across 3 prompts');
   });
 
   it('sends the tag to the route, and the search narrows the rows on the page', async () => {
@@ -90,7 +89,7 @@ describe('Prompts > Variables', () => {
     await waitFor(() => expect(namesShown()).toEqual(['plan']));
     expect(location.hash).toBe('#/prompt-variables?tag=support&q=PAYS');
     expect(calls.filter((c) => c.path === '/admin/v1/prompt-variables').every((c) => !c.query.has('q'))).toBe(true);
-    expect(screen.getByText('1 variable across 1 prompt.')).toBeTruthy();
+    expect(counted()).toBe('1 of 4 variables across 1 prompt');
   });
 
   it('keeps a row by the name of a prompt that uses it', async () => {
@@ -129,15 +128,16 @@ describe('Prompts > Variables', () => {
     renderWithApp({ routes, hash: '#/prompt-variables' });
     expect(await screen.findByText('bobr cannot read the variables of 2 prompts, so calls to them are refused:')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'billing/letter v5' }).getAttribute('href')).toBe('#/prompts/billing%2Fletter?version=5');
-    expect(screen.queryByText('No prompt uses a variable yet.')).toBeNull();
+    expect(screen.queryByText('No prompt uses a variable yet')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('says no variables match when a label leaves nothing, not that no prompt uses one', async () => {
-    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?label=nope' });
-    expect(await screen.findByText('No variables match this search.')).toBeTruthy();
-    expect(screen.queryByText('No prompt uses a variable yet.')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Clear the search' }).getAttribute('href')).toBe('#/prompt-variables');
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?label=nope' });
+    const box = (await screen.findByText('No variables match')).closest('.empty') as HTMLElement;
+    expect(screen.queryByText('No prompt uses a variable yet')).toBeNull();
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/prompt-variables'));
   });
 
   it("leaves the prompt list's own columns and search as they were", async () => {
@@ -153,7 +153,13 @@ describe('Prompts > Variables', () => {
 
   it('says when no prompt uses a variable', async () => {
     renderWithApp({ routes: answering({ variables: [], errors: [] }), hash: '#/prompt-variables' });
-    expect(await screen.findByText('No prompt uses a variable yet.')).toBeTruthy();
+    const box = (await screen.findByText('No prompt uses a variable yet')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    const back = within(box).getByRole('link', { name: 'All prompts' });
+    expect([back.getAttribute('href'), back.classList.contains('out'), back.classList.contains('pri')]).toEqual(['#/prompts', true, false]);
+    // The switch stays over an empty list, and the page has no filled button.
+    expect(within(screen.getByRole('toolbar', { name: 'Variables' })).getByRole('button', { name: 'All prompts' })).toBeTruthy();
+    expect(document.querySelector('.pv .btn.pri')).toBeNull();
     expect(screen.getByText('{{name}}')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Download CSV' })).toBeNull();
@@ -171,10 +177,13 @@ describe('Prompts > Variables', () => {
   });
 
   it('says when a search leaves nothing, with a way back', async () => {
-    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?q=nothing-like-this' });
-    expect(await screen.findByText('No variables match this search.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the search' }).getAttribute('href')).toBe('#/prompt-variables');
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?q=nothing-like-this' });
+    const box = (await screen.findByText('No variables match')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Nothing matches these filters.');
     expect(screen.queryByRole('button', { name: 'Download CSV' })).toBeNull();
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/prompt-variables'));
+    expect(await screen.findByText('invoice_id')).toBeTruthy();
   });
 
   it('sorts by whether the prompts require a variable', async () => {
@@ -236,10 +245,9 @@ describe('Prompts > Variables', () => {
 
   it('has the Prompts tabs on the prompt list too', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    const sub = await screen.findByRole('navigation', { name: 'Prompts' });
-    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['All prompts', 'Variables']);
-    expect(within(sub).getByRole('link', { name: 'All prompts' }).getAttribute('aria-current')).toBe('page');
-    expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('href')).toBe('#/prompt-variables');
+    const sub = within(await screen.findByRole('toolbar', { name: 'Prompts' })).getByRole('group', { name: 'Prompts' });
+    expect(within(sub).getAllByRole('button').map((b) => b.textContent)).toEqual(['All prompts', 'Variables']);
+    expect(within(sub).getByRole('button', { name: 'All prompts' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('shows a prompt saved in the demo', async () => {
@@ -248,10 +256,72 @@ describe('Prompts > Variables', () => {
     await screen.findByRole('link', { name: 'reply-system' });
     // Save a new prompt through the fixture's own write route, as the editor does.
     await api.send('PUT', '/admin/v1/objects/prompt/support%2Fsurvey', { spec: { type: 'text', text: 'Ask {{customer_name}} about {{topic}}.' }, expected_version: 0 }, { reason: 'Survey' });
-    await user.click(within(await screen.findByRole('navigation', { name: 'Prompts' })).getByRole('link', { name: 'Variables' }));
+    await user.click(within(screen.getByRole('toolbar', { name: 'Prompts' })).getByRole('button', { name: 'Variables' }));
     await screen.findByText('topic');
     expect(cellsOf('topic')[3]).toBe('support/survey v1');
     expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3, support/survey v1');
+  });
+
+  it('has one toolbar: the switch, the search, the filters, the columns menu and the row height', async () => {
+    const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?label=production&q=name' });
+    const bar = await screen.findByRole('toolbar', { name: 'Variables' });
+    expect(bar.firstElementChild).toBe(within(bar).getByRole('group', { name: 'Prompts' }));
+    expect((within(bar).getByLabelText('Search variables') as HTMLInputElement).value).toBe('name');
+    expect(within(bar).getByRole('button', { name: 'Search help' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Description' }));
+    expect(localStorage.getItem('bobr-cols:prompt-variables')).toContain('description');
+    expect(screen.queryByRole('columnheader', { name: 'Description' })).toBeNull();
+    await user.click(within(bar).getByRole('button', { name: 'Remove filter: Label is production' }));
+    await waitFor(() => expect(location.hash).toBe('#/prompt-variables?q=name'));
+  });
+
+  it('asks the route once per filter: the words wait for Enter and never go to it', async () => {
+    const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
+    await screen.findByText('invoice_id');
+    const asked = () => calls.filter((c) => c.path === '/admin/v1/prompt-variables').length;
+    const before = asked();
+    await user.type(screen.getByLabelText('Search variables'), 'triage');
+    expect(location.hash).toBe('#/prompt-variables');
+    expect(namesShown()).toContain('invoice_id');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(namesShown()).toEqual(['message']));
+    expect(location.hash).toBe('#/prompt-variables?q=triage');
+    expect(asked()).toBe(before);
+  });
+
+  it('refuses a term the address cannot hold, and says why under the search', async () => {
+    const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
+    await screen.findByText('invoice_id');
+    const box = screen.getByLabelText('Search variables') as HTMLInputElement;
+    await user.type(box, '-label:production{Enter}');
+    expect(await screen.findByText('Label and Tag each take one value, as in label:production.')).toBeTruthy();
+    expect(location.hash).toBe('#/prompt-variables');
+    expect(box.value).toBe('-label:production');
+    expect(calls.filter((c) => c.path === '/admin/v1/prompt-variables').every((c) => !c.query.has('label'))).toBe(true);
+    // Typing again takes the reason away.
+    await user.type(box, 'x');
+    expect(screen.queryByText('Label and Tag each take one value, as in label:production.')).toBeNull();
+  });
+
+  it('adds a filter from the builder, which the route answers', async () => {
+    const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables?q=name' });
+    await screen.findByText('customer_name');
+    await user.type(screen.getByLabelText('Search variables'), ' tag:support{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/prompt-variables?tag=support&q=name'));
+    expect(await screen.findByRole('button', { name: 'Remove filter: Tag is support' })).toBeTruthy();
+    expect((screen.getByLabelText('Search variables') as HTMLInputElement).value).toBe('name');
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/prompt-variables' && c.query.get('tag') === 'support')).toBe(true));
+  });
+
+  it('draws the table edge to edge in the list body', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
+    const table = await screen.findByRole('table', { name: 'Variables' });
+    expect(table.closest('.card')).toBeNull();
+    expect(table.closest('.lbody')).toBeTruthy();
+    // A variable's name keeps the code font: it is an identifier a template writes.
+    expect(within(table).getAllByRole('rowheader')[0].classList.contains('mono')).toBe(true);
   });
 
   it('keeps Used by and Description on a phone, puts the Optional pill beside the name there, and leaves out a dash', async () => {

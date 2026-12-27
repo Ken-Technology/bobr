@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { matcher, summary } from './fixtures_list';
-import { TRACE_FIELDS } from './filterKeys';
+import { matcher, sessionMatcher, summary } from './fixtures_list';
+import { SESSION_FIELDS, TRACE_FIELDS } from './filterKeys';
+import type { SessionSummary } from './list';
 
 describe('the demo trace filter', () => {
   const cheap = summary(1, { cost_usd: 0.002, duration_ms: 400, spans: 3, calls: 1, environment: 'staging', tools: ['lookup_order'], models: ['large-1'] });
@@ -39,5 +40,43 @@ describe('the demo trace filter', () => {
     expect(keep('tool:lookup_order')).toEqual([cheap.trace_id]);
     expect(keep('model:small*')).toEqual([dear.trace_id]);
     expect(keep('model:small-1,large-1')).toEqual([cheap.trace_id, dear.trace_id]);
+  });
+});
+
+describe('the demo session filter', () => {
+  const s = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
+    session_id: id, first_at: '2026-11-24T08:00:00Z', last_at: '2026-11-24T10:00:00Z', traces: 1, calls: 1, cost_usd: 0.01, errors: 0,
+    user_id: 'user-7', ...over,
+  });
+  // sess-42 and sess-50 have traces in the demo (TRACES); sess-99 has none.
+  const rows = [s('sess-42'), s('sess-50', { user_id: 'user-8', cost_usd: 0.5 }), s('sess-99')];
+  const keep = (q: string) => {
+    const m = sessionMatcher(q);
+    if (typeof m === 'string') throw new Error(m);
+    return rows.filter(m).map((x) => x.session_id);
+  };
+
+  it('names its keys in sentence case and writes a cost as the Cost column does', () => {
+    expect(SESSION_FIELDS.map((f) => [f.key, f.label])).toEqual([['user', 'User'], ['environment', 'Environment'], ['tag', 'Tag'], ['cost', 'Cost']]);
+    expect(SESSION_FIELDS[3].format!('0.1')).toBe('$0.10');
+  });
+
+  it('reads every key the filter builder offers, and refuses another', () => {
+    for (const f of SESSION_FIELDS) expect(typeof sessionMatcher(`${f.key}:${f.number ? '>1' : 'x'}`), f.key).toBe('function');
+    expect(typeof sessionMatcher('env:staging')).toBe('function');
+    expect(sessionMatcher('status:error')).toBe('unknown key status');
+    expect(sessionMatcher('constructor:x')).toBe('unknown key constructor');
+  });
+
+  it('reads user and cost from the session, tag and environment from its traces', () => {
+    expect(keep('')).toEqual(['sess-42', 'sess-50', 'sess-99']);
+    expect(keep('user:user-8')).toEqual(['sess-50']);
+    expect(keep('-user:user-8')).toEqual(['sess-42', 'sess-99']);
+    expect(keep('user:user-*')).toEqual(['sess-42', 'sess-50', 'sess-99']);
+    expect(keep('cost:>0.1')).toEqual(['sess-50']);
+    expect(keep('cost:<=0.01 user:user-7')).toEqual(['sess-42', 'sess-99']);
+    expect(keep('tag:beta')).toEqual(['sess-42']);
+    expect(keep('environment:staging')).toEqual(['sess-50']);
+    expect(keep('-tag:beta')).toEqual(['sess-50', 'sess-99']);
   });
 });
