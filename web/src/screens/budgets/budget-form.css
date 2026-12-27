@@ -6,7 +6,6 @@
 .bud .bud-lh{display:flex;align-items:baseline;gap:8px}
 .bud .bud-ll{font-size:13px;font-weight:500;color:var(--text-2)}
 .bud .bud-opt{font-size:12px;color:var(--faint)}
-.bud .bud-rc{flex:none;font-size:12px;color:var(--muted)}
 .bud .bud-quiet{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
 .bud .bud-add,.bud .field > .seg{align-self:flex-start}
 .bud .field > .seg{max-width:100%;flex-wrap:wrap}

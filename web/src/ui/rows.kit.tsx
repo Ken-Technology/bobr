@@ -430,7 +430,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Tabs with counts',
     render: () => (
       <div className="kit-row">
-        <It grow note="a section's tabs take counts by tab (SectionHeader counts), the row under a header a count per tab: muted after the label, in the tab's color on the tab that is on">
+        <It grow note="a section's tabs take counts by tab (SectionHeader counts), the row under a header a count per tab: muted after the label, in the tab's color on the tab that is on; a count of 0 (People) draws no number">
           <div className="kit-frame">
             <SubTabs label="Agents, with counts" value="agents" tabs={[
               { value: 'agents', label: 'Agents', href: '#/kit/rows', count: 6 },

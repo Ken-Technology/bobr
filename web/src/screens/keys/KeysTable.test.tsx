@@ -173,6 +173,25 @@ describe('agents, API keys and people', () => {
     expect(value('nightly', 'Created', 'API keys')).toBe('Jan 10, 2025');
   });
 
+  it('marks an agent active once it has calls, before its last use is written', async () => {
+    // The server writes a last use to about a minute; the calls of the week are counted at once. A key with calls
+    // and no last use made its first call just now: it does not read "Not used yet". One with neither still does.
+    const fresh: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/keys',
+      reply: () => ({ body: [
+        { id: 'k1', project: 'demo', name: 'support-bot', role: 'change', client: 'claude-code', prefix: 'bobr_aaaaaaa', created_at: '2026-12-15T11:59:00Z' },
+        { id: 'k2', project: 'demo', name: 'brand-new', role: 'change', client: 'claude-code', prefix: 'bobr_bbbbbbb', created_at: '2026-12-15T11:59:00Z' },
+      ] }),
+    };
+    const { user } = await renderSettled({ routes: [fresh, ...routes()], hash: '#/agents' });
+    expect(Number(value('support-bot', 'Calls, 7 days').replace(/,/g, ''))).toBeGreaterThan(1);
+    expect(within(row('support-bot')).getByRole('img', { name: 'Active: made its first calls' })).toBeTruthy();
+    expect(within(row('brand-new')).getByRole('img', { name: 'Not used yet' })).toBeTruthy();
+    // Its name's card says the same.
+    await user.hover(within(row('support-bot')).getByRole('link', { name: 'support-bot' }));
+    expect((await screen.findByRole('dialog', { name: 'support-bot' })).textContent).toContain('Active: made its first calls');
+  });
+
   it('draws every role as one outlined chip, a link to Access, with the tenant and the grants in its card', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']) {

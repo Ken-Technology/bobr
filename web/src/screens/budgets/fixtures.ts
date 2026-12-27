@@ -281,6 +281,16 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       reply: () => ({ body: { budgets: [...clone(list), ...quotaRows()].sort((a, b) => (a.name < b.name ? -1 : 1)) } satisfies BudgetList }),
     },
     {
+      // Every stored budget by name, the quotas among them as on the list: what the command palette reads to find one.
+      method: 'GET', path: '/admin/v1/objects/budget',
+      reply: () => ({
+        body: [...objects.keys(), ...quotaBudgets().map((q) => q.name)].sort().flatMap((name) => {
+          const o = storedObject(name);
+          return o ? [budgetObject(name, clone(o.spec), o.version)] : [];
+        }),
+      }),
+    },
+    {
       method: 'GET',
       path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
       reply: (_req, m) => {

@@ -1,22 +1,18 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The project's settings: defaults, capture and the change webhook (the members are on Access), with Edit,
-// which opens the project settings form (ProjectForm.tsx). Also the rows that show a Settings object, which
-// the operation page uses too.
-import { Fragment, type ReactNode, useState } from 'react';
-import type { Settings as SettingsT, SettingsSpec } from '../../api/types';
+// The Settings > General page, whose form is ../settings/General.tsx (the members are on Access), and the rows
+// and words that show a Settings object, which the operation page uses too.
+import { Fragment, type ReactNode } from 'react';
+import type { Settings as SettingsT } from '../../api/types';
 import { count } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
-import { can, useSession } from '../../session/session';
-import { SectionHeader } from '../../shell/SectionHeader';
 import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { type CachePolicy, cacheText } from './CacheFields';
-import { ProjectEditor } from './ProjectForm';
-import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, type Source, specOf } from './registry';
+import { GeneralSettings } from '../settings/General';
+import { type Effective, type Registry, type SettingKey, SETTING_KEYS, type Source } from './registry';
 
 export type PromptRef = NonNullable<SettingsT['prompt']>;
 
@@ -104,55 +100,8 @@ export function SettingsRows({ settings, effective, group }: {
   );
 }
 
+// SettingsPage is Settings > General, #/settings: the project's settings as one form on the page, drawn by
+// ../settings/General.tsx.
 export function SettingsPage({ r }: { r: Registry }) {
-  const session = useSession();
-  const admin = can(session, editRole('settings'));
-  const [editing, setEditing] = useState(false);
-  const s = specOf<SettingsSpec>(r.settings);
-  let body;
-  if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
-  else if (r.loading) body = null;
-  else {
-    body = (
-      <div className="scroll">
-        <div className="content rg-stack">
-          <Card>
-            <CardHeader title="Defaults"><span className="muted rg-hint">Every operation starts from these</span></CardHeader>
-            <div className="cb"><SettingsRows settings={s.defaults} /></div>
-          </Card>
-          <div className="two">
-            <Card>
-              <CardHeader title="Capture" />
-              <div className="cb">Captured text is kept for {s.capture_days || 30} days</div>
-            </Card>
-            <Card>
-              <CardHeader title="Change webhook" />
-              <div className="cb">
-                {s.change_webhook_url ? (
-                  <>
-                    <div className="mono rg-url">{s.change_webhook_url}</div>
-                    <div className="foot">
-                      {s.webhook_secret_ref ? <>Signed with secret <span className="mono">{s.webhook_secret_ref}</span></> : 'Not signed'}
-                    </div>
-                  </>
-                ) : (
-                  <span className="faint">{NOT_SET}</span>
-                )}
-              </div>
-            </Card>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <>
-      <SectionHeader
-        tab="settings"
-        actions={admin && !r.loading && !r.error && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
-      />
-      {body}
-      {editing && <ProjectEditor object={r.settings} onClose={() => setEditing(false)} onSaved={() => r.reload()} />}
-    </>
-  );
+  return <GeneralSettings r={r} />;
 }

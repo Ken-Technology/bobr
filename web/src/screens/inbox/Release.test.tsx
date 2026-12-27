@@ -41,7 +41,8 @@ describe('a held catalog source', () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs('admin'), ...routes()] });
     await findTitle(HELD);
     const release = within(rowOf(HELD)).getByRole('button', { name: 'Release' });
-    expect(release.classList.contains('pri')).toBe(true);
+    // The Inbox asks its rows for outlines: the item's first action is one too.
+    expect(release.className).toBe('btn out sm');
     await user.click(release);
     const dialog = screen.getByRole('dialog', { name: 'Release the demo source' });
     expect(dialog.querySelector('.dlg-text')?.textContent).toBe(

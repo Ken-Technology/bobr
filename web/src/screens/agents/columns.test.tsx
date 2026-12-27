@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react';
 import type { APIKey, Change } from '../../api/types';
 import { statusOf } from '../../ui/status';
 import type { Quota } from '../keys/quota';
-import { ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, ratesByKey, RoleCell } from './columns';
+import { ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, ratesByKey, RoleCell, stateOf } from './columns';
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const key = (over: Partial<APIKey> = {}): APIKey => ({
@@ -29,6 +29,22 @@ describe('keyState', () => {
 
   it('says not used yet for a key with no last use', () => {
     expect(keyState(key(), undefined, NOW)).toEqual({ state: 'unused', tone: 'none', label: 'Not used yet' });
+  });
+
+  it('says active for a key that has calls before its last use is written', () => {
+    // The server writes a last use to about a minute: a key whose first call just arrived has calls and no last use.
+    expect(keyState(key(), undefined, NOW, 1)).toEqual({ state: 'active', tone: 'ok', label: 'Active: made its first call' });
+    expect(keyState(key(), undefined, NOW, 12)).toEqual({ state: 'active', tone: 'ok', label: 'Active: made its first calls' });
+    expect(stateOf(key(), false, NOW, 3).state).toBe('active');
+    // No calls, or none known, is still not used.
+    expect(keyState(key(), undefined, NOW, 0).state).toBe('unused');
+    expect(stateOf(key(), false, NOW, undefined).state).toBe('unused');
+  });
+
+  it('reads the last use, not the calls, once one is written, and keeps revoked and blocked first', () => {
+    expect(keyState(key({ last_used_at: '2026-12-15T09:00:00Z' }), undefined, NOW, 3)).toEqual({ state: 'stale', tone: 'warn', label: 'Stale: last used Dec 15' });
+    expect(keyState(key(), quota(), NOW, 3).state).toBe('blocked');
+    expect(keyState(key({ revoked_at: '2026-12-09T10:00:00Z' }), undefined, NOW, 3).state).toBe('revoked');
   });
 
   it('says blocked when the quota is used up and blocks, even for a key in use', () => {

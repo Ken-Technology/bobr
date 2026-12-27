@@ -108,7 +108,7 @@ export const SPENDER_COLUMNS = (opts: {
     key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (r) => {
       if (!r.key) return null;
-      const s = keyState(r.key, opts.quotas?.get(r.name), opts.now);
+      const s = keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d);
       return <StatusIcon tone={s.tone} label={s.label} />;
     },
   };
@@ -117,7 +117,7 @@ export const SPENDER_COLUMNS = (opts: {
     cell: (r) => (
       <span className="ky-name">
         {r.key
-          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now)} rate={opts.rates?.get(r.name)} former={opts.former?.get(r.name)} now={opts.now} />
+          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d)} rate={opts.rates?.get(r.name)} former={opts.former?.get(r.name)} now={opts.now} />
           : <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.name}>{r.name}</a>}
         {r.key && opts.mine?.(r.key) && <Pill tone="outline" title="You are signed in with this key">you</Pill>}
       </span>
@@ -221,7 +221,7 @@ function fieldsOf(o: { tab: KeysTab; keyed: boolean; revoked: boolean; rows: Spe
     if (!o.revoked) {
       out.push({
         key: 'status', label: 'Status', values: LIVE_STATES, words: STATE_WORDS, negatable: true, many: true,
-        get: (r) => (r.key ? keyState(r.key, o.quotas?.get(r.name), o.now).state : undefined),
+        get: (r) => (r.key ? keyState(r.key, o.quotas?.get(r.name), o.now, r.calls_7d).state : undefined),
       });
     }
   }

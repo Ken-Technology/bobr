@@ -9,6 +9,8 @@
 .obs .obs-cb.obs-top{padding-top:16px}
 .obs .obs-label{margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
 .obs .obs-note{margin:0;padding:4px 16px 12px;font-size:13px;color:var(--muted)}
+/* a card's first line, where the card has no title of its own: the page's header names it */
+.obs .obs-note.obs-lead{padding-top:14px}
 .obs .obs-foot{padding-top:12px;border-top:1px solid var(--line)}
 .obs .obs-health{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .obs .obs-plain{margin:0;font-size:13px}
