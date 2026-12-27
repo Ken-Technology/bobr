@@ -300,18 +300,22 @@ describe('kit.css: the page column, the sentence link and hidden text', () => {
   });
 
   it('starts a side panel under the page header, 10px under its line, and leaves a drawer, a sheet and a peek where they are', async () => {
+    const peek = await sheet('peek.css');
     const css = await sheet('kit.css');
     // The header is its bar (48px, or a 30px crumb line and 46px) and its 1px line. The graph's node panel sat
     // over the page's title and actions.
     expect(css).toContain('.view:has(.hdr){--hdr-h:49px}');
     expect(css).toContain('.view:has(.hdr-crumbs){--hdr-h:77px}');
-    expect(css).toContain('.panel:not(.modal):not(.peek){top:calc(var(--hdr-h,0px) + 10px)}');
+    expect(css).toContain('.panel:not(.modal){top:calc(var(--hdr-h,0px) + 10px)}');
+    // A floating peek lies over the header, on its scrim: its own sheet says so, a class heavier.
+    expect(peek).toContain('.panel.peek:not(.modal){top:10px}');
     // The heights are the header's own.
     expect(css).toContain('.hdr-crumbs{display:flex;align-items:center;gap:6px;height:30px;');
     expect(css).toContain('.hdr-bar{display:flex;align-items:center;gap:10px;height:48px;');
     expect(css).toContain('.hdr-crumbs + .hdr-bar{height:46px}');
     expect(css).toContain('.hdr{flex:none;border-bottom:1px solid var(--line);');
     // On a phone a panel is the whole screen, the header under it.
-    expect(await phoneRules()).toContain('.panel:not(.modal):not(.peek){top:0}');
+    expect(await phoneRules()).toContain('.panel:not(.modal){top:0}');
+    expect(peek.slice(peek.indexOf('@media (max-width:767px)'))).toContain('.panel.peek:not(.modal){top:0}');
   });
 });

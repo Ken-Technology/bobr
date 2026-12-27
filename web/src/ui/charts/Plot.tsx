@@ -438,8 +438,9 @@ export function Plot({
           {shade && (
             <g className="ch-zone">
               <rect className="ch-band" x={L} width={Math.max(0, W - L - R)} y={y(shade.hi)} height={Math.max(0, y(shade.lo) - y(shade.hi))} aria-label={shade.label} />
-              {/* At the right end, inside the band's top edge: the threshold's label is at the left. */}
-              <text className="ch-band-t" x={W - R - 4} y={y(shade.hi) + 13} textAnchor="end">{cut(shade.label, W - L - R)}</text>
+              {/* At the right end, over the band's top edge, where a line inside the band does not cross it; inside
+                  the edge when the band reaches the top of the plot. The threshold's label is at the left. */}
+              <text className="ch-band-t" x={W - R - 4} y={y(shade.hi) - 5 >= T + 8 ? y(shade.hi) - 5 : y(shade.hi) + 13} textAnchor="end">{cut(shade.label, W - L - R)}</text>
             </g>
           )}
           {bars ? ranked.map(({ s, cls, p }) => {

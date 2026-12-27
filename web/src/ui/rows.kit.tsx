@@ -3,8 +3,9 @@
 
 // The kit page's group "rows": the page header, the id chip, the empty state, the status icon and every status
 // word, the chips, linked names and tags, the hover card and the icons the refreshed kit added. Each
-// entry shows every state once.
+// entry shows every state once. It also holds a link in a sentence and the tabs of a section with their counts.
 import type { ReactNode } from 'react';
+import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
@@ -333,6 +334,39 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </It>
         </div>
       </>
+    ),
+  },
+  {
+    title: 'A link in a sentence, and hidden text',
+    render: () => (
+      <div className="kit-row">
+        <It grow note="link: the color of the text, told by its underline, which darkens under the pointer; never violet">
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '60ch' }}>
+            API keys and connected agents are under <a className="link" href="#/kit/rows">Agents &gt; API keys</a>. Revoke a key there when its agent is done,
+            or <button type="button" className="link" style={{ padding: 0, border: 0, background: 'none' }}>edit its quota</button>.
+          </p>
+        </It>
+        <It note="sr: text only a screen reader gets, here the name of a column of marks">
+          <span className="chips"><StatusIcon tone="ok" label="Success" /><span className="sr">Status</span><span className="muted" style={{ fontSize: 12.5 }}>"Status" is in the page, and not drawn</span></span>
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'Tabs with counts',
+    render: () => (
+      <div className="kit-row">
+        <It grow note="a section's tabs take counts by tab (SectionHeader counts), the row under a header a count per tab: muted after the label, in the tab's color on the tab that is on">
+          <div className="kit-frame">
+            <SubTabs label="Agents, with counts" value="agents" tabs={[
+              { value: 'agents', label: 'Agents', href: '#/kit/rows', count: 6 },
+              { value: 'keys', label: 'API keys', href: '#/kit/rows', count: 2927 },
+              { value: 'people', label: 'People', href: '#/kit/rows', count: 0 },
+              { value: 'roles', label: 'Roles', href: '#/kit/rows' },
+            ]} />
+          </div>
+        </It>
+      </div>
     ),
   },
   {

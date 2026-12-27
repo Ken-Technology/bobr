@@ -642,13 +642,21 @@ describe('LineChart', () => {
     const [top, height] = [Number(band.getAttribute('y')), Number(band.getAttribute('height'))];
     expect(top).toBeCloseTo(10 + (100 / 1500) * 200, 1);
     expect(height).toBeCloseTo((1150 / 1500) * 200, 1);
-    expect(plot().querySelector('text.ch-band-t')!.textContent).toBe('Baseline');
+    // The label sits over the band's top edge, at the right, where no line inside the band crosses it.
+    const name = plot().querySelector('text.ch-band-t')!;
+    expect(name.textContent).toBe('Baseline');
+    expect(Number(name.getAttribute('y'))).toBeCloseTo(top - 5, 1);
+    expect(name.getAttribute('text-anchor')).toBe('end');
     // Behind the lines, so a line inside it stays whole.
     expect(band.compareDocumentPosition(line('rate')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The band is told either way round.
     draw({ label: 'Other', band: { from: 500, to: 100, label: 'Baseline' } });
     const other = screen.getByRole('img', { name: 'Other' }).querySelector('rect.ch-band')!;
     expect(Number(other.getAttribute('height'))).toBeGreaterThan(0);
+    // A band that reaches the top of the plot has its label inside its edge, not cut off above the plot.
+    draw({ label: 'Tall', band: { from: 100, to: 1200, label: 'Baseline' } });
+    const tall = screen.getByRole('img', { name: 'Tall' });
+    expect(Number(tall.querySelector('text.ch-band-t')!.getAttribute('y'))).toBeCloseTo(Number(tall.querySelector('rect.ch-band')!.getAttribute('y')) + 13, 1);
     // The hidden table says where it lies.
     expect(container.querySelector('caption')!.textContent).toBe('Calls per day, Baseline 250 to 1,400');
   });

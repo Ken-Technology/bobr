@@ -19,7 +19,9 @@
 .peek-layout[data-peek] .pk-hide:not(.panel *){display:none !important}
 /* A peek that floats (outside a PeekLayout, or inside its list) lies over a scrim: the page area dimmed, its header
    too, at half the strength of a sheet's, as the page stays readable beside the peek. A press on it closes the
-   peek. The peek itself keeps kit.css's floating panel. */
+   peek. The peek itself keeps kit.css's floating panel, from the top of the page area: a side panel starts under
+   the page header, a peek lies over it with its scrim. */
+.panel.peek:not(.modal){top:10px}
 .pk-scrim{position:absolute;inset:0;z-index:9;background:var(--scrim);opacity:.5;animation:pfade 200ms var(--ease) backwards}
 
 /* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list), previous
@@ -81,6 +83,7 @@
    is the close. */
 @media (max-width:767px){
   .pk-scrim{display:none}
+  .panel.peek:not(.modal){top:0}
   .peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;padding:4px 4px 4px 6px}
   .peek .ph .ibtn{width:40px;height:40px}
   .peek .ph > .more .more-list{min-width:200px}

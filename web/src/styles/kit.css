@@ -139,10 +139,11 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .panel.wide{width:760px}
 /* A side panel starts under the page header, 10px under its line, never over the title and the actions: the header
    is its bar (48px, or a 30px crumb line and 46px) and its 1px line. A view with no header gives the panel its whole
-   height. A drawer and a sheet (modal) cover the page under their scrim, and a peek has its own place (peek.css). */
+   height. A drawer and a sheet (modal) cover the page under their scrim, and a peek that floats lies over the
+   header on a scrim of its own (peek.css sets its place). */
 .view:has(.hdr){--hdr-h:49px}
 .view:has(.hdr-crumbs){--hdr-h:77px}
-.panel:not(.modal):not(.peek){top:calc(var(--hdr-h,0px) + 10px)}
+.panel:not(.modal){top:calc(var(--hdr-h,0px) + 10px)}
 /* a modal panel (Panel modal): its scrim dims the whole app, the sidebar too, which is inert behind it;
    the wrapper takes no box */
 .panel-modal{display:contents}
@@ -203,7 +204,7 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
   .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
-  .panel:not(.modal):not(.peek){top:0}
+  .panel:not(.modal){top:0}
   /* a modal panel covers the whole screen, the tab bar too */
   .panel.modal{position:fixed;z-index:50;border-radius:0}
   .panel-scrim{display:none}

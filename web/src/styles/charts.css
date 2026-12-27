@@ -47,7 +47,7 @@
 .ch-bar.ch-dim{opacity:.35}
 .ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
 .ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}
-/* a baseline band: the room between two values, in the neutral gray behind the lines, with its label inside its
+/* a baseline band: the room between two values, in the neutral gray behind the lines, with its label over its
    top edge at the right */
 .ch-band{fill:var(--series-other);opacity:.14}
 .ch-plot .ch-band-t{fill:var(--muted);font-weight:500}
