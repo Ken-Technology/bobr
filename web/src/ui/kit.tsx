@@ -20,6 +20,7 @@ import {
   useState,
 } from 'react';
 import { ApiError } from '../api/client';
+import { copyByField } from './copyByField';
 import { Icon, type IconName } from './Icon';
 import { useSideScroll } from './sideScroll';
 
@@ -125,30 +126,6 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
       ))}
     </div>
   );
-}
-
-// copyByField copies text where the page has no clipboard (plain http) or the browser refused it: it selects the
-// text in a field nobody sees and asks the document to copy, then gives the focus back. It says whether that worked.
-function copyByField(text: string): boolean {
-  if (typeof document.execCommand !== 'function') return false;
-  const before = document.activeElement;
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.readOnly = true;
-  field.setAttribute('aria-hidden', 'true');
-  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
-  document.body.appendChild(field);
-  let ok = false;
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    ok = document.execCommand('copy');
-  } catch {
-    ok = false;
-  }
-  field.remove();
-  if (before instanceof HTMLElement) before.focus({ preventScroll: true });
-  return ok;
 }
 
 // IdChip shows an id in the code font and copies it on a click. label says what the id is ("key id"). For 1.5
