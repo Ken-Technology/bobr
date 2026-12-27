@@ -1,0 +1,75 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The card a model's tag opens on the registry's lists: what the model is, its price, and its calls, cost and p95 of
+// the last 24 hours as measure chips, the range every list of stored things says.
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { type ApiRequest, setTransport } from '../../api/client';
+import type { ApiObject } from '../../api/types';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { ModelCard, modelDaySpec } from './ModelPreview';
+
+const obj = (name: string, spec: unknown): ApiObject => ({
+  project: 'demo', kind: 'model', name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+});
+// show draws the card of a model in place, its one request answered by route.
+function show(route: FixtureRoute, name: string): void {
+  setTransport(fixtureTransport([route]));
+  render(<ModelCard r={{ models }} name={name} />);
+}
+// rows is the card's facts, label to value.
+const rows = () => Object.fromEntries([...document.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
+const models = [
+  obj('large-1', {
+    types: ['chat'], price: { input: 3, output: 15 },
+    route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }, { vendor: 'fake-b', vendor_model: 'b' }] }, { vendors: [{ vendor: 'fake-c', vendor_model: 'c' }] }],
+  }),
+  obj('small-1', { types: ['chat', 'embedding'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] }),
+];
+const day = (calls: ApiRequest[]): FixtureRoute => ({
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    calls.push(req);
+    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [{ keys: ['large-1'], values: [4690, 4100, 862.94] }], totals: { keys: [], values: [4690, 4100, 862.94] } } };
+  },
+});
+
+describe('the model card of the registry lists', () => {
+  it('asks for the last 24 hours by model, from the top of an hour', () => {
+    const spec = modelDaySpec(Date.parse('2026-11-24T10:20:00Z'));
+    expect(spec).toEqual({ grain: 'calls', measures: ['calls', 'call_latency_p95_ms', 'cost_usd'], by: ['model'], since: '2026-11-23T10:00:00.000Z', limit: 50, order: '-calls' });
+  });
+
+  it("says a model's type, vendors, fallback tiers and price, and its last 24 hours as chips: calls, cost and the p95 with the clock", async () => {
+    const sent: ApiRequest[] = [];
+    show(day(sent), 'large-1');
+    const chips = await screen.findByText('4,690 calls, 24 hours');
+    expect(chips.className).toBe('chip');
+    const line = chips.parentElement!;
+    expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls, 24 hours', '$862.94', '4.1 s p95']);
+    expect(line.querySelectorAll('.chip')[2].querySelector('svg')).toBeTruthy();
+    expect(line.querySelector('.chip.fail, .chip.warn')).toBeNull();
+    expect(rows()).toEqual({ Type: 'Chat', Vendors: 'fake-a, fake-b', 'Fallback tiers': '1', Price: '$3.00 in, $15.00 out per 1M tokens' });
+    expect(screen.getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
+    const calls = new URLSearchParams(screen.getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')!.split('?')[1]);
+    expect(calls.get('model')).toBe('large-1');
+    expect(calls.get('since')).toBe((JSON.parse(sent[0].body!) as { since: string }).since);
+    expect(document.body.textContent).not.toContain('7 days');
+  });
+
+  it('says a model with no call in the 24 hours has none, and leaves the price row out of a model with no price', async () => {
+    show(day([]), 'small-1');
+    expect((await screen.findByText('No calls, 24 hours')).className).toBe('chip');
+    expect(rows()).toEqual({ Types: 'Chat, Embedding', Vendor: 'fake-b' });
+    expect(within(document.querySelector('.hc') as HTMLElement).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-b', 'Open model', 'Calls, last 24 hours']);
+  });
+
+  it('says the last 24 hours could not be read, and keeps the facts and the links', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
+    show(broken, 'large-1');
+    await screen.findByText('Could not be read');
+    expect(rows()['Last 24 hours']).toBe('Could not be read');
+    expect(screen.getByRole('link', { name: 'Open model' })).toBeTruthy();
+  });
+});

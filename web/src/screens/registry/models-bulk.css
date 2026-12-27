@@ -10,13 +10,12 @@
 /* A model's types keep one line ("Chat, Evaluation"): the Route column, which has no width, gives up the room. */
 .rg .rg-types{white-space:nowrap}
 
-/* The price cells: In with how the price is kept on a small line under it, and Out; right-aligned figures. */
-.rg .mb-price{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.3}
-.rg .mb-price small{font-size:11.5px;color:var(--muted);text-align:right}
+/* The price cells, In and Out: right-aligned figures on one line, so the two share a baseline and a row is one line
+   high. How the price is kept is in the In cell's tooltip. */
 .rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}
-/* A phone row is two lines, so there the In cell is both prices in one sentence, with the one warning a price can
-   carry after it; the kit's only-phone shows it and hide-phone takes the wide screen's figure away. */
-.rg .mb-phone{align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+/* A phone row is two lines, so there the In cell is both prices in one sentence; the kit's only-phone shows it and
+   hide-phone takes the wide screen's figure away. */
+.rg .mb-phone{font-variant-numeric:tabular-nums}
 
 /* The names a drawer was opened on, and a pick among a few (the kit's radio cards) under its label. */
 .mb-picked{display:flex;flex-direction:column;gap:6px}

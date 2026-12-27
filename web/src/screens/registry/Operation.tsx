@@ -607,7 +607,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             title={`Version ${o.version}, open its changes`}>
             v{o.version}
           </Chip>
-          {state && <StatusMark value={mark.value} word={state} title={mark.label} />}
+          {state && <StatusMark value={mark.value} tone={mark.tone} word={state} title={mark.label} />}
         </>
       )}
       tabs={o && <Tabs value={tab} tabs={tabs} />}
