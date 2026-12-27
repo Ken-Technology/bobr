@@ -389,11 +389,115 @@ describe('Peek on a phone', () => {
     await user.click(screen.getByRole('button', { name: 'Copy link' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not copy the link. Copy it from the address bar.');
     expect(said().filter(([role]) => role === 'status')).toHaveLength(1);
-    // A browser with no clipboard throws at once: the same line.
+    // A browser with no clipboard throws at once, and this one has no other way to copy either: the same line.
     copy.mockImplementationOnce(() => { throw new TypeError('no clipboard'); });
     await user.click(screen.getByRole('button', { name: 'Copy link' }));
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
     for (const t of screen.getAllByRole('button', { name: 'Dismiss' })) await user.click(t);
+  });
+
+  // Plain HTTP on a host that is not localhost: the browser gives the page no clipboard, and the id chip beside
+  // the link copies by a field nobody sees. field stands in for the browser's own copy of the selected text.
+  describe('where the browser has no clipboard', () => {
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    afterEach(() => {
+      (document as { execCommand?: unknown }).execCommand = exec;
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      window.location.hash = '';
+    });
+    const field = (ok = true) => {
+      const copied: string[] = [];
+      (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+        const at = document.activeElement;
+        if (ok && at instanceof HTMLTextAreaElement) copied.push(at.value);
+        return ok;
+      });
+      return copied;
+    };
+    const noClipboard = () => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+
+    it('copies the link itself: the address of the page, by the field, and says "Copied the link."', async () => {
+      window.location.hash = '#/calls/c_81';
+      const user = userEvent.setup();
+      noClipboard();
+      const copied = field();
+      render(<><ToastHost /><Peek title="support.reply" onClose={nothing} link>x</Peek></>);
+      const button = screen.getByRole('button', { name: 'Copy link' });
+      await user.click(button);
+      expect(await screen.findByText('Copied the link.')).toBeTruthy();
+      expect(copied).toEqual([window.location.href]);
+      expect(window.location.href.endsWith('#/calls/c_81')).toBe(true);
+      // The field is gone and the focus is back on the button.
+      expect(document.querySelector('textarea')).toBeNull();
+      expect(document.activeElement).toBe(button);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    });
+
+    it('copies by the field as well when a screen that copies for itself could not', async () => {
+      window.location.hash = '#/traces?peek=tr_8f3a61c2';
+      const user = userEvent.setup();
+      noClipboard();
+      const copied = field();
+      // What screens passed before the peek copied: it throws where navigator.clipboard is undefined.
+      render(<><ToastHost /><Peek title="tr_8f3a61c2" onClose={nothing} onCopyLink={() => navigator.clipboard.writeText(location.href)}>x</Peek></>);
+      await user.click(screen.getByRole('button', { name: 'Copy link' }));
+      expect(await screen.findByText('Copied the link.')).toBeTruthy();
+      expect(copied).toEqual([window.location.href]);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    });
+
+    it('says it could not only when the field copied nothing either', async () => {
+      const user = userEvent.setup();
+      noClipboard();
+      field(false);
+      render(<><ToastHost /><Peek title="support.reply" onClose={nothing} link>x</Peek></>);
+      await user.click(screen.getByRole('button', { name: 'Copy link' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not copy the link. Copy it from the address bar.');
+      expect(screen.queryByText('Copied the link.')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    });
+  });
+
+  it('copies the link itself by the clipboard where the browser has one, and by the field when the clipboard refuses', async () => {
+    window.location.hash = '#/calls/c_81';
+    const user = userEvent.setup();
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    const execCommand = vi.fn(() => true);
+    (document as { execCommand?: unknown }).execCommand = execCommand;
+    try {
+      render(<><ToastHost /><Peek title="support.reply" onClose={nothing} link>x</Peek></>);
+      await user.click(screen.getByRole('button', { name: 'Copy link' }));
+      expect(await screen.findByText('Copied the link.')).toBeTruthy();
+      expect(writeText.mock.calls).toEqual([[window.location.href]]);
+      expect(execCommand).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await waitFor(() => expect(screen.queryByText('Copied the link.')).toBeNull());
+      // The page is not allowed the clipboard this time.
+      writeText.mockImplementationOnce(() => Promise.reject(new Error('denied')));
+      await user.click(screen.getByRole('button', { name: 'Copy link' }));
+      expect(await screen.findByText('Copied the link.')).toBeTruthy();
+      expect(execCommand.mock.calls).toEqual([['copy']]);
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    } finally {
+      (document as { execCommand?: unknown }).execCommand = exec;
+      window.location.hash = '';
+    }
+  });
+
+  it('copies another address when link names one', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+    render(<><ToastHost /><Peek title="support.reply" onClose={nothing} link="http://bobr.example/#/calls/c_81">x</Peek></>);
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(writeText.mock.calls).toEqual([['http://bobr.example/#/calls/c_81']]);
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
   });
 
   it('leaves the saying to a screen whose onCopyLink answers nothing: it has said so itself', async () => {

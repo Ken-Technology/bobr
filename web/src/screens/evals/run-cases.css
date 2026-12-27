@@ -16,14 +16,20 @@
    question and each candidate's answer share the rest. With more candidates than fit, the table scrolls sideways. */
 .ev-page .cs-card > .dtbl-wrap > .dtbl{table-layout:fixed;min-width:calc(520px + var(--cs-n, 2) * 220px)}
 .ev-page .cs-card > .dtbl-wrap > .dtbl > tbody > .dtbl-row{scroll-margin-top:12px}
+/* With up to two candidates the header sticks to the page's scroll box, so the table is not its own sideways
+   scroll box (ui/DataTable.tsx, stickyHeader): its columns share the card's width and none is cut off. A row
+   brought into view stops under the header. */
+.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky{min-width:0}
+.ev-page .cs-card > .dtbl-wrap > .dtbl.sticky > tbody > .dtbl-row{scroll-margin-top:48px}
 /* a pill after the id is in the text font: the id's cell is in the code font */
 .ev-page .cs-card .dtbl-after{font-family:var(--sans)}
 .ev-page .cs-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--text-2)}
-.ev-page .cs-1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12.5px}
+/* an answer's first line is a sentence: the text face, as the question beside it */
+.ev-page .cs-1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .cs-sc{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-top:3px;font-size:12.5px;color:var(--muted)}
 /* the mark, then the score: the number is the content */
 .ev-page .cs-n{display:inline-flex;align-items:center;gap:5px}
-.ev-page .cs-n b{font-family:var(--mono);font-weight:500;color:var(--text-2)}
+.ev-page .cs-n b,.ev-page .cs-num{font-weight:500;font-variant-numeric:tabular-nums;color:var(--text-2)}
 .ev-page .cs-fl{overflow-wrap:anywhere}
 /* the open case, in the row under its row */
 .ev-page .cs-open{padding:16px 16px 18px 20px;background:var(--well)}

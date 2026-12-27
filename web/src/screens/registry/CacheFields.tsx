@@ -13,7 +13,7 @@ import { patch, specKey, unlessDefault } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
 import { NOT_SET, NumberField, Select, Switch, Term } from '../../ui/form';
 import { useFormProblem } from '../../ui/formContext';
-import { describedBy, type FieldsProps, FromName, SettingLine } from './SettingLine';
+import { describedBy, type FieldsProps, FromName, SettingLine, notSetWords, usePageForm } from './SettingLine';
 import './cache-fields.css';
 
 export type CachePolicy = NonNullable<Settings['cache']>;
@@ -197,6 +197,7 @@ export function KeepAnswers({ id, value, onChange, maxTTL, onCustom, field, erro
 // CacheFields is the block: Not set or Set here, then, set here, its fields.
 export function CacheFields({ value, onChange, level, inherited, disabled, path, errorFor, saved }: FieldsProps): ReactElement {
   const uid = useId();
+  const page = usePageForm();
   const own = value ?? {};
   const cache = own.cache ?? undefined;
   const c: CachePolicy = cache ?? {};
@@ -281,7 +282,7 @@ export function CacheFields({ value, onChange, level, inherited, disabled, path,
     <>
       <SettingLine field={field()} id={id('where')} label="Cache settings" source={source}>
         <Select<'inherit' | 'set'> id={id('where')} aria-describedby={describedBy(id('where'), false, source !== undefined)} value={cache ? 'set' : 'inherit'}
-          disabled={disabled} options={[{ value: 'inherit', label: NOT_SET }, { value: 'set', label: 'Set here' }]}
+          disabled={disabled} options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS) }, { value: 'set', label: 'Set here' }]}
           onChange={(v) => write(v === 'set' ? copy((above?.value ?? {}) as CachePolicy) : undefined)} />
       </SettingLine>
       {cache && (

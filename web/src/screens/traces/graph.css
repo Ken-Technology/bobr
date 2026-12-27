@@ -6,8 +6,8 @@
 .traces-page .graph-bar{display:flex;align-items:center;gap:8px 12px;padding:8px 20px;border-bottom:1px solid var(--line)}
 /* what to know about the graph (cut, folded, stale) is the kit's note, in a strip of the bar's gutters */
 .traces-page .graph-notes{flex:none;padding:8px 20px;border-bottom:1px solid var(--line)}
-/* the drawing is never under its own size (a layout unit is a pixel or more), so a node's text is the page's size:
-   its box takes the room that is left and scrolls both ways, and a graph narrower than the box sits in its middle */
+/* the drawing opens at its own size (a layout unit is a pixel), so a node's text is the page's size: its box takes
+   the room that is left and scrolls both ways, and a graph narrower than the box (also after Fit) sits in its middle */
 .traces-page .graph-canvas{flex:1;min-height:0;overflow:auto;touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
 .traces-page .graph-canvas:active{cursor:grabbing}
 .traces-page .graph-svg{display:block;flex:none;margin:0 auto}

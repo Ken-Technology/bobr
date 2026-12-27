@@ -31,6 +31,9 @@ describe('a run: what was tested', () => {
     expect(screen.getByRole('heading', { name: 'What was tested', level: 2 }).nextElementSibling).toBe(c);
     expect(within(c).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(c).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
+    // The operation and the dataset are their tags, as a list's cell names them: one record, one shape.
+    expect(within(c).getByRole('link', { name: 'support-gold' }).className.split(' ')).toEqual(['chip', 'ol', 'sm']);
+    expect(within(c).getByRole('link', { name: 'support.reply' }).className.split(' ')).toEqual(['chip', 'ol', 'sm']);
     expect(within(c).getByText(casesWords(runTested['run-q3'], true))).toBeTruthy();
     expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
     const r = runs['run-q3'];

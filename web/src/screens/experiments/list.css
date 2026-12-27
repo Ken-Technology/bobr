@@ -4,30 +4,29 @@
 /* The experiment list. The frame, the toolbar, the table and its phone rows are the kit's; this sheet holds only what
    the list's own cells draw. Every rule sits under .exl, the list's root, so nothing reaches another screen. */
 .exl{display:flex;flex:1;min-height:0;flex-direction:column}
-.exl .exl-sub{font-size:12.5px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exl .exl-sub{font-size:12.5px;color:var(--muted)}
 
-/* the phase over its arms and weights */
-.exl .exl-phase,.exl .exl-metric{display:flex;flex-direction:column;gap:3px;min-width:0}
-.exl .exl-sub.exl-w{white-space:normal}
-.exl .exl-nw{white-space:nowrap}
-
-/* the primary metric: its name, then one line per treatment arm */
+/* Two lines to a cell, one per fact, and neither breaks: the phase over its arms and weights, the primary metric's
+   name over its change. A row with one treatment arm is as tall as its neighbours; each more arm adds a line. */
+.exl .exl-phase,.exl .exl-metric,.exl .exl-res{display:flex;flex-direction:column;gap:3px;min-width:0}
+.exl .exl-phase .exl-sub{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .exl .exl-metric-name{color:var(--text-2)}
-.exl .exl-cmp{display:flex;align-items:center;gap:8px;min-width:0}
-.exl .exl-lines{display:flex;flex-direction:column;gap:3px;min-width:0}
-.exl .exl-line{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
+.exl .exl-line{display:flex;align-items:center;gap:8px;min-height:20px}
 .exl .exl-arm{color:var(--muted)}
 .exl .exl-chg{font-weight:500;font-variant-numeric:tabular-nums}
 .exl .exl-ci{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* the verdicts of several arms stand on the lines of their changes, under the line of the metric's name */
+.exl .exl-res.many{padding-top:23px}
 
 /* the state in words, on a phone row's second line */
 .exl .exl-word{color:var(--text-2)}
 
-/* A phone row: the name and how long it runs, then one line of the state, the operation, the phase and the split,
-   then the primary metric on a line of its own, its name before its change. */
+/* A phone row: the name and how long it runs, then the state, the operation, the phase and the split, then the
+   primary metric on a line of its own and the verdict on the next. */
 @media (max-width:767px){
   .exl .exl-phase{flex-direction:row}
   .exl .dtbl-row > td:has(> .dtbl-v > .exl-metric){flex-basis:100%}
   .exl .exl-metric{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
-  .exl .exl-cmp{flex-wrap:wrap}
+  .exl .exl-res{flex-direction:row;flex-wrap:wrap;gap:2px 16px}
+  .exl .exl-res.many{padding-top:0}
 }

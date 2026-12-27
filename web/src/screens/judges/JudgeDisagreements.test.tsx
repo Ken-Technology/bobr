@@ -34,10 +34,11 @@ describe('where a judge disagreed with people', () => {
       expect(first.textContent).toContain(text);
     }
     expect(within(first).getByRole('link', { name: 'x-t02' }).getAttribute('href')).toBe('#/evals/runs/run-cal-t4?case=x-t02');
-    // What the judge said is the kit's failing mark with the choice as its word: people said cold, it said neutral.
+    // What the judge said is its choice in plain words, as the people's beside it: people said cold, it said neutral.
     const said = [...first.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Judge said')!;
-    expect(said.querySelector('.si-w')!.getAttribute('data-tone')).toBe('fail');
-    expect(said.querySelector('.si-w')!.textContent).toBe('neutral');
+    expect(said.querySelector('.jdg-v')!.textContent).toBe('neutral');
+    // Every row here is a disagreement: no failing mark stands beside a choice, which may be a "yes".
+    expect(said.querySelector('[role="img"], .si, .si-w')).toBeNull();
     expect(within(first).queryByText('held out')).toBeNull();
     // The held-out examples carry a pill: rows 2, 3 and 5.
     expect(all.map((r) => within(r).queryByText('held out') !== null)).toEqual([false, true, true, false, true, false]);

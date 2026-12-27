@@ -16,9 +16,7 @@
 .pf-members .rowlist{margin-top:6px}
 .pf-members > .field-hint{margin-top:8px}
 
-/* The block sections (ProjectBlocks.tsx): a channel list with the line under it that names a channel the
-   project does not have yet. */
-.pb-chans{display:flex;flex-direction:column;gap:6px;min-width:0}
+/* The block sections (ProjectBlocks.tsx). */
 /* A duration's number and its unit, seconds or minutes, side by side. */
 .pb-dur{display:flex;gap:8px;align-items:center;min-width:0}
 .pb-dur > :first-child{flex:1;min-width:0}
@@ -27,9 +25,6 @@
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("sign - on"), so the form's
    lines take proportional ones. */
 .pf :is(.pf-rh,.pf-none,.fsec-d,.field-hint){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
-/* Set by, under a project default that groups or operations set themselves (SetBy in ProjectBlocks.tsx). */
-.pb-by-l{color:var(--faint)}
-.pb-more{white-space:nowrap}
 
 /* On a phone the role column narrows. */
 @media (max-width:480px){

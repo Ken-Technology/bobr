@@ -701,6 +701,53 @@ describe('the demo fixture of task 20', () => {
     expect(((await send('team-board', dash)) as SavedView).charts).toHaveLength(1);
   });
 
+  it('creates only with expected_absent, says a view is the project\'s, and deletes only the view that was read, answering it', async () => {
+    const views: SavedView[] = [];
+    const routes = viewFixtures(views);
+    const call = async (method: 'PUT' | 'DELETE', path: string, body?: unknown, query: Record<string, string> = {}): Promise<[number, string] | unknown> => {
+      const route = routes.find((r) => r.method === method)!;
+      const reply = await route.reply(
+        { method, path, query: new URLSearchParams(query), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) }, path.match(route.path)!,
+      );
+      const error = (reply.body as { error?: { message: string } }).error;
+      return error ? [reply.status ?? 200, error.message] : reply.body;
+    };
+    const dash = { page: 'dashboard', charts: [ok] };
+    const exists = 'view team-board exists already: a write with expected_absent only creates; read the view, or pick another name';
+
+    // A create is stored once: the next one finds the view and replaces nothing, whatever its kind.
+    const first = (await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: true })) as SavedView;
+    expect(first.charts).toHaveLength(1);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { page: 'dashboard', expected_absent: true })).toEqual([409, exists]);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { page: 'traces', query: { measures: ['calls'] }, expected_absent: true })).toEqual([409, exists]);
+    expect(views).toEqual([first]);
+    // false and null are no precondition; with expected_updated_at beside it the write is refused as the server refuses it.
+    expect(((await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, charts: [ok, ok], expected_absent: false })) as SavedView).charts).toHaveLength(2);
+    expect(((await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: null })) as SavedView).charts).toHaveLength(1);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: true, expected_updated_at: first.updated_at }))
+      .toEqual([400, 'send expected_updated_at or expected_absent, not both']);
+    expect(await call('PUT', '/admin/v1/views/team-board?shared=true', { ...dash, expected_absent: 'yes' }))
+      .toEqual([400, 'the body is not the JSON this route takes: json: cannot unmarshal string into Go struct field viewInput.expected_absent of type bool']);
+
+    // The project's view read at one's own address is not one's own: the 409 says so, not that it was deleted.
+    const stored = views[0];
+    expect(await call('PUT', '/admin/v1/views/team-board', { ...dash, expected_updated_at: stored.updated_at }))
+      .toEqual([409, "view team-board is the project's shared view, not your own: send the write with shared=true"]);
+
+    // A delete that names another updated_at than the stored one is refused; the right one deletes and answers the view.
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: first.updated_at! }))
+      .toEqual([409, 'view team-board was changed by another write since it was read']);
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: 'yesterday' }))
+      .toEqual([400, 'expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z']);
+    expect(views).toEqual([stored]);
+    expect(await call('DELETE', '/admin/v1/views/team-board', undefined, { shared: 'true', expected_updated_at: stored.updated_at! }))
+      .toEqual({ name: 'team-board', deleted: true, view: stored });
+    expect(views).toEqual([]);
+    // shared in the address itself still names the project's view, and a delete with no precondition answers the view too.
+    const again = (await call('PUT', '/admin/v1/views/team-board?shared=true', dash)) as SavedView;
+    expect(await call('DELETE', '/admin/v1/views/team-board?shared=true')).toEqual({ name: 'team-board', deleted: true, view: again });
+  });
+
   it('answers 400 for a body that is not a view, and never throws', async () => {
     const send = sender();
     const field = (kind: string, at: string, type: string) => `${NOT_JSON}cannot unmarshal ${kind} into Go struct field viewInput.${at} of type ${type}`;

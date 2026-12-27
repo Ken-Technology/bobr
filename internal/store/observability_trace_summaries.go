@@ -252,6 +252,55 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 	})
 }
 
+// ScanTraceSummaries implements core.TraceStore: it reads the next limit summaries stored before migration 1210, in
+// key order after the key traces_summary_scan holds, marks dirty each that has no root_status, so RefreshTraces
+// rebuilds it with one, and moves the key past them, all in one transaction. When fewer than limit are left it
+// deletes the key, and it answers done once there is none. A summary written after 1210 has its root_status and is
+// only read. The marks go in byte order of project, then trace id, as the triggers add theirs.
+func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
+	done := false
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var key [2]string
+		err := tx.QueryRow(ctx, `SELECT project, trace_id FROM traces_summary_scan LIMIT 1 FOR UPDATE`).Scan(&key[0], &key[1])
+		if errors.Is(err, pgx.ErrNoRows) {
+			done = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rows, _ := tx.Query(ctx, `SELECT project, trace_id, root_status = '' FROM traces
+			WHERE (project, trace_id) > ($1, $2) ORDER BY project, trace_id LIMIT $3`, key[0], key[1], limit)
+		var projects, traces []string
+		var unset bool
+		n := 0
+		if _, err := pgx.ForEachRow(rows, []any{&key[0], &key[1], &unset}, func() error {
+			n++
+			if unset {
+				projects, traces = append(projects, key[0]), append(traces, key[1])
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if len(traces) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
+				SELECT p COLLATE "C", t COLLATE "C" FROM unnest($1::text[], $2::text[]) AS u(p, t) ORDER BY 1, 2
+				ON CONFLICT DO NOTHING`, projects, traces); err != nil {
+				return err
+			}
+		}
+		if n < limit {
+			done = true
+			_, err = tx.Exec(ctx, `DELETE FROM traces_summary_scan`)
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE traces_summary_scan SET project = $1, trace_id = $2`, key[0], key[1])
+		return err
+	})
+	return done, err
+}
+
 // GetTrace answers a trace's stored summary, or core.ErrNotFound.
 func (s *PG) GetTrace(ctx context.Context, project, traceID string) (*core.TraceSummary, error) {
 	sum, err := scanTrace(s.pool.QueryRow(ctx, `SELECT `+traceColumns+` FROM traces WHERE project = $1 AND trace_id = $2`,

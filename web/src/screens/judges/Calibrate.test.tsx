@@ -22,12 +22,15 @@ const readKey: FixtureRoute = {
 const reads = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const posts = (calls: ApiRequest[], name: string) => calls.filter((c) => c.method === 'POST' && c.path === CALIBRATE(name));
 
-// trust is the card the page leads with: the Calibrate button sits in it.
+// trust is the card the page leads with: the line about a calibration run is drawn in it.
 const trust = () => screen.findByRole('region', { name: 'Whether its scores count' });
+// steps are the header's actions: Calibrate and the link to the label queue sit there, after Edit judge.
+const steps = () => document.querySelector('header.hdr .acts') as HTMLElement;
 
-// start opens the confirm from the trust card and confirms it.
+// start opens the confirm from the header's Calibrate and confirms it.
 async function start(user: ReturnType<typeof renderWithApp>['user'], dialogName: string): Promise<HTMLElement> {
-  await user.click(await within(await trust()).findByRole('button', { name: 'Calibrate' }));
+  await trust();
+  await user.click(await within(steps()).findByRole('button', { name: 'Calibrate' }));
   const dialog = await screen.findByRole('dialog', { name: dialogName });
   await user.click(within(dialog).getByRole('button', { name: 'Calibrate' }));
   return dialog;
@@ -107,7 +110,8 @@ describe('calibrate a judge from its page', () => {
 
   it('asks first, saying how many labelled answers and judge calls it takes', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
-    await user.click(await within(await trust()).findByRole('button', { name: 'Calibrate' }));
+    await trust();
+  await user.click(await within(steps()).findByRole('button', { name: 'Calibrate' }));
     const dialog = await screen.findByRole('dialog', { name: 'Calibrate tone v1?' });
     expect(within(dialog).getByText(/^This runs the judge/).textContent).toBe('This runs the judge on 22 labelled answers: about 22 judge calls.');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -138,7 +142,7 @@ describe('calibrate a judge from its page', () => {
     expect(line.closest('[role="status"]')).toBeTruthy();
     expect(within(line).getByRole('link', { name: 'run-cal-t5' }).getAttribute('href')).toBe('#/evals/runs/run-cal-t5');
     // No second calibration while this one runs; the button stays focusable and says why.
-    const button = within(card).getByRole('button', { name: 'Calibrate' });
+    const button = within(steps()).getByRole('button', { name: 'Calibrate' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.getAttribute('title')).toBe('A calibration is running.');
     await user.click(button);
@@ -154,7 +158,7 @@ describe('calibrate a judge from its page', () => {
     await waitFor(() => expect(within(card).queryByText(/^Calibrating in run/)).toBeNull());
     expect(reads(calls, RUN)).toBe(2);
     await waitFor(() => expect(reads(calls, OVERVIEW('tone'))).toBe(before + 1));
-    expect(within(card).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(within(steps()).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
     expect(posts(calls, 'tone')).toHaveLength(1);
 
     // Once it ended, the page stops asking.
@@ -176,7 +180,7 @@ describe('calibrate a judge from its page', () => {
     const line = await within(card).findByText(/^The calibration run/);
     expect(line.textContent).toBe('The calibration run run-cal-t5 failed: the judge model is not reachable.');
     await waitFor(() => expect(reads(calls, OVERVIEW('tone'))).toBe(before + 1));
-    expect(within(card).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(within(steps()).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
   });
 
   it("shows the server's refusal in the dialog and keeps it open", async () => {
@@ -244,7 +248,8 @@ describe('calibrate: the edges', () => {
   it("counts a panel judge's calls as each of its models on every labelled answer", async () => {
     const panel = { ...overviews.tone, what: { ...overviews.tone.what, model: undefined, panel: ['small-1', 'large-1', 'judge-2'] } };
     const { user } = renderWithApp({ routes: [overviewRoute('tone', panel), ...fixtures], hash: '#/judges/tone' });
-    await user.click(await within(await trust()).findByRole('button', { name: 'Calibrate' }));
+    await trust();
+  await user.click(await within(steps()).findByRole('button', { name: 'Calibrate' }));
     const dialog = await screen.findByRole('dialog', { name: 'Calibrate tone v1?' });
     expect(within(dialog).getByText(/^This runs the judge/).textContent).toBe('This runs the judge on 22 labelled answers: about 66 judge calls.');
   });
@@ -261,7 +266,7 @@ describe('calibrate: the edges', () => {
     expect(line.textContent).toBe('The calibration run run-cal-t5 failed: the judge model is not reachable.');
     await waitFor(() => expect(reads(calls, OVERVIEW('tone'))).toBe(before + 1));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(within(steps()).getByRole('button', { name: 'Calibrate' }).hasAttribute('aria-disabled')).toBe(false);
     await tick();
     await tick();
     expect(reads(calls, RUN)).toBe(0);
@@ -319,7 +324,7 @@ describe('calibrate: the edges', () => {
     await within(dialog).findByRole('button', { name: 'Calibrating...' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    const button = within(card).getByRole('button', { name: 'Calibrate' });
+    const button = within(steps()).getByRole('button', { name: 'Calibrate' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.getAttribute('title')).toBe('A calibration is starting.');
     await user.click(button);
@@ -334,7 +339,7 @@ describe('calibrate: the edges', () => {
       method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'rae@example.com', kind: 'user', role: 'change' } }),
     };
     renderWithApp({ routes: [changeKey, overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
-    expect(await within(await trust()).findByRole('button', { name: 'Calibrate' })).toBeTruthy();
+    expect(await within((await trust(), steps())).findByRole('button', { name: 'Calibrate' })).toBeTruthy();
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
     expect(empty.textContent).toContain('then calibrate it with Calibrate at the top of the page.');
   });
@@ -342,8 +347,8 @@ describe('calibrate: the edges', () => {
   it('leaves a key that may only read the rest of the trust card: its label link, and no Calibrate', async () => {
     renderWithApp({ routes: [readKey, ...fixtures], hash: '#/judges/tone' });
     const card = await trust();
-    expect((await within(card).findByRole('link', { name: 'Label 18 more' })).getAttribute('href')).toBe('#/labels/tone');
-    expect(within(card).queryByRole('button', { name: 'Calibrate' })).toBeNull();
+    expect((await within(steps()).findByRole('link', { name: 'Label 18 more' })).getAttribute('href')).toBe('#/labels/tone');
+    expect(within(steps()).queryByRole('button', { name: 'Calibrate' })).toBeNull();
     expect(within(card).queryByRole('status')).toBeNull();
   });
 

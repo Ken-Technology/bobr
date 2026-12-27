@@ -46,11 +46,6 @@ const firstLine = (e: FocusEvent<HTMLElement>) => {
 
 const LAYOUTS: TraceLayout[] = ['tree', 'timeline', 'graph'];
 
-// copyPeekLink puts the page's address, which holds the open trace and its step, on the clipboard and answers
-// the clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink). The
-// trace's own page has a button of its own for it (TraceBody's copyLink), which says so itself.
-const copyPeekLink = () => navigator.clipboard.writeText(location.href);
-
 export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, onNext, onClose, onStep, onTab, onView, onOpenStep }: {
   traceId: string;
   span?: string; // the address's step: a span id, a call node id or a call id
@@ -150,7 +145,7 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
         </>
       )}
       actions={!phone && more.length > 0 && <MoreMenu items={more} />}
-      onCopyLink={missing ? undefined : copyPeekLink}>
+      link={!missing}>
       {/* The body is one column: what to know before trusting the trace's numbers, then its steps and the step. */}
       <div className="trp-col">
         {t && <TraceNotes t={t} />}

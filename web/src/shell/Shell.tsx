@@ -12,6 +12,7 @@ import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
+import { copyText } from '../ui/copyByField';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { SectionCounts } from './counts';
@@ -182,10 +183,8 @@ function Project() {
   const project = s.principal!.project;
   const copy = () => {
     close();
-    void navigator.clipboard.writeText(project).then(
-      () => toast('Copied the project name.'),
-      () => toast({ message: 'The browser did not let bobr copy the name.', tone: 'fail' }),
-    );
+    // Where the browser gives the page no clipboard (plain http) a field nobody sees takes the name.
+    void copyText(project).then((ok) => (ok ? toast('Copied the project name.') : toast({ message: 'The browser did not let bobr copy the name.', tone: 'fail' })));
   };
   return (
     <div className="proj-wrap" ref={box} onKeyDown={onKeyDown} onBlur={onBlur}>
@@ -202,15 +201,10 @@ function Project() {
             <span className="proj">{project}</span>
             <span className="name">This project</span>
           </div>
-          {/* A browser that gives the page no clipboard gets no copy line. */}
-          {navigator.clipboard && (
-            <>
-              <div className="menu-sep" />
-              <button type="button" role="menuitem" className="menu-row" onClick={copy}>
-                <Icon name="copy" />Copy project name
-              </button>
-            </>
-          )}
+          <div className="menu-sep" />
+          <button type="button" role="menuitem" className="menu-row" onClick={copy}>
+            <Icon name="copy" />Copy project name
+          </button>
         </div>
       )}
     </div>
@@ -432,23 +426,32 @@ export function Shell() {
   drawn.current = route;
   // gone is the address of an object's page that said no such object is there: it is no page to come back to.
   const gone = useRef<string | undefined>(undefined);
+  // reported is the last thing the page's header told of itself. A header tells once for a name, so a page that
+  // turns out to be there after it said it was not is kept from this.
+  const reported = useRef<{ href: string; label: string } | undefined>(undefined);
   const viewed = useCallback((v: { href: string; label: string }) => {
     // A header reports the window's address. While a page with unsaved changes holds the person back, that
     // is the page they asked for and not the one drawn, and a page they did not reach is not kept.
     const at = parseHash(v.href);
     if (at.path !== drawn.current.path || at.rest.join('/') !== drawn.current.rest.join('/')) return;
+    reported.current = v;
     if (gone.current === pageOf(v.href)) return;
     remember(project, v, undefined, who);
   }, [project, who]);
-  // A recently viewed page follows its object. A page that sends itself to another address (an object renamed
-  // from its page, a former name's page opening under the name it has now) takes what was kept under the old
-  // address with it.
-  useEffect(() => onReplaced((from, to) => movedRecent(project, from, to, who)), [project, who]);
+  // A recently viewed page follows its object. A page that sends itself to another address and says the object was
+  // renamed (an object renamed from its page, a former name's page opening under the name it has now) takes what
+  // was kept under the old address with it. An address replaced without that word moves nothing: a peek stepping
+  // to the next alert is another object.
+  useEffect(() => onReplaced((from, to, renamed) => {
+    if (renamed) movedRecent(project, from, to, who);
+  }), [project, who]);
   // And an object's page that answers that nothing is there (the object was deleted, or renamed somewhere else,
-  // or the server answered 404) is dropped the first time it is opened, and not kept again. Every such page marks
-  // the state that says so (EmptyState's gone, which ErrorState sets for a 404), which is all the shell can read
-  // of a page: it looks as the page draws and as it changes. Only the page's own object counts (./gone.ts): a
-  // page that is there keeps its place when a part inside it is not, such as a trace's step that is gone.
+  // or the server answered 404 to the read of it) is dropped the first time it is opened, and not kept while it
+  // says so. Every such page marks the state that says so (EmptyState's gone, which ErrorState sets for the 404 of
+  // a read the page calls its own), which is all the shell can read of a page: it looks as the page draws and as
+  // it changes. Only the page's own object counts (./gone.ts): a page that is there keeps its place when a part
+  // inside it is not, such as a trace's step that is gone. A page that stops saying so is there after all (Try
+  // again found an object made a moment ago): it is kept again, as its header last reported it.
   const main = useRef<HTMLElement>(null);
   const object = route.rest.length > 0;
   useEffect(() => {
@@ -456,9 +459,15 @@ export function Shell() {
     gone.current = undefined;
     if (!el || !object) return;
     const look = () => {
-      if (!goneOf(el)) return;
-      gone.current = pageOf(window.location.hash);
-      forget(project, window.location.hash, who);
+      const page = pageOf(window.location.hash);
+      if (goneOf(el)) {
+        gone.current = page;
+        forget(project, window.location.hash, who);
+      } else if (gone.current !== undefined) {
+        gone.current = undefined;
+        const last = reported.current;
+        if (last && pageOf(last.href) === page) remember(project, last, undefined, who);
+      }
     };
     look();
     const seen = new MutationObserver(look);

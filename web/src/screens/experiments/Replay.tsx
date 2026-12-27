@@ -101,7 +101,7 @@ export function ReplayPanel({ name, phase, operation, onClose, onStarted }: {
       <Sheet title={title} onClose={onClose} cancelLabel="Close" initialFocus="title">
         <div className="exp-said">
           <p className="exp-line">
-            No suite tests <span className="mono">{operation}</span> yet. A suite says what good means for an operation; add one
+            No suite tests {operation} yet. A suite says what good means for an operation; add one
             under <a className="link" href={href('suites')}>Suites</a>, then replay.
           </p>
         </div>
@@ -115,9 +115,9 @@ export function ReplayPanel({ name, phase, operation, onClose, onStarted }: {
         e.preventDefault();
         void send(!plan);
       }}>
-        <Section title="What to replay" hint={<>A suite that tests <span className="mono">{operation}</span>, run on calls captured in this phase.</>}>
+        <Section title="What to replay" hint={`A suite that tests ${operation}, run on calls captured in this phase.`}>
           <Field label="Suite" hint={`The suites that test ${operation}.`}>
-            <Select className="mono" value={picked} options={fits.map((s) => ({ value: s, label: s }))} onChange={(v) => {
+            <Select value={picked} options={fits.map((s) => ({ value: s, label: s }))} onChange={(v) => {
               setSuite(v);
               setPlan(undefined);
             }} />

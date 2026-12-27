@@ -165,15 +165,36 @@ describe('a run: what the split keeps', () => {
   };
   const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
 
-  // The title is the run's suite; the crumb line, and the shell's list of viewed pages, name the run.
-  it("ends the crumb line with the run's id alone, and titles the page with its suite", async () => {
+  // The title and the end of the crumb line name the same thing, the run; the suite it ran is the crumb before it,
+  // a link to the suite's runs. The shell's list of viewed pages names the run too.
+  // The title and the end of the crumb line name the same thing, the run: the title says what kind of run it is
+  // and the chip beside it holds its id, which the crumb line ends with. The suite it ran is the crumb before
+  // it, a link to the suite's runs, and no longer the page's title. The shell's list of viewed pages names the run.
+  it("names the run in the title and at the end of the crumb line, with its suite as the crumb before it", async () => {
     at('#/evals/runs/run-q3');
     const title = await screen.findByRole('heading', { level: 1 });
-    await waitFor(() => expect(title.textContent).toBe('support-quality'));
-    const line = title.closest('header')!.querySelector('.hdr-crumbs')!;
+    await waitFor(() => expect(title.textContent).toBe('Eval run'));
+    const header = title.closest('header') as HTMLElement;
+    expect(within(header).getByRole('button', { name: 'Copy the id run-q3' })).toBeTruthy();
+    const line = header.querySelector('.hdr-crumbs') as HTMLElement;
+    const suite = within(line).getByRole('link', { name: 'support-quality' });
+    expect(suite.getAttribute('href')).toBe('#/evals?suite=support-quality');
     const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
-    expect(read).toMatch(/(^| )Evals \/ run-q3$/);
-    expect(read).not.toContain('support-quality');
+    expect(read).toMatch(/(^| )Evals \/ support-quality \/ run-q3$/);
+  });
+
+  it('titles a run by its kind, and heads a run of no suite under Evals alone', async () => {
+    at('#/evals/runs/run-pair-1');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pairwise run' })).toBeTruthy();
+    cleanup();
+    at('#/evals/runs/run-q0');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rescore run' })).toBeTruthy();
+    cleanup();
+    at('#/evals/runs/run-cal-h3');
+    const title = await screen.findByRole('heading', { level: 1, name: 'Calibration run' });
+    const line = title.closest('header')!.querySelector('.hdr-crumbs') as HTMLElement;
+    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
+    expect(read).toMatch(/(^| )Evals \/ run-cal-h3$/);
   });
 
   // The header shows the status as the kit's mark with its word, and the stop reason after it.
@@ -184,14 +205,15 @@ describe('a run: what the split keeps', () => {
     const mark = await within(header).findByText('Failed');
     expect(mark.getAttribute('data-tone')).toBe('fail');
     // Why it stopped is under the bar, whole, as text: nothing to hover for.
+    // The red is the mark's: the sentence is plain text, not a second red thing.
     const why = within(header).getByText('Failed: spend cap reached');
-    expect(why.className.split(' ')).toEqual(expect.arrayContaining(['chip', 'fail', 'rl-why', 'whole']));
+    expect(why.className).toBe('rl-why whole');
     expect(why.getAttribute('title')).toBeNull();
   });
 
-  it('heads a run with its suite, its id as a chip that copies, and its status mark', async () => {
+  it('heads a run with what it is, its id as a chip that copies, and its status mark', async () => {
     at('#/evals/runs/run-q2');
-    const title = await screen.findByRole('heading', { level: 1, name: 'support-quality' });
+    const title = await screen.findByRole('heading', { level: 1, name: 'Eval run' });
     expect(title.querySelector('.mono')).toBeNull();
     const header = title.closest('header') as HTMLElement;
     expect(within(header).getByRole('button', { name: 'Copy the id run-q2' })).toBeTruthy();
