@@ -81,7 +81,7 @@ function NewPrompt() {
               <Field label="Name" hint="Segments joined by /, such as support/reply-system" error={problem}>
                 <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
               </Field>
-              <div className="pe-field">
+              <div className="field">
                 <span className="pe-label">Type</span>
                 <Segmented<PromptType> label="Type" value={type} options={TYPES} onChange={setType} />
               </div>

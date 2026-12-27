@@ -10,8 +10,6 @@
 .pe .pe-split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
 .pe .pe-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px}
 .pe .pe-form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
-.pe .pe-field{display:flex;flex-direction:column;gap:6px}
-.pe .pe-field > .seg{align-self:flex-start}
 .pe .pe-label{font-size:13px;font-weight:500;color:var(--text-2)}
 .pe .pe-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .pe .pe-vars > .pe-acts,.pe .pe-examples > .pe-acts{padding:10px 16px 16px}
