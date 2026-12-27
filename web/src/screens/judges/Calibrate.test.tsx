@@ -218,12 +218,17 @@ describe('calibrate a judge from its page', () => {
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
   });
 
-  it('points a judge never calibrated at the one Calibrate button, at the top', async () => {
-    renderWithApp({ routes: [overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
+  it('offers a judge never calibrated the same Calibrate where its numbers will be, an outline button', async () => {
+    const { user } = renderWithApp({ routes: [overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain('then calibrate it with Calibrate at the top of the page.');
+    expect(empty.textContent).toContain('then calibrate it against them.');
     expect(within(empty).queryByText(/bobr judge calibrate/)).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Calibrate' })).toHaveLength(1);
+    // The header's button and this one start one calibration, and the filled button stays the header's.
+    expect(screen.getAllByRole('button', { name: 'Calibrate' })).toHaveLength(2);
+    const here = within(empty).getByRole('button', { name: 'Calibrate' });
+    expect(here.className).toBe('btn out');
+    await user.click(here);
+    expect(await screen.findAllByRole('dialog', { name: 'Calibrate helpful v2?' })).toHaveLength(1);
   });
 
   it('draws no Calibrate for a pairwise judge', async () => {
@@ -231,13 +236,17 @@ describe('calibrate a judge from its page', () => {
     await trust();
     await screen.findByRole('heading', { name: 'The numbers' });
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
+    // The server calibrates no such judge, so its empty numbers link the docs in place of a button that would fail.
+    const none = screen.getByText('No numbers').closest('.empty') as HTMLElement;
+    expect(within(none).getByRole('link', { name: 'How calibration works' }).getAttribute('href')).toMatch(/docs\/evals\.md#calibrate$/);
   });
 
-  it('draws no Calibrate while nothing is labelled', async () => {
+  it('draws no Calibrate while nothing is labelled, and offers to label', async () => {
     const unlabelled = { ...never, trust: { ...never.trust, labels_now: 0 } };
     renderWithApp({ routes: [overviewRoute('helpful', unlabelled), ...fixtures], hash: '#/judges/helpful' });
     await trust();
-    await screen.findByText('Not calibrated yet');
+    const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
+    expect(within(empty).getByRole('link', { name: 'Label answers' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
   });
 });
@@ -341,7 +350,8 @@ describe('calibrate: the edges', () => {
     renderWithApp({ routes: [changeKey, overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
     expect(await within((await trust(), steps())).findByRole('button', { name: 'Calibrate' })).toBeTruthy();
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain('then calibrate it with Calibrate at the top of the page.');
+    expect(empty.textContent).toContain('then calibrate it against them.');
+    expect(within(empty).getByRole('button', { name: 'Calibrate' })).toBeTruthy();
   });
 
   it('leaves a key that may only read the rest of the trust card: its label link, and no Calibrate', async () => {
@@ -356,7 +366,8 @@ describe('calibrate: the edges', () => {
     const runner = { ...never, what: { ...never.what, model: undefined, runner: 'acme/agent' } };
     renderWithApp({ routes: [overviewRoute('helpful', runner), ...fixtures], hash: '#/judges/helpful' });
     await trust();
-    await screen.findByText('Not run');
+    const none = (await screen.findByText('Not run')).closest('.empty') as HTMLElement;
+    expect(within(none).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
     expect(screen.queryByText(/calibrate it with Calibrate/)).toBeNull();
   });
