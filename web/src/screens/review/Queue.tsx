@@ -348,8 +348,9 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
         <SearchField {...tools.search} placeholder="Search review items" help={HELP} />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
-      {/* A held source's inbox item opens the queue at that source's guard items. */}
-      {source && (
+      {/* A held source's inbox item opens the queue at that source's guard items. The line comes with the list, as
+          it always has, so the page does not shift twice while it loads. */}
+      {source && list.data && (
         <p className="muted rv-plain rv-hint rv-lead">
           Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
         </p>
