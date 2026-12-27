@@ -7,6 +7,7 @@
 import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
+import { forgetRecent } from '../shell/recent';
 import { forgetKey, storedKey, storeKey } from './key';
 
 export { storedKey } from './key';
@@ -99,13 +100,15 @@ export function SessionProvider(props: { children: ReactNode }) {
     };
   }, [error]);
 
-  // Any 401 after signing in returns to the sign-in screen.
+  // Any 401 after signing in returns to the sign-in screen. The session ended, so what it kept in this
+  // browser about the person (the pages they viewed) goes with it, as on signing out.
   useEffect(
     () =>
       onUnauthorized(() =>
         setS((prev) => {
           if (prev.status !== 'signed-in') return prev;
           if (prev.mode === 'key') forgetKey();
+          forgetRecent();
           return {
             status: 'signed-out',
             mode: prev.mode,
@@ -145,6 +148,8 @@ export function SessionProvider(props: { children: ReactNode }) {
     const mode = s.mode;
     // In either mode: a key kept from key mode must not outlive signing out.
     forgetKey();
+    // Nor the pages the person viewed: the next one to sign in on this browser starts with none.
+    forgetRecent();
     if (mode === 'oidc') {
       // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);

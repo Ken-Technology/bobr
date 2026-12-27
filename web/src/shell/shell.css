@@ -1,0 +1,22 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The shell's own rules, beside the kit's (styles/kit.css has the sidebar, the header and the phone bar). */
+
+/* In a short window the sidebar's list scrolls: a row and a divider keep their height, and the list (.nav) is
+   what gives way. */
+.side .nv,.side .nav-div{flex:none}
+
+/* The person's row is the account button alone, so the name has the row's width; the chevron says it opens. */
+.me-btn > svg{flex:none;color:var(--muted)}
+
+/* The sidebar's two menus: the project's opens down, the account's up. A line is 34px and the rule between
+   two parts has the same space above and below. */
+.side .menu-row{height:34px}
+.side .menu-sep{margin:4px -6px}
+/* The account menu's first line is the theme switch: its name, and the two choices as a small segmented control. */
+.me .menu-theme{display:flex;align-items:center;justify-content:space-between;gap:10px;height:34px;padding:0 6px 0 10px;font-size:13px;color:var(--text-2)}
+.me .menu-theme .seg button{width:24px;height:22px;padding:0}
+
+/* A phone has Search at the end of every header's breadcrumb line. */
+.hdr-crumbs .hdr-search{width:26px;height:26px;margin-left:auto;border-radius:6px}

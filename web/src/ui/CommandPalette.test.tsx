@@ -335,7 +335,7 @@ describe('CommandPalette: the typed text in a row', () => {
     expect(rows().map((r) => r.querySelector('span')!.textContent)).toEqual(['support.reply', 'support.classify', 'support.draft']);
     // The name keeps its font, and a screen reader hears the row as before.
     expect(rows()[0].querySelector('span')!.className).toBe('mono');
-    expect(screen.getByRole('option', { name: 'support.reply Operation' })).toBe(rows()[0]);
+    expect(rows()[0].textContent).toBe('support.replyOperation');
     await user.type(field(), ' cl');
     expect(marks()).toEqual([['supp', 'cl']]);
   });

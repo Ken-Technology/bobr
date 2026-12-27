@@ -3,7 +3,8 @@
 
 /* CommandPalette: search over the dialog scrim (form.css), near the top of the window. The lit row is the one
    Enter opens; the pointer lights the row under it, so there is no hover color of its own. A row's name keeps
-   at least half the row and a long hint is cut with an ellipsis, so the list never scrolls sideways. */
+   at least half the row and a long hint is cut with an ellipsis, so the list never scrolls sideways. The hint
+   stands at the row's right end, before the arrow of the lit row. */
 .dlg-scrim.cmdk-scrim{align-items:flex-start;padding:14vh 16px 16px}
 .cmdk{display:flex;flex-direction:column;width:600px;max-width:100%;max-height:min(560px,calc(100dvh - 20vh));border-radius:14px;background:var(--raised);box-shadow:var(--sh-menu);overflow:hidden;animation:dlg-in 200ms var(--ease) backwards}
 .cmdk-in{display:flex;align-items:center;gap:10px;height:48px;flex:none;padding:0 12px 0 16px;border-bottom:1px solid var(--line)}
@@ -15,6 +16,8 @@
 .cmdk-row{display:flex;align-items:center;gap:10px;width:100%;min-width:0;height:36px;padding:0 10px;border-radius:8px;color:var(--text-2);font-size:13.5px}
 .cmdk-row svg{color:var(--muted);flex:none}
 .cmdk-row > span{flex:1 0 calc(50% + 10px);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the typed text in a name: heavier and in the full text color, with no fill, so the lit row stays the one fill */
+.cmdk-row mark{background:transparent;color:var(--text);font-weight:600}
 .cmdk-row small{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--faint)}
 .cmdk-row .enter{margin-left:8px}
 .cmdk-row.on{background:var(--hover);color:var(--text)}

@@ -51,9 +51,17 @@ const asReader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
 };
 
+// row is the palette's row with this name and this word beside it, each read from its own part of the row.
+const row = (name: string, hint: string) => screen.getAllByRole('option').find((o) => o.querySelector('span')?.textContent === name && o.querySelector('small')?.textContent === hint);
+
 // groups are the open palette's groups, and labels their names in order.
 const groups = () => within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('group');
 const labels = () => groups().map((g) => g.firstElementChild!.textContent);
+
+// onPhone makes the window a phone's width for the test: the shell asks matchMedia, which jsdom has none of.
+function onPhone() {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
+}
 
 // Viewed is a page that reports itself as a header with breadcrumbs does.
 function Viewed() {
@@ -66,6 +74,7 @@ describe('shell', () => {
   afterEach(() => {
     found.screen = undefined;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('lists the project, Search, the sections in three groups, and the person', async () => {
@@ -143,9 +152,9 @@ describe('shell', () => {
     expect(await screen.findByText('support-bot')).toBeTruthy();
     // A row says what it is, never a label that wants a number.
     expect(screen.queryByText('Calls this month')).toBeNull();
-    expect(within(screen.getByRole('option', { name: 'support-bot Agent' })).getByText('Agent')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'support.reply Operation' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'large-1 Model' })).toBeTruthy();
+    expect(row('support-bot', 'Agent')).toBeTruthy();
+    expect(row('support.reply', 'Operation')).toBeTruthy();
+    expect(row('large-1', 'Model')).toBeTruthy();
     // A prompt and a budget are listed by name too.
     expect(await screen.findByText('support/reply')).toBeTruthy();
     expect(await screen.findByText('support')).toBeTruthy(); // the budget; "Budgets" alone would also be the Spend tab's line
@@ -205,7 +214,7 @@ describe('shell', () => {
     await screen.findByPlaceholderText(PAGES);
     expect(await screen.findByText('Recently viewed')).toBeTruthy();
     // The page told no kind: its address does.
-    expect(screen.getByRole('option', { name: 'support.reply Operation' })).toBeTruthy();
+    expect(row('support.reply', 'Operation')).toBeTruthy();
   });
 
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {
@@ -297,7 +306,7 @@ describe('shell', () => {
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
     expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
+    expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
   });
 
   it('lights Monitoring for Alerts, and Settings for Notifications', async () => {
@@ -541,30 +550,40 @@ describe('shell', () => {
     expect(recent('demo', ANA)).toEqual([]);
   });
 
-  it("has a Search button in the header's top line for a phone, which opens the palette and gets the focus back", async () => {
+  it("has a Search button at the end of the header's top line on a phone, which opens the palette in one tap and gets the focus back", async () => {
+    onPhone();
     found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
     const { user } = renderWithApp({ hash: '#/traces' });
     const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
     const search = within(crumbs).getByRole('button', { name: 'Search' });
-    // Only a phone shows it: the sidebar has Search on a wider window.
-    expect(search.classList.contains('only-phone')).toBe(true);
     expect(crumbs.lastElementChild).toBe(search);
     await user.click(search);
-    expect(await screen.findByPlaceholderText(PAGES)).toBeTruthy();
+    // A phone's field says "Search": the sentence is cut at that width.
+    const field = await screen.findByRole('combobox', { name: 'Search' });
+    expect(field.getAttribute('placeholder')).toBe('Search');
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByPlaceholderText(PAGES)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
     expect(document.activeElement).toBe(search);
   });
 
+  it("has no Search button in the header on a wider window: the sidebar's is there", async () => {
+    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
+    renderWithApp({ hash: '#/traces' });
+    const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Search' })).toHaveLength(1);
+  });
+
   it('puts the focus on More when the palette opened from the More sheet closes', async () => {
+    onPhone();
     const { user } = renderWithApp();
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
     const more = within(bar).getByRole('button', { name: 'More' });
     await user.click(more);
     await user.click(within(screen.getByRole('dialog', { name: 'More' })).getByRole('button', { name: 'Search' }));
-    expect(await screen.findByPlaceholderText(PAGES)).toBeTruthy();
+    expect(await screen.findByRole('combobox', { name: 'Search' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByPlaceholderText(PAGES)).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
     expect(document.activeElement).toBe(more);
   });
 
