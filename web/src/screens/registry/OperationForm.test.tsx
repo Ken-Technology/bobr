@@ -401,7 +401,7 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, bodyOf(puts(calls).at(-1)!).spec));
     expect([...drawer.querySelectorAll('.oe-notice p')].map((p) => p.textContent)).toEqual([
       'Experiment reply-thinking is running on this operation: changing variants or weights changes its split.',
-      'Turning on sensitive deletes the text already stored for this operation.',
+      'Turning on sensitive deletes the text already stored for this operation. Turning it off later does not bring it back.',
     ]);
   });
 
@@ -1010,5 +1010,23 @@ describe('operation form: what is open and what is folded', () => {
     expect(within(fold).getByRole('switch', { name: 'Refuse batch jobs' }).getAttribute('aria-checked')).toBe('true');
     await user.click(toggle(drawer, 'Storage, batch and budget'));
     expect(chip(drawer, 'Storage, batch and budget')).toBe('2 set');
+  });
+
+  it("says each of its own fields' help in one line: what the field does, and the role it needs", async () => {
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await openEdit(user, 'support.reply');
+    const hint = (field: string) => drawer.querySelector(`[data-field="${field}"]`)?.querySelector('.field-hint, .sw-hint, .switch-hint, [id$="-hint"]')?.textContent;
+    const own = {
+      group: 'Operations in a group share its settings.',
+      type: 'A model serves it only if it lists this type.',
+      sensitive: "bobr never stores this operation's text. Needs the admin role.",
+      no_batch: 'Batch jobs, files and plans for this operation are refused.',
+      budget_model: 'What calls run on once a budget is spent. Needs the admin role.',
+    };
+    for (const [field, words] of Object.entries(own)) expect(drawer.querySelector(`[data-field="${field}"]`)?.textContent).toContain(words);
+    expect(drawer.querySelector('.of-vars > .field-hint')?.textContent).toBe('A share of the calls, against the sum of the weights. At 0, only calls that name the variant.');
+    // One line each in the sheet's column: none runs past 95 characters.
+    for (const words of [...Object.values(own), drawer.querySelector('.of-vars > .field-hint')!.textContent!]) expect(words.length).toBeLessThanOrEqual(95);
+    expect(hint('type')).toBe(own.type);
   });
 });

@@ -116,7 +116,11 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
+    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors,.rg-n-p95)::after{content:" " attr(data-unit);');
+    // A phone row with no A/B or Sensitive tag leaves no gap where its tags would be.
+    expect(phone(css)).toContain('.rg .dtbl-row > td:has(> .dtbl-v > .rg-noflag){display:none}');
+    // "Calls, 24 hours" and "p95" are two headers, 20px apart: 8px over the cells' 12px.
+    expect(css).toContain('.rg .rg-n-p95{display:inline-block;min-width:44px;padding-left:8px}');
   });
 
   it('leaves an override row to the kit table: no grid of its own', async () => {

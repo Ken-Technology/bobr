@@ -106,7 +106,7 @@ function VendorTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }[] }) 
     <span className="rg-vendors">
       {names.map((t, i) => (
         <Fragment key={i}>
-          {i > 0 && <span className="rg-then" aria-label="then">→</span>}
+          {i > 0 && <span className="rg-then" role="img" aria-label="then">→</span>}
           {t.map((x) => <EntityLink key={x} kind="vendor" name={x} variant="tag" />)}
         </Fragment>
       ))}

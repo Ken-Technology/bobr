@@ -35,14 +35,15 @@ const INITIAL: OperationSpec = { group: '', type: 'chat' };
 const MAX_WEIGHT = 1_000_000;
 const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that it adds on a first call
 
+// One line each in the sheet's column: what the field does, then the role it needs. What turning Sensitive on
+// deletes is said when it is turned on, in the review's notice.
 const HINT = {
   group: 'Operations in a group share its settings.',
-  type: 'What the call does. A model serves an operation only if it lists this type.',
-  sensitive: "Never store this operation's text. Turning it on deletes the text already stored for it; turning it off later does not bring "
-    + 'it back. Needs the admin role.',
+  type: 'A model serves it only if it lists this type.',
+  sensitive: "bobr never stores this operation's text. Needs the admin role.",
   no_batch: 'Batch jobs, files and plans for this operation are refused.',
-  budget_model: 'Calls run on this model when a budget is spent and no budget names its own. Needs the admin role.',
-  weight: 'A weight is a share of the calls, against the sum of the weights. At 0 a variant gets no calls unless a caller names it.',
+  budget_model: 'What calls run on once a budget is spent. Needs the admin role.',
+  weight: 'A share of the calls, against the sum of the weights. At 0, only calls that name the variant.',
 };
 
 // TYPE_LABEL names each type in words, in the order of the Type list.
@@ -305,7 +306,7 @@ export function OperationEditor(p: {
     if (specKey(before?.variants ?? []) !== specKey(after.variants ?? [])) {
       lines.push(...experiments.map((n) => `Experiment ${n} is running on this operation: changing variants or weights changes its split.`));
     }
-    if (!before?.sensitive && after.sensitive) lines.push('Turning on sensitive deletes the text already stored for this operation.');
+    if (!before?.sensitive && after.sensitive) lines.push('Turning on sensitive deletes the text already stored for this operation. Turning it off later does not bring it back.');
     return lines.length ? <div className="of-notes">{lines.map((l) => <p key={l}>{l}</p>)}</div> : undefined;
   };
 
