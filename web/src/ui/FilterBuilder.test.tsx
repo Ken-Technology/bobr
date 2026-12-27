@@ -238,6 +238,8 @@ describe('FilterBuilder', () => {
     // A text box, empty, with the field's values as the list it suggests: none is picked for the person.
     expect([box(dialog).tagName, box(dialog).value]).toEqual(['INPUT', '']);
     expect(document.getElementById(box(dialog).getAttribute('list')!)!.tagName).toBe('DATALIST');
+    // Nothing turns the box's own list off: a plain box keeps autocomplete off, as before.
+    expect(box(dialog).getAttribute('autocomplete')).toBeNull();
     expect(offered(box(dialog))).toEqual([['support-quality', ''], ['support-smoke', '']]);
     expect(within(dialog).getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true);
     // A name the list does not hold is taken as typed.

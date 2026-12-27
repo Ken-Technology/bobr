@@ -261,9 +261,11 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
                   <Select className="fbld-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: shownValue(field, v) }))}
                     onChange={setText} />
                 ) : (
-                  <input className="input fbld-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined} autoComplete="off"
+                  // A box with suggestions leaves autocomplete alone: a browser that reads "off" as no list at all shows none.
+                  <input className="input fbld-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined}
+                    autoComplete={suggested ? undefined : 'off'} list={suggested ? listId : undefined}
                     spellCheck={false} aria-invalid={why ? true : undefined} aria-describedby={why ? errId : undefined}
-                    list={suggested ? listId : undefined} onChange={(e) => setText(e.target.value)} />
+                    onChange={(e) => setText(e.target.value)} />
                 )}
                 {suggested && (
                   <datalist id={listId}>
