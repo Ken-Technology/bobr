@@ -39,18 +39,17 @@ import { BurnChart } from './BurnChart';
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
 
-// BucketName is a bucket in words, each value in mono: tenant `t-new`, or "no tenant" for an empty value
-// (bucketText); the name as the API writes it, tenant=t-new, is on hover. With link, a value that has a page or
+// BucketName is a bucket in words: tenant t-new, or "no tenant" for an empty value (bucketText); the name as the API
+// writes it, tenant=t-new, is on hover. The kind is quieter than the name, as in a scope of the list. With link, a value that has a page or
 // calls of its own (a tenant, an operation, a caller) is the link to them, as the Budgets list draws a scope's
 // names; a row that is a link itself (the buckets table) draws it without.
 function BucketName({ bucket, link }: { bucket: string; link?: boolean }) {
-  const value = (d: string, v: string) => (link && named(d) ? <ScopeName field={d} name={v} /> : <span className="mono">{v}</span>);
   return (
     <span title={bucket}>
       {bucketParts(bucket).map(([d, v], i) => (
         <Fragment key={i}>
           {i > 0 && ', '}
-          {!d ? <span className="mono">{v}</span> : v ? <>{d} {value(d, v)}</> : `no ${d}`}
+          {!d ? v : v ? <><span className="bud-k">{d}</span> {link && named(d) ? <ScopeName field={d} name={v} /> : v}</> : `no ${d}`}
         </Fragment>
       ))}
     </span>
@@ -294,10 +293,9 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
   const line = forecastLine(focus.status, now);
   const caption = focus.why === 'closest' ? 'the next bucket forecast to run out' : focus.why === 'most' ? 'the most used bucket' : '';
   const m = st.spec.metric ?? 'usd';
-  // The limit's line is the budget's own tone: red for one that blocks, amber for one that lets the calls through.
   return (
-    <ChartCard className={blocks(st.spec) ? 'bdt-burn' : 'bdt-burn soft'} title={BURN_TITLE[m] ?? BURN_TITLE.usd}
-      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}, against the limit of ${amountOf(st.spec.metric, focus.status.limit)}`}
+    <ChartCard className="bdt-burn" title={BURN_TITLE[m] ?? BURN_TITLE.usd}
+      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}`}
       total={amountOf(st.spec.metric, focus.status.spent)} expandHref={expandHref(st, focus.bucket, now)}>
       {caption && (
         <p className="bdt-caption">
@@ -311,6 +309,7 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
         start={Date.parse(st.window_start)}
         end={Math.max(windowEnd(focus.status, now), line?.[line.length - 1].t ?? 0)}
         limit={focus.status.limit}
+        soft={!blocks(st.spec)}
         alertAt={ticks(st.spec)}
         metric={st.spec.metric}
         ariaLabel={chartLabel(focus, line)}

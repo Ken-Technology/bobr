@@ -44,12 +44,11 @@ const num = (n?: number) => n ?? -1;
 const tenantOf = (r: TenantRow) => r.tenant;
 const NOUN = ['tenant', 'tenants'] as const;
 
-// counted is a count with what is wrong with some of it beside it in quiet words: "1 failing", "1 stale". The row's
-// mark has the color, so these have none. The number comes first for a reader and a phone's line; on a wide screen
-// the sheet puts it at the cell's right edge, so the numbers of a column line up.
+// counted is a count, with how many of it have something wrong before it in quiet words: "1 failing of 3", "1 stale
+// of 2". The row's mark has the color, so these have none, and the count ends the cell, so a column's numbers line up.
 function counted(n: number, flagged: number, word: string, title: string): ReactNode {
   if (!flagged) return count(n);
-  return <span className="tn-cnt">{count(n)} <span className="tn-flag" title={title}>{count(flagged)} {word}</span></span>;
+  return <span className="tn-cnt"><span className="tn-flag" title={title}>{count(flagged)} {word} of</span> {count(n)}</span>;
 }
 
 // columns are the list's columns. keysKnown and picksKnown say whether those reads answered.

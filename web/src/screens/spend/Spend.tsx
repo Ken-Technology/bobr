@@ -424,8 +424,8 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
     // A phone row has no header: there the button says it itself (sp-pick's words).
     { key: 'chart', header: 'Chart', align: 'right', width: '80px', phone: 'line', phoneLabel: false,
       cell: (t) => (plain(t) ? <span /> : (
-        <Button size="xs" variant="ghost" icon="chart" className="sp-pick" aria-label={`Show ${t.key} on the chart`} title={`Show ${t.key} on the chart`}
-          aria-pressed={t.key === selected} onClick={() => onKey(t.key)}><span className="sp-pick-w">Show on the chart</span></Button>
+        <Button size="sm" variant="ghost" icon="chart" className="sp-pick" aria-label={`Show ${t.key} on the chart`} title={`Show ${t.key} on the chart`}
+          aria-pressed={t.key === selected} onClick={() => onKey(t.key)}><span className="sp-pick-w">Chart</span></Button>
       )) },
   ];
   const cols = useColumns('spend', columns);

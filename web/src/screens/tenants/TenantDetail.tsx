@@ -129,14 +129,14 @@ function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | 
       return <span className="tn-kind" title={MODE_TITLE[mode]}>{mode}</span>;
     } },
     { key: 'claims', header: 'Claims', phone: 'hide', cell: claims },
-    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '120px', cell: (k) => `${ago(k.created_at)} by ${k.created_by}` },
+    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '210px', cell: (k) => `${ago(k.created_at)} by ${k.created_by}` },
     { key: 'ok', header: 'Last OK', phone: 'line', cut: true, cell: (k) => (k.health?.last_ok_at ? ago(k.health.last_ok_at) : undefined) },
     // An error the key recovered from is quieter than one it still has.
     { key: 'err', header: 'Last error', phone: 'line', cell: (k) => {
       const text = lastError(k);
       return text && !failing(k) ? <span className="tn-quiet">{text}</span> : text;
     } },
-    { key: 'calls', header: 'Calls, 30 days', align: 'right', phone: 'end', cell: (k) => (k.health ? count(k.health.calls_30d) : undefined) },
+    { key: 'calls', header: 'Calls, 30 days', align: 'right', phone: 'end', phoneLabel: true, cell: (k) => (k.health ? count(k.health.calls_30d) : undefined) },
     ...(act ? [{
       key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
       cell: (k: TenantKeyItem) => (

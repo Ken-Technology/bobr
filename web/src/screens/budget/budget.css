@@ -24,9 +24,6 @@
    the plot (which bucket it shows, why the daily burn is missing) */
 .bdt .bdt-caption{margin:0;padding:0 0 8px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .bdt .bdt-burn .bdt-caption:last-child{padding:8px 0 0}
-/* the limit's line is the budget's tone: the kit's red for a budget that blocks, amber for one that does not */
-.bdt .bdt-burn.soft .ch-thr line{stroke:var(--amber-dot)}
-.bdt .bdt-burn.soft .ch-plot .ch-thr text{fill:var(--amber)}
 
 /* buckets: the kit's brief table under its search. The Used cell is the meter and the share beside it */
 .bdt .bdt-count{font-size:12px;color:var(--muted)}

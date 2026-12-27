@@ -66,6 +66,14 @@ function chartRows(chart: HTMLElement): string[][] {
   return [...table.tBodies[0].rows].map((r) => [...r.cells].map((c) => c.textContent ?? ''));
 }
 
+// limitTone is the color of the limit's line and its label: the kit's red, or amber for one that stops nothing.
+function limitTone(card: HTMLElement): string {
+  const thr = card.querySelector('.ch-thr') as SVGGElement;
+  const [line, label] = ['line', 'text'].map((t) => thr.querySelector(t)!.getAttribute('style') ?? '');
+  if (line.includes('--amber-dot') && label.includes('--amber')) return 'amber';
+  return line || label ? `${line} ${label}` : 'red';
+}
+
 // heldDetail answers the budget detail as routes do, after gate opens when hold(req) is true, and
 // with change(body) applied to its answer.
 function heldDetail(routes: FixtureRoute[], hold: (req: ApiRequest) => boolean, gate: Promise<void>, change = (b: BudgetStatus) => b): FixtureRoute {
@@ -144,7 +152,10 @@ describe('budget detail screen', () => {
     expect(st.querySelector('[role="img"]')).toBeNull();
     // Its tooltip is the state's sentence, as on the list.
     expect(st.getAttribute('title')).toMatch(/^Over, not blocking: spent, but its calls still go through/);
-    expect(within(screen.getByRole('table', { name: 'Buckets' })).getAllByText('Over, not blocking', { selector: '.bud-st' })).toHaveLength(2);
+    // Each bucket says its own with the mark that leads its row, and no word beside it.
+    const buckets = screen.getByRole('table', { name: 'Buckets' });
+    expect(within(buckets).getAllByRole('img', { name: 'Over, not blocking' }).map((m) => m.closest('td')!.classList.contains('dtbl-ic'))).toEqual([true, true]);
+    expect(within(buckets).queryByText('Over, not blocking')).toBeNull();
     expect(document.querySelector('.mtr-fill.fail')).toBeNull();
     expect(document.querySelectorAll('.mtr-fill').length).toBeGreaterThan(0);
     expect(document.querySelector('.bdt [data-tone="fail"]')).toBeNull();
@@ -496,23 +507,23 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/metered-op', routes: routesAt(now) });
     const calls = (await screen.findByRole('heading', { name: 'Calls in this window' })).closest('section.cc') as HTMLElement;
     expect(screen.queryByRole('heading', { name: 'Spend in this window' })).toBeNull();
-    expect(calls.className).toContain('bdt-burn soft');
+    expect(limitTone(calls)).toBe('amber');
     const status = budgetDetails(now).get('metered-op')!.status;
-    expect(calls.querySelector('.cc-h')!.textContent).toContain(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1, against the limit of 7 calls`);
+    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1`);
     // Expand opens the same count large: calls, of the operation it counts, over the window so far.
     const expand = within(calls).getByRole('link', { name: 'Expand Calls in this window' });
     const to = new URLSearchParams(expand.getAttribute('href')!.split('?')[1]);
     expect(expand.getAttribute('href')!.startsWith('#/dashboards')).toBe(true);
     expect([to.get('measure'), to.get('by'), to.get('since')]).toEqual(['calls', 'operation', status.window_start.replace(/\.\d+Z$/, 'Z')]);
     expect(decodeURIComponent(expand.getAttribute('href')!)).toContain('operation:support.classify');
-    const css = await cssOf('budget.css');
-    expect(css).toMatch(/\.bdt \.bdt-burn\.soft \.ch-thr line\{stroke:var\(--amber-dot\)\}/);
-    expect(css).toMatch(/\.bdt \.bdt-burn\.soft \.ch-plot \.ch-thr text\{fill:var\(--amber\)\}/);
+    // The tone is the kit's threshold's own (warn): the sheet restyles no part of the chart.
+    expect(await cssOf('budget.css')).not.toMatch(/\.ch-/);
 
     // tenant-cap is hard and switches model: it does not block, so its line is amber too. A budget in dollars is Spend.
     cleanup();
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
     const spend = (await screen.findByRole('heading', { name: 'Spend in this window' })).closest('section.cc') as HTMLElement;
+    expect(limitTone(spend)).toBe('amber');
     const exp = new URLSearchParams(within(spend).getByRole('link', { name: 'Expand Spend in this window' }).getAttribute('href')!.split('?')[1]);
     // It splits by tenant: a line a tenant, of the bucket the chart shows.
     expect([exp.get('measure'), exp.get('by')]).toEqual(['cost_usd', 'tenant']);
@@ -531,7 +542,7 @@ describe('budget detail screen', () => {
     };
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [hard, ...routesAt()] });
     const card = (await screen.findByRole('heading', { name: 'Spend in this window' })).closest('section.cc') as HTMLElement;
-    expect(card.className).not.toContain('soft');
+    expect(limitTone(card)).toBe('red');
   });
 
   it('leaves out what is not built yet', async () => {
@@ -715,24 +726,24 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/tenant-cap?bucket=tenant%3Dt-big', routes: routesAt() });
     const table = await screen.findByRole('table', { name: 'Buckets' });
     expect(table.className).toContain('dtbl brief');
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Bucket', 'Spent', 'Limit', 'Used', 'State']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['State', 'Bucket', 'Spent', 'Limit', 'Used']);
     const row = within(table).getByRole('link', { name: 'tenant t-big' }).closest('tr') as HTMLElement;
     expect(within(table).getByRole('link', { name: 'tenant t-big' }).getAttribute('href')).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-big');
     expect(row.getAttribute('aria-current')).toBe('true');
     expect(within(table).getAllByRole('row').filter((r) => r.getAttribute('aria-current')).length).toBe(1);
     // t-big spent $2.40 of $3.00: exactly at its 80% mark, a hair under it in floating point. The server says
     // alert, and the bar, grey as every bar, has an amber end as the mark beside it is amber.
-    expect(within(row).getByText('Alert', { selector: '.bud-st' }).querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
+    expect(within(row).getByRole('img', { name: 'Alert' }).getAttribute('data-tone')).toBe('warn');
     const meter = within(row).getByRole('meter', { name: 'tenant=t-big used' });
     expect(meter.getAttribute('aria-valuetext')).toBe('80% used');
-    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill');
-    expect([meter.parentElement!.className, meter.parentElement!.style.getPropertyValue('--bud-from')]).toEqual(['bud-bar warn', '96%']);
+    const fills = (m: HTMLElement) => [...m.closest('.bud-bar')!.querySelectorAll('.mtr-fill')].map((f) => f.className);
+    expect(fills(meter)).toEqual(['mtr-fill warn', 'mtr-fill']);
     // The summary's bar, of the bucket shown, says the same.
-    expect(screen.getByRole('meter', { name: 'tenant-cap used' }).parentElement!.className).toBe('bud-bar warn');
-    // On a phone a row is one line: the name, what it spent and its state; the limit and the bar are a wide screen's.
+    expect(fills(screen.getByRole('meter', { name: 'tenant-cap used' }))).toEqual(['mtr-fill warn', 'mtr-fill']);
+    // On a phone a row is one line: the mark, the name and what it spent; the limit and the bar are a wide screen's.
     const cells = [...row.querySelectorAll('td, th')].map((c) => c.className);
     expect(cells.filter((c) => c.includes('hide-phone'))).toHaveLength(2);
-    expect(cells.at(-1)).toContain('dtbl-aside');
+    expect(cells[2]).toContain('dtbl-aside');
     // The search is the kit's field, in the text font.
     const search = screen.getByLabelText('Search buckets');
     expect(search.closest('.srch')).not.toBeNull();

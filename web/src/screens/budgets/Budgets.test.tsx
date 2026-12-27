@@ -38,9 +38,10 @@ const listed = () => screen.getAllByRole('row').slice(1).map((r) => r.querySelec
 const mark = (name: string) => rowOf(name).querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
 // chip is a chip in a row's header cell, after its name. A row says its state once, with its mark, so there is none.
 const chip = (name: string) => rowOf(name).querySelector('th .chip');
-// bar is a row's bar: the box that holds where its tint starts, and the kit's meter in it.
+// bar is a row's bar: the box around the kit's meter. fills are the fills it draws, each with its class and its
+// width: one in the grey, or the whole share in its tone and over it the grey up to the first alert mark.
 const bar = (name: string) => rowOf(name).querySelector('.bud-bar') as HTMLElement;
-const tint = (name: string) => [bar(name).className, bar(name).style.getPropertyValue('--bud-from')];
+const fills = (name: string) => [...bar(name).querySelectorAll<HTMLElement>('.mtr-fill')].map((f) => [f.className, f.style.width]);
 
 // override replaces one fixture route's reply.
 function override(routes: FixtureRoute[], method: string, reply: FixtureRoute['reply']): FixtureRoute {
@@ -106,7 +107,7 @@ describe('budgets screen', () => {
     const out = `Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`;
     expect(rowOf('fc').querySelector('.bud-line')!.getAttribute('title')).toBe(`$300.00 of $500.00. ${out}.`);
     expect([...rowOf('fc').querySelector('.bud-line')!.children].map((c) => c.textContent)).toEqual(['$300.00 of $500.00', out]);
-    expect(within(rowOf('fc')).getByText(/^Total since .*, Europe\/Berlin$/)).toBeTruthy();
+    expect(rowOf('fc').querySelector('.bud-win')!.textContent).toMatch(/^Total since .*, Europe\/Berlin$/);
     // A budget under its first alert mark has the green mark.
     expect([mark('fc').getAttribute('aria-label'), mark('fc').getAttribute('data-tone')]).toEqual(['OK', 'ok']);
     expect(chip('fc')).toBeNull();
@@ -123,18 +124,18 @@ describe('budgets screen', () => {
     expect(mark('fake-a-monthly').getAttribute('title')).toBe('Alert: past an alert mark, still under the limit.');
     const meter = screen.getByRole('meter', { name: 'fake-a-monthly used' });
     expect(meter.getAttribute('aria-valuenow')).toBe('82');
-    // The kit's Meter in its own grey, with a tick at the alert mark. The row's mark says the state, so the bar
-    // only tints the part past the mark, 80% of the limit: the end of a fill that is 82% wide, its last 4% at least.
+    // The kit's Meter with a tick at the alert mark. The row's mark says the state, so the bar only tints the part
+    // past the mark, 80% of the limit: a second meter over the first draws the grey up to there, for the eye only.
     expect(meter.className).toBe('mtr');
     expect(meter.getAttribute('aria-valuetext')).toBe('82% used');
-    expect(meter.querySelectorAll('.mtr-tick')).toHaveLength(1);
-    expect(meter.querySelector('.mtr-fill')!.className).toBe('mtr-fill');
     expect(meter.parentElement).toBe(bar('fake-a-monthly'));
-    expect(tint('fake-a-monthly')).toEqual(['bud-bar warn', '96%']);
+    expect(within(rowOf('fake-a-monthly')).getAllByRole('meter')).toHaveLength(1);
+    expect(bar('fake-a-monthly').querySelectorAll('.mtr-tick')).toHaveLength(1);
+    expect(fills('fake-a-monthly').map(([c, w]) => [c, Math.round(parseFloat(w))])).toEqual([['mtr-fill warn', 82], ['mtr-fill', 79]]);
     // metered-op is spent: grey up to its first mark, at half the limit, and amber from there to the end.
-    expect(tint('metered-op')).toEqual(['bud-bar warn', '50%']);
+    expect(fills('metered-op')).toEqual([['mtr-fill warn', '100%'], ['mtr-fill', '50%']]);
     // A bar under its first mark has no tint at all.
-    expect(tint('fc')).toEqual(['bud-bar', '']);
+    expect(fills('fc')).toEqual([['mtr-fill', '60%']]);
     expect(document.querySelector('.bud-fill, .bud-tick')).toBeNull();
   });
 
@@ -161,15 +162,16 @@ describe('budgets screen', () => {
     expect(document.querySelector('.bud-notes')!.children).toHaveLength(1);
   });
 
-  it('draws every row one height: a long scope or window is one line, and under the bar one line holds the amounts and the reason, cut only out of width', async () => {
+  it('draws every row one height: a long scope is one line, a time zone a small line under its window, and under the bar one line holds the amounts and the reason, cut only out of width', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures(now)] });
     await screen.findByRole('link', { name: 'fc' });
-    // The window is text: the table cuts it (the column's cut) and its tooltip holds all of it.
-    const win = within(rowOf('fc')).getByText(/^Total since .*, Europe\/Berlin$/);
-    expect(win.classList.contains('dtbl-cut')).toBe(true);
+    // The window with a time zone says it on a small line of its own, so neither is cut; its tooltip holds both.
+    const win = rowOf('fc').querySelector('.bud-win')!;
+    expect(win.textContent).toMatch(/^Total since \w+ \d+, Europe\/Berlin$/);
     expect(win.getAttribute('title')).toBe(win.textContent);
-    expect(win.closest('td')!.style.getPropertyValue('--cut')).toBe('150px');
+    expect(win.querySelector('.bud-zone')!.textContent).toBe(', Europe/Berlin');
+    expect(rowOf('new-one').querySelector('.bud-zone')).toBeNull();
     // The scope has links, so the sheet cuts its one line and the line's tooltip says it whole.
     const scope = rowOf('new-one').querySelector('.bud-scope-l')!;
     expect(scope.getAttribute('title')).toBe('model large-1 or small-2, not vendor fake-c');
@@ -192,7 +194,7 @@ describe('budgets screen', () => {
     expect(css).toMatch(/\.bud \.bud-line\{display:flex;min-width:0;[^}]*white-space:nowrap\}/);
     expect(css).toMatch(/\.bud \.bud-amt\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;/);
     expect(css).toMatch(/\.bud \.bud-why\{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis\}/);
-    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:clamp\(230px,calc\(100vw - 1050px\),340px\)\}/);
+    expect(css).toMatch(/\.bud \.bud-used\{[^}]*width:clamp\(225px,calc\(60vw - 543px\),325px\)\}/);
     expect(css).not.toMatch(/\.bud \.bud-used\{[^}]*max-width:170px/);
     // The scope stacks no lines of its own any more, and no rule is left for the sentence the row does not draw.
     expect(css).not.toMatch(/\.bud \.bud-scope\{[^}]*flex-direction:column/);
@@ -227,7 +229,7 @@ describe('budgets screen', () => {
     expect(css).not.toContain('bud-edit');
   });
 
-  it('on a phone draws a budget in two lines, as the other lists do: the name and its type, then the window and the bar with the amounts whole', async () => {
+  it('on a phone draws the name and its type, then the window, then the bar as wide as the row with the amounts whole', async () => {
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     const row = rowOf('fake-a-monthly');
@@ -235,7 +237,7 @@ describe('budgets screen', () => {
     // The first line: the mark, the name, and the type at the end.
     expect(row.querySelector('th')!.textContent).toBe('fake-a-monthly');
     expect(cellOf('Soft').classList.contains('dtbl-aside')).toBe(true);
-    // The second: the window and the bar with what was spent, with no header before either.
+    // Under it the window and the bar with what was spent, with no header before either.
     for (const cell of [cellOf('Each month'), cellOf('$4.10 of $5.00')]) {
       expect(cell.className).not.toMatch(/hide-phone|dtbl-aside|dtbl-named/);
       // A screen reader still gets the header.
@@ -245,9 +247,8 @@ describe('budgets screen', () => {
     // What it counts is on the budget's page there.
     expect(within(row).getByText('fake-a').closest('td')!.classList.contains('hide-phone')).toBe(true);
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
-    // The bar with what was spent is as wide as its words: beside the window when they fit there, on the next line
-    // when they do not, so "of" and the limit are never cut where the row has a line for them.
-    expect(phone).toMatch(/\.bud \.bud-used\{flex-direction:row;align-items:center;gap:10px;width:auto;min-width:0;max-width:100%\}/);
+    // The bar with what was spent has a line of its own in every row, so "of" and the limit are never cut.
+    expect(phone).toMatch(/\.bud \.bud-used\{width:640px;max-width:100%\}/);
     expect(phone).not.toMatch(/dtbl-cut|100vw/);
   });
 
@@ -266,7 +267,7 @@ describe('budgets screen', () => {
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     expect(mark('fake-a-monthly').getAttribute('data-tone')).toBe('warn');
     // The mark is past the end of the fill by a hair: the last of the fill is tinted all the same.
-    expect(tint('fake-a-monthly')).toEqual(['bud-bar warn', '96%']);
+    expect(fills('fake-a-monthly').map(([c, w]) => [c, Math.round(parseFloat(w))])).toEqual([['mtr-fill warn', 80], ['mtr-fill', 77]]);
   });
 
   it('draws red only for a budget that blocks, and says what each state shown means in one fold', async () => {
@@ -278,9 +279,9 @@ describe('budgets screen', () => {
     expect(['tenant-cap', 'metered-op', 'new-one'].map((n) => read(n)[0])).toEqual(['Over, not blocking', 'Over, not blocking', 'Catching up']);
     expect(document.querySelectorAll('.bud [data-tone="fail"]')).toHaveLength(1);
     // Red is the tint of the one bar that blocks, from its alert mark on; a spent budget that lets calls through is amber there.
-    expect(tint('fake-a-monthly')).toEqual(['bud-bar fail', '80%']);
-    expect(tint('watch')).toEqual(['bud-bar warn', '80%']);
-    expect(document.querySelector('.bud .mtr-fill.fail, .bud .mtr-fill.warn')).toBeNull();
+    expect(fills('fake-a-monthly')).toEqual([['mtr-fill fail', '100%'], ['mtr-fill', '80%']]);
+    expect(fills('watch')).toEqual([['mtr-fill warn', '100%'], ['mtr-fill', '80%']]);
+    expect(document.querySelectorAll('.bud .mtr-fill.fail')).toHaveLength(1);
     // The state sentences sit in one closed fold, the kit's, with the bar's sentence last.
     expect(document.querySelector('.bud details')).toBeNull();
     const states = document.querySelector('section.bud-states') as HTMLElement;
@@ -344,12 +345,11 @@ describe('budgets screen', () => {
     const css = await cssOf('budgets.css');
     // The one line and its ellipsis are the table's (a title cell that is text): the sheet has no rule for the name.
     expect(css).not.toContain('bud-link');
-    // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, grey. The sheet draws no bar of
-    // its own: it names the tint of the part past the first alert mark and says how wide the bar is in a phone row.
-    expect(css).not.toMatch(/bud-fill|bud-tick|var\(--track\)/);
-    expect(css).toMatch(/\.bud \.bud-bar:is\(\.warn,\.fail\) \.mtr-fill\{background:linear-gradient\(90deg,var\(--text-2\) var\(--bud-from\),var\(--bud-tint\) var\(--bud-from\)\)\}/);
-    expect(css).toMatch(/\.bud \.bud-bar\.warn\{--bud-tint:var\(--amber-dot\)\}/);
-    expect(css).toMatch(/\.bud \.bud-bar\.fail\{--bud-tint:var\(--red-dot\)\}/);
+    // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, grey. The sheet draws no bar and
+    // names no color or class of the kit's: it lays the grey part over the tinted one, with no track of its own.
+    expect(css).not.toMatch(/bud-fill|bud-tick|mtr|var\(--(track|amber-dot|red-dot)\)/);
+    expect(css).toMatch(/\.bud \.bud-bar-o\{position:absolute;inset:0\}/);
+    expect(css).toMatch(/\.bud \.bud-bar-m\{background:none\}/);
     const kit = await cssOf('../../styles/meter.css');
     expect(kit).toMatch(/\.mtr\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
     expect(kit).toMatch(/\.mtr-fill\{[^}]*background:var\(--text-2\)\}/);
@@ -679,18 +679,18 @@ describe('budgets list: the columns a window has room for', () => {
     expect(named()).toEqual(WHOLE);
   });
 
-  it('leaves out Type under 1280px, Window under 1100px and Scope under 960px, so the list never scrolls sideways', async () => {
+  it('leaves out Type under 1280px, Window under 1160px and Scope under 1020px, so the list never scrolls sideways', async () => {
     const w = windowOf(1279);
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await screen.findByRole('link', { name: 'fc' });
     expect(named()).toEqual(['Name', 'Scope', 'Window', 'Used']);
-    w.resize(1100);
+    w.resize(1160);
     expect(named()).toEqual(['Name', 'Scope', 'Window', 'Used']);
-    w.resize(1099);
+    w.resize(1159);
     expect(named()).toEqual(['Name', 'Scope', 'Used']);
-    w.resize(960);
+    w.resize(1020);
     expect(named()).toEqual(['Name', 'Scope', 'Used']);
-    w.resize(959);
+    w.resize(1019);
     expect(named()).toEqual(['Name', 'Used']);
     w.resize(768);
     expect(named()).toEqual(['Name', 'Used']);
@@ -702,7 +702,7 @@ describe('budgets list: the columns a window has room for', () => {
   });
 
   it('offers in the columns menu only the columns the window has room for', async () => {
-    windowOf(1000);
+    windowOf(1100);
     const { user } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await screen.findByRole('link', { name: 'fc' });
     await user.click(screen.getByRole('button', { name: 'Columns' }));
@@ -710,17 +710,18 @@ describe('budgets list: the columns a window has room for', () => {
     expect(offered).toEqual(['State', 'Name', 'Scope', 'Used']);
   });
 
-  it('lets the name give way between 768px and 1280px: its cell takes what the other columns leave, and is cut there', async () => {
+  it('lets the name give way from 768px up, so the list never scrolls sideways: its cell takes what the other columns leave, and is cut there', async () => {
     const css = await cssOf('budgets.css');
-    const narrow = css.split('@media (min-width:768px) and (max-width:1279px)')[1].split('@media')[0];
+    const step = (query: string) => css.split(`@media ${query}{`)[1].split('@media')[0];
     // The table reads a cell with max-width 0 as needing no room, so the name column is the one that shrinks, down
-    // to the 220px the cell keeps. The used cell is as wide as each step leaves.
-    expect(narrow).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}');
-    expect(narrow).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
-    // The scope is held a little narrower there, which the name gets.
-    expect(narrow).toContain('.bud .bud-scope{min-width:150px;max-width:190px}');
-    expect(narrow).toContain('.bud .bud-used{width:200px}');
-    expect(css.split('@media (min-width:768px) and (max-width:959px)')[1].split('@media')[0]).toContain('.bud .bud-used{width:clamp(150px,calc(100vw - 600px),260px)}');
+    // to the 220px the cell keeps.
+    const wide = step('(min-width:768px)');
+    expect(wide).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}');
+    expect(wide).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
+    // With each column that goes, the used cell takes part of the room; it never gets under what the amounts need.
+    expect(step('(min-width:768px) and (max-width:1279px)')).toContain('.bud .bud-used{width:clamp(225px,calc(60vw - 471px),300px)}');
+    expect(step('(min-width:768px) and (max-width:1159px)')).toContain('.bud .bud-used{width:clamp(225px,calc(68vw - 468px),320px)}');
+    expect(step('(min-width:768px) and (max-width:1019px)')).toContain('.bud .bud-used{width:clamp(225px,calc(100vw - 600px),320px)}');
     expect(css).not.toContain(':has(');
   });
 

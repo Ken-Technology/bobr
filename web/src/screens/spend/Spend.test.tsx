@@ -265,7 +265,8 @@ describe('spend', () => {
     expect(open.classList.contains('ch-open')).toBe(true);
     expect(open.getAttribute('d')!.match(/L/g)).toHaveLength(1);
     expect(svg.querySelector('circle')).toBeNull();
-    expect(document.body.textContent).not.toContain('Today so far');
+    // The legend names the dashed step, as it does under a dashboard's chart.
+    expect([...document.querySelectorAll('.sp-daily .ch-legend li')].map((li) => li.textContent)).toEqual(['November', 'October', 'Today so far']);
     // The month before is the same days, as the comparison line, and the table a screen reader gets says so far.
     expect(svg.querySelector('path[data-series="prev"]')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
     const heads = [...document.querySelectorAll('.sp-daily table tbody th')].map((th) => th.textContent);
@@ -286,9 +287,9 @@ describe('spend', () => {
     expect(to.get('until')).toBe('2026-11-23T13:00:00Z');
     expect(expand.getAttribute('href')).toContain('cost_usd');
     expect(decodeURIComponent(expand.getAttribute('href')!)).toContain('group:support');
-    // The legend is the kit's, under the plot: the month, then the month before.
+    // The legend is the kit's, under the plot: the month, the month before, and the day that still runs.
     const legend = card.querySelector('.ch-legend')!;
-    expect([...legend.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['November', 'October']);
+    expect([...legend.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['November', 'October', 'Today so far']);
     expect(card.querySelector('.ch-plot')!.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The screen's sheet draws no chart of its own any more.
     expect(await cssOf('spend.css')).not.toMatch(/spend-legend|spend-chart|spend-tip|\.g-[a-z]/);
@@ -419,7 +420,7 @@ describe('spend', () => {
     plot.getBoundingClientRect = () => ({ left: 0, width: 22 * 29, top: 0, height: 236, right: 638, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });
     const tip = document.querySelector('.sp-daily .ch-tip') as HTMLElement;
-    expect(tip.querySelector('.d')!.textContent).toBe('Nov 23, so far');
+    expect(tip.querySelector('.d')!.textContent).toBe('Today so far, Nov 23');
     expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['November$0.00', 'October$0.00']);
     // The reading links the day's calls too, which the keyboard reaches.
     expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe('#/calls?group=support&since=2026-11-23&until=2026-11-24');
@@ -660,7 +661,7 @@ describe('spend', () => {
   it("names a breakdown row with a plain link to its record's page, links its calls on the number, and picks it for the chart with the button beside it", async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
     const table = await screen.findByRole('table', { name: 'Spend by group' });
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Group', 'Calls', 'Spend', 'Share', 'vs Oct']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Group', 'Calls', 'Spend', 'Share', 'vs Oct', 'Chart']);
     // The name is the kit's text link, in the row's title cell, with all of it in its tooltip.
     const name = within(table).getByRole('link', { name: 'support' });
     expect([name.className, name.getAttribute('href'), name.getAttribute('title')]).toEqual(['ent sp-key', '#/operations?group=support', 'support']);

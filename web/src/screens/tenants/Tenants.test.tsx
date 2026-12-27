@@ -130,9 +130,9 @@ const pickCell = (text: string | RegExp, header: string) => cellAt('Stored picks
 // The page header's More button: the shell has one of its own on a phone.
 const more = () => within(document.querySelector('.hdr') as HTMLElement).getByRole('button', { name: 'More' });
 const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Spend' });
-// A count with what is wrong with some of it, as the Keys and Picks cells write it: the number, then its chip.
-const STALE = '2 1 stale';
-const FAILING = '1 1 failing';
+// A count with how many of it have something wrong, as the Keys and Picks cells write it.
+const STALE = '1 stale of 2';
+const FAILING = '1 failing of 1';
 const search = () => screen.getByRole('textbox', { name: 'Search tenants' });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 
@@ -228,9 +228,10 @@ describe('tenants', () => {
     expect(mark('beta').dataset.tone).toBe('fail');
     expect(mark('t2').getAttribute('aria-label')).toBe('1 stale pick');
     expect(mark('t2').dataset.tone).toBe('warn');
-    // The chips say the same in the cells: red for what fails, amber for what is stale.
-    expect(within(listRow('beta')).getByText('1 failing').classList.contains('fail')).toBe(true);
-    expect(within(listRow('t2')).getByText('1 stale').classList.contains('warn')).toBe(true);
+    // The mark has the color: how many keys fail and picks are stale is quiet words before the count, no chip.
+    expect(within(listRow('beta')).getByText('1 failing of').className).toBe('tn-flag');
+    expect(within(listRow('t2')).getByText('1 stale of').className).toBe('tn-flag');
+    expect(listTable().querySelector('.chip.fail, .chip.warn')).toBeNull();
   });
 
   it('opens the list filtered by a state, a quota and a number, from a link', async () => {
@@ -499,7 +500,7 @@ describe('tenants', () => {
     expect(spendReads.every((c) => c.query.get('since') === '2026-10-25T12:00:00Z')).toBe(true);
   });
 
-  it('says a failing key in the header and in red in its row, and keeps the error and the calls on a phone', async () => {
+  it('says a failing key in the header and by the mark that leads its row, and keeps the error and the calls on a phone', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants/beta' });
     await screen.findByText('fake-k');
     const header = document.querySelector('.hdr') as HTMLElement;
@@ -508,8 +509,12 @@ describe('tenants', () => {
     expect(within(header).getByText('privacy').getAttribute('title')).toBe('An override for this tenant sets a privacy requirement');
     expect(keyCell('fake-k', 'Verified')).toBe('Unverified');
     const err = cellAt('Keys', keyRow('fake-k'), 'Last error');
-    expect(err.querySelector('.si-w')?.textContent).toBe('auth, 2 h ago');
-    expect((err.querySelector('.si-w') as HTMLElement).dataset.tone).toBe('fail');
+    // The row says its state once, with the mark before the vendor: the cells after it are plain words.
+    const keyMark = keyRow('fake-k').querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
+    expect([keyMark.dataset.tone, keyMark.getAttribute('aria-label')]).toEqual(['fail', 'Failing: auth, 2 h ago']);
+    expect(err.querySelector('.dtbl-v')?.textContent).toBe('auth, 2 h ago');
+    expect(table('Keys').querySelectorAll('[data-tone]')).toHaveLength(1);
+    expect(within(keyRow('fake-k')).queryByText('exclusive', { selector: '.chip' })).toBeNull();
     // The keys are the kit's short table in a card, as the picks, the overrides and the spend tables are. A phone
     // row keeps its second line, which the table asks the kit for (twoLine): the vendor, its hint and its calls,
     // then the rest; only the claims and the creation are left off.
@@ -652,8 +657,13 @@ describe('tenants', () => {
   it('stale picks', async () => {
     const { calls } = renderWithApp({ routes: routes(), hash: '#/tenants/t2' });
     await waitFor(() => expect(pickCell(/^operation/, 'Stale')).toBe('Stale'));
-    // Stale is amber, the kit's word and mark; a group's pick is never resolved.
-    expect((cellAt('Stored picks', pickRow(/^operation/), 'Stale').querySelector('.si-w') as HTMLElement).dataset.tone).toBe('warn');
+    // The pick's mark leads its row, amber with the kit's word; a group's pick is never resolved, so its mark is empty.
+    const pickMark = (text: RegExp) => {
+      const m = pickRow(text).querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
+      return [m.dataset.tone, m.getAttribute('aria-label')];
+    };
+    expect(pickMark(/^operation/)).toEqual(['warn', 'Stale']);
+    expect(pickMark(/^group/)).toEqual(['none', 'Not checked']);
     // The picks are the kit's short table too, and a phone row keeps its model and who set it on a second line.
     expect(table('Stored picks').className.split(' ').slice(0, 3)).toEqual(['dtbl', 'brief', 'two']);
     expect(pickCell(/^group/, 'Stale')).toBe('Not checked');

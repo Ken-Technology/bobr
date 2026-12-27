@@ -48,6 +48,8 @@
 /* the list body ends the card: its footer and its last row keep inside the card's corners */
 .spend .sp-bd{border-radius:0 0 10px 10px}
 .spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the button's padding hangs over the column's edges, so its icon ends where the header's word does */
+.spend .sp-pick{margin-inline:-10px}
 .spend .sp-pick-w{display:none}
 .spend .sp-pick[aria-pressed="true"]{color:var(--violet)}
 .spend .sp-bd .sp-on{background:var(--violet-row)}
