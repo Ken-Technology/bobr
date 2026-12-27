@@ -61,6 +61,9 @@
    column asks (Column.cut, in 260px, or Column.maxWidth for either). Other text wraps. */
 .dtbl .dtbl-cut{max-width:var(--cut,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}
+/* a cell that is not text (it draws its own link, a tag) in a column with maxWidth: held to that width, and drawn
+   as the caller made it */
+.dtbl .dtbl-held{max-width:var(--cut)}
 /* a row's link (rowHref): the name, plain, with a thin underline on hover and focus */
 .dtbl .dtbl-link{color:inherit}
 .dtbl .dtbl-link:hover,.dtbl .dtbl-link:focus-visible{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
@@ -87,6 +90,11 @@
    class. chip.css draws the chip; the outline and the link's hover are the table's until the chip has its own. */
 .dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 .dtbl a.dtbl-tag:hover,.dtbl a.dtbl-tag:focus-visible{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
+/* a record's link in a cell is a name, not a number: it keeps the proportional figures and the narrow hyphen
+   ("fake-a", "support-gold") in a value cell, whose numbers are tabular (tokens.css). So does text with a hyphen
+   in it ("chunk-2", dtbl-word): a number is never written with one. */
+.dtbl .ent{font-variant-numeric:normal}
+.dtbl .dtbl-v.dtbl-word{font-variant-numeric:normal}
 /* a total that is the row's problem (an error rate over its limit): red, and nothing else in the row is */
 .dtbl .dtbl-bad{color:var(--red);font-weight:500}
 /* a cell's label is for a phone; on a wide screen its column header says it */
@@ -172,7 +180,10 @@
   /* the break between the two lines; it takes back the gap it adds */
   .dtbl .dtbl-row::before{content:"";order:3;flex-basis:100%;height:0;margin-top:-6px}
   .dtbl .dtbl-v{display:block;min-width:0}
-  .dtbl .dtbl-row .dtbl-cut{max-width:100%}
+  .dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}
+  /* a cell with no value is left out with its label: the row holds only what it has ("Chunk –" says nothing).
+     The row's name is never left out. */
+  .dtbl .dtbl-row > .dtbl-nil{display:none}
   /* the left gutter holds the checkbox, or the status icon when the table has no checkbox; with both, the icon
      starts the first line, before the name, and the second line starts under it */
   .dtbl.can-sel .dtbl-row,.dtbl .dtbl-row:has(> .dtbl-ic){padding-left:44px}
@@ -215,5 +226,6 @@
   .dtbl .dtbl-sub > td{display:block;border-bottom:1px solid var(--line)}
 }
 
-/* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign */
+/* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign. A wide table
+   draws it; a phone row leaves the cell out (dtbl-nil). */
 .none{color:var(--faint)}
