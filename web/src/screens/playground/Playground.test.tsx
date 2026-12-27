@@ -416,7 +416,7 @@ describe('playground', () => {
     const { user } = await opened([slow, ...routes]);
     await user.click(button('Add column'));
     const out = (n: number) => within(column(n)).getByRole('group', { name: `Output of column ${n}` });
-    for (const n of [1, 2]) expect(out(n).textContent).toBe('OutputThe answer shows here after a run.');
+    for (const n of [1, 2]) expect(out(n).textContent).toBe('OutputRun to see the output');
     // It is no part of the column's settings: the stylesheet lines the outputs up across the columns.
     expect(field('Prompt', column(1)).closest('.pg-set')!.contains(out(1))).toBe(false);
     await fillVariables(user);
@@ -426,6 +426,62 @@ describe('playground', () => {
     await act(async () => release!());
     expect(await within(out(1)).findByText('Answer from v1.')).toBeTruthy();
     expect(out(1).textContent).not.toContain('Running');
+  });
+
+  // With three or four columns side by side a column is narrow, its fields stack, and the output started below
+  // the fold of a 1280x800 window. There the four overrides fold into one line, so the output's place is in view
+  // under the prompt, its version and the operation. One or two columns have the room and show them all.
+  it('folds the overrides of three or four columns, so each output is in view under what the column runs', async () => {
+    const { user } = await opened(playgroundFixtures());
+    const fold = (n: number) => within(column(n)).queryByRole('button', { name: 'Overrides' });
+    const OVERRIDES = ['Model', 'Thinking', 'Max tokens', 'Temperature'];
+    const shown = (n: number) => OVERRIDES.map((l) => field(l, column(n))).every((f) => f.closest('[hidden]') === null);
+    expect(fold(1)).toBeNull();
+    expect(shown(1)).toBe(true);
+    await user.click(button('Add column'));
+    expect([fold(1), fold(2)]).toEqual([null, null]);
+    // A third column: every column folds, closed, and says that nothing is set under it.
+    await user.click(button('Add column'));
+    for (const n of [1, 2, 3]) {
+      expect(fold(n)!.getAttribute('aria-expanded')).toBe('false');
+      expect(shown(n)).toBe(false);
+      expect(within(column(n)).getByText('None set')).toBeTruthy();
+      // What the column runs stays in view, and the output's place after it with its one line.
+      for (const l of ['Prompt', 'Version', 'Operation']) expect(field(l, column(n)).closest('[hidden]')).toBeNull();
+      expect(within(column(n)).getByRole('group', { name: `Output of column ${n}` }).textContent).toBe('OutputRun to see the output');
+    }
+    // A press opens the fold on its four fields; what is typed there stays when it closes, and the fold counts it.
+    await user.click(fold(2)!);
+    expect(fold(2)!.getAttribute('aria-expanded')).toBe('true');
+    expect(shown(2)).toBe(true);
+    await user.type(field('Max tokens', column(2)), '256');
+    await user.click(fold(2)!);
+    expect(shown(2)).toBe(false);
+    expect(within(column(2)).getByText('1 set')).toBeTruthy();
+    expect(field('Max tokens', column(2)).value).toBe('256');
+    // A fourth column, a copy of the last, folds too. Back at two columns the fields are all shown again.
+    await user.click(button('Add column'));
+    expect(fold(4)!.getAttribute('aria-expanded')).toBe('false');
+    await user.click(button('Remove column 4'));
+    await user.click(button('Remove column 3'));
+    expect([fold(1), fold(2)]).toEqual([null, null]);
+    expect(shown(2)).toBe(true);
+    expect(field('Max tokens', column(2)).value).toBe('256');
+  });
+
+  it('opens the fold of a column that has an override when the third column is added, and sends what the folds hold', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await user.type(field('Temperature', column(1)), '0.2');
+    await user.click(button('Add column'));
+    await user.click(button('Add column'));
+    // The columns are copies of the first, so each has its temperature and opens on it.
+    for (const n of [1, 2, 3]) expect(within(column(n)).getByRole('button', { name: 'Overrides' }).getAttribute('aria-expanded')).toBe('true');
+    await user.click(within(column(3)).getByRole('button', { name: 'Overrides' }));
+    await fillVariables(user);
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    const sent = JSON.parse(runs(calls)[0].body!) as RunRequest;
+    expect(sent.columns.map((c) => c.temperature)).toEqual([0.2, 0.2, 0.2]);
   });
 
   it('brings the outputs into view when a run starts and when it answers', async () => {
