@@ -102,24 +102,24 @@ describe('judges list', () => {
     expect(within(helpful).getByText('v2')).toBeTruthy();
     expect(within(helpful).getByText('classify')).toBeTruthy();
     expect(within(helpful).getByRole('link', { name: 'small-2' })).toBeTruthy();
-    expect(await mark(helpful, /^Advisory/)).toBeTruthy();
+    expect(await mark(helpful, /^Not trusted yet/)).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('Agreement 1.00, lowest likely 1.00, needs 0.60')).toBeTruthy();
     const tone = await row('tone');
-    expect(await mark(tone, /^Advisory/)).toBeTruthy();
+    expect(await mark(tone, /^Not trusted yet/)).toBeTruthy();
     expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
     expect(within(tone).getByText('Agreement 0.71, lowest likely 0.42, needs 0.60')).toBeTruthy();
     const pair = await row('helpful-pair');
     expect(within(pair).getByText('pairwise')).toBeTruthy();
-    expect((await mark(pair, /^Uncalibrated/)).getAttribute('data-tone')).toBe('none');
+    expect((await mark(pair, /^Not calibrated/)).getAttribute('data-tone')).toBe('none');
     expect(within(pair).queryByText(/held-out labels/)).toBeNull();
   });
 
   it('draws the shared dash, not a blank, where a judge has no calibration to hold against the bar', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     const pair = await row('helpful-pair');
-    expect((await mark(pair, /^Uncalibrated/)).getAttribute('data-tone')).toBe('none');
+    expect((await mark(pair, /^Not calibrated/)).getAttribute('data-tone')).toBe('none');
     const dist = [...pair.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Against the bar')!;
     expect(dist.querySelector('.dtbl-v')!.textContent).toBe('–');
   });
@@ -131,11 +131,11 @@ describe('judges list', () => {
 
   it('keeps the list when one calibration read fails', async () => {
     renderWithApp({ routes: [calRoute('tone', { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }), ...fixtures], hash: '#/judges' });
-    await mark(await row('helpful'), /^Advisory/);
+    await mark(await row('helpful'), /^Not trusted yet/);
     expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
     const tone = await row('tone');
     expect(within(tone).getByRole('img', { name: 'Status not read' })).toBeTruthy();
-    expect(within(tone).queryByRole('img', { name: /^Advisory/ })).toBeNull();
+    expect(within(tone).queryByRole('img', { name: /^Not trusted yet/ })).toBeNull();
     expect(screen.queryByText('the store is down')).toBeNull();
   });
 
@@ -149,9 +149,9 @@ describe('judges list', () => {
       ],
       hash: '#/judges',
     });
-    await mark(await row('j-49'), /^Advisory/);
+    await mark(await row('j-49'), /^Not trusted yet/);
     expect(within(await row('j-50')).getByRole('img', { name: 'Status not read' })).toBeTruthy();
-    expect(within(await row('j-51')).queryByRole('img', { name: /^Advisory/ })).toBeNull();
+    expect(within(await row('j-51')).queryByRole('img', { name: /^Not trusted yet/ })).toBeNull();
     expect(calls.filter((c) => c.path.endsWith('/calibration'))).toHaveLength(50);
     expect(calls.filter((c) => c.path === '/admin/v1/objects/rubric/tone')).toHaveLength(1);
   });
@@ -192,7 +192,7 @@ describe('judges list', () => {
 
   it("reads each judge's calibration as before, never its overview", async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges' });
-    expect(await mark(await row('tone'), /^Advisory/)).toBeTruthy();
+    expect(await mark(await row('tone'), /^Not trusted yet/)).toBeTruthy();
     const paths = calls.map((c) => c.path);
     for (const name of ['helpful', 'tone', 'helpful-pair']) {
       expect(paths).toContain(`/admin/v1/eval/judges/${name}/calibration`);
@@ -228,7 +228,7 @@ describe('judges list', () => {
     });
     await row('judge-50');
     await user.type(screen.getByLabelText('Search judges'), 'status:great{Enter}');
-    expect(await screen.findByText('Status takes Uncalibrated, Advisory or Gate.')).toBeTruthy();
+    expect(await screen.findByText('Status takes Not calibrated, Not trusted yet or Trusted.')).toBeTruthy();
     window.location.hash = '#/judges?status=advisory';
     expect(await screen.findByText('Status is read for the first 50 judges by name; a judge past them never matches a status filter.')).toBeTruthy();
     await waitFor(() => expect(rowNames()).not.toContain('judge-50'));
@@ -300,7 +300,7 @@ describe('judges list', () => {
     expect(screen.queryByRole('link', { name: /^Label (answers|[\d,]+ more)$/ })).toBeNull();
     expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
     expect(screen.queryByText('Not calibrated yet')).toBeNull();
-    expect(toneOf(within(await card('Versions')).getByText('not calibrated'))).toBe('none');
+    expect(toneOf(within(await card('Versions')).getByText('Not calibrated'))).toBe('none');
   });
 });
 
@@ -308,8 +308,8 @@ describe('judges list on the toolbar', () => {
   it('draws the status mark first, a plain name, the reason as a chip and the model as a tag', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     const helpful = await row('helpful');
-    const m = await mark(helpful, /^Advisory/);
-    expect(m.getAttribute('aria-label')).toBe('Advisory: too few held-out labels');
+    const m = await mark(helpful, /^Not trusted yet/);
+    expect(m.getAttribute('aria-label')).toBe('Not trusted yet: too few held-out labels');
     expect(m.getAttribute('data-tone')).toBe('warn');
     expect(m.closest('td')!.className).toContain('dtbl-ic');
     const name = within(helpful).getByRole('link', { name: 'helpful' });
@@ -322,7 +322,7 @@ describe('judges list on the toolbar', () => {
     expect(m.closest('td')!.compareDocumentPosition(name.closest('th')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The rubric is text, so a row has one link with the judge's name.
     expect(within(helpful).getAllByRole('link').map((a) => a.textContent)).toEqual(['helpful', 'small-2']);
-    expect((await mark(await row('helpful-pair'), /^Uncalibrated/)).getAttribute('data-tone')).toBe('none');
+    expect((await mark(await row('helpful-pair'), /^Not calibrated/)).getAttribute('data-tone')).toBe('none');
     // No card around the table, no status word as text, and the header of the mark's column is the kit's hidden text.
     const table = screen.getByRole('table', { name: 'Judges' });
     expect(table.closest('.card')).toBeNull();
@@ -374,6 +374,10 @@ describe('judges list on the toolbar', () => {
     expect(cellOf('Rubric').className).toContain('hide-phone');
     expect(cellOf('Runs').className).not.toContain('hide-phone');
     expect(cellOf('Against the bar').className).not.toContain('hide-phone');
+    // A phone has no tooltip, so the reason chip stays on the page there: it wraps under the name.
+    const phone = (await cssOf('judges.css')).split('@media (max-width:767px)')[1];
+    expect(phone).toContain('.jg .jg-who{flex-wrap:wrap;gap:2px 8px}');
+    expect(phone).not.toMatch(/jg-why[^{]*\{[^}]*display:none/);
   });
 
   it('counts the judges in the footer, and the ones a filter leaves', async () => {
@@ -387,7 +391,7 @@ describe('judges list on the toolbar', () => {
   it('shows a filter as a chip, and clears it from the empty list', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/judges?status=gate' });
     expect(await screen.findByText('No judges match')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove filter: Status is Gate' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove filter: Status is Trusted' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']));
     expect(window.location.hash).toBe('#/judges');
@@ -452,11 +456,10 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const versions = await card('Versions');
     const v2 = within(versions).getByText('v2').closest('.jg-ver') as HTMLElement;
-    expect(within(v2).getByText('not trusted yet')).toBeTruthy();
-    expect(toneOf(within(v2).getByText('not trusted yet'))).toBe('warn');
+    expect(toneOf(within(v2).getByText('Not trusted yet'))).toBe('warn');
     expect(within(v2).getByText(`Calibrated ${dateShort(calibrations.helpful.calibration.created_at)}`)).toBeTruthy();
     const v1 = within(versions).getByText('v1').closest('.jg-ver') as HTMLElement;
-    expect(within(v1).getByText('not calibrated')).toBeTruthy();
+    expect(toneOf(within(v1).getByText('Not calibrated'))).toBe('none');
     expect(within(v1).getByText('Never calibrated')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
@@ -516,7 +519,7 @@ describe('judge page', () => {
   it('shows a judge at gate', async () => {
     renderWithApp({ routes: [calRoute('helpful', { body: gateHelpful }), overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges' });
     const helpful = await row('helpful');
-    expect((await mark(helpful, /^Gate/)).getAttribute('data-tone')).toBe('ok');
+    expect((await mark(helpful, /^Trusted/)).getAttribute('data-tone')).toBe('ok');
     expect(within(helpful).getByText('34 held-out labels (30 needed)')).toBeTruthy();
     window.location.hash = '#/judges/helpful';
     expect(await screen.findByRole('heading', { name: 'Trusted: its scores count' })).toBeTruthy();

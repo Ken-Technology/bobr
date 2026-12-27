@@ -28,7 +28,7 @@ import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../.
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
-import type { StatusTone } from '../../ui/status';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { WhereUsed } from '../../ui/WhereUsed';
@@ -40,8 +40,8 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, labelsLine, type RubricObject,
-  type RubricSpec, VERSION_WORDS, versionStatuses, weakestCriterion,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaWords, labelsLine, type RubricObject,
+  type RubricSpec, versionStatuses, weakestCriterion,
 } from './judges';
 
 // The list reads at most this many calibrations at once; a row past it says its status was not read.
@@ -54,12 +54,6 @@ const overviewPath = (name: string) => `/admin/v1/eval/judges/${encodeURICompone
 const rubricPath = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(name)}`;
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '-' : percent(n));
 const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
-
-// A judge's status as the kit's status mark. ui/status.ts does not read these three words yet, so the tone is
-// given here; when it does, this map goes and the marks take the status as their value.
-const TONE: Record<JudgeStatus, StatusTone> = { gate: 'ok', advisory: 'warn', uncalibrated: 'none' };
-const WORD: Record<JudgeStatus, string> = { gate: 'Gate', advisory: 'Advisory', uncalibrated: 'Uncalibrated' };
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Runs names what a judge runs: its model or its panel's models as tags, or its runner (never run here).
 function Runs({ spec }: { spec: JudgeSpec }) {
@@ -142,7 +136,8 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
         const a = read(j);
         if (a === undefined) return null;
         if (a === null) return <StatusMark tone="none" label="Status not read" />;
-        return <StatusMark tone={TONE[a.status]} label={a.reason ? `${WORD[a.status]}: ${a.reason}` : WORD[a.status]} />;
+        // The kit's mark and word for the status (ui/status.ts), then the server's reason.
+        return <StatusMark value={a.status} label={a.reason ? `${statusOf(a.status).word}: ${a.reason}` : undefined} />;
       },
     },
     {
@@ -169,6 +164,8 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
 
 const KINDS = ['classify', 'pairwise'];
 const STATUSES = ['uncalibrated', 'advisory', 'gate'];
+// A status in the filter reads as it does beside its mark: "Not trusted yet" for advisory.
+const STATUS_WORDS = Object.fromEntries(STATUSES.map((s) => [s, statusOf(s).word]));
 // What the plain words of the search look in.
 const judgeText = (j: JudgeObject) => [j.name, j.spec.rubric, j.spec.model, j.spec.runner, ...(j.spec.panel ?? [])];
 
@@ -185,7 +182,7 @@ export function JudgeList() {
   // A judge's status is known once its calibration is read, which the list does for the first MAX_READS judges:
   // a judge with none has no value, so a status filter never keeps it.
   const fields = useMemo<ListField<JudgeObject>[]>(() => [
-    { key: 'status', label: 'Status', values: STATUSES, words: WORD, first: 'advisory', get: (j) => details?.cals.get(j.name)?.status },
+    { key: 'status', label: 'Status', values: STATUSES, words: STATUS_WORDS, first: 'advisory', get: (j) => details?.cals.get(j.name)?.status },
     { key: 'kind', label: 'Kind', values: KINDS, get: (j) => j.spec.kind },
     { key: 'rubric', label: 'Rubric', values: rubrics, get: (j) => j.spec.rubric },
   ], [details, rubrics]);
@@ -247,7 +244,7 @@ function Versions({ answer }: { answer: CalibrationAnswer }) {
       {versionStatuses(answer).map((v) => (
         <div key={v.version} className="jg-ver">
           <span className="mono jg-vn">v{v.version}</span>
-          <StatusMark tone={TONE[v.status]} word={VERSION_WORDS[v.status]} />
+          <StatusMark value={v.status} word />
           <span className="muted jg-ell">{v.reason}</span>
           <span className="muted jg-r">{v.calibrated ? `Calibrated ${dateShort(v.calibrated)}` : 'Never calibrated'}</span>
         </div>
@@ -612,7 +609,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
         title={name}
         status={o && !error && (
           <span className="jg-hst">
-            <StatusMark tone={TONE[o.trust.status]} word={upper(VERSION_WORDS[o.trust.status])} />
+            <StatusMark value={o.trust.status} word />
             <Chip size="sm" outline title={`Version ${count(o.version)}`}>v{o.version}</Chip>
           </span>
         )}

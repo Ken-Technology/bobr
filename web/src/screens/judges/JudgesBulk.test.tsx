@@ -70,7 +70,7 @@ describe('judges bulk edits', () => {
     expect(judge('tone')).toMatchObject({ version: 2, spec: { max_tokens: 400, temperature: 0 } });
     expect([...sets.values()].at(-1)!.set.title).toBe('Set max tokens to 400 and temperature to 0 on 2 judges');
     // The list reads the new versions: uncalibrated until calibrated again.
-    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByRole('img', { name: /^Uncalibrated/ })).toBeTruthy();
+    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByRole('img', { name: /^Not calibrated/ })).toBeTruthy();
   });
 
   it('sets a model only on a judge that runs one model', async () => {
