@@ -35,7 +35,8 @@
 /* an icon column: the row's status, as narrow as its icon, before the title */
 .dtbl .dtbl-ic{width:1px;padding-right:0}
 .dtbl .dtbl-ck + .dtbl-ic{padding-left:8px}
-.dtbl .dtbl-ic > *{display:block}
+/* its icon is a flex box, so no line box sits around it and a dot drawn by ::before keeps its size */
+.dtbl .dtbl-ic > *{display:flex}
 
 /* the rows */
 .dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
@@ -79,6 +80,8 @@
 
 /* a phone: a bar with the select-all box and the sort buttons, then one card per row */
 @media (max-width:767px){
+  /* the 20px first cell is the wide table's: the bar and the footer here keep the cards' 16px */
+  .dtbl th:first-child,.dtbl td:first-child{padding-left:16px}
   .dtbl-wrap.x{overflow-x:visible}
   .dtbl,.dtbl thead,.dtbl tbody,.dtbl tfoot,.dtbl tfoot tr,.dtbl tfoot td{display:block}
   .dtbl.nohd thead,.dtbl .dtbl-grp{display:none}
@@ -121,6 +124,8 @@
   .dtbl.can-sel .dtbl-row:has(> .dtbl-ic){padding-left:72px}
   .dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}
   .dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}
+  /* the wide table's 8px between the box and the icon is not for the gutter */
+  .dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{padding-left:0}
   .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}
 }
 

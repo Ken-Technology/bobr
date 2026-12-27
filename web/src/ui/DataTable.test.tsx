@@ -506,6 +506,8 @@ describe('DataTable', () => {
     expect(css).toContain('.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}');
     expect(css).toContain('.dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}');
     expect(css).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}');
+    // The 20px is the wide table's: a phone's bar and footer keep the cards' 16px.
+    expect(phone).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}');
     expect(css).not.toContain('uppercase');
     // The phone bar is not tinted: the rule that clears a header cell there also clears its background, and no
     // sticky rule outranks it.
@@ -518,6 +520,7 @@ describe('DataTable', () => {
     // A status icon sits in a phone card's left gutter, after the checkbox when the table has one.
     expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}');
     expect(phone).toContain('.dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}');
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ck + .dtbl-ic{padding-left:0}');
     expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}');
   });
 });

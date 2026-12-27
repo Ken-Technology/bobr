@@ -19,7 +19,7 @@ const RUNS: Run[] = [
 const id = (r: Run) => r.id;
 
 const STATE: Column<Run> = {
-  key: 'state', header: <span className="st" role="img" aria-label="Status" />, label: 'Status', icon: true,
+  key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true,
   cell: (r) => <Status tone={r.state} role="img" aria-label={r.state === 'ok' ? 'Success' : 'Error'} />,
 };
 const NAME: Column<Run> = { key: 'name', header: 'Name', cell: (r) => r.name, sort: (a, b) => a.name.localeCompare(b.name) };
@@ -79,15 +79,19 @@ export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'DataTable: server order and sub-rows',
     render: () => (
-      <div className="kit-row">
-        <It note="serverSort: the arrow shows the order, a click reports it, the rows do not move">
-          <ServerOrder />
-        </It>
-        <It note="subRows: a row of its own under the second row, across the table">
-          <DataTable rows={RUNS.slice(0, 3)} columns={[STATE, NAME, TOOK]} rowKey={id} label="Traces"
-            subRows={(r) => (r.state === 'fail' ? <div style={{ padding: '10px 20px 12px 46px' }}>The model call timed out after {duration(r.ms)}.</div> : undefined)} />
-        </It>
-      </div>
+      <>
+        <div className="kit-row">
+          <It note="serverSort: the arrow shows the order, a click reports it, the rows do not move">
+            <ServerOrder />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="subRows: a row of its own under the second row, across the table">
+            <DataTable rows={RUNS.slice(0, 3)} columns={[STATE, NAME, TOOK]} rowKey={id} label="Traces"
+              subRows={(r) => (r.state === 'fail' ? <div style={{ padding: '10px 20px 12px 46px' }}>The model call timed out after {duration(r.ms)}.</div> : undefined)} />
+          </It>
+        </div>
+      </>
     ),
   },
   {
@@ -95,8 +99,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <div className="kit-it">
-            <div className="kit-frame" style={{ width: 340 }}>
+          <div className="kit-it" style={{ flex: '0 1 340px' }}>
+            <div className="kit-frame">
               <div className="peek-layout" data-peek="">
                 <div className="peek-list">
                   <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[0].id} />
