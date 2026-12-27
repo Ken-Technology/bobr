@@ -92,26 +92,31 @@ describe('vendor list: Your models and Last change', () => {
       .toBe('New model, 2 h agoNeeds you');
   });
 
-  it("sits edge to edge with an admin's row menu: the time may go under the kind", async () => {
+  it("sits edge to edge with an admin's row menu: the change, its time and what became of it are one line", async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
-    // The kind and the time each stay on one line, with a space between them where the line may break.
+    // One line a cell (the list's rows are as high as every other list's): the kind and the time are one text, and
+    // nothing goes under it.
     const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
-    expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '42 min ago']);
+    expect(seen.classList.contains('vb-one')).toBe(true);
+    expect([...seen.children].map((s) => s.textContent)).toEqual(['New version, 42 min ago', 'Needs you']);
+    expect(seen.querySelector('.vb-sub')).toBeNull();
     // The list sits in the kit's list body, edge to edge: no page column and no card.
     const table = screen.getByRole('table', { name: 'Vendors' });
     expect([table.closest('.lbody') !== null, table.closest('.content'), table.closest('.card')]).toEqual([true, null, null]);
   });
 
-  it('keeps Last change and Your models on a phone with their labels, and says Needs you in amber', async () => {
+  it('keeps Last change on a phone, and says Needs you in the amber chip of the kit', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     const table = screen.getByRole('table', { name: 'Vendors' });
-    // A phone row leaves off what the vendor's page holds: the key, the privacy claims and the price rule.
-    expect([...table.querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent)).toEqual(['Key and headers', 'Privacy', 'Price changes']);
+    // A phone row is two lines, so it leaves off what the vendor's page holds: the key, the privacy claims, the
+    // price rule and the count of models.
+    expect([...table.querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent))
+      .toEqual(['Key and headers', 'Privacy', 'Price changes', 'Your models']);
     const heads = [...table.querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent);
     const row = screen.getByRole('link', { name: 'fake-a' }).closest('tr')!;
-    for (const header of ['Last change', 'Your models']) expect(row.children[heads.indexOf(header)].classList.contains('dtbl-named')).toBe(true);
+    expect(row.children[heads.indexOf('Last change')].classList.contains('hide-phone')).toBe(false);
     const needs = within(row).getByText('Needs you');
-    expect(needs.className).toBe('pill am vb-needs');
+    expect(needs.className).toBe('chip warn sm');
     expect(needs.tagName).toBe('A');
   });
 

@@ -238,6 +238,8 @@ The header's menu opens its calls. For an admin it also has what the list's bar 
 
 **Connect an agent**, in the header of the Agents tabs, sets up a new one (`#/agents?connect=`). Pick what is connecting, and a sheet walks through it: the role the agent gets, a name and its key, the config to paste into the client, the skills, and a first call. The last step waits for the key to be used and says when it was. [Give an agent access](../recipes/give-an-agent-access.md) has the same steps from a terminal.
 
+**New key**, beside it for an admin, makes a key for no client in a sheet over the list (`#/keys?new`, or `?new` on the tab it was opened from): a name, an optional note, a role and, for a `call` key, a tenant. Both sheets make the key with their one filled button, Create a key, show it once, and say that it was created when they close. Closing either puts the list in the sheet's place in the history, so Back does not reopen it.
+
 ## Roles
 
 The app calls the same admin API as the CLI, so your role decides what succeeds, and the app hides the buttons your role cannot use:

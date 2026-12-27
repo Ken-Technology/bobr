@@ -9,11 +9,12 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
 import { circuitOf, type OpenCircuit } from '../../lib/breaker';
-import type { BulkResult } from '../../lib/changeSets';
+import { type BulkResult, howMany } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { Chip } from '../../ui/Chip';
 import { callsHref } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
@@ -21,13 +22,14 @@ import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { dismissApplied, SetApplied } from '../../ui/SetApplied';
 import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
 import { CircuitText, HoldList, last429Text, loadNote, LoadMeter, RateLimit, tierName, useCapacity, Whole } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
-import { UnreadUseProp, useUsage } from './usage';
+import { useUsage } from './usage';
 import { VendorListFailing } from './VendorListFailing';
 import { VendorListings } from './VendorListings';
 import { VendorEditor } from './VendorForm';
@@ -36,7 +38,7 @@ import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
 import { useVendorChecks, vendorStatus } from './vendorStatus';
-import { backWords, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
+import { backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -52,24 +54,27 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
 
 const modelLink = (m: string) => <a className="ent mono" href={href('models', m)}>{m}</a>;
 
-// VendorProps is the line under the header: the vendor's calls and spend of the last 7 days, the project models
-// that route to it, and its version.
-function VendorProps({ o, name, models }: { o: ApiObject; name: string; models: number }) {
+// fact is one chip of the header's line of facts: what it is in grey, then its value.
+const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
+
+// VendorFacts is the header's line of facts, a chip each, as the operation's and the model's pages have theirs:
+// the vendor's calls and spend of the last 7 days (the chip opens those calls), the project models that route to
+// it, its former names, its version and who changed it last.
+function VendorFacts({ o, name, models }: { o: ApiObject; name: string; models: number }) {
   const use = useUsage('vendor');
-  const u = use.of(name);
+  const week = use.of(name);
   return (
-    <dl className="props">
-      {use.error ? <UnreadUseProp /> : u && (
-        <>
-          <div><dt>Calls, 7 days</dt><dd><a className="rg-mlink" href={callsHref({ vendor: name, since: use.since })}>{count(u.calls)}</a></dd></div>
-          <div><dt>Spend, 7 days</dt><dd>{money(u.cost)}</dd></div>
-        </>
+    <>
+      {use.error ? fact('Calls and spend, 7 days', 'Could not be read') : week && (
+        <Chip href={callsHref({ vendor: name, since: use.since })} title="Open these calls">
+          <span className="faint">Last 7 days</span>{howMany(week.calls, 'call')}, {money(week.cost)}
+        </Chip>
       )}
-      <div><dt>Models</dt><dd>{models ? `${count(models)} in this project` : 'None in this project'}</dd></div>
-      {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono">{o.former_names.join(', ')}</dd></div> : null}
-      <div><dt>Version</dt><dd>v{o.version}</dd></div>
-      <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
-    </dl>
+      {fact('Models', models ? `${count(models)} in this project` : 'None in this project')}
+      {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
+      {fact('Version', `v${o.version}`)}
+      {fact('Updated', `${o.updated_by}, ${ago(o.updated_at)}`)}
+    </>
   );
 }
 
@@ -99,7 +104,8 @@ function Connection({ v }: { v: VendorSpec }) {
 // Prices says how the catalog may set the vendor's prices, in words. A catalog block with no prices setting lets
 // prices come from the catalog, as "catalog" does, and the price_change rule (the vendor's own, else the
 // project's, ask unless set) says whether a change is written or waits in the inbox, so the card says "may" and
-// ends with that rule; "manual" is never written; a vendor with no block gets none from it.
+// ends with that rule; "manual" is never written; a vendor with no block gets none from it, which the rule's own
+// line says ("it has no catalog settings"), so the card says it once.
 function Prices({ r, o }: { r: Registry; o: ApiObject }) {
   const c = specOf<VendorSpec>(o).catalog;
   let lines: ReactNode[] = [];
@@ -114,11 +120,7 @@ function Prices({ r, o }: { r: Registry; o: ApiObject }) {
     <Card>
       <CardHeader title="Prices" />
       <div className="cb">
-        {lines.length ? (
-          <ul className="rg-lines">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
-        ) : (
-          <p className="rg-plain muted">This vendor has no catalog settings.</p>
-        )}
+        {lines.length > 0 && <ul className="rg-lines">{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
         <VendorPriceRule r={r} vendor={o} />
       </div>
     </Card>
@@ -152,6 +154,7 @@ function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose():
     }
     onDone();
     onClose();
+    toast(hold.key_id ? `Released the hold on ${hold.vendor} for the tenant key ${hold.key_id}.` : `Released the hold on ${hold.vendor}.`);
   };
   return (
     <ConfirmDialog title={`Release the hold on ${hold.vendor}?`} confirmLabel="Release" note busy={busy} error={error}
@@ -211,7 +214,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         {failed}
         <DataTable label="Limits and load" rows={rows} columns={columns} rowKey={(e) => `${e.model}/${e.tier}/${e.v.vendor_model}`}
           empty={(
-            <EmptyState className="sm" icon="model" title={`No model in this project routes to ${name}.`}
+            <EmptyState className="sm" icon="model" title={`No model in this project routes to ${name}`}
               action={<Button size="sm" href={href('models')}>Open Models</Button>}>
               Add this vendor to a model's route, and its limits and load show here.
             </EmptyState>
@@ -232,10 +235,10 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
 }
 
-// VendorPage is one vendor. Edit vendor is the page's filled button; Privacy, Mapping, Rotate key and Rename are
-// in the More menu beside it. A person who may edit vendors gets them: Edit and Privacy open the vendor form
-// (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
-// page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
+// VendorPage is one vendor. Edit is the page's filled button, named as on the operation's and the model's pages;
+// Privacy, Mapping, Rotate key and Rename are in the More menu before it. A person who may edit vendors gets
+// them: Edit and Privacy open the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted
+// from the form leaves the page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
 // renamed vendor's page opens under its new name, and so does an address that names one of its former names.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
@@ -285,7 +288,8 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     open();
   };
   // The header's actions, for a person who may edit vendors: the rarer ones in one menu (Rotate key is off there,
-  // with its reason, for a vendor with no key secret), and the page's one filled button, Edit vendor, last.
+  // with its reason, for a vendor with no key secret), and the page's one filled button, Edit, last. A screen
+  // reader hears which vendor it edits.
   const actions = o && can(session, editRole('vendor')) ? (
     <>
       <span className="vb-more">
@@ -296,13 +300,15 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
         ]} />
       </span>
-      <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit vendor</Button>
+      <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
     </>
   ) : undefined;
+  const models = new Set(entriesOf(r, name).map((e) => e.model)).size;
   // The crumb line is the shell's project and section, then Vendors, then this name, which is plain text.
   const header = (
     <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={name} label={name}
-      status={st.word ? <StatusMark value={st.value} word label={st.word} /> : undefined} actions={actions} />
+      status={st.word ? <StatusMark value={st.value} word label={st.word} /> : undefined}
+      facts={o && <VendorFacts o={o} name={name} models={models} />} actions={actions} />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
   if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
@@ -310,21 +316,20 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     return (
       <>
         {header}
-        <EmptyState gone icon="vendor" title={`No vendor named ${name}.`} action={<Button href={href('vendors')}>All vendors</Button>}>
+        {/* As every page says an object that is not there: a title with no period, one sentence, and the way back. */}
+        <EmptyState gone icon="vendor" title={`No vendor named ${name}`} action={<Button href={href('vendors')}>All vendors</Button>}>
           It may have been renamed or deleted.
         </EmptyState>
       </>
     );
   }
-  const models = new Set(entriesOf(r, name).map((e) => e.model)).size;
   return (
     <>
       {header}
       <div className="scroll">
         <div className="content">
-          <VendorProps o={o} name={name} models={models} />
           {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
-          <div className="two rg-top">
+          <div className="two rg-first">
             <Connection v={v} />
             <Prices r={r} o={o} />
           </div>

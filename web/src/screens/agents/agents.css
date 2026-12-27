@@ -1,22 +1,18 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Connect an agent. The parts it shares with New key (a copyable line, a key shown once, the skills) sit under
-   .ag, the connect sheet's root, or .ag-shown, a key shown once (also drawn in the New key sheet). The flow's own
+/* Connect an agent. The parts it shares with New key and the quickstart (a key shown once, the skills) sit under
+   .ag, the connect sheet's root, or .ag-shown, a key shown once, drawn wherever a key is made. The flow's own
    rules sit under .cn, the root of its page's column and of its sheet. Nothing reaches another screen. */
 .ag{display:flex;flex-direction:column;flex:1;min-height:0}
-:is(.ag,.ag-shown) .ag-plain{margin:0;font-size:13px;color:var(--text-2)}
-:is(.ag,.ag-shown) .ag-hint{margin:0;font-size:12.5px;color:var(--muted)}
+.ag .ag-plain{margin:0;font-size:13px;color:var(--text-2)}
+.ag .ag-hint{margin:0;font-size:12.5px;color:var(--muted)}
 
-/* copyable text */
+/* a key shown once: its field and the Copy button on the input's line, then the kit's amber note */
 .ag-shown{display:flex;flex-direction:column;gap:14px;min-width:0}
-:is(.ag,.ag-shown) .ag-copy{display:flex;flex-direction:column;gap:6px;min-width:0}
-:is(.ag,.ag-shown) .ag-code{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 4px 4px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-:is(.ag,.ag-shown) .ag-code :is(code,pre){flex:1;min-width:0;margin:0;overflow-x:auto;user-select:all;font-size:12.5px;line-height:1.55}
-:is(.ag,.ag-shown) .ag-code code{white-space:nowrap}
-:is(.ag,.ag-shown) .ag-code pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 0}
-:is(.ag,.ag-shown) .ag-code.block{align-items:flex-start}
-:is(.ag,.ag-shown) .ag-code .btn{flex:none}
+.ag-shown .ag-shown-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.ag-shown .ag-shown-row > .field{flex:1 1 0;min-width:0}
+.ag-shown .ag-shown-row > button{margin-bottom:1px}
 
 /* the install line */
 .ag .ag-client-h{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:24px}
@@ -32,12 +28,7 @@
 .ag .ag-skill-h{display:flex;align-items:center;gap:8px;font-weight:500}
 .ag .ag-skills p{margin:4px 0 0;font-size:13px}
 
-/* a key shown once */
-:is(.ag,.ag-shown) .ag-once{color:var(--amber);font-weight:500}
-
 @media (max-width:767px){
-  :is(.ag,.ag-shown) .ag-code{align-items:flex-start}
-  :is(.ag,.ag-shown) .ag-code code{white-space:normal;word-break:break-all;padding:4px 0}
   .ag .ag-install .seg{margin-left:0;max-width:100%;overflow-x:auto}
 }
 

@@ -4,8 +4,9 @@
 // The batch jobs screen's pure parts: rows done, rows per lane, a projected finish, the timeline of a
 // job's chunks, and an event's detail in plain words.
 import type { components } from '../../api/schema';
-import { count, dateShort, money, timeOfDay } from '../../lib/format';
+import { count, money, utcStamp, utcTime } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
+import { countText } from '../../ui/listTools';
 
 type S = components['schemas'];
 export type Job = S['BatchJob'];
@@ -23,11 +24,21 @@ export function shortId(id: string): string {
   return id.replace(/-/g, '').slice(-8);
 }
 
-// when is a time as "14:03" today, else "Nov 23, 14:03".
+// when is a time to the minute, in UTC as the lists write theirs: "14:03" on now's UTC day, else "Nov 23, 14:03".
+// What shows it says the zone: a column's head ends in "(UTC)", a time on its own in " UTC".
 export function when(iso: string, now: Date): string {
   const d = new Date(iso);
-  const today = d.toDateString() === now.toDateString();
-  return today ? timeOfDay(iso).slice(0, 5) : `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
+  const today = d.getUTCFullYear() === now.getUTCFullYear() && d.getUTCMonth() === now.getUTCMonth() && d.getUTCDate() === now.getUTCDate();
+  return today ? utcTime(iso, false) : utcStamp(iso);
+}
+
+// rowsOf is a row count with its word, "1 row", "1,200 rows".
+export const rowsOf = (n: number) => countText(n, n, ['row', 'rows']);
+
+// kindWords is an event's kind in words, as a sentence starts: "cancel_ahead" is "Cancel ahead".
+export function kindWords(kind: string): string {
+  const words = kind.replace(/_/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // doneOf is the rows in a terminal state (succeeded, failed, canceled) over all rows: the counts' own
@@ -79,7 +90,8 @@ export function etaOf(job: Job, now: Date, form: 'long' | 'short' = 'long'): str
 }
 
 // Bar is one chunk on the timeline, in milliseconds since the epoch; open is a chunk with no end yet,
-// drawn to now.
+// drawn to now. Its label names the target as the CLI does, "fake-a@batch, 50 rows": the lane is told by
+// that word, since every bar is one colour.
 export interface Bar { id: string; lane: string; label: string; rows: number; start: number; end: number; open: boolean }
 // Mark is a cancel point or a last moment, on the row of its chunk (bar) when it names one.
 export interface Mark { kind: 'cancel_point' | 'last_moment'; at: number; bar?: string }
@@ -107,7 +119,7 @@ export function timelineOf(job: Job, explain: Explain, now: Date): Timeline {
     return {
       id: c.id,
       lane: c.lane,
-      label: `${c.vendor}, ${count(c.rows)} ${c.rows === 1 ? 'row' : 'rows'}`,
+      label: `${c.vendor}@${c.lane}, ${rowsOf(c.rows)}`,
       rows: c.rows,
       start,
       end: Math.max(start, end),
@@ -170,7 +182,7 @@ function value(key: string, v: unknown): string {
   return valueLine(shown(v), MAX_VALUE);
 }
 
-const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
+const plural = (n: number, one: string) => countText(n, n, [one, `${one}s`]);
 const str = (v: unknown): v is string => typeof v === 'string';
 const num = (v: unknown): v is number => typeof v === 'number';
 
@@ -180,7 +192,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
   ['rows', (v) => (num(v) ? plural(v, 'row') : undefined)],
   ['chunks', (v) => (Array.isArray(v) ? plural(v.length, 'chunk') : num(v) ? plural(v, 'chunk') : undefined)],
   ['chunk', (v) => (str(v) ? `Chunk ${shortId(v)}` : undefined)],
-  ['deadline_at', (v, now) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${when(v, now)}` : undefined)],
+  ['deadline_at', (v, now) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${when(v, now)} UTC` : undefined)],
   ['est_usd', (v) => (num(v) ? `Estimate ${money(v)}` : undefined)],
   ['usd', (v) => (num(v) ? `Cost ${money(v)}` : undefined)],
   ['vendor_batch_id', (v) => (str(v) ? `Vendor batch ${v}` : undefined)],
@@ -192,7 +204,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
   ['lanes', (v) => (Array.isArray(v) && v.every(str) ? `Lanes ${v.join(', ')}` : undefined)],
 ]);
 
-// eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline 17:13",
+// eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline 17:13 UTC",
 // "Estimate $0.84", "Vendor batch batch_0001"), any other as "key: value", whole numbers with count,
 // money (a key ending in _usd) with money, and a nested value in words (valueLine), cut at 200 characters. Rows
 // and a chunk the event's own columns show already are left out.

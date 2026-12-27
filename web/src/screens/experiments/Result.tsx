@@ -8,13 +8,14 @@
 // groups were recorded has none of them: the page then shows what it showed before.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { components } from '../../api/schema';
-import { count, delta, sig4 } from '../../lib/format';
+import { count, delta } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, Icon, type IconName } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { places } from './places';
-import { change } from './units';
+import { change, minusSigns, sig4Change } from './units';
 import './result.css';
 
 type S = components['schemas'];
@@ -76,7 +77,7 @@ function resultNums(res: ExperimentResult): Num[] {
   if (res.change !== undefined) {
     // In the metric's unit, as the tables below write it: an error_rate change of 0.25 is "+25.0%".
     const dp = places([res.change, res.low, res.high]);
-    const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4(v, true));
+    const say = (v: number) => (res.metric ? change(res.metric, dp, v) : sig4Change(v));
     out.push({
       k: res.metric ? <>Change on <span className="mono">{res.metric}</span></> : 'Change',
       v: say(res.change),
@@ -112,7 +113,7 @@ export function ExperimentResultCard({ r }: { r: Report }): ReactElement | null 
         <span className={`xr-ic ${tone}`}><Icon name={ICON[tone]} size={16} /></span>
         <h2 className="xr-h">
           {withNames(res.sentence, names).map((p, i) =>
-            typeof p === 'string' ? <Fragment key={i}>{p}</Fragment> : <span key={i} className="mono">{p.name}</span>,
+            typeof p === 'string' ? <Fragment key={i}>{minusSigns(p)}</Fragment> : <span key={i} className="mono">{p.name}</span>,
           )}
         </h2>
       </div>
@@ -170,7 +171,7 @@ function PromptSent({ s }: { s: Sent }) {
   );
 }
 
-// ArmBlock is one arm of the card: its name and calls, then its calls by what they sent.
+// ArmBlock is one arm of the card: its name and calls, then its calls by what they sent, in the kit's table.
 function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
   const sent = arm.sent ?? [];
   const shares = sentShares(sent.map((s) => s.calls));
@@ -178,30 +179,27 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
   if (arm.calls === 0) {
     body = <p className="muted xr-none">No calls yet</p>;
   } else if (!sent.length) {
-    body = <p className="muted xr-none" title="This report was stored before what each call sent was recorded.">Not recorded</p>;
+    // The reason is text, not a tooltip: a phone and a keyboard read it too.
+    body = <p className="muted xr-none">Not recorded. This report was stored before what each call sent was recorded.</p>;
   } else {
-    body = (
-      <div className="exp-wrap">
-        <table className="exp-table">
-          <thead>
-            <tr><th>Model</th><th>Thinking</th><th>Prompt</th><th className="r">Share</th></tr>
-          </thead>
-          <tbody>
-            {sent.map((s, i) => (
-              <tr key={i}>
-                <td data-label="Model"><EntityLink kind="model" name={s.model} variant="tag" /></td>
-                <td data-label="Thinking">{s.thinking ? (LEVEL_WORDS[s.thinking] ?? s.thinking) : <span className="muted">Not sent</span>}</td>
-                <td data-label="Prompt"><PromptSent s={s} /></td>
-                <td className="r" data-label="Share">
-                  <span className="xr-share">{shareWords(shares[i], s.calls)}</span>{' '}
-                  <span className="muted xr-calls">{callsWords(s.calls)}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
+    const columns: Column<Sent>[] = [
+      { key: 'model', header: 'Model', cell: (x) => <EntityLink kind="model" name={x.model} variant="tag" /> },
+      {
+        key: 'thinking', header: 'Thinking', phone: 'line', phoneLabel: true,
+        cell: (x) => (x.thinking ? <span className="xr-think">{LEVEL_WORDS[x.thinking] ?? x.thinking}</span> : <span className="muted xr-think">Not sent</span>),
+      },
+      { key: 'prompt', header: 'Prompt', phone: 'line', phoneLabel: false, cell: (x) => <PromptSent s={x} /> },
+      {
+        key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: false,
+        cell: (x) => (
+          <>
+            <span className="xr-share">{shareWords(shares[sent.indexOf(x)], x.calls)}</span>{' '}
+            <span className="muted xr-calls">{callsWords(x.calls)}</span>
+          </>
+        ),
+      },
+    ];
+    body = <DataTable label={`What ${arm.variant} ran`} rows={sent} columns={columns} rowKey={(x) => String(sent.indexOf(x))} />;
   }
   return (
     <section className="xr-arm" aria-label={`Variant ${arm.variant}`}>
