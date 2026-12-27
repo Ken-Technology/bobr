@@ -19,9 +19,9 @@ import { describeQuota, holdWarning, removedResult, removeQuotaAction, switchOpt
 
 const routes = () => [...keyFixtures(), ...spendFixtures, ...registryFixtures];
 // A tab's table is named as the tab: Agents, API keys or People.
-// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
-// until asked for: the word is what a person reads in the header.
-const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+// headText is a column header's word. A header with help (Quota) holds its mark and its sentence too, after the
+// sort button: the word is what a person reads in the header, the button's text.
+const headText = (h: Element) => (h.querySelector('.dtbl-sort') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
 const cell = (name: string, header: string, tab = 'Agents') => {

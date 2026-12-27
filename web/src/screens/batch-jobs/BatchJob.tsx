@@ -79,10 +79,11 @@ function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onR
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
   const columns: Column<JobEvent>[] = [
     // UTC, as the lists write a time: "14:03:12" on today's UTC day, else "Nov 23, 14:03".
-    { key: 'time', header: 'Time (UTC)', label: 'Time', cell: (e) => utcWhen(e.at, now) },
-    { key: 'kind', header: 'Kind', phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
-    { key: 'chunk', header: 'Chunk', mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
-    { key: 'rows', header: 'Rows', align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    { key: 'time', header: 'Time (UTC)', label: 'Time', nowrap: true, cell: (e) => utcWhen(e.at, now) },
+    { key: 'kind', header: 'Kind', nowrap: true, phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
+    { key: 'chunk', header: 'Chunk', nowrap: true, mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
+    { key: 'rows', header: 'Rows', nowrap: true, align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
+    // The detail is the one cell that wraps: the others stay on one line (the kit's nowrap).
     { key: 'detail', header: 'Detail', phoneLabel: false, cell: (e) => eventWords(e, now) || null },
   ];
   return (

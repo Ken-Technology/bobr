@@ -26,6 +26,7 @@ import { count, NONE } from '../lib/format';
 import { useOptionalSession } from '../session/session';
 import { navigate } from '../shell/route';
 import { allColumns, useFolds } from './columns';
+import { Flag } from './Flag';
 import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
@@ -73,6 +74,11 @@ export interface Column<R> {
   // Off until a person turns it on in the list's columns menu: read by ui/columns.ts's useColumns, which leaves
   // the column out. A DataTable given the column draws it.
   hidden?: boolean;
+  // What the header means, in a sentence: a small help mark after the header's name (the kit's Flag, which shows
+  // the sentence on hover, on focus and on a press). It is beside the sort button, not in it: a press on the name
+  // sorts and a press on the mark explains. The header stays plain text, so a phone's sort button and a phone
+  // row's label are the name alone.
+  help?: string;
 }
 
 // RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
@@ -703,6 +709,7 @@ export function DataTable<R>(p: {
                   ) : (
                     c.header
                   )}
+                  {c.help && <Flag icon="info" label="Help" help={c.help} compact className="dtbl-help" />}
                 </th>
               );
             })}

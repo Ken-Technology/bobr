@@ -80,6 +80,18 @@ describe('batch targets', () => {
     expect(document.querySelector('.btn.pri')).toBeNull();
   });
 
+  it("keeps a target on one line with the columns' own nowrap", async () => {
+    renderWithApp({ routes: fixtures, hash: HASH });
+    const a = await row('fake-a@batch');
+    // The kit's class for a nowrap column, on every cell: no rule of the sheet finds the table by its name.
+    expect([...a.children].every((cell) => cell.classList.contains('dtbl-nw'))).toBe(true);
+    expect(a.children.length).toBe(11);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/batch-targets.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/\[aria-label=[^{]*\{[^}]*white-space:nowrap/);
+  });
+
   it('a filter narrows the loaded targets, in the address, and asks the route nothing', async () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: HASH });
     await row('fake-b@batch');

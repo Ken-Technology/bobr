@@ -587,12 +587,12 @@ describe('trace list', () => {
 
   it('has the key menu in the search field: a pick writes a filter key and its colon, and Enter makes the chip', async () => {
     atEnd();
-    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    const { user } = renderWithApp({ routes: [settings(false), traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent shop-search');
     await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
     const menu = screen.getByRole('menu', { name: 'Filter by a field' });
     // The keys Add filter offers, in its order, each in words with what it writes; the keys that are only typed
-    // (text, type) are in the help.
+    // (type, a metadata key) are in the help, and the text keys follow where the project searches text.
     expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([
       'Statusstatus:', 'Costcost:', 'Durationduration:', 'Tokenstokens:', 'Tooltool:', 'Useruser:', 'Sessionsession:', 'Tagtag:',
       'Environmentenvironment:', 'Namename:', 'Operationoperation:', 'Modelmodel:', 'Agentagent:', 'Stepstep:', 'Failed stepfailed:',
@@ -744,19 +744,25 @@ describe('trace list', () => {
     expect([...more.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['type:tool', 'meta.plan:pro']);
   });
 
-  it('picking what the text searches moves the search term', async () => {
+  it('holds one small control in the search field, the key menu: a plain word searches the name, a text search is a key', async () => {
     const { user } = renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror%20name%3Ainvoke*' });
     await screen.findByText('invoke_agent support-bot');
+    // No picker of what the text searches: the plain words are the name's start.
+    expect(screen.queryByRole('combobox', { name: 'Search in' })).toBeNull();
+    expect(bar().querySelector('.srch-field')).toBeNull();
+    expect(within(bar()).getAllByRole('button', { name: 'Filter by a field' })).toHaveLength(1);
     expect(search().value).toBe('invoke');
-    await within(screen.getByRole('combobox', { name: 'Search in' })).findByRole('option', { name: 'Input' });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'input');
-    expect(hashQuery().get('q')).toBe('status:error input:invoke');
-    expect(search().value).toBe('invoke');
-    // With nothing typed the pick changes no filter.
     await user.clear(search());
     await waitFor(() => expect(hashQuery().get('q')).toBe('status:error'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'name');
-    expect(hashQuery().get('q')).toBe('status:error');
+    // What the picker did, the key menu does: Input writes its key, and the value typed after it is the filter.
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    await user.click(await within(screen.getByRole('menu', { name: 'Filter by a field' })).findByRole('menuitem', { name: /^Input/ }));
+    expect(search().value).toBe('input:');
+    await user.type(search(), 'refund{Enter}');
+    expect(hashQuery().get('q')).toBe('status:error input:refund');
+    expect(search().value).toBe('');
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Remove filter: Status is Error', 'Remove filter: Input is refund']);
   });
 
   it('reads the drill-through link and shows its dates as the range', async () => {
@@ -979,15 +985,19 @@ describe('trace list', () => {
   };
 
   it('offers the text searches only where the project keeps full-text search', async () => {
-    const picker = () => within(screen.getByRole('combobox', { name: 'Search in' })).getAllByRole('option').map((o) => o.textContent);
-    renderWithApp({ routes: [settings(false), off, viewsRoute()], hash: '#/traces' });
+    // The key menu's last rows: the three text keys follow the keys Add filter offers.
+    const last = async (user: ReturnType<typeof renderWithApp>['user']) => {
+      if (!screen.queryByRole('menu', { name: 'Filter by a field' })) await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+      return within(screen.getByRole('menu', { name: 'Filter by a field' })).getAllByRole('menuitem').map((r) => r.textContent).slice(-4);
+    };
+    const without = renderWithApp({ routes: [settings(false), off, viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    expect(picker()).toEqual(['Name']);
+    expect(await last(without.user)).toEqual(['Tenanttenant:', 'Releaserelease:', 'Trace idtrace_id:', 'Sensitivesensitive:']);
     cleanup();
 
-    renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces' });
+    const withText = renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    await waitFor(() => expect(picker()).toEqual(['Name', 'Text', 'Input', 'Output']));
+    await waitFor(async () => expect(await last(withText.user)).toEqual(['Sensitivesensitive:', 'Texttext:', 'Inputinput:', 'Outputoutput:']));
   });
 
   it('a text term typed while full-text search is off says where to turn it on, and shows no rows of the filter before', async () => {
@@ -1000,9 +1010,9 @@ describe('trace list', () => {
     // The rows on screen were the answer to another filter: they go.
     expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
     expect(screen.queryByText('invoke_agent support-bot')).toBeNull();
-    // The field shows the term it was given, on its own key, with the way back.
-    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('text');
-    await waitFor(() => expect(search().value).toBe('refund'));
+    // The term is a chip in words, the field says what is wrong with it, and the way back is there.
+    expect(screen.getByRole('button', { name: 'Remove filter: Text is refund' })).toBeTruthy();
+    expect(search().value).toBe('');
     expect(search().getAttribute('aria-invalid')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(location.hash).toBe('#/traces'));
@@ -1012,10 +1022,12 @@ describe('trace list', () => {
 
   it('says the same when the settings could not be read and the server refuses the text term', async () => {
     const denied: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/settings/project', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'no' } } }) };
-    renderWithApp({ routes: [denied, off, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
+    const { user } = renderWithApp({ routes: [denied, off, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
     expect((await screen.findByRole('alert')).textContent).toBe(TEXT_OFF);
-    // Not known to be off, so the picker still offers what the address asks for.
-    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('output');
+    // Not known to be off, so the key menu still offers the text keys, and the term is a chip in words.
+    expect(screen.getByRole('button', { name: 'Remove filter: Output is shipped' })).toBeTruthy();
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    expect(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name: /^Output/ }).textContent).toBe('Outputoutput:');
   });
 
   it('load more pages with the cursor', async () => {
@@ -1559,29 +1571,24 @@ describe('trace list', () => {
     expect(chip.querySelector('.chip')).toBeTruthy();
     // A long step name is cut inside its chip, and the side that matched stays whole.
     expect([...chip.querySelector('.chip')!.children].map((c) => [c.className, c.textContent])).toEqual([['tl-m-n', 'execute_tool lookup_order'], ['tl-m-s', ' · output']]);
-    // The search opens in the field its term names.
-    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('output');
-    expect(search().value).toBe('shipped');
+    // The text term is a chip in words; the field is for the name.
+    expect(screen.getByRole('button', { name: 'Remove filter: Output is shipped' })).toBeTruthy();
+    expect(search().value).toBe('');
   });
 
-  it('the search field follows the address: a view or Back that brings a text term opens the field on it', async () => {
+  it('the search field follows the address: a name term a view or Back brings is in the field, a text term is a chip', async () => {
     renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    const field = () => (screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value;
-    expect(field()).toBe('name');
-    window.location.hash = '#/traces?q=status%3Aerror%20text%3Arefund';
-    await waitFor(() => expect(search().value).toBe('refund'));
-    expect(field()).toBe('text');
-    // Not a raw chip beside an empty field.
-    expect(within(screen.getByRole('group', { name: 'Filters' })).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
-      .toEqual(['Remove filter: Status is Error']);
-    // A second text term has the field's words on its chip, not the grammar's.
+    const chipNames = () => within(screen.getByRole('group', { name: 'Filters' })).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'));
+    window.location.hash = '#/traces?q=status%3Aerror%20name%3Ainvoke*';
+    await waitFor(() => expect(search().value).toBe('invoke'));
+    expect(chipNames()).toEqual(['Remove filter: Status is Error']);
+    // A text term has the field's words on its chip, not the grammar's, and the search field stays empty.
     window.location.hash = '#/traces?q=text%3Arefund%20output%3Ashipped%20type%3Atool';
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove filter: Output is shipped' })).toBeTruthy());
-    expect(screen.getByRole('button', { name: 'Remove filter: Step type is tool' })).toBeTruthy();
-    expect(field()).toBe('text');
+    await waitFor(() => expect(chipNames()).toEqual(['Remove filter: Text is refund', 'Remove filter: Output is shipped', 'Remove filter: Step type is tool']));
+    expect(search().value).toBe('');
     window.location.hash = '#/traces';
-    await waitFor(() => expect(search().value).toBe(''));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull());
   });
 });
 

@@ -100,7 +100,7 @@ const AGENT_COLUMNS: Column<Agent>[] = [
   { key: 'name', header: 'Agent', cell: (a) => a.name, sort: (a, b) => a.name.localeCompare(b.name), after: (a) => a.why && <Chip size="sm" tone={WHY_TONE[a.state]}>{a.why}</Chip> },
   { key: 'client', header: 'Client', cell: (a) => <span className="muted">{a.client}</span>, phone: 'line', phoneLabel: false },
   { key: 'calls', header: 'Calls', cell: (a) => count(a.calls), align: 'right', sort: (a, b) => a.calls - b.calls, sortFirst: 'desc', phone: 'hide' },
-  { key: 'usd', header: 'Spend', cell: (a) => money(a.usd), align: 'right', sort: (a, b) => a.usd - b.usd, sortFirst: 'desc', phone: 'end' },
+  { key: 'usd', header: 'Spend', cell: (a) => money(a.usd), align: 'right', sort: (a, b) => a.usd - b.usd, sortFirst: 'desc', phone: 'end', help: 'Every call this month, test spend included.' },
 ];
 
 // TWO_LINE_COLUMNS are the same cells for a brief table that keeps its second line on a phone (twoLine): the
@@ -291,7 +291,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'DataTable: a name with a pill after it, a dimmed row, highest first on the first press',
     render: () => (
       <div className="kit-row">
-        <It note="Column.after draws the reason pill after the name, outside the row's link: a long name is cut, the pill never is. rowClass gives the revoked row dtbl-dim: its text, link and chips are muted, the status mark keeps its color. Calls and Spend set sortFirst desc: the first press on either header sorts highest first.">
+        <It note="Column.after draws the reason pill after the name, outside the row's link: a long name is cut, the pill never is. rowClass gives the revoked row dtbl-dim: its text, link and chips are muted, the status mark keeps its color. Calls and Spend set sortFirst desc: the first press on either header sorts highest first. Spend has help: a small mark after its name, beside the sort button, that says the sentence on hover, on focus and on a press, while a press on the name sorts.">
           <DataTable rows={AGENTS} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents" rowHref={(a) => `#/kit/table?agent=${a.name}`}
             rowClass={(a) => (a.state === 'off' ? 'dtbl-dim' : undefined)} />
         </It>

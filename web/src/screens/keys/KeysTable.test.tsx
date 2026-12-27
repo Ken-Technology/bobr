@@ -21,9 +21,9 @@ async function cssOf(file: string): Promise<string> {
 
 const routes = () => [...keyFixtures(), ...spendFixtures];
 // A tab's table is named as the tab: Agents, API keys or People.
-// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
-// until asked for: the word is what a person reads in the header.
-const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+// headText is a column header's word. A header with help (Quota) holds its mark and its sentence too, after the
+// sort button: the word is what a person reads in the header, the button's text.
+const headText = (h: Element) => (h.querySelector('.dtbl-sort') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 // names are the rows' names, top to bottom; the first cell of a row is its header.
 const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader').map((h) => h.querySelector('a.ent')?.textContent);
@@ -830,11 +830,15 @@ describe('a row, the sort and the footer of a tab', () => {
     expect(more()).toBe(`All ${all[1]} callers spent ${all[2]} this month.`);
   });
 
-  it("says what a quota counts in the Quota header's help, on hover, focus and a press, and the header still sorts", async () => {
+  it("says what a quota counts in the Quota header's help, a mark of its own beside the name: the name sorts, the mark explains", async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     const header = within(table()).getByRole('columnheader', { name: /Quota/ });
-    const word = within(header).getByText('Quota', { selector: '.term' });
-    // The kit's Term: the sentence is the word's description, hidden until asked for.
+    // The sort button holds the name alone: no word with a dotted underline in it.
+    const sort = within(header).getByRole('button', { name: 'Quota' });
+    expect(sort.querySelector('.term')).toBeNull();
+    // The help is the kit's mark after the button: the sentence is its description, hidden until asked for.
+    const word = header.querySelector<HTMLElement>('.dtbl-help .term')!;
+    expect(sort.contains(word)).toBe(false);
     const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
     expect(tip.textContent).toBe(QUOTA_WORDS);
     expect(tip.hidden).toBe(true);
@@ -842,11 +846,17 @@ describe('a row, the sort and the footer of a tab', () => {
     expect(tip.hidden).toBe(false);
     await user.keyboard('{Escape}');
     expect(tip.hidden).toBe(true);
-    // A press on the word is the header's too: it sorts by the share used, highest first, and the word explains itself.
+    // A press on the mark explains and sorts nothing.
     await user.click(word);
+    expect(tip.hidden).toBe(false);
+    expect(window.location.hash).toBe('#/agents');
+    expect(header.getAttribute('aria-sort')).toBeNull();
+    // A press on the name sorts by the share used, highest first.
+    await user.click(sort);
     expect(window.location.hash).toBe('#/agents?sort=-quota');
     expect(header.getAttribute('aria-sort')).toBe('descending');
-    expect(tip.hidden).toBe(false);
+    // A phone row's label before the quota is the word alone, with no underline and no sentence in it.
+    expect(document.querySelector('.dtbl-lbl .term')).toBeNull();
     // The columns menu names the column by its word.
     await user.click(screen.getByRole('button', { name: /^Columns/ }));
     expect(screen.getByRole('checkbox', { name: 'Quota' })).toBeTruthy();

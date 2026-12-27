@@ -115,6 +115,9 @@ describe('the kit page\'s table group', () => {
     expect(within(blocked).getByRole('link').textContent).toBe('ci-deploy-for-the-monorepo-of-every-service');
     expect(blocked.querySelector('.dtbl-after')!.textContent).toBe('quota blocked');
     expect(named.container.querySelectorAll('tr.dtbl-dim')).toHaveLength(1);
+    // Spend's help is a mark of its own after the sort button.
+    const spend = screen.getByRole('columnheader', { name: /Spend/ });
+    expect(within(spend).getByRole('button', { name: 'Spend' }).nextElementSibling!.className).toBe('term-w flag flag-c dtbl-help');
     cleanup();
     const brief = draw('DataTable: brief, a short table in a card');
     expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();

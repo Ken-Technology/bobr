@@ -624,7 +624,10 @@ describe('calls: the toolbar', () => {
       .map((name) => within(bar()).getByRole('button', { name }));
     order.slice(1).forEach((b, i) => expect(order[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, b.textContent ?? '').toBeTruthy());
     expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the scope
-    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('operation');
+    // The search field holds one small control, the kit's key menu: no picker of what the text searches.
+    expect(screen.queryByRole('combobox', { name: 'Search in' })).toBeNull();
+    expect(bar().querySelector('.srch-field')).toBeNull();
+    expect(within(bar()).getAllByRole('button', { name: 'Filter by a field' })).toHaveLength(1);
     // The header has the tabs and nothing else: the Show switch is the toolbar's Scope now, and the tab keeps its name.
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'All calls' })).toBeNull();
@@ -648,19 +651,38 @@ describe('calls: the toolbar', () => {
     await user.keyboard('{Enter}');
     expect(history.length).toBe(before + 1);
     expect(location.hash).toBe('#/calls?q=vendor%3Afake-a%20operation%3Asupp*');
-    // Picking another field moves the term.
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'model');
-    expect(hashQuery().get('q')).toBe('vendor:fake-a model:supp*');
     await user.clear(search());
     await waitFor(() => expect(hashQuery().get('q')).toBe('vendor:fake-a'));
   });
 
-  it('opens the search on the field the address searches', async () => {
+  it('searches the operation with a plain word, and shows the start of another field as a chip', async () => {
+    renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls?q=operation%3Asupp*' });
+    await rowOf(/support\.reply/);
+    expect(search().value).toBe('supp');
+    expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();   // the search's term is in the field, not a chip
+    cleanup();
+    // A model by its start is a filter like any other: a chip in words, and the field stays empty.
     renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls?q=model%3Alar*' });
     await rowOf(/support\.reply/);
-    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('model');
-    expect(search().value).toBe('lar');
-    expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();   // the search's term is in the field, not a chip
+    expect(search().value).toBe('');
+    expect(within(chips()).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Remove filter: Model starts with lar']);
+  });
+
+  it('narrows to a model or a caller by its start through the key menu, which the Search in picker did', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name: /^Model/ }));
+    expect(search().value).toBe('model:');
+    await user.paste('lar*');
+    await user.keyboard('{Enter}');
+    expect(window.location.hash).toBe('#/calls?q=model%3Alar*');
+    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('model:lar*'));
+    expect(within(chips()).getByRole('button', { name: 'Remove filter: Model starts with lar' })).toBeTruthy();
+    expect(search().value).toBe('');
+    // The help says what a plain word searches, now that no picker does.
+    await user.click(within(bar()).getByRole('button', { name: 'Search help' }));
+    expect((await screen.findByRole('dialog', { name: 'Search help' })).textContent).toContain('A plain word finds the calls whose operation starts with it.');
   });
 
   it('takes terms typed in the search on Enter, with the dates and the batch job as their own keys', async () => {
@@ -729,11 +751,10 @@ describe('calls: the toolbar', () => {
   it('searches for a typed word with a colon that is no filter key: no error, no chip', async () => {
     const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
-    // A model named llama3:8b, searched in Model.
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'model');
+    // An operation named llama3:8b.
     await settle(user, 'llama3:8b');
-    expect(window.location.hash).toBe('#/calls?q=model%3Allama3%3A8b*');
-    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('model:llama3:8b*'));
+    expect(window.location.hash).toBe('#/calls?q=operation%3Allama3%3A8b*');
+    await waitFor(() => expect(lastList(calls).query.get('q')).toBe('operation:llama3:8b*'));
     expect(search().value).toBe('llama3:8b');                                       // the search, as typed
     expect(screen.queryByRole('alert')).toBeNull();
     expect(search().hasAttribute('aria-invalid')).toBe(false);
@@ -741,7 +762,7 @@ describe('calls: the toolbar', () => {
     // colour:red is no key of the filter either: it is searched for, not refused before it is sent.
     await user.clear(search());
     await settle(user, 'colour:red');
-    expect(window.location.hash).toBe('#/calls?q=model%3Acolour%3Ared*');
+    expect(window.location.hash).toBe('#/calls?q=operation%3Acolour%3Ared*');
     expect(search().value).toBe('colour:red');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();

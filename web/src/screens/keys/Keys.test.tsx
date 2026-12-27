@@ -21,9 +21,9 @@ const me = (role: string, kind = 'user', name = 'bo@example.com'): FixtureRoute 
 
 const reads = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 // A tab's table is named as the tab: Agents, API keys or People.
-// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
-// until asked for: the word is what a person reads in the header.
-const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+// headText is a column header's word. A header with help (Quota) holds its mark and its sentence too, after the
+// sort button: the word is what a person reads in the header, the button's text.
+const headText = (h: Element) => (h.querySelector('.dtbl-sort') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 const shown = (tab = 'Agents') => screen.findByRole('table', { name: tab });
 // names are the table's rows by name, top to bottom; a row's first cell is its header.

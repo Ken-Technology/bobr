@@ -26,7 +26,6 @@ import { useColumns, useDensity } from '../../ui/columns';
 import type { Column, Sort } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Term } from '../../ui/form';
 import { parseTerm, splitTerms } from '../../ui/filter';
 import { Icon } from '../../ui/Icon';
 import { Button, Pill, Segmented } from '../../ui/kit';
@@ -78,8 +77,9 @@ const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent',
 // BOBR_HINT is the hover of the kind of bobr's own callers.
 const BOBR_HINT = 'Calls bobr makes on its own: evals for its eval runs, catalog for its catalog probes.';
 
-// QUOTA_LINE is the Quota header's help (the kit's Term: on hover, on focus and on a press): why a quota's bar
-// and Spend differ. It was the footer's, where it made the line three lines long.
+// QUOTA_LINE is the Quota header's help (the table's Column.help: a small mark after the header's name, which says
+// it on hover, on focus and on a press, while a press on the name sorts): why a quota's bar and Spend differ. It
+// was the footer's, where it made the line three lines long.
 export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.";
 
 // USED_HINT is the Last used header's hover.
@@ -150,7 +150,7 @@ export const SPENDER_COLUMNS = (opts: {
   };
   const quota: Column<Spender> = {
     // Sorted by the share used, a row with no quota under every row with one.
-    key: 'quota', header: <Term help={QUOTA_LINE}>Quota</Term>, label: 'Quota', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    key: 'quota', header: 'Quota', help: QUOTA_LINE, phone: 'line', phoneLabel: true, sortFirst: 'desc',
     cell: (r) => {
       const q = opts.quotas?.get(r.name);
       return q ? <QuotaLine q={q} /> : '-';

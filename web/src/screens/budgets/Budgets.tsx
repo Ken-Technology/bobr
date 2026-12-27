@@ -9,6 +9,8 @@
 // state as a status mark first. The state lives in the address, #/budgets?state=over, and so do the search and
 // the filters (useListTools), so a link keeps them. An admin ticks rows to edit, rename or delete them together,
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
+// Under 1280px the least needed columns are left out by width, as the Vendors list leaves its own out, so the list
+// never scrolls sideways: Type first, then Window, then Scope. Under 768px it is the table's phone row.
 // A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
 // that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
 // Opening it is a step of the history; a pick and a close are none.
@@ -16,6 +18,7 @@ import { Fragment, useMemo } from 'react';
 import { dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
@@ -39,6 +42,7 @@ import {
   type Badge, badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts, scopeWords,
   SHOWN, type ShownState, shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, usedText, windowLine,
 } from './budgets';
+import { useMedia } from '../registry/useMedia';
 import { callerLink } from '../spend/data';
 import { BudgetEditor } from './BudgetForm';
 import { budgetActions } from './BudgetsBulk';
@@ -73,6 +77,13 @@ const budgetText = (b: BudgetStatus) => [b.name, scopeWords(b.spec)];
 const NOUN = ['budget', 'budgets'] as const;
 const KEEP = ['state'];
 
+// The widths under which the list leaves a column out: Type under 1280px, Window under 1100px and Scope under
+// 960px. With all three gone the name, its state and the bar fit a 768px window with the sidebar beside it
+// (budgets.css lets the name give way in between).
+const NO_TYPE = '(max-width: 1279px)';
+const NO_WINDOW = '(max-width: 1099px)';
+const NO_SCOPE = '(max-width: 959px)';
+
 // budgetHref is a budget's page, which its row opens.
 const budgetHref = (b: BudgetStatus) => href('budget', b.name);
 
@@ -81,6 +92,14 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const admin = can(session, 'admin');
   const list = useApi<BudgetList>('/admin/v1/budgets');
   const [density, setDensity] = useDensity('budgets');
+  // What a window narrower than the whole row leaves out, by width. What a budget is set up with goes first, since
+  // its page says it: what it does when spent (the chip after the name already says Blocking or Over), then its
+  // window, then what it counts, which a phone row leaves to the page too. The state, the name and the bar stay
+  // at every width. A phone draws its own row from every column, so nothing is left out for it here.
+  const phone = usePhone();
+  const noType = useMedia(NO_TYPE) && !phone;
+  const noWindow = useMedia(NO_WINDOW) && !phone;
+  const noScope = useMedia(NO_SCOPE) && !phone;
 
   const all = useMemo(() => sortBudgets(list.data?.budgets ?? []), [list.data]);
   // The search and the filters, in the address; the state stays through a change of them.
@@ -131,7 +150,8 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
   ];
-  const cols = useColumns('budgets', columns);
+  const fits = columns.filter((c) => !(c.key === 'type' && noType) && !(c.key === 'window' && noWindow) && !(c.key === 'scope' && noScope));
+  const cols = useColumns('budgets', fits);
 
   const create = () => navigate(listHref(''));
   return (
@@ -228,9 +248,11 @@ function stateChip(b: BudgetStatus) {
   return <Chip size="sm" tone={tone} aria-hidden="true">{word}</Chip>;
 }
 
-// Used is a budget's bar over one line: the amount, then when it runs out if the forecast says it does, and for a
-// spent hard budget on callers, whose calls it blocks. The line is cut where the column ends, so every row is one
-// height; its tooltip says all of it, and so does the budget's page.
+// Used is a budget's bar over one line: the amounts. When the budget runs out, if the forecast says it does, and
+// whose calls a spent hard budget on callers blocks, are a sentence the column would cut to a stub ("Run…"), so the
+// row does not draw it: the line's tooltip says it after the amounts, the chip after the name already says Blocking
+// or Over, and the budget's page says the rest. The amounts are cut where the column ends, so every row is one
+// height.
 function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
   const out = b.forecast?.runs_out_at;
@@ -241,8 +263,6 @@ function Used({ b }: { b: BudgetStatus }) {
       <Meter b={b} />
       <span className="bud-line" title={whole}>
         <span className="bud-amt">{usedText(b)}</span>
-        {out && <span className="bud-out">Runs out {dateShort(out)}</span>}
-        {who.length > 0 && <span className="bud-blocks">Blocks calls from {who.join(' and ')}.</span>}
       </span>
     </span>
   );

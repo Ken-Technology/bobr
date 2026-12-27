@@ -141,7 +141,8 @@ describe('Settings > Export', () => {
     const variablesDown: FixtureRoute = { method: 'GET', path: '/admin/v1/prompt-variables', reply: () => DOWN };
     const { user } = renderWithApp({ routes: [exportRoute(), variablesDown], hash: '#/export' });
     await user.click(await screen.findByRole('button', { name: 'Download prompt variables' }));
-    expect(await screen.findByText('Could not download the prompt variables: the store is down')).toBeTruthy();
+    // The card's own failing note (prompt-variables/Variables.test.tsx says how it is drawn).
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not download the prompt variables: the store is down');
     expect(screen.getByRole('button', { name: 'Download prompt variables' }).hasAttribute('disabled')).toBe(false);
     expect(names).toEqual([]);
   });

@@ -52,8 +52,13 @@ export const CALL_FIELDS: FilterField[] = [
 // typed are named in the field's help.
 export const CALL_KEY_MENU: readonly { key: string; label: string }[] = CALL_FIELDS.filter((f) => !f.typed).map(({ key, label }) => ({ key, label }));
 
-// SEARCH_FIELDS are what the search field searches, each by the start of its value.
-export const SEARCH_FIELDS = [{ value: 'operation', label: 'Operation' }, { value: 'model', label: 'Model' }, { value: 'caller', label: 'Caller' }];
+// SEARCH_FIELD is what the search field's plain words search: the operation, by the start of its name. The start
+// of another field is a term (model:lar*), which the key menu starts.
+export const SEARCH_FIELD = 'operation';
+
+// SEARCH_FIELDS are the fields a search term's shape is read for (searchFieldOf), each by the start of its value.
+// The list had a "Search in" picker of them once; the key menu took its place, so the list reads SEARCH_FIELD alone.
+export const SEARCH_FIELDS = [{ value: SEARCH_FIELD, label: 'Operation' }, { value: 'model', label: 'Model' }, { value: 'caller', label: 'Caller' }];
 
 // isSearchTerm says f has the shape of the search's own term on field: one prefix value on the field's key, not
 // left out. The search field shows the first such term of the filter (searchPlace), so the filter chips do not.
@@ -100,9 +105,9 @@ export function searchOf(q: string, field: string): string {
   return i < 0 ? '' : parseTerm(splitTerms(q)[i])!.values[0];
 }
 
-// searchFieldOf is the field the search shows for q: the picked one when q holds its term or no search term at
-// all, else the first field whose term q holds. So a saved view or Back that brings model:lar* opens the field
-// on Model, and does not leave a chip beside an empty Operation field.
+// searchFieldOf is the field a search of SEARCH_FIELDS shows for q: the picked one when q holds its term or no
+// search term at all, else the first field whose term q holds. The call list no longer asks: its field is
+// SEARCH_FIELD, and model:lar* is a chip.
 export function searchFieldOf(q: string, picked: string): string {
   if (searchOf(q, picked)) return picked;
   return SEARCH_FIELDS.find((f) => searchOf(q, f.value))?.value ?? picked;

@@ -328,6 +328,25 @@ describe('batch jobs', () => {
     expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{display:none}');
   });
 
+  it("keeps a row on one line with the columns' own nowrap, and an event's detail free to wrap", async () => {
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: '#/batch' });
+    const running = (await screen.findByText('38 of 100')).closest('tr')!;
+    // The kit's class for a nowrap column, on every cell of a job's row.
+    expect([...running.children].every((cell) => cell.classList.contains('dtbl-nw'))).toBe(true);
+    expect(running.children.length).toBe(10);
+    cleanup();
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
+    const event = within(await screen.findByRole('table', { name: 'Events' })).getAllByRole('row')[1];
+    // An event stays on one line but for its detail, the last cell, which wraps.
+    expect([...event.children].map((cell) => cell.classList.contains('dtbl-nw'))).toEqual([true, true, true, true, false]);
+    // No rule of the sheet finds a table by its name to say so.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/batch-jobs.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/\[aria-label=[^{]*\{[^}]*white-space:nowrap/);
+  });
+
   it('a failed row count is red only above zero', async () => {
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
