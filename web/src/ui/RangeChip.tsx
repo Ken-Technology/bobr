@@ -6,8 +6,8 @@
 // that is not among the options is shown as it is: the caller's text for a custom range ("1 Dec to 7 Dec"). With no
 // value the chip shows its label alone. A row too long for the panel ends in an ellipsis, with all of it as its title.
 // The closed chip cuts a preset at its width, and never a custom range: an option that carries its dates (since,
-// until) is shown short, "Dec 21 to 27", and the caller's own text whole, each with the whole text as the chip's
-// title. Beside an open peek the chip is hidden, as the rest of a toolbar but its search (class pk-hide).
+// until) is shown short, "Dec 21 to 27" (with its year when it is not this year's), and the caller's own text
+// whole, each with the whole text as the chip's title. Beside an open peek the chip is hidden, as the rest of a toolbar but its search (class pk-hide).
 import type { ReactElement, ReactNode } from 'react';
 import { utcStamp } from '../lib/format';
 import { Icon } from './kit';
@@ -22,19 +22,28 @@ function stampOf(iso: string | undefined): [string, string, string] | undefined 
 }
 
 // shortRange is a custom range as the closed chip has room for, in UTC as the lists write their times: "Dec 26,
-// 10:00 to 12:00" within one day, "Dec 21 to 27" for whole days of one month, "Dec 21 to Jan 3" of two, "Since
+// 10:00 to 12:00" within one day, "Dec 21 to 27" for whole days of one month, "Nov 21 to Dec 3" of two, "Since
 // Dec 21" and "Until Dec 27" with one end. Days apart with a time of day keep both stamps, or an hour over
-// midnight would read as two days. '' when there is nothing to write: no end, or one that is no time.
-export function shortRange(since?: string, until?: string): string {
+// midnight would read as two days. The year is left out only for a range inside the current year (now's, in
+// UTC): ends in two years each say theirs, "Dec 21, 2025 to Dec 21, 2026", and one other year is said once,
+// with the last date, "Dec 21 to 27, 2025". '' when there is nothing to write: no end, or one that is no time.
+export function shortRange(since?: string, until?: string, now: Date = new Date()): string {
   const a = stampOf(since);
   const b = stampOf(until);
   if ((since && !a) || (until && !b)) return '';
-  const one = (word: string, [day, time]: [string, string, string]) => `${word} ${time === '00:00' ? day : `${day}, ${time}`}`;
+  type Stamp = [string, string, string];
+  const yearOf = (s: Stamp) => s[2].slice(0, 4);
+  const thisYear = Number.isNaN(now.getTime()) ? '' : now.toISOString().slice(0, 4);
+  const day = (s: Stamp, year: boolean) => (year ? `${s[0]}, ${yearOf(s)}` : s[0]);
+  const one = (word: string, s: Stamp) => `${word} ${day(s, yearOf(s) !== thisYear)}${s[1] === '00:00' ? '' : `, ${s[1]}`}`;
   if (!a || !b) return a ? one('Since', a) : b ? one('Until', b) : '';
-  if (a[2] === b[2]) return `${a[0]}, ${a[1]} to ${b[1]}`;
-  if (a[1] !== '00:00' || b[1] !== '00:00') return `${a[0]}, ${a[1]} to ${b[0]}, ${b[1]}`;
+  const apart = yearOf(a) !== yearOf(b); // each end says its year
+  const last = apart || yearOf(b) !== thisYear; // the last date says the year
+  if (a[2] === b[2]) return `${day(a, last)}, ${a[1]} to ${b[1]}`;
+  if (a[1] !== '00:00' || b[1] !== '00:00') return `${day(a, apart)}, ${a[1]} to ${day(b, last)}, ${b[1]}`;
   // The month once, within one month of one year: "Dec 27" is then "27".
-  return `${a[0]} to ${a[2].slice(0, 7) === b[2].slice(0, 7) ? b[0].split(' ')[1] : b[0]}`;
+  const end = a[2].slice(0, 7) === b[2].slice(0, 7) ? b[0].split(' ')[1] : b[0];
+  return `${day(a, apart)} to ${end}${last ? `, ${yearOf(b)}` : ''}`;
 }
 
 export function RangeChip({ value, options, onChange, custom, label = 'Time range' }: {

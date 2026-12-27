@@ -4,27 +4,31 @@
 /* A list's toolbar (ui/Toolbar.tsx) and its search field (ui/SearchField.tsx). The row wraps: a search error
    and the filter chips (ui/FilterBuilder.tsx, which styles its own parts) take a line of their own under
    the controls. Beside an open peek, under any ancestor marked data-peek, only the search stays: the parts
-   with the class pk-hide are gone and the summary line under the search says what the list holds. */
+   with the class pk-hide are gone and the summary line under the search says what the list holds. That is for
+   the list side only: nothing inside the peek's own panel folds. */
 .tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 14px 10px 20px;min-width:0}
 .tb .seg button{height:26px}
 .tb-r{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
 .peek-layout[data-peek] .peek-list .tb{padding-right:10px}
-/* beside an open peek: the marked parts go, wherever the mark is (the peek's layout, or the screen around it) */
-[data-peek] .pk-hide{display:none !important}
+/* beside an open peek: the marked parts go, wherever the mark is (the peek's layout, or the screen around it),
+   and never inside the peek's own panel, where a range chip, a view picker or a filter is the panel's to show */
+[data-peek] .pk-hide:not(.panel.peek *){display:none !important}
 /* the summary line is drawn only there: one muted line, 10px under the search and 8px over the list */
 .tb-sum{display:none}
-[data-peek] .tb-sum{display:block;flex:1 1 100%;order:10;min-width:0;margin:2px 0 -2px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:12px;line-height:1.35;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-peek] .tb-sum:not(.panel.peek *){display:block;flex:1 1 100%;order:10;min-width:0;margin:2px 0 -2px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:12px;line-height:1.35;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-peek] button.tb-sum:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 
 .srch{display:flex;align-items:center;gap:2px;height:30px;flex:none;min-width:140px;max-width:440px;padding:0 4px 0 9px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:text}
-.srch:focus-within{box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
+/* the violet ring is the field's while its text or its picker has the focus, not for a focus on the help button
+   or in its panel: that button has a ring of its own */
+.srch:has(.srch-in :focus){box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 .srch-in{display:flex;align-items:center;gap:2px;flex:1;min-width:0;height:100%;cursor:text}
 .srch-in > svg{flex:none;color:var(--muted)}
 .srch-in > input{flex:1;min-width:0;height:100%;border:0;padding:0 6px;background:transparent;outline:none;font-size:13px}
 .srch-in > input::placeholder{color:var(--faint)}
 .srch.err{box-shadow:inset 0 0 0 1.5px var(--red)}
 /* An error keeps its red ring while the field has the focus, with the violet focus ring outside it. */
-.srch.err:focus-within{box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
+.srch.err:has(.srch-in :focus){box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 .tb > .srch{flex:1 1 220px}
 .tb > .srch-err{flex:1 1 100%;order:8}
 /* the picker reads as its pick and a chevron, as wide as the word; the select lies over it, unseen */

@@ -28,11 +28,24 @@ function cx(...names: (string | false | undefined)[]): string {
 // TITLES are the widths of a skeleton row's name, so the rows do not read as one block.
 const TITLES = [150, 110, 170, 130, 190, 120, 160, 140];
 
-// messageOf is an error as a person reads it: the server's own message, text given as it is, and for anything else
-// (a thrown TypeError) one plain line.
-function messageOf(error: unknown): string {
+// messageOf is an error as a person reads it: the server's own message, text given as it is, and for another
+// error what it could not do and the error's own words, "Could not load traces: socket hang up." With no words
+// of its own (a thrown object) it is one plain line.
+function messageOf(error: unknown, things: string): string {
   if (error instanceof ApiError) return error.message;
-  return typeof error === 'string' && error ? error : 'Something went wrong.';
+  if (typeof error === 'string' && error) return error;
+  const own = error instanceof Error ? error.message.trim() : '';
+  if (!own) return 'Something went wrong.';
+  return `Could not load ${things || 'the list'}: ${own}${/[.!?]$/.test(own) ? '' : '.'}`;
+}
+
+// oneOf is the word for one row, from the list's label in the plural: "traces" is "trace", "API keys" is "API
+// key", "batches" is "batch", "queries" is "query", "aliases" is "alias". A word it cannot tell is left as it
+// is ("status"): a list with such a word passes noun as [one, many].
+function oneOf(many: string): string {
+  if (/[^aeiou]ies$/i.test(many)) return `${many.slice(0, -3)}y`;
+  if (/(ch|sh|ss|x|z|ias)es$/i.test(many)) return many.slice(0, -2);
+  return /[^siu]s$/i.test(many) ? many.slice(0, -1) : many;
 }
 
 // ListBody draws, in this order of precedence:
@@ -43,10 +56,11 @@ function messageOf(error: unknown): string {
 // With count 0 and neither filtered nor empty it draws children: a DataTable says "No traces" by itself.
 //
 // label names the list as its DataTable does ("Traces"): it words the states ("Traces did not load", "No traces
-// match") and the count. The footer says "30 loaded", or "14 of 32 traces" when total is known; noun replaces the
-// label's word there, as one string or as [one, many]. onMore adds the "Load more" button (moreLabel renames it:
-// "Load 18 more"); busy holds it while the next page loads, with the focus still on it. An error with rows loaded
-// (a later page failed) keeps the rows and says so in the footer, with "Try again".
+// match") and the count. The footer says "30 loaded", or "14 of 32 traces" when total is known, and "1 trace" for
+// one; noun replaces the label's word there, as one string or as [one, many]. With more rows than the total (it
+// was counted before the last rows came) it says the rows there are. onMore adds the "Load more" button
+// (moreLabel renames it: "Load 18 more"); busy holds it while the next page loads, with the focus still on it. An
+// error with rows loaded (a later page failed) keeps the rows and says so in the footer, with "Try again".
 //
 // density matches the skeleton to a compact table. The list scrolls inside ListBody: on a wide screen the footer
 // stays at its foot, and a sticky table header at its top; on a phone the footer ends the list.
@@ -91,7 +105,7 @@ export function ListBody(p: {
     return (
       <div className={cx('lbody', p.className)}>
         <EmptyState className="lbody-err" icon="warn" title={p.label ? `${p.label.trim()} did not load` : 'This did not load'} action={retry || undefined} role="alert">
-          {messageOf(p.error)}
+          {messageOf(p.error, things)}
         </EmptyState>
       </div>
     );
@@ -116,12 +130,13 @@ export function ListBody(p: {
     );
   }
 
-  const [one, many] = typeof p.noun === 'string' ? [p.noun, p.noun] : (p.noun ?? [things, things]);
+  const [one, many] = typeof p.noun === 'string' ? [p.noun, p.noun] : (p.noun ?? [oneOf(things), things]);
   const word = (of: number) => (of === 1 ? one : many);
   let said = '';
   if (p.count !== undefined) {
     if (p.total === undefined) said = `${n(p.count)} loaded`;
-    else if (p.count >= p.total) said = `${n(p.total)} ${word(p.total)}`.trim();
+    // every row is here; more than the total says the total is behind, and the rows are what there is
+    else if (p.count >= p.total) said = `${n(p.count)} ${word(p.count)}`.trim();
     else said = `${n(p.count)} of ${n(p.total)} ${word(p.total)}`.trim();
   }
   return (
@@ -132,7 +147,7 @@ export function ListBody(p: {
           <span role="status">{said}</span>
           {failed ? (
             <>
-              <span className="lbody-bad" role="alert">{messageOf(p.error)}</span>
+              <span className="lbody-bad" role="alert">{messageOf(p.error, things)}</span>
               {retry}
             </>
           ) : p.onMore && (

@@ -59,7 +59,21 @@ describe('ViewPicker', () => {
     expect(screen.getByRole('button', { name: 'View: My costs' }).querySelector('.pick-v')!.textContent).toBe('My costs');
     // A screen that passes no default keeps the old word, for the tests that find the button by it.
     rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} />);
-    expect(screen.getByRole('button', { name: 'Views' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Views' }).querySelector('.pick-dirty')).toBeNull();
+    // It still says the page was changed.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} dirty />);
+    const bare = screen.getByRole('button', { name: 'Views, changed' });
+    expect([bare.querySelector('.pick-v')!.textContent, bare.querySelector('.pick-dirty')!.textContent]).toEqual(['Views', 'changed']);
+  });
+
+  it('holds the name it shows in the closed button\'s tooltip, for a name the button cuts', () => {
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="weekly-errors" defaultLabel="All traces" />);
+    expect(screen.getByRole('button', { name: 'View: Weekly errors' }).title).toBe('Weekly errors');
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} defaultLabel="All traces" />);
+    expect(screen.getByRole('button', { name: 'View: All traces' }).title).toBe('All traces');
+    // The bare word is never cut and says nothing more.
+    rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} />);
+    expect(screen.getByRole('button', { name: 'Views' }).hasAttribute('title')).toBe(false);
   });
 
   it('keeps the open view lit after a change, with the word changed on the button and on its row', async () => {
@@ -162,7 +176,7 @@ describe('ViewPicker', () => {
     // Another person's view is not listed.
     expect(rows(panel, 'Yours')).toEqual(['My costs']);
     const current = within(panel).getByRole('button', { name: 'Weekly errors' });
-    expect([current.getAttribute('aria-current'), current.className, current.title]).toEqual(['true', 'menu-row on', 'weekly-errors']);
+    expect([current.getAttribute('aria-current'), current.className, current.title]).toEqual(['true', 'menu-row on', 'Weekly errors']);
     expect(current.querySelector('svg.tick')).not.toBeNull();
     expect(document.activeElement).toBe(current);
     await user.click(within(panel).getByRole('button', { name: 'My costs' }));
@@ -202,9 +216,10 @@ describe('ViewPicker', () => {
     await open(user);
     expect(names()).toEqual([]);
     rerender(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} onDelete={onDelete} />);
-    expect(names()).toEqual(['Delete my-costs']);
+    // The button says the words the row shows, not the stored name.
+    expect(names()).toEqual(['Delete My costs']);
     rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onDelete={onDelete} />);
-    expect(names()).toEqual(['Delete weekly-errors', 'Delete my-costs']);
+    expect(names()).toEqual(['Delete Weekly errors', 'Delete My costs']);
   });
 
   it('asks before it deletes, deletes with the group, and shows a refusal', async () => {
@@ -212,19 +227,19 @@ describe('ViewPicker', () => {
     const onDelete = vi.fn<(name: string, shared: boolean) => Promise<void>>(async () => undefined);
     render(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onDelete={onDelete} />);
     const panel = await open(user);
-    await user.click(within(panel).getByRole('button', { name: 'Delete weekly-errors' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete Weekly errors' }));
     expect(within(panel).getByText('Delete Weekly errors?')).toBeTruthy();
     expect(onDelete).not.toHaveBeenCalled();
     // Cancel has the focus, so a second Enter does not delete.
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Cancel' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     expect(within(panel).queryByText('Delete Weekly errors?')).toBeNull();
-    await user.click(within(panel).getByRole('button', { name: 'Delete weekly-errors' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete Weekly errors' }));
     await user.click(within(panel).getByRole('button', { name: 'Delete' }));
     expect(onDelete).toHaveBeenCalledWith('weekly-errors', true);
-    expect(await within(panel).findByRole('button', { name: 'Delete weekly-errors' })).toBeTruthy();
+    expect(await within(panel).findByRole('button', { name: 'Delete Weekly errors' })).toBeTruthy();
     onDelete.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Your role cannot delete a shared view.'));
-    await user.click(within(panel).getByRole('button', { name: 'Delete my-costs' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete My costs' }));
     await user.click(within(panel).getByRole('button', { name: 'Delete' }));
     expect(onDelete).toHaveBeenLastCalledWith('my-costs', false);
     expect((await within(panel).findByRole('alert')).textContent).toBe('Your role cannot delete a shared view.');
@@ -247,12 +262,20 @@ describe('ViewPicker', () => {
     expect(within(panel).queryByRole('checkbox', { name: 'Shared' })).toBeNull();
     // A plain field for a plain name: no code font, no slug to type.
     expect([name.className, name.getAttribute('placeholder')]).toEqual(['input', 'Failed traces']);
-    // Nothing a name can be made of is refused, in words a person can act on.
-    await user.type(name, '?!');
-    await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(within(panel).getByText('Give the view a name with a letter or a digit in it.')).toBeTruthy();
+    // Nothing a name can be made of is refused, in words a person can act on: an empty name, signs alone, and
+    // a name in letters the stored name cannot hold, which "a letter" alone would not explain.
+    const NO_NAME = 'A view name needs at least one letter a to z or a digit: it is stored as a short name.';
+    for (const typed of ['', '?!', 'Ошибки', '日本語']) {
+      if (typed) await user.type(name, typed);
+      await user.click(within(panel).getByRole('button', { name: 'Save' }));
+      expect(within(panel).getByText(NO_NAME), typed).toBeTruthy();
+      expect(name.getAttribute('aria-invalid'), typed).toBe('true');
+      await user.clear(name);
+      await user.type(name, 'a');
+      expect(within(panel).queryByText(NO_NAME), typed).toBeNull();
+      await user.clear(name);
+    }
     expect(onSave).not.toHaveBeenCalled();
-    await user.clear(name);
     // What a person types is sent as the name the store keeps, and shown back as typed.
     await user.type(name, 'Failed traces{Enter}');
     expect(onSave).toHaveBeenCalledWith('failed-traces', false);
@@ -348,10 +371,10 @@ describe('ViewPicker', () => {
     render(<Page />);
     const panel = await open(user);
     // Cancel of the question gives the focus back to the row's delete button.
-    await user.click(within(panel).getByRole('button', { name: 'Delete my-costs' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete My costs' }));
     await user.keyboard('{Enter}');
     expect(within(panel).queryByText('Delete My costs?')).toBeNull();
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Delete my-costs' }));
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Delete My costs' }));
     // The form's Cancel gives it back to the row that opened the form.
     await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
@@ -366,7 +389,7 @@ describe('ViewPicker', () => {
     expect(within(panel).getByRole('button', { name: 'Save' })).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     // A deleted row is gone: the open view's row takes the focus, and Escape still closes the popover.
-    await user.click(within(panel).getByRole('button', { name: 'Delete my-costs' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete My costs' }));
     await user.click(within(panel).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Weekly errors' })));
     expect(within(panel).queryByRole('button', { name: 'My costs' })).toBeNull();
@@ -407,10 +430,11 @@ describe('ViewPicker', () => {
     render(<ViewPicker views={[...VIEWS, { name: long, owner: 'ana' }]} me="ana" canChange onPick={pick} onDelete={async () => undefined} current={long} />);
     const panel = await open(user);
     const row = within(panel).getByRole('button', { name: viewWords(long) });
-    expect(row.title).toBe(long);
+    // The tooltip says the words the row shows, whole: never the stored name.
+    expect(row.title).toBe(viewWords(long));
     expect(row.querySelector('.views-name')!.textContent).toBe(viewWords(long));
     // The question that takes the row's place names the view in full too.
-    await user.click(within(panel).getByRole('button', { name: `Delete ${long}` }));
-    expect(within(panel).getByText(`Delete ${viewWords(long)}?`).title).toBe(long);
+    await user.click(within(panel).getByRole('button', { name: `Delete ${viewWords(long)}` }));
+    expect(within(panel).getByText(`Delete ${viewWords(long)}?`).title).toBe(viewWords(long));
   });
 });

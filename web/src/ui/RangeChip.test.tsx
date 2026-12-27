@@ -1,10 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RangeChip, shortRange } from './RangeChip';
+
+// NOW is the day the dates below are read on: a range inside its year says no year.
+const NOW = new Date('2026-12-27T12:00:00Z');
 
 const OPTIONS = [
   { value: '1h', label: 'Last hour' },
@@ -96,26 +99,57 @@ describe('RangeChip', () => {
   });
 
   it('writes a custom range short: the day once, the month once, the time only where it says something', () => {
+    const short = (since?: string, until?: string) => shortRange(since, until, NOW);
     // A drill-through into one hour: the day once.
-    expect(shortRange('2026-12-26T10:00:00Z', '2026-12-26T12:00:00Z')).toBe('Dec 26, 10:00 to 12:00');
+    expect(short('2026-12-26T10:00:00Z', '2026-12-26T12:00:00Z')).toBe('Dec 26, 10:00 to 12:00');
     // Whole days of one month, then of two.
-    expect(shortRange('2026-12-21T00:00:00Z', '2026-12-27T00:00:00Z')).toBe('Dec 21 to 27');
-    expect(shortRange('2026-12-21T00:00:00Z', '2027-01-03T00:00:00Z')).toBe('Dec 21 to Jan 3');
-    // The same day and month a year on is no single day and no single month.
-    expect(shortRange('2025-12-21T00:00:00Z', '2026-12-21T00:00:00Z')).toBe('Dec 21 to Dec 21');
-    expect(shortRange('2025-12-21T00:00:00Z', '2026-12-27T00:00:00Z')).toBe('Dec 21 to Dec 27');
+    expect(short('2026-12-21T00:00:00Z', '2026-12-27T00:00:00Z')).toBe('Dec 21 to 27');
+    expect(short('2026-11-21T00:00:00Z', '2026-12-03T00:00:00Z')).toBe('Nov 21 to Dec 3');
     // Days apart with a time of day: both are kept, or an hour over midnight would read as two days.
-    expect(shortRange('2026-12-26T23:00:00Z', '2026-12-27T00:30:00Z')).toBe('Dec 26, 23:00 to Dec 27, 00:30');
-    expect(shortRange('2026-12-21T00:00:00Z')).toBe('Since Dec 21');
-    expect(shortRange('2026-12-21T09:30:00Z')).toBe('Since Dec 21, 09:30');
-    expect(shortRange(undefined, '2026-12-27T00:00:00Z')).toBe('Until Dec 27');
+    expect(short('2026-12-26T23:00:00Z', '2026-12-27T00:30:00Z')).toBe('Dec 26, 23:00 to Dec 27, 00:30');
+    expect(short('2026-12-21T00:00:00Z')).toBe('Since Dec 21');
+    expect(short('2026-12-21T09:30:00Z')).toBe('Since Dec 21, 09:30');
+    expect(short(undefined, '2026-12-27T00:00:00Z')).toBe('Until Dec 27');
     // Nothing to write: no dates, or text that is no date.
-    expect([shortRange(), shortRange('soon', '2026-12-27T00:00:00Z'), shortRange('2026-12-21T00:00:00Z', 'later')]).toEqual(['', '', '']);
+    expect([short(), short('soon', '2026-12-27T00:00:00Z'), short('2026-12-21T00:00:00Z', 'later')]).toEqual(['', '', '']);
+  });
+
+  it('keeps the year when the two ends are in different years, or the range is not in the current year', () => {
+    const short = (since?: string, until?: string) => shortRange(since, until, NOW);
+    // The same day and month a year on: each end says its year, or it would read as one day.
+    expect(short('2025-12-21T00:00:00Z', '2026-12-21T00:00:00Z')).toBe('Dec 21, 2025 to Dec 21, 2026');
+    expect(short('2025-12-21T00:00:00Z', '2026-12-27T00:00:00Z')).toBe('Dec 21, 2025 to Dec 27, 2026');
+    expect(short('2026-12-21T00:00:00Z', '2027-01-03T00:00:00Z')).toBe('Dec 21, 2026 to Jan 3, 2027');
+    expect(short('2025-12-31T22:00:00Z', '2026-01-01T02:00:00Z')).toBe('Dec 31, 2025, 22:00 to Jan 1, 2026, 02:00');
+    // One year that is not this one: said once, with the last date.
+    expect(short('2025-12-21T00:00:00Z', '2025-12-27T00:00:00Z')).toBe('Dec 21 to 27, 2025');
+    expect(short('2025-11-21T00:00:00Z', '2025-12-03T00:00:00Z')).toBe('Nov 21 to Dec 3, 2025');
+    expect(short('2025-12-26T10:00:00Z', '2025-12-26T12:00:00Z')).toBe('Dec 26, 2025, 10:00 to 12:00');
+    expect(short('2025-12-26T23:00:00Z', '2025-12-27T00:30:00Z')).toBe('Dec 26, 23:00 to Dec 27, 2025, 00:30');
+    expect(short('2027-01-04T00:00:00Z', '2027-01-08T00:00:00Z')).toBe('Jan 4 to 8, 2027');
+    // One end alone.
+    expect(short('2025-12-21T00:00:00Z')).toBe('Since Dec 21, 2025');
+    expect(short('2025-12-21T09:30:00Z')).toBe('Since Dec 21, 2025, 09:30');
+    expect(short(undefined, '2025-12-27T00:00:00Z')).toBe('Until Dec 27, 2025');
+    // The year is read in UTC, as the dates are, and from the clock when no time is given.
+    expect(shortRange('2026-12-21T00:00:00Z', '2026-12-27T00:00:00Z', new Date('2027-01-01T00:00:00Z'))).toBe('Dec 21 to 27, 2026');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2028-03-01T00:00:00Z'));
+      expect(shortRange('2028-02-01T00:00:00Z', '2028-02-03T00:00:00Z')).toBe('Feb 1 to 3');
+      expect(shortRange('2026-12-21T00:00:00Z', '2026-12-27T00:00:00Z')).toBe('Dec 21 to 27, 2026');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never cuts a custom range's dates on the closed chip: it shows them short, with the whole text as its title", async () => {
     const user = userEvent.setup();
     const dates = { value: 'dates', label: 'Dec 26, 10:00 - Dec 26, 12:00', since: '2026-12-26T10:00:00Z', until: '2026-12-26T12:00:00Z' };
+    // The chip reads the year from the clock: these dates are in its year.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    onTestFinished(() => { vi.useRealTimers(); });
     const { rerender } = render(<RangeChip value="dates" options={[...OPTIONS, dates]} onChange={() => undefined} />);
     // The name a screen reader gets is the whole text; the chip shows the short one in a box that is not cut.
     const chip = screen.getByRole('button', { name: 'Time range: Dec 26, 10:00 - Dec 26, 12:00' });

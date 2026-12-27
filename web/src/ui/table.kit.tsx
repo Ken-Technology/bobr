@@ -4,7 +4,8 @@
 // The kit page's group "table": DataTable in each state the refreshed lists use, and ListBody, the body every
 // list is drawn in. The specimens follow the rules the product's lists follow: the status leads, a measure of
 // one call (duration, tokens, cost) is a chip, a total over a period is a plain number at the right, and a record
-// beside the name (the model) is an outlined tag that is its link.
+// beside the name (the model) is an outlined tag that is its link. On a phone a second-line value comes after its
+// column's name ("Steps 6"); a chip, a status mark and a tag say what they are, so their columns set phoneLabel false.
 import { type ReactNode, useState } from 'react';
 import { count, dateShort, duration, money, percent, utcTime } from '../lib/format';
 import { CostChip, DurationChip, TokensChip } from './Chip';
@@ -37,11 +38,11 @@ const STATE: Column<Run> = {
 const NAME: Column<Run> = { key: 'name', header: 'Name', cell: (r) => r.name, sort: (a, b) => a.name.localeCompare(b.name) };
 // Started is the one cell beside the name on a phone, and the one column kept beside a peek.
 const STARTED: Column<Run> = { key: 'at', header: 'Started (UTC)', cell: (r) => <span className="muted">{utcTime(r.at, false)}</span>, sort: (a, b) => a.at.localeCompare(b.at), keep: true, phone: 'end' };
-const TOOK: Column<Run> = { key: 'ms', header: 'Duration', cell: (r) => <DurationChip ms={r.ms} slowMs={5000} />, sort: (a, b) => a.ms - b.ms };
-const TOKENS: Column<Run> = { key: 'tokens', header: 'Tokens', cell: (r) => <TokensChip n={r.tokens} /> };
-const COST: Column<Run> = { key: 'usd', header: 'Cost', cell: (r) => <CostChip usd={r.usd} />, sort: (a, b) => a.usd - b.usd };
-const STEPS: Column<Run> = { key: 'steps', header: 'Steps', cell: (r) => count(r.steps), align: 'right', phone: 'line', phoneLabel: true };
-const MODEL: Column<Run> = { key: 'model', header: 'Model', cell: (r) => <ModelTag model={r.model} />, phone: 'hide' };
+const TOOK: Column<Run> = { key: 'ms', header: 'Duration', cell: (r) => <DurationChip ms={r.ms} slowMs={5000} />, sort: (a, b) => a.ms - b.ms, phoneLabel: false };
+const TOKENS: Column<Run> = { key: 'tokens', header: 'Tokens', cell: (r) => <TokensChip n={r.tokens} />, phoneLabel: false };
+const COST: Column<Run> = { key: 'usd', header: 'Cost', cell: (r) => <CostChip usd={r.usd} />, sort: (a, b) => a.usd - b.usd, phoneLabel: false };
+const STEPS: Column<Run> = { key: 'steps', header: 'Steps', cell: (r) => count(r.steps), align: 'right' };
+const MODEL: Column<Run> = { key: 'model', header: 'Model', cell: (r) => <ModelTag model={r.model} />, phone: 'hide', phoneLabel: false };
 const ALL = [STATE, NAME, STARTED, TOOK, TOKENS, COST, STEPS, MODEL];
 // BRIEF is the columns of a list in half a page.
 const BRIEF = [STATE, NAME, STARTED, TOOK];
@@ -59,10 +60,10 @@ const OPS: Op[] = [
 const OP_COLUMNS: Column<Op>[] = [
   { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (o) => <StatusIcon tone={o.state} label={o.state === 'ok' ? 'Healthy' : 'Failing'} /> },
   { key: 'name', header: 'Name', cell: (o) => o.name, sort: (a, b) => a.name.localeCompare(b.name) },
-  { key: 'model', header: 'Model', cell: (o) => <ModelTag model={o.model} /> },
-  { key: 'p50', header: 'Median', cell: (o) => <DurationChip ms={o.p50} /> },
-  { key: 'calls', header: 'Calls, 24 h', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls, phoneLabel: true },
-  { key: 'errors', header: 'Errors', cell: (o) => <span className={o.errors > 0.05 ? 'dtbl-bad' : undefined}>{percent(o.errors)}</span>, align: 'right', phoneLabel: true },
+  { key: 'model', header: 'Model', cell: (o) => <ModelTag model={o.model} />, phoneLabel: false },
+  { key: 'p50', header: 'Median', cell: (o) => <DurationChip ms={o.p50} />, phoneLabel: false },
+  { key: 'calls', header: 'Calls, 24 h', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls },
+  { key: 'errors', header: 'Errors', cell: (o) => <span className={o.errors > 0.05 ? 'dtbl-bad' : undefined}>{percent(o.errors)}</span>, align: 'right' },
   { key: 'usd', header: 'Spend, 7 d', cell: (o) => money(o.usd), align: 'right', sort: (a, b) => a.usd - b.usd, phone: 'end' },
 ];
 
@@ -172,12 +173,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <It note="a list of calls: the status leads, the name is a real link, duration, tokens and cost are chips (red over the slow threshold), the model is an outlined tag that links to it, the sorted column has its arrow. On a phone: status, name and Started on the first line, the chips and Steps on the second">
+          <It note="a list of calls: the status leads, the name is a real link, duration, tokens and cost are chips (red over the slow threshold), the model is an outlined tag that links to it, the sorted column has its arrow. On a phone: status, name and Started on the first line, then the chips, which say what they are (phoneLabel false), and Steps after its name">
             <DataTable rows={RUNS} columns={ALL} rowKey={id} label="Traces" sort={NEWEST} rowHref={(r) => `#/kit/table?trace=${r.id}`} />
           </It>
         </div>
         <div className="kit-row">
-          <It note="a list of records over a period: the totals (calls, error rate, spend) are plain numbers at the right, red only when one is the row's problem; the median of one call is still a chip">
+          <It note="a list of records over a period: the totals (calls, error rate, spend) are plain numbers at the right, red only when one is the row's problem; the median of one call is still a chip. On a phone the model's tag and the median's chip say what they are, and each plain number comes after its column's name: Calls, 24 h 1,204">
             <DataTable rows={OPS} columns={OP_COLUMNS} rowKey={(o) => o.name} label="Operations" sort={{ key: 'usd', dir: 'desc' }} rowHref={(o) => `#/operations/${o.name}`} />
           </It>
         </div>
@@ -214,7 +215,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
         </div>
         <div className="kit-row">
-          <It note="a text value is one line, cut with an ellipsis inside its column (320px for the name, 260px for another, or the column's maxWidth: 140px here on Trace); the tooltip holds all of it, and the other columns stay on screen">
+          <It note="a name that is text is one line, cut with an ellipsis at 320px; text in another column wraps unless the column sets cut or a maxWidth (140px here on Trace). The tooltip holds all of a cut value, and the other columns stay on screen. On a phone every column but Model, which says phone hide, is in the row">
             <DataTable rows={[LONG, RUNS[1]]} rowKey={id} label="Traces"
               columns={[STATE, NAME, { key: 'id', header: 'Trace', cell: (r) => `${r.id}-${r.id}-${r.id}`, mono: true, maxWidth: '140px' }, STARTED, TOOK, TOKENS, COST, MODEL]} />
           </It>

@@ -14,7 +14,8 @@
 .peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}
 .peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}
 @keyframes peek-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
-.peek-layout[data-peek] .pk-hide{display:none !important}
+/* the fold is for the list side (the toolbar's slot and the list): a marked part inside the peek's own panel stays */
+.peek-layout[data-peek] .pk-hide:not(.panel.peek *){display:none !important}
 
 /* The peek's bar. At the left, in the title's place (.ph-t): back (only where the peek covers its list), previous
    and next with their keys, the position, the status, the title, the id chip and the meta. At the right: the

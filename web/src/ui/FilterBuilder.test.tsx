@@ -188,6 +188,24 @@ describe('FilterBuilder', () => {
     expect(text()).toBe('cost:>0.01 cost:<=2 -status:ok tier:1');
   });
 
+  it('never draws NaN: a value the field\'s format cannot read is shown as typed', () => {
+    // A number field typed by hand with a word, alone or beside a number.
+    const { unmount } = render(<Shown start="duration:abc cost:x,2 duration:3000" />);
+    expect(chips()).toEqual(['Duration is abc', 'Cost is x or $2.00', 'Duration is 3.0 s']);
+    expect(screen.getByRole('button', { name: 'Remove filter: Duration is abc' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('NaN');
+    unmount();
+    // A field that is no number, with a format that reads one or that throws: as typed too, its word when it has one.
+    const odd: FilterField[] = [
+      { key: 'age', label: 'Age', format: (v) => `${Number(v)} d` },
+      { key: 'day', label: 'Day', format: (v) => new Date(v).toDateString() },
+      { key: 'size', label: 'Size', words: { xl: 'Extra large' }, format: (v) => { throw new Error(`no size ${v}`); } },
+      { key: 'note', label: 'Note', format: () => '' },
+    ];
+    render(<FilterBuilder fields={odd} value="age:7 age:old day:soon size:xl note:x" onChange={() => undefined} />);
+    expect(chips()).toEqual(['Age is 7 d', 'Age is old', 'Day is soon', 'Size is Extra large', 'Note is x']);
+  });
+
   it('shows the labels as given, and offers a list of values as the chip writes them', async () => {
     const user = userEvent.setup();
     render(<Shown />);

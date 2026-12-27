@@ -180,6 +180,8 @@ describe('trace list', () => {
     expect(cellOf('Started (UTC)').classList.contains('dtbl-aside')).toBe(true); // at the end of the first line
     for (const h of ['Duration', 'Tokens', 'Cost', 'Steps']) expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
     expect(cellOf('Steps').classList.contains('dtbl-named')).toBe(true); // "Steps 6"
+    // A chip says what it is: no column name before it.
+    for (const h of ['Duration', 'Tokens', 'Cost']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(false);
     for (const h of ['Calls', 'User', 'Session', 'Tags', 'Environment']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
   });
 
@@ -909,7 +911,7 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     const gone = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.path);
     const menu = await openViews(user, 'View: My errors');
-    await user.click(within(menu).getByRole('button', { name: 'Delete my-errors' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete My errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' })); // the picker asks first
     await waitFor(() => expect(gone()).toEqual(['/admin/v1/views/my-errors']));
     expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
@@ -920,7 +922,7 @@ describe('trace list', () => {
     // A shared one that is not the open view: the address stays.
     // The picker stays open after a delete.
     window.location.hash = '#/traces?range=7d';
-    await user.click(await within(menu).findByRole('button', { name: 'Delete slow-runs' }));
+    await user.click(await within(menu).findByRole('button', { name: 'Delete Slow runs' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(gone()).toEqual(['/admin/v1/views/my-errors', '/admin/v1/views/slow-runs?shared=true']));
     expect(await screen.findByText('Deleted the view slow-runs.')).toBeTruthy();
@@ -933,7 +935,7 @@ describe('trace list', () => {
     const { calls, user } = renderWithApp({ routes: [del, traces(), viewsRoute(both)], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
     await screen.findByText('invoke_agent support-bot');
     const menu = await openViews(user, 'View: My errors');
-    await user.click(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Delete my-errors' }));
+    await user.click(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Delete My errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/my-errors?shared=true']));
     expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
@@ -948,7 +950,7 @@ describe('trace list', () => {
     const { user } = renderWithApp({ routes: [readUser, traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
     const menu = await openViews(user);
-    expect(within(menu).queryByRole('button', { name: 'Delete slow-runs' })).toBeNull();
+    expect(within(menu).queryByRole('button', { name: 'Delete Slow runs' })).toBeNull();
     await user.click(within(menu).getByRole('button', { name: 'Save current as a view' }));
     const form = await screen.findByRole('form', { name: 'Save view' });
     expect(within(form).getByRole('textbox', { name: 'Name' })).toBeTruthy();
