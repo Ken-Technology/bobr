@@ -14,7 +14,13 @@ import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
 import { OverrideRow } from './OverridesCard';
 
-const all = [...registry, ...capacity, ...catalog, ...spend, ...thinkingFixtures()];
+// day answers the page's read of the operation's last 24 hours: its calls, error rate, p95 and cost, asked by name.
+const dayOf = (values: number[]): FixtureRoute => ({
+  method: 'POST', path: '/admin/v1/query',
+  reply: () => ({ body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [{ keys: [], values }], totals: { keys: [], values } } }),
+});
+const day = dayOf([1204, 0.048, 4100, 142.33]);
+const all = [day, ...registry, ...capacity, ...catalog, ...spend, ...thinkingFixtures()];
 // running answers the operation page's read of its running experiments: reply-thinking runs on support.reply.
 const running: FixtureRoute = {
   method: 'GET', path: '/admin/v1/experiments',
@@ -28,6 +34,7 @@ const running: FixtureRoute = {
 // facts is the header's line of facts, a chip each; prop is the value a fact says after its label.
 const facts = () => document.querySelector('header.hdr .hdr-facts') as HTMLElement;
 const prop = (label: string) => within(facts()).getByText(label, { selector: '.op-fl' }).nextElementSibling as HTMLElement;
+const tiles = () => [...document.querySelectorAll<HTMLElement>('.rg .tiles > .tile')];
 const card = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('.card') as HTMLElement;
 
 describe("an operation's overview", () => {
@@ -110,8 +117,9 @@ describe("an operation's overview", () => {
   });
 });
 
+const header = () => document.querySelector('header.hdr') as HTMLElement;
+
 describe("an operation's header", () => {
-  const header = () => document.querySelector('header.hdr') as HTMLElement;
   // The header's links are the crumbs, the version chip and the tabs: a tab is looked for in the tab row.
   const tabRow = () => header().querySelector('.tabs') as HTMLElement;
 
@@ -128,7 +136,54 @@ describe("an operation's header", () => {
     const chip = within(header()).getByRole('link', { name: /^Version \d+, open its changes$/ });
     expect(chip.textContent).toMatch(/^v\d+$/);
     expect(chip.getAttribute('aria-label')).toBe(`Version ${chip.textContent!.slice(1)}, open its changes`);
-    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip mono', '#/operations/support.reply/changes']);
+    // Outlined, as the id or version chip of every record page.
+    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip ol mono', '#/operations/support.reply/changes']);
+  });
+
+  it('says its status after the title and the version, by its last 24 hours, as its row on the list does', async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    const status = await waitFor(() => {
+      const s = header().querySelector('.hdr-bar .si-w') as HTMLElement | null;
+      if (!s) throw new Error('No status yet.');
+      return s;
+    });
+    expect([status.textContent, status.getAttribute('data-tone'), status.getAttribute('title')])
+      .toEqual(['Serving', 'ok', 'Serving: 1,204 calls in the last 24 hours']);
+    // The title, the version chip, the status, then the tabs.
+    const bar = [...header().querySelector('.hdr-bar')!.children];
+    const at = (sel: string) => bar.findIndex((el) => el.matches(sel));
+    expect([at('h1'), at('a.chip'), at('.si-w'), at('.tabs')]).toEqual([...[at('h1'), at('a.chip'), at('.si-w'), at('.tabs')]].sort((a, b) => a - b));
+    expect(at('.si-w')).toBeGreaterThan(0);
+  });
+
+  it('says Failing from 5% of failed calls up', async () => {
+    await renderSettled({ routes: [dayOf([24, 0.083, 420, 2.5]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(header().querySelector('.hdr-bar .si-w')?.textContent).toBe('Failing'));
+    expect(header().querySelector('.hdr-bar .si-w')?.getAttribute('data-tone')).toBe('fail');
+  });
+
+  it('says No calls with none in the last 24 hours', async () => {
+    await renderSettled({ routes: [dayOf([0, 0, 0, 0]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(header().querySelector('.hdr-bar .si-w')?.textContent).toBe('No calls'));
+    expect(header().querySelector('.hdr-bar .si-w')?.getAttribute('data-tone')).toBe('none');
+  });
+
+  it('says no status when the 24 hours cannot be read, and keeps the page: each tile is a dash', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
+    await renderSettled({ routes: [broken, ...all], hash: '#/operations/support.reply' });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Model' })).toBeTruthy();
+    await waitFor(() => expect(tiles().map((t) => t.querySelector('.tile-d')?.textContent)).toEqual(Array(4).fill('Could not be read')));
+    expect(tiles().map((t) => t.querySelector('.tile-v')?.textContent)).toEqual(['–', '–', '–', '–']);
+    expect(header().querySelector('.hdr-bar .si-w')).toBeNull();
+  });
+
+  it('opens its calls from the header, for a reader too, before the More menu and the filled Edit', async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply/changes' });
+    const acts = [...header().querySelectorAll('.acts a, .acts button')];
+    expect(acts.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['See its calls', 'More for operation support.reply', 'Edit']);
+    const calls = within(header()).getByRole('link', { name: 'See its calls' });
+    // The call list opens on the last 24 hours, the range of the tiles.
+    expect([calls.getAttribute('href'), calls.className]).toEqual(['#/calls?operation=support.reply', 'btn out sm']);
   });
 
   it('has one row of tabs, in the header, a More menu that holds Rename, and Edit as the one filled button of the page, last', async () => {
@@ -141,7 +196,7 @@ describe("an operation's header", () => {
     ]);
     expect(tabRow().classList.contains('hide-phone')).toBe(false);
     expect(document.querySelector('.subtabs')).toBeNull();
-    // As the model's and the vendor's pages: the More menu first, then the one filled button.
+    // As the model's and the vendor's pages: the More menu, then the one filled button, last.
     const buttons = [...header().querySelectorAll('.acts button')];
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation support.reply', 'Edit']);
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
@@ -212,5 +267,38 @@ describe("an operation's header", () => {
     expect(header().querySelector('.acts')).toBeNull();
     expect(header().querySelector('.tabs')).toBeNull();
     expect(within(header()).queryByRole('link', { name: /^Version / })).toBeNull();
+  });
+});
+
+describe("an operation's numbers", () => {
+  it("draws one row of the kit's stat tiles on the Overview: the calls, the p95, the error rate and the cost of the last 24 hours, each a link to its calls", async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    await waitFor(() => expect(tiles()[0]?.querySelector('.tile-v')?.textContent).toBe('1,204'));
+    expect(tiles().map((t) => [t.querySelector('.tile-l')?.textContent, t.querySelector('.tile-v')?.textContent, t.getAttribute('href')])).toEqual([
+      ['Calls, 24 hours', '1,204', '#/calls?operation=support.reply'],
+      ['p95, 24 hours', '4.1 s', '#/calls?operation=support.reply'],
+      ['Error rate, 24 hours', '4.8%', '#/calls?operation=support.reply&outcome=failed'],
+      ['Cost, 24 hours', '$142.33', '#/calls?operation=support.reply'],
+    ]);
+    // One row, the kit's, first on the page: over the Model and Thinking cards.
+    const row = document.querySelector('.rg .content > .tiles') as HTMLElement;
+    expect([...row.children]).toEqual(tiles());
+    expect(row.nextElementSibling?.querySelector('.card-h h2')?.textContent).toBe('Model');
+    // The query asks for this operation by its name.
+    expect(tiles()[0].getAttribute('aria-label')).toBe('Calls, 24 hours, 1,204');
+  });
+
+  it('asks the 24 hours by the operation name and says a dash for a p95 and a rate with no call', async () => {
+    const { calls } = await renderSettled({ routes: [dayOf([0, 0, 0, 0]), ...all], hash: '#/operations/billing.note' });
+    await waitFor(() => expect(tiles()[0]?.querySelector('.tile-v')?.textContent).toBe('0'));
+    expect(tiles().map((t) => t.querySelector('.tile-v')?.textContent)).toEqual(['0', '–', '–', '$0.00']);
+    const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where?: string; measures: string[] });
+    expect(asked.some((q) => q.where === 'operation:billing.note' && q.measures.join() === 'calls,error_rate,call_latency_p95_ms,cost_usd')).toBe(true);
+  });
+
+  it('keeps the tiles off the Route and Changes tabs', async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply/route' });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Route' })).toBeTruthy();
+    expect(tiles()).toEqual([]);
   });
 });
