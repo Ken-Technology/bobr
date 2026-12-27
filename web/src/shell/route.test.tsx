@@ -293,4 +293,17 @@ describe('route and the browser history', () => {
     expect(heard).toHaveLength(1);
     expect(where()).toBe('operations');
   });
+
+  it('tells them a rename only when the page that replaced the address said so', async () => {
+    await start('#/home', '#/alerts/cost-spike');
+    const heard: [string, boolean][] = [];
+    const stop = onReplaced((_from, to, renamed) => heard.push([to, renamed]));
+    // A peek steps to the next alert: another object, at an address one word away.
+    act(() => replaceHash('#/alerts/support-errors'));
+    // The alert's page was renamed and follows its new name.
+    act(() => replaceHash('#/alerts/support-failures', { renamed: true }));
+    act(() => replaceHash('#/alerts/support-failures?edit', { renamed: false }));
+    stop();
+    expect(heard).toEqual([['#/alerts/support-errors', false], ['#/alerts/support-failures', true], ['#/alerts/support-failures?edit', false]]);
+  });
 });

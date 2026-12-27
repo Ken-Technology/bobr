@@ -512,7 +512,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   const [movedTo, setMovedTo] = useState<string>();
   const arrived = movedTo !== undefined && (byName(r.operations, movedTo) !== undefined || r.error !== undefined);
   useEffect(() => {
-    if (arrived && movedTo) replaceHash(tab === 'overview' ? href('operations', movedTo) : href('operations', movedTo, tab));
+    if (arrived && movedTo) replaceHash(tab === 'overview' ? href('operations', movedTo) : href('operations', movedTo, tab), { renamed: true });
   }, [arrived, movedTo, tab]);
   // notice is the line a page left for this one: what a rename did, with Undo all for its set.
   const [notice, setNotice] = usePageNotice('operation', name);
@@ -533,7 +533,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   useEffect(() => {
     if (!nowNamed) return;
     leaveNotice('operation', nowNamed, { message: formerWords('operation', name, nowNamed), result: NO_RESULT });
-    replaceHash(tab === 'overview' ? href('operations', nowNamed) : href('operations', nowNamed, tab));
+    replaceHash(tab === 'overview' ? href('operations', nowNamed) : href('operations', nowNamed, tab), { renamed: true });
   }, [nowNamed, name, tab]);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
