@@ -301,7 +301,11 @@ describe('prompts list', () => {
     renderWithApp({ routes: [list, ...promptFixtures()], hash: '#/prompts' });
     const used = (await screen.findByRole('link', { name: 'shared' })).closest('tr')!.querySelector('.pr-used')!;
     expect([...used.children].map((c) => c.textContent)).toEqual(['support.reply', 'support.classify (b)', '+2']);
-    expect(used.lastElementChild!.getAttribute('title')).toBe('group support, billing.note');
+    // The count opens the prompt's Used by tab, which lists them all: a hover is not the only way to their names.
+    const more = used.lastElementChild!;
+    expect(more.getAttribute('title')).toBe('group support, billing.note');
+    expect(more.getAttribute('href')).toBe('#/prompts/team%2Fshared?tab=bindings');
+    expect(more.getAttribute('aria-label')).toBe('2 more: group support, billing.note. Open Used by');
   });
 
   it('puts the calls at the right of the name on a phone, and leaves Last change and Used by out', async () => {

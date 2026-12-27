@@ -22,7 +22,7 @@
 /* warnings: a variable or an include the template cannot fill carries the warning mark, an unused variable the plain one */
 .pe .pe-warns{display:flex;flex-direction:column;gap:6px;margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);list-style:none;font-size:13px;color:var(--text-2)}
 .pe .pe-warns li{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
-.pe .pe-warns li > .si{flex:none;margin-top:2px}
+.pe .pe-warns li > :first-child{flex:none;margin-top:2px}
 
 /* chat rows */
 .pe .pe-rows{display:flex;flex-direction:column;gap:12px}
