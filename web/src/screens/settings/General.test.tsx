@@ -225,6 +225,33 @@ describe('Settings > General', () => {
     expect(bodyOf(writes.at(-1)!)).toEqual({ spec: { ...STORED, verdict_days: 60, capture_days: 14 }, expected_version: 4 });
   });
 
+  it('keeps the form after a save whose read of the stored settings fails, and says which version it shows', async () => {
+    const { routes, writes, state } = serve();
+    let down = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings',
+      reply: () => (down ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } } : { body: [state.object] }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes], hash: '#/settings' });
+    const f = await form();
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '14');
+    await user.click(saveChanges());
+    down = true;
+    await user.click(within(await review()).getByRole('button', { name: 'Save project settings' }));
+    await waitFor(() => expect(writes.filter((w) => !w.query.has('dry_run'))).toHaveLength(1));
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('The latest version of the project settings did not load: the store did not answer. The page shows the last version it has.Try again');
+    // What was saved is what the form holds: nothing is left to save or to discard.
+    expect(await form()).toBe(f);
+    expect(num(f, 'Keep captured text for').value).toBe('14');
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await form()).toBe(f);
+  });
+
   it('still says so in place of the page when the settings never loaded', async () => {
     const down: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } }) };
     renderWithApp({ routes: [down, ...serve().routes], hash: '#/settings' });
