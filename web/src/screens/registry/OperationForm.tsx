@@ -21,7 +21,7 @@ import { Button, Field, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
-import { offeredTemplates, type OperationTemplate } from './operationTemplates';
+import { offeredTemplates, OPERATION_TEMPLATES, type OperationTemplate } from './operationTemplates';
 import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
@@ -309,8 +309,10 @@ export function OperationEditor(p: {
   };
 
   if (start === undefined) {
-    // A template that needs a type of model is offered once a model of the project lists it.
-    const offered = offeredTemplates(new Set<string>(r.models.flatMap((m) => specOf<ModelSpec>(m).types ?? [])));
+    // A template that needs a type of model is off, with the reason, until a model of the project lists it. While
+    // the models are still being read none is off: the reason would not be known to be true.
+    const offered = r.loading ? OPERATION_TEMPLATES
+      : offeredTemplates(new Set<string>(r.models.flatMap((m) => specOf<ModelSpec>(m).types ?? [])));
     return (
       <TemplateStart title="New operation" question="What should it do?"
         lede="A template fills the form: the type, the thinking level, the token limit and the cache. Everything stays editable before you create it."

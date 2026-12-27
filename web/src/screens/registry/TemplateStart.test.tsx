@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The template step by itself: a sheet named for the new thing, the question and its line, the cards, and no filled
-// button. The three editors that open on it are tested where they live.
+// The template step by itself: a sheet named for the new thing, the question and its line, the cards (one of them
+// off, with its reason), and no filled button. The three editors that open on it are tested where they live.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -31,8 +31,25 @@ describe('TemplateStart', () => {
     expect(within(sheet).getByText('A template fills the form.')).toBeTruthy();
     const templates = within(sheet).getByRole('group', { name: 'Start from a template' });
     expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Chat reply', 'Rerank']);
+    // The empty form's card is named by its label and described by its second line.
     const own = within(sheet).getByRole('group', { name: 'Start from scratch' });
-    expect(within(own).getAllByRole('button').map((b) => b.textContent)).toEqual(['Empty operation']);
+    expect(within(own).getAllByRole('button').map((b) => [b.querySelector('b')?.textContent, b.querySelector('small')?.textContent]))
+      .toEqual([['Empty operation', 'Name it and pick everything yourself.']]);
+    expect(within(own).getByRole('button', { name: 'Empty operation' })).toBeTruthy();
+  });
+
+  it('draws a template the project cannot use off, with the reason in place of its hint, and does not pick it', async () => {
+    const on = { pick: vi.fn(), scratch: vi.fn(), close: vi.fn() };
+    render(
+      <TemplateStart title="New operation" question="What should it do?" lede="A template fills the form."
+        templates={[...TEMPLATES, { key: 'judge', title: 'Judge', hint: 'Grades an answer.', icon: 'scale', disabled: true, reason: 'Needs a model of type evaluation.' }]}
+        onPick={on.pick} scratch="Empty operation" onScratch={on.scratch} onClose={on.close} />,
+    );
+    const card = screen.getByRole('button', { name: 'Judge' });
+    expect(card.getAttribute('aria-disabled')).toBe('true');
+    expect(card.querySelector('small')?.textContent).toBe('Needs a model of type evaluation.');
+    await userEvent.setup().click(card);
+    expect(on.pick).not.toHaveBeenCalled();
   });
 
   it('has Cancel and Close and no filled button: a card is the way on', async () => {

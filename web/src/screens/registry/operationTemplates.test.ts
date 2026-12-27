@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The templates New operation starts from: what each fills in, that it is a valid operation as it stands, which
-// of them a project is offered, and that the name it suggests is free on the demo.
+// of them a project can pick, and that the name it suggests is free on the demo.
 import { describe, expect, it } from 'vitest';
 import { api, setTransport } from '../../api/client';
 import type { ApiObject } from '../../api/types';
@@ -45,11 +45,13 @@ describe('operation templates', () => {
     for (const t of OPERATION_TEMPLATES) expect(operationProblems({ ...t.initial, group: 'unsorted' }, undefined), t.title).toEqual([]);
   });
 
-  it('offers Judge only to a project that has a model of type evaluation, and the other six to every project', () => {
-    const six = OPERATION_TEMPLATES.filter((t) => t.key !== 'judge');
+  it('offers all seven to every project, and Judge disabled with the reason until a model lists the type evaluation', () => {
     expect(OPERATION_TEMPLATES.filter((t) => t.needs).map((t) => [t.key, t.needs])).toEqual([['judge', 'evaluation']]);
-    expect(offeredTemplates(new Set())).toEqual(six);
-    expect(offeredTemplates(new Set(['chat', 'embedding']))).toEqual(six);
+    const off = (types: string[]) => offeredTemplates(new Set(types)).map((t) => [t.key, t.disabled ?? false, t.reason]);
+    const live = OPERATION_TEMPLATES.filter((t) => t.key !== 'judge').map((t) => [t.key, false, undefined]);
+    expect(off([])).toEqual([...live, ['judge', true, 'Needs a model of type evaluation.']]);
+    expect(off(['chat', 'embedding'])).toEqual([...live, ['judge', true, 'Needs a model of type evaluation.']]);
+    // With such a model the templates are the constants themselves, nothing marked.
     expect(offeredTemplates(new Set(['chat', 'evaluation']))).toEqual(OPERATION_TEMPLATES);
   });
 

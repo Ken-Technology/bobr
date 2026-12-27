@@ -15,10 +15,14 @@ export interface OperationTemplate {
   icon: IconName;
   name: string;
   initial: Omit<OperationSpec, 'group'>;
-  // needs: the card is offered only to a project that has a model of this type. Without one the operation's calls
-  // have nothing to run on, and the grid has no way to show a card it does not offer.
+  // needs: the card can be picked only on a project that has a model of this type. Without one the operation's
+  // calls have nothing to run on, so the card is drawn off and says what it needs.
   needs?: OperationSpec['type'];
 }
+
+// OfferedTemplate is a template as a project is offered it: disabled with its reason while the project has no model
+// of the type it needs.
+export type OfferedTemplate = OperationTemplate & { disabled?: boolean; reason?: string };
 
 export const OPERATION_TEMPLATES: OperationTemplate[] = [
   {
@@ -54,8 +58,9 @@ export const OPERATION_TEMPLATES: OperationTemplate[] = [
   },
 ];
 
-// offeredTemplates is the templates a project is offered, in the grid's order: modelTypes is every type a model of
-// the project lists, and a template that needs a type is left out until one lists it.
-export function offeredTemplates(modelTypes: ReadonlySet<string>): OperationTemplate[] {
-  return OPERATION_TEMPLATES.filter((t) => !t.needs || modelTypes.has(t.needs));
+// offeredTemplates is the templates as a project is offered them, in the grid's order: modelTypes is every type a
+// model of the project lists, and a template that needs a type is disabled, with the reason, until one lists it.
+export function offeredTemplates(modelTypes: ReadonlySet<string>): OfferedTemplate[] {
+  return OPERATION_TEMPLATES.map((t) => (!t.needs || modelTypes.has(t.needs) ? t
+    : { ...t, disabled: true, reason: `Needs a model of type ${t.needs}.` }));
 }

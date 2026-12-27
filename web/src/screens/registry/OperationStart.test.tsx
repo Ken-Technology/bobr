@@ -50,19 +50,27 @@ describe('new operation: start from a template', () => {
     expect(within(grid).getByText(/^A template fills the form: the type, the thinking level, the token limit and the cache\./)).toBeTruthy();
     // The demo has a model of type evaluation, so Judge is offered too.
     expect(titles(grid)).toEqual(OPERATION_TEMPLATES.map((t) => t.title));
+    expect(within(grid).getByRole('button', { name: 'Judge' }).getAttribute('aria-disabled')).toBeNull();
     const own = within(grid).getByRole('group', { name: 'Start from scratch' });
-    expect(within(own).getAllByRole('button').map((b) => b.textContent)).toEqual(['Empty operation']);
+    expect(within(own).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty operation']);
     // The step has Cancel and Close, and no filled button: a card is the way on.
     expect(within(grid).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(grid.querySelector('.btn.pri')).toBeNull();
     expect(grid.contains(document.activeElement)).toBe(true);
   });
 
-  it('leaves Judge out on a project with no model of type evaluation', async () => {
+  it('draws Judge off, with the reason, on a project with no model of type evaluation: a press opens nothing', async () => {
     const noModels: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [] }) };
-    const { grid } = await openGrid([noModels]);
-    expect(titles(grid)).toEqual(OPERATION_TEMPLATES.filter((t) => !t.needs).map((t) => t.title));
-    expect(within(grid).queryByRole('button', { name: 'Judge' })).toBeNull();
+    const { user, grid } = await openGrid([noModels]);
+    expect(titles(grid)).toEqual(OPERATION_TEMPLATES.map((t) => t.title));
+    const judge = within(grid).getByRole('button', { name: 'Judge' });
+    expect(judge.getAttribute('aria-disabled')).toBe('true');
+    expect(judge.querySelector('small')?.textContent).toBe('Needs a model of type evaluation.');
+    await user.click(judge);
+    expect(grid.isConnected).toBe(true);
+    expect(grid.querySelector('fieldset.oe-fields')).toBeNull();
+    // The other six are live.
+    expect(within(grid).getAllByRole('button').filter((b) => b.getAttribute('aria-disabled') === 'true')).toHaveLength(1);
   });
 
   it('fills the form from Classifier, suggests a name and can be reviewed at once; renamed, it is created in the group unsorted', async () => {

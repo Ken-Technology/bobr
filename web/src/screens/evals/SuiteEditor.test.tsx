@@ -899,7 +899,7 @@ describe('new suite: start from a template', () => {
     const templates = within(grid).getByRole('group', { name: 'Start from a template' });
     expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(SUITE_TEMPLATES.map((t) => t.title));
     const own = within(grid).getByRole('group', { name: 'Start from scratch' });
-    expect(within(own).getAllByRole('button').map((b) => b.textContent)).toEqual(['Empty suite']);
+    expect(within(own).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty suite']);
     expect(grid.querySelector('.btn.pri')).toBeNull();
   });
 

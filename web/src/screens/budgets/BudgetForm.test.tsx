@@ -992,7 +992,7 @@ describe('new budget: start from a template', () => {
     expect(within(grid).getByText(/^A template fills the limit, the window and what happens when it is spent\./)).toBeTruthy();
     const templates = group(grid, 'Start from a template');
     expect(within(templates).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(BUDGET_TEMPLATES.map((t) => t.title));
-    expect(within(group(grid, 'Start from scratch')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Empty budget']);
+    expect(within(group(grid, 'Start from scratch')).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(['Empty budget']);
     expect(grid.querySelector('.btn.pri')).toBeNull();
   });
 
