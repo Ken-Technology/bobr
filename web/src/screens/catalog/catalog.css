@@ -24,9 +24,7 @@
 .ct .ct-lines + .ct-note{margin-top:-6px}
 .ct .ct-week .ct-note{padding:0 20px 12px;font-size:13px}
 
-/* the list: the status column's header is read, not drawn, so the column is as narrow as its icon */
-.ct .ct-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* an identity in its row: one line, cut at 320px with all of it in its tooltip, at the normal weight on a phone
+/* the list. An identity in its row: one line, cut at 320px with all of it in its tooltip, at the normal weight on a phone
    too (a phone row's title is medium, which the code font draws as bold), then the chip of a status that is not
    Available */
 .ct .ct-id{display:flex;align-items:center;gap:8px;min-width:0}

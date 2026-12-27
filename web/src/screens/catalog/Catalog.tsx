@@ -101,8 +101,8 @@ function WeekChanges() {
 // says which in a chip after its identity. A phone row is the mark, the identity and the release date, then the
 // family and the context window.
 const COLUMNS: Column<CatalogModel>[] = [
-  // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-  { key: 'status', header: <span className="ct-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+  // The icon column is as narrow as its icon, so its header is for a screen reader (the kit's sr) and the columns menu.
+  { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (m) => <StatusMark value={m.status} /> },
   { key: 'id', header: 'Identity', hideable: false,
     cell: (m) => (

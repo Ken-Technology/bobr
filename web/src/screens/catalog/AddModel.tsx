@@ -116,7 +116,7 @@ export function AddModelSheet({ id, vendors, onClose }: { id: string; vendors: L
         </Section>
         <Section title="Route" hint="The project's vendors that list this model. First choices are tried first, fallbacks after them.">
           <fieldset className="ct-am-vendors" aria-describedby={problems.vendors ? `${formId}-vendors` : undefined}>
-            <legend className="ct-sr">Vendors</legend>
+            <legend className="sr">Vendors</legend>
             {rows.map(({ vendor, ids }) => (
               <div key={vendor} className="ct-am-vendor">
                 <span className="ct-am-who">
