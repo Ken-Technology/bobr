@@ -181,7 +181,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('-$0.00386')).toBeTruthy();
     expect(within(row).getByText('\u221291.5%')).toBeTruthy();
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
-    expect(within(row).getByText('better').className.split(' ')).toContain('ok');
+    expect(within(row).getByText('Better').className.split(' ')).toContain('ok');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
 
@@ -242,13 +242,13 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2');
     const advisory = await metricRow('score:helpful');
     expect(within(advisory).getByText('advisory').className.split(' ')).toContain('ol');
-    const chip = within(advisory).getByText('undecided');
+    const chip = within(advisory).getByText('Undecided');
     expect(chip.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
     expect(chip.className.split(' ')).toContain('ol');
     const descriptive = await metricRow('latency_p95');
     expect(within(descriptive).getByText('descriptive')).toBeTruthy();
     expect(within(descriptive).queryByRole('img')).toBeNull();
-    expect(within(descriptive).queryByText(/^(better|worse|equivalent|undecided)$/)).toBeNull();
+    expect(within(descriptive).queryByText(/^(better|worse|equivalent|undecided)$/i)).toBeNull();
     expect(within(descriptive).queryByText('no interval')).toBeNull();
   });
 
