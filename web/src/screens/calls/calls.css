@@ -51,7 +51,7 @@
 }
 
 /* the call's attributes and its tokens are the kit's rows, a label and a value each, as a span's step has them */
-.sd-call .pfacts dd > .chip{vertical-align:middle}
+.sd-call .pfacts dd > *{vertical-align:middle}
 /* the head over a call's scores, which the datasets screen draws in the call's Feedback section */
 .sd-call .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
 /* a section of the call's attributes (the kit's Section): the route, the tokens, the units, the verdicts */

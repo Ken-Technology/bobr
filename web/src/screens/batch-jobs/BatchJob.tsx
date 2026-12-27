@@ -33,14 +33,16 @@ function missing(e: unknown): boolean {
 }
 
 // MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even. A job that cost
-// more than sync has its Savings in the failing tone (bj-lost); when the hedge tax did it, a note says why.
+// more than sync has its Savings in the failing tone (bj-loss, as in the list's row); when the hedge tax did it, a
+// note says why.
 function MoneyLine({ job }: { job: Job }) {
+  const savings = <StatTile label="Savings" value={savingText(job.savings_usd)} hint="Sync equivalent minus cost" />;
   return (
     <>
-      <div className={job.savings_usd < 0 ? 'tiles bj-money bj-lost' : 'tiles bj-money'} data-testid="money-line">
+      <div className="tiles bj-money" data-testid="money-line">
         <StatTile label="Cost" value={money(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
         <StatTile label="Sync equivalent" value={money(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
-        <StatTile label="Savings" value={savingText(job.savings_usd)} hint="Sync equivalent minus cost" />
+        {job.savings_usd < 0 ? <div className="bj-loss bj-in">{savings}</div> : savings}
         <StatTile label="Hedge tax" value={money(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (

@@ -182,20 +182,21 @@ export function Timeline({ t, chunks, listed = false }: { t: TimelineData; chunk
 export function TimelineLarge({ t, chunks, onClose }: { t: TimelineData; chunks: Chunk[]; onClose(): void }) {
   const byId = new Map(chunks.map((c) => [c.id, c]));
   const vendor = (b: Bar) => byId.get(b.id);
+  // On a phone a chunk is the kit's card: its target, then a line a fact with its label.
   const columns: Column<Bar>[] = [
-    { key: 'target', header: 'Target', mono: true, nowrap: true, cell: (b) => (vendor(b) ? `${vendor(b)!.vendor}@${b.lane}` : b.lane) },
-    { key: 'model', header: 'Vendor model', mono: true, nowrap: true, cell: (b) => vendor(b)?.vendor_model || null },
-    { key: 'rows', header: 'Rows', align: 'right', nowrap: true, cell: (b) => count(b.rows) },
-    { key: 'start', header: 'Start (UTC)', nowrap: true, cell: (b) => utcTime(iso(b.start)) },
-    { key: 'end', header: 'End (UTC)', nowrap: true, cell: (b) => (b.open ? 'Still running' : utcTime(iso(b.end))) },
-    { key: 'marks', header: 'Marks', cell: (b) => t.marks.filter((m) => m.bar === b.id).map(markText).join(', ') || null },
+    { key: 'target', header: 'Target', mono: true, nowrap: true, phone: 'title', cell: (b) => (vendor(b) ? `${vendor(b)!.vendor}@${b.lane}` : b.lane) },
+    { key: 'model', header: 'Vendor model', mono: true, nowrap: true, phone: 'line', cell: (b) => vendor(b)?.vendor_model || null },
+    { key: 'rows', header: 'Rows', align: 'right', nowrap: true, phone: 'line', cell: (b) => count(b.rows) },
+    { key: 'start', header: 'Start (UTC)', nowrap: true, phone: 'line', cell: (b) => utcTime(iso(b.start)) },
+    { key: 'end', header: 'End (UTC)', nowrap: true, phone: 'line', cell: (b) => (b.open ? 'Still running' : utcTime(iso(b.end))) },
+    { key: 'marks', header: 'Marks', phone: 'line', cell: (b) => t.marks.filter((m) => m.bar === b.id).map(markText).join(', ') || null },
   ];
   const foot = [t.deadline !== undefined && `Deadline ${utcTime(iso(t.deadline))} UTC`, ...looseOf(t)].filter(Boolean).join(' · ');
   return (
     <Dialog className="bj-big" title="Timeline" onClose={onClose}>
       <div className="bj">
         <Timeline t={t} chunks={chunks} listed />
-        <DataTable brief label="Chunks" rows={t.bars} columns={columns} rowKey={(b) => b.id} footer={foot || undefined} />
+        <DataTable label="Chunks" rows={t.bars} columns={columns} rowKey={(b) => b.id} footer={foot || undefined} />
       </div>
     </Dialog>
   );

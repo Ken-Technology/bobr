@@ -247,7 +247,8 @@ describe('batch jobs', () => {
     for (const [label, usd] of [['Cost', money(0.95)], ['Sync equivalent', money(0.84)], ['Savings', '−$0.11'], ['Hedge tax', money(0.11)]] as const) {
       expect(within(line).getByText(label).parentElement!.textContent).toContain(usd);
     }
-    expect(line.classList.contains('bj-lost')).toBe(true);           // the sheet draws the Savings number red
+    // The loss is in the failing tone, and only it: the sheet colours what holds the Savings tile.
+    expect([...line.querySelectorAll('.tile')].map((t) => !!t.closest('.bj-loss'))).toEqual([false, false, true, false]);
     // The four tiles are even: each says under its number what the number is.
     expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-d')?.textContent)).toEqual([
       'What the rows cost on the lanes they ran', 'What every row would have cost on sync', 'Sync equivalent minus cost', 'Paid for late answers that lost to a faster lane',
@@ -456,7 +457,8 @@ describe('batch jobs', () => {
     const [batch, sync] = within(table).getAllByRole('row').slice(1).map(cells);
     expect([batch[0], batch[2], batch[4], batch[5]]).toEqual(['fake-a@batch', '50', '10:03:00', 'Cancel point 10:03:00, Last moment 10:04:00']);
     expect(sync[0]).toBe('fake-a@sync');
-    expect(within(large).getByText('Deadline 10:06:00 UTC')).toBeTruthy();
+    // The deadline is the table's last line, for a reader who has the table and not the plot.
+    expect(within(table).getByText('Deadline 10:06:00 UTC')).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Timeline' })).toBeNull();
     expect(document.activeElement).toBe(expand);

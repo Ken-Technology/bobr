@@ -23,8 +23,11 @@
 
 /* rows per lane, "sync 30 · batch 70": a lane is told by its word, in the secondary tone */
 .bj .bj-lanes{color:var(--muted);white-space:nowrap}
-/* a job that cost more than sync: its loss in the failing tone, in a row and on the job page's Savings tile */
-.bj .bj-loss,.bj .bj-lost > :nth-child(3) .tile-v{color:var(--red)}
+/* a job that cost more than sync: its loss in the failing tone, in a row and on the job page's Savings tile. The
+   tile's number takes the colour of what holds it, and its label and its line under keep their own; the holder
+   draws no box, so the tile stays a cell of the kit's grid. */
+.bj .bj-loss{color:var(--red)}
+.bj .bj-loss.bj-in{display:contents}
 
 /* the job page */
 .bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
