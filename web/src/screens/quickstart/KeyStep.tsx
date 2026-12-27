@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // KeyStep is how a key is made, wherever one is: the quickstart, Connect an agent and New key. An admin names a
-// key and creates it in place, and the key shows once, for as long as whatever holds this step stays open. The
+// key and creates it in place; a done card then says its name over the key, which shows once, for as long as
+// whatever holds this step stays open. The
 // caller keeps the made key in its own state, so closing its surface forgets the key: nothing here writes it to
 // storage or to the address. Anyone below admin is told to ask an admin. Alone it is not a form element, so it can
 // sit inside a form; with form it is the form a sheet's filled button submits (CreateKeyButton).
@@ -20,7 +21,7 @@ import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
-import { ShownOnce } from '../agents/Agents';
+import { copyKey, ShownOnce } from '../agents/Agents';
 import './quickstart.css';
 
 type CreateKeyRequest = components['schemas']['CreateKeyRequest'];
@@ -114,23 +115,24 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   // The create takes away what had the focus (the button, or the name field as it was), so the focus goes to
   // "Copy key", the next thing to press. A key the caller already held when the step was drawn moves nothing.
   const madeHere = useRef(false);
-  const keyRow = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!made || !madeHere.current) return;
     madeHere.current = false;
-    keyRow.current?.querySelector('button')?.focus();
+    card.current?.querySelector('button')?.focus();
   }, [made]);
 
   if (made) {
+    // The done card says what was made: the passing mark, the name the server answered and the one button that
+    // copies the key. Under it the key itself, once, over the warning.
     return (
       <div className="qs-key">
-        <div className="qs-key-row">
-          <Field className="qs-key-f" label="Key name">
-            <input className="input" readOnly value={made.name} />
-          </Field>
-          <span className="qs-key-ok"><StatusIcon tone="ok" label="Created" /><span aria-hidden="true">Created</span></span>
+        <div className="qs-made" ref={card}>
+          <StatusIcon tone="ok" label="Created" />
+          <span className="qs-made-t"><b className="mono">{made.name}</b><small>Created just now</small></span>
+          <Button size="sm" icon="copy" onClick={() => void copyKey(made.secret)}>Copy key</Button>
         </div>
-        <div ref={keyRow}><ShownOnce value={made.secret} /></div>
+        <ShownOnce value={made.secret} button={false} />
       </div>
     );
   }
