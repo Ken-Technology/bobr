@@ -4,6 +4,11 @@
 // The bulk bar: with rows ticked, a list shows how many and its actions above the table. An action opens
 // its drawer on the rows ticked at the click. useBulk wires a list's actions to the bar, the drawer and
 // the toast that says what was applied (banner, which draws nothing in the list).
+//
+// dock "foot" is the bar under its list in place of above it: the page draws it after the list (after the
+// ListBody, as the last thing of the box that scrolls or of the page's column), and it sticks to the bottom
+// there with its border on top, on one line that scrolls sideways when the actions do not fit. A toast that
+// waits is lifted over it (styles/toast.css), so the two never overlap.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import type { BulkResult } from '../lib/changeSets';
 import { count } from '../lib/format';
@@ -15,7 +20,7 @@ import '../styles/bulk.css';
 export interface BulkAction { key: string; label: string; icon?: IconName; danger?: boolean; disabled?: string; run(): void }
 
 // BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, with a red label.
-export function BulkBar({ count: n, noun, actions, onClear }: { count: number; noun: string; actions: BulkAction[]; onClear(): void }): ReactElement | null {
+export function BulkBar({ count: n, noun, actions, onClear, dock }: { count: number; noun: string; actions: BulkAction[]; onClear(): void; dock?: 'foot' }): ReactElement | null {
   if (n === 0) return null;
   const plain = actions.filter((a) => !a.danger);
   const danger = actions.filter((a) => a.danger);
@@ -24,7 +29,7 @@ export function BulkBar({ count: n, noun, actions, onClear }: { count: number; n
       disabled={Boolean(a.disabled)} title={a.disabled || undefined} onClick={a.run}>{a.label}</Button>
   );
   return (
-    <div className="bulk-bar" role="group" aria-label={`Selected ${noun}`}>
+    <div className={dock === 'foot' ? 'bulk-bar foot' : 'bulk-bar'} role="group" aria-label={`Selected ${noun}`}>
       <span className="bulk-n">{count(n)} selected</span>
       {plain.map(button)}
       {plain.length > 0 && danger.length > 0 && <span className="bulk-div" aria-hidden="true" />}
@@ -54,11 +59,11 @@ export interface ListAction<T> {
 // drawer starts from the versions the server has. An apply also clears the ticks and says so in a toast (SetApplied),
 // and an undo from that toast reads the list again too. A new action takes the last toast away as its drawer
 // opens (dismissApplied): the last answer does not lie over the new drawer, and its undo is in History.
-export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void }): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
+export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void; dock?: 'foot' }): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
   const [open, setOpen] = useState<{ action: ListAction<T>; picked: T[] }>();
   const [done, setDone] = useState<{ message: string; result: BulkResult }>();
   const bar = (
-    <BulkBar count={o.picked.length} noun={o.noun} onClear={o.onClear} actions={o.actions.map((a) => ({
+    <BulkBar count={o.picked.length} noun={o.noun} onClear={o.onClear} dock={o.dock} actions={o.actions.map((a) => ({
       key: a.key, label: a.label, icon: a.icon, danger: a.danger, disabled: a.why?.(o.picked),
       run: () => {
         if (done) dismissApplied(done.result);

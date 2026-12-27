@@ -119,6 +119,75 @@ describe('useColumns', () => {
   });
 });
 
+describe('useColumns, columns that start hidden', () => {
+  const START: Col[] = [...COLS.slice(0, 4), { key: 'tokens', header: 'Tokens', hidden: true, cell }, { key: 'trace', header: 'Trace', hidden: true, cell }, COLS[4]];
+  const DEFAULT = ['state', 'name', 'model', 'took', 'cost'];
+
+  it('leaves such a column off until a person turns it on in the menu, and keeps that choice', () => {
+    const { result } = renderHook(() => useColumns('t-start', START));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+    // the menu lists it, unticked, and nothing is a choice yet
+    expect(result.current.menu.columns.map((c) => c.key)).toEqual(['state', 'name', 'model', 'took', 'tokens', 'trace', 'cost']);
+    expect([...result.current.menu.hidden]).toEqual(['tokens', 'trace']);
+    expect(result.current.menu.changed).toBe(false);
+    expect(localStorage.getItem('bobr-cols:t-start')).toBeNull();
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'took', 'tokens', 'cost']);
+    expect([...result.current.menu.hidden]).toEqual(['trace']);
+    expect(result.current.menu.changed).toBe(true);
+    // another table of the list, mounted later (a reload), shows it too
+    expect(keys(renderHook(() => useColumns('t-start', START)).result.current.columns)).toContain('tokens');
+    // turned off again, the list is as it started and nothing is a choice
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+    expect(result.current.menu.changed).toBe(false);
+  });
+
+  it('brings the defaults back on Reset: what a person hid shows, what they turned on is off again', () => {
+    const { result } = renderHook(() => useColumns('t-start-reset', START));
+    act(() => result.current.menu.onToggle('model'));
+    act(() => result.current.menu.onToggle('trace'));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'took', 'trace', 'cost']);
+    expect(result.current.menu.changed).toBe(true);
+    act(() => result.current.menu.onReset());
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+    expect([...result.current.menu.hidden]).toEqual(['tokens', 'trace']);
+    expect(result.current.menu.changed).toBe(false);
+  });
+
+  it('keeps a choice stored before the list had such columns: what was hidden stays hidden', () => {
+    localStorage.setItem('bobr-cols:t-start-old', JSON.stringify(['model']));
+    const { result } = renderHook(() => useColumns('t-start-old', START));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'took', 'cost']);
+    expect([...result.current.menu.hidden].sort()).toEqual(['model', 'tokens', 'trace']);
+    act(() => result.current.menu.onToggle('trace'));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'took', 'trace', 'cost']);
+    // the stored value is still a list of keys the older reader takes: it hides model, and passes over the rest
+    expect(JSON.parse(localStorage.getItem('bobr-cols:t-start-old')!)).toEqual(['model', '+trace']);
+  });
+
+  it('turns on a column that starts hidden and that a person had hidden before it did', () => {
+    // "tokens" was a column a person hid; the list now starts it hidden. The old key says nothing new.
+    localStorage.setItem('bobr-cols:t-start-was', JSON.stringify(['tokens']));
+    const { result } = renderHook(() => useColumns('t-start-was', START));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+    expect(result.current.menu.changed).toBe(false);
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'took', 'tokens', 'cost']);
+    expect(result.current.menu.hidden.has('tokens')).toBe(false);
+    act(() => result.current.menu.onToggle('tokens'));
+    expect(keys(result.current.columns)).toEqual(DEFAULT);
+  });
+
+  it('never starts the title or a column that cannot be hidden off, and a list with no such column has no change to say', () => {
+    const cols: Col[] = [{ ...COLS[1], hidden: true }, { ...COLS[4], hidden: true }, COLS[2]];
+    const { result } = renderHook(() => useColumns('t-start-fixed', cols));
+    expect(keys(result.current.columns)).toEqual(['name', 'cost', 'model']);
+    expect([...result.current.menu.hidden]).toEqual([]);
+    expect(renderHook(() => useColumns('t-first-again', COLS)).result.current.menu.changed).toBe(false);
+  });
+});
+
 describe('useDensity', () => {
   it('is comfortable at first, keeps the pick in localStorage under the list, and leaves other lists alone', () => {
     const { result } = renderHook(() => useDensity('d-first'));
