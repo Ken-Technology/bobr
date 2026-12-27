@@ -186,7 +186,7 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, { ...REPLY, no_batch: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
-    expect(screen.getByRole('status').textContent).toBe('Saved operation support.reply.');
+    expect(screen.getByText('Saved operation support.reply.', { selector: '[role="status"]' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
     // Opening a drawer again clears the line.
     await openEdit(user, 'support.reply');
@@ -527,7 +527,7 @@ describe('operation form', () => {
     const saved = puts(calls).at(-1)!;
     expect(saved.query.has('dry_run')).toBe(false);
     expect(saved.headers['X-Bobr-Reason'] ?? '').toBe('');
-    expect(screen.getByRole('status').textContent).toBe('Saved operation support.classify.');
+    expect(screen.getByText('Saved operation support.classify.', { selector: '[role="status"]' })).toBeTruthy();
 
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));

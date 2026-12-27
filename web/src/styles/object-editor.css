@@ -37,6 +37,10 @@
 .oe-note.muted{background:var(--well);color:var(--muted)}
 .oe-add{align-self:flex-start}
 .oe-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+/* In a sheet (ui/Sheet.tsx) the sheet scrolls its own body and holds its bar and footer in place: the editor
+   adds no scroll box, and its footer row sits in the sheet's footer slot, which has the padding and the top line. */
+.sht .oe-scroll{flex:none;min-height:auto;padding:0;overflow:visible}
+.sht .oe-foot{flex:1;min-width:0;padding:0;border-top:0}
 .oe-status{flex:1;min-width:0;max-height:30vh;overflow:auto;font-size:12.5px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
 /* An error or a server answer in the footer, always in view. */
 .oe-status.err{color:var(--red);font-weight:500}

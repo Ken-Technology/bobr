@@ -428,7 +428,7 @@ describe('tenancy: the operation form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The page says what was saved, and the card's Edit has the focus back.
-    expect(screen.getByRole('status').textContent).toBe('Saved the privacy and picks of support.private.');
+    expect(screen.getByText('Saved the privacy and picks of support.private.', { selector: '[role="status"]' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
     return lines;
   };
