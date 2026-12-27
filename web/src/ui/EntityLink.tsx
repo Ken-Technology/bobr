@@ -9,6 +9,17 @@
 // calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx): the down
 // arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
 // the call list for a set of filters, the link a number takes to the calls behind it.
+//
+// The kinds, and what name is for each:
+//   operation, group, model, vendor, tenant, prompt   a registry name; these have a built-in card
+//   budget, experiment, dataset, judge, label (a rubric), suite, family, alert   the object's name
+//   run, trace, batch   the id
+//   catalog     a catalog identity, "fake/large-1"
+//   agent       a key's id (the text is the children); key is the same page by the key's name
+//   caller      a caller that has no key: its calls
+//   channel     a notification channel's name: its sheet over the list
+//   user, session   the ids the traces carry
+//   dashboard   a dashboard's stored name, written as its words ("cost-by-operation" is "Cost by operation")
 import { type AnchorHTMLAttributes, Fragment, type ReactNode } from 'react';
 import type { ApiObject, ObjectKind, SpendReport } from '../api/types';
 import { count, money } from '../lib/format';
@@ -16,26 +27,36 @@ import { useObjects, useSharedGet } from '../lib/objects';
 import { href } from '../shell/route';
 import { HoverCard, type HoverCardRow, useHoverCard } from './HoverCard';
 import { Icon, type IconName } from './Icon';
+import { viewWords } from './ViewPicker';
 import '../styles/chip.css';
 import '../styles/entity.css';
 
 export type EntityKind =
   | 'operation' | 'group' | 'model' | 'vendor' | 'tenant' | 'prompt' | 'budget' | 'experiment' | 'dataset'
   | 'run' | 'judge' | 'label' | 'trace' | 'batch' | 'alert'
-  | 'agent' | 'user' | 'session' | 'suite' | 'family' | 'catalog';
+  | 'agent' | 'user' | 'session' | 'suite' | 'family' | 'catalog'
+  | 'key' | 'caller' | 'channel' | 'dashboard';
 
 const NOUN: Record<EntityKind, string> = {
   operation: 'Operation', group: 'Group', model: 'Model', vendor: 'Vendor', tenant: 'Tenant', prompt: 'Prompt',
   budget: 'Budget', experiment: 'Experiment', dataset: 'Dataset', run: 'Eval run', judge: 'Judge', label: 'Rubric',
   trace: 'Trace', batch: 'Batch job', alert: 'Alert',
   agent: 'Agent', user: 'User', session: 'Session', suite: 'Suite', family: 'Family', catalog: 'Catalog model',
+  key: 'API key', caller: 'Caller', channel: 'Channel', dashboard: 'Dashboard',
 };
+
+// quoted writes a value as one term of the Calls search: in double quotes when it holds what the grammar
+// reads (a space, a comma, a quote, a star, a comparison, a backslash), as the Calls page quotes one.
+const quoted = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v);
 
 // entityHref is the page of a thing. A group has no page of its own: it opens the operations list
 // filtered to it. A vendor opens its page. An agent's name here is its key id, which is its address; the
 // words a person reads are the link's children: <EntityLink kind="agent" name={key.id}>{key.name}</EntityLink>.
 // A user and a session are the ones the traces carry. A suite has no page either: it opens its eval runs. A
 // catalog model's name is its identity, a path ("fake/large-1"), each part a part of the address.
+// A key's page is addressed by the key's name. A caller with no key has no page: it opens its calls, through
+// the Calls search, which filters on caller. A channel has none either: it opens its sheet over the channel
+// list (for a reader who may not edit, the list). The first dashboard, "overview", is the section's own address.
 export function entityHref(kind: EntityKind, name: string): string {
   switch (kind) {
     case 'operation': return href('operations', name);
@@ -59,6 +80,10 @@ export function entityHref(kind: EntityKind, name: string): string {
     case 'suite': return `${href('evals')}?suite=${encodeURIComponent(name)}`;
     case 'family': return href('families', name);
     case 'catalog': return href('catalog', ...name.split('/'));
+    case 'key': return href('agents', name);
+    case 'caller': return `${href('calls')}?${new URLSearchParams({ q: `caller:${quoted(name)}` }).toString()}`;
+    case 'channel': return `${href('channels')}?edit=${encodeURIComponent(name)}`;
+    case 'dashboard': return name === 'overview' ? href('dashboards') : href('dashboards', name);
   }
 }
 
@@ -83,6 +108,7 @@ const KIND_ICON: Record<EntityKind, IconName> = {
   operation: 'ops', group: 'layers', model: 'model', vendor: 'vendor', tenant: 'users', prompt: 'prompt', budget: 'budget',
   experiment: 'flask', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
   agent: 'bot', user: 'user', session: 'timeline', suite: 'check-circle', family: 'graph', catalog: 'book',
+  key: 'key', caller: 'terminal', channel: 'send', dashboard: 'chart',
 };
 
 const DAY = 86_400_000;
@@ -214,15 +240,15 @@ function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 
 // EntityLink names kind's name and links to its page. children replace the name as the text (the name
-// stays the card's title). mono sets the name in the code font; by default only an id is (a model, a
+// stays the card's title); with none, a dashboard is written as its words and anything else as its name. mono sets the name in the code font; by default only an id is (a model, a
 // run, a trace, a batch), and the name of anything else is plain.
 // variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
 // step: one outlined chip, the kind's icon and the name, the whole chip the link.
 // preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or
 // leaving closes it, and it never opens on a touch screen. card is a screen's own card for this record: a
 // <HoverCard title icon rows links /> with no children, or any node; it replaces the built-in one and
-// gives a kind without one (a trace, an alert, a budget, an agent, a user, a session, a suite, a family, a
-// catalog model) a card. With the card open, the down arrow moves
+// gives a kind without one (a trace, an alert, a budget, an agent, a key, a caller, a channel, a user, a
+// session, a suite, a family, a catalog model, a dashboard) a card. With the card open, the down arrow moves
 // focus to its first link, and Escape, Tab past its last link or Shift+Tab before its first brings focus
 // back to the name and closes it. A link drawn inside an open card (another link's, or a HoverCard's) is a
 // plain link whatever preview and card say: the hook turns itself off there.
@@ -234,6 +260,7 @@ export function EntityLink({ kind, name, children, mono = MONO.includes(kind), p
     on: has, label: `${NOUN[kind]} ${name}`, card: own ? card : <PreviewBody kind={kind} name={name} />, own: rest,
   });
   const tag = variant === 'tag';
+  const text = children ?? (kind === 'dashboard' ? viewWords(name) : name);
   const cls = tag ? ['chip', 'ol', className] : ['ent', mono && 'mono', className];
   return (
     <>
@@ -241,7 +268,7 @@ export function EntityLink({ kind, name, children, mono = MONO.includes(kind), p
         className={cls.filter(Boolean).join(' ')}
         aria-describedby={hover.open ? hover.id : rest['aria-describedby']}>
         {tag && <Icon name={KIND_ICON[kind]} size={12} />}
-        {tag && mono ? <span className="mono">{children ?? name}</span> : children ?? name}
+        {tag && mono ? <span className="mono">{text}</span> : text}
       </a>
       {hover.portal}
     </>

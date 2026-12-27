@@ -74,6 +74,21 @@ describe('entityHref and callsHref', () => {
     expect(entityHref('experiment', 'reply-model')).toBe('#/experiments/reply-model');
   });
 
+  it('links the kinds a list names beside a record: a key, a caller with no key, a channel, a dashboard', () => {
+    // A key's page is addressed by its name; an agent's tag carries the key's id, which the page sends on.
+    expect(entityHref('key', 'support-bot')).toBe('#/agents/support-bot');
+    // A caller with no key has no page: its name opens its calls, quoted as the Calls page quotes a value.
+    expect(entityHref('caller', 'ci-bot')).toBe('#/calls?q=caller%3Aci-bot');
+    expect(entityHref('caller', 'my bot')).toBe('#/calls?q=caller%3A%22my+bot%22');
+    expect(new URLSearchParams(entityHref('caller', 'a"b\\c').split('?')[1]).get('q')).toBe('caller:"a\\"b\\\\c"');
+    // A channel has no page either: its name opens its sheet over the list.
+    expect(entityHref('channel', 'ops-slack')).toBe('#/channels?edit=ops-slack');
+    expect(entityHref('channel', 'on call')).toBe('#/channels?edit=on%20call');
+    // The first dashboard is the section's own address.
+    expect(entityHref('dashboard', 'cost-by-operation')).toBe('#/dashboards/cost-by-operation');
+    expect(entityHref('dashboard', 'overview')).toBe('#/dashboards');
+  });
+
   it('writes the call list with its filters, leaving out empty ones', () => {
     expect(callsHref({ operation: 'support.reply', since: '2026-12-01', model: undefined })).toBe('#/calls?operation=support.reply&since=2026-12-01');
     expect(callsHref()).toBe('#/calls');
@@ -450,6 +465,57 @@ describe('EntityLink as a tag', () => {
     }
     expect(calls).toEqual([]);
     expect(document.querySelector('.hc')).toBeNull();
+  });
+
+  it('draws a key, a caller, a channel and a dashboard: each its own icon, a dashboard by its words, and no request', async () => {
+    const calls = serve();
+    render(
+      <>
+        <EntityLink kind="key" name="support-bot" variant="tag" />
+        <EntityLink kind="caller" name="ci-bot" variant="tag" />
+        <EntityLink kind="channel" name="ops-slack" variant="tag" />
+        <EntityLink kind="dashboard" name="cost-by-operation" variant="tag" />
+        <EntityLink kind="dashboard" name="cost-by-operation" />
+        <EntityLink kind="dashboard" name="support-costs">Support, this month</EntityLink>
+      </>,
+    );
+    // A dashboard is stored under a short name and read as words, as its page and the palette write it.
+    const [tag, text] = screen.getAllByRole('link', { name: 'Cost by operation' });
+    expect([tag.className, text.className, text.getAttribute('href')]).toEqual(['chip ol', 'ent', '#/dashboards/cost-by-operation']);
+    expect(screen.getByRole('link', { name: 'Support, this month' }).getAttribute('href')).toBe('#/dashboards/support-costs');
+    const tags = [screen.getByRole('link', { name: 'support-bot' }), screen.getByRole('link', { name: 'ci-bot' }), screen.getByRole('link', { name: 'ops-slack' }), tag];
+    expect(tags.map((a) => a.className)).toEqual(Array(4).fill('chip ol'));
+    expect(new Set(tags.map((a) => a.querySelector('svg')!.innerHTML)).size).toBe(4);
+    // None is one of the icons an agent, a user or an alert has: a caller is not a traced user, a channel is not an alert.
+    cleanup();
+    const other = render(<><EntityLink kind="agent" name="a" variant="tag" /><EntityLink kind="user" name="b" variant="tag" /><EntityLink kind="alert" name="c" variant="tag" preview={false} /></>);
+    const taken = [...other.container.querySelectorAll('svg')].map((x) => x.innerHTML);
+    cleanup();
+    for (const kind of ['key', 'caller', 'channel', 'dashboard'] as const) {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" />);
+      expect(taken, kind).not.toContain(container.querySelector('svg')!.innerHTML);
+      // No card of their own: resting on one asks the server nothing.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      fireEvent.mouseEnter(container.querySelector('a')!);
+      await act(() => vi.advanceTimersByTimeAsync(600));
+      expect(document.querySelector('.hc')).toBeNull();
+      vi.useRealTimers();
+      unmount();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("opens a screen's own card under the kind's noun: an API key, a caller, a channel, a dashboard", async () => {
+    serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const nouns = { key: 'API key', caller: 'Caller', channel: 'Channel', dashboard: 'Dashboard' } as const;
+    for (const kind of ['key', 'caller', 'channel', 'dashboard'] as const) {
+      const { unmount } = render(<EntityLink kind={kind} name="x1" card={<HoverCard title="x1" rows={[['Made', 'today']]} />}>x1</EntityLink>);
+      fireEvent.mouseEnter(screen.getByRole('link', { name: 'x1' }));
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(screen.getByRole('dialog', { name: `${nouns[kind]} x1` })).toBeTruthy();
+      unmount();
+    }
   });
 
   it('opens the same card as the text link does', async () => {
