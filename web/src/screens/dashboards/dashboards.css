@@ -63,3 +63,10 @@
 @media (max-width:767px){
   .dash-pk-ctl{flex:1 1 100%}
 }
+
+/* a chart the address describes: its own toolbar over the plot (the saved views, the metric, the grouping, the
+   filter). The peek's body pads it, so the kit's own padding goes; it belongs to the card under it and sits 12px
+   over it, closer than a section does to the next. */
+.dash-pk-body > .dash-pick{margin-bottom:-16px;padding:0}
+.dash-sel{flex:1 1 150px;min-width:0;max-width:220px}
+.dash-by{flex:none;color:var(--muted);font-size:13px}
