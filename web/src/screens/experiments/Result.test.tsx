@@ -20,7 +20,8 @@ const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ rout
 const result = () => screen.findByRole('region', { name: 'Result' });
 const arm = (variant: string) => screen.getByRole('region', { name: `Variant ${variant}` });
 // rows are an arm's sent groups, each as its cells' text.
-const rows = (variant: string) => [...arm(variant).querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent));
+// rows are a variant's rows as its table's cells say them, without the column name a phone row shows before a value.
+const rows = (variant: string) => [...arm(variant).querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent));
 
 // patchedReport answers an experiment's report as the page fixtures do, with the body changed by edit.
 function patchedReport(name: string, edit: (r: ReportBody) => ReportBody): FixtureRoute {
@@ -85,11 +86,17 @@ describe('experiment result', () => {
     expect(within(arm('low-thinking')).getByRole('link', { name: 'support/reply-system' }).className.split(' ')).toContain('chip');
   });
 
-  it("names each cell's column, for the phone, where the rows stack", async () => {
+  it("draws what a variant ran in the kit's table, which names each cell's column for a phone row", async () => {
     open('#/experiments/reply-thinking');
     await result();
-    const labels = [...arm('low-thinking').querySelectorAll('tbody td')].map((td) => td.getAttribute('data-label'));
-    expect(labels).toEqual(['Model', 'Thinking', 'Prompt', 'Share']);
+    const table = within(arm('low-thinking')).getByRole('table', { name: 'What low-thinking ran' });
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Model', 'Thinking', 'Prompt', 'Share']);
+    // The model is the row's name; the cells after it carry their column's name for the phone.
+    const row = table.querySelector('tbody tr') as HTMLElement;
+    expect(within(row.querySelector('th.dtbl-title') as HTMLElement).getByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect([...row.querySelectorAll('td .dtbl-lbl')].map((l) => l.textContent)).toEqual(['Thinking', 'Prompt', 'Share']);
+    expect(document.querySelector('.exp-table')).toBeNull();
   });
 
   it("adds each variant's shares up to 100", async () => {

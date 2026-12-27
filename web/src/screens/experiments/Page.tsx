@@ -412,7 +412,7 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
   const quiet = (m: Metric) => (m.role !== 'decides' ? 'exp-quiet' : undefined);
   const columns: Column<Metric>[] = [
     {
-      key: 'metric', header: 'Metric', mono: true, cut: false, cell: (m) => m.metric,
+      key: 'metric', header: 'Metric', cut: false, cell: (m) => <span className="mono">{m.metric}</span>,
       after: (m) => (m === r.metrics[0] || m.role !== 'decides' ? (
         <span className="exp-tags">
           {m === r.metrics[0] && <Chip>primary</Chip>}
