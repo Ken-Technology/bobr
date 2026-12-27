@@ -9,8 +9,9 @@
 //
 // The sheet's bar holds the collapse chevron, the title, the More menu (Copy as JSON, read only, for the
 // API, and Delete), an outline Cancel and the step's one filled button. On the form that button is Review
-// changes for a stored object, off until something changed, and Review and create for a new one, off
-// until its required fields are filled (its name, and what the form's ready names). The review step has
+// changes for a stored object, off until something changed (or on at once when the stored object came with
+// a problem, which the press then says), and Review and create for a new one, off until its required
+// fields are filled (its name, and what the form's ready names). The review step has
 // three controls: the chevron, which closes and asks first when there are unsaved changes, Back, and the
 // filled Save or Create. Every error and server answer shows in a footer, which is drawn only while there
 // is something to say and is then always in view. A new object's Name is the first row of the sheet's
