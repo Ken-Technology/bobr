@@ -324,7 +324,7 @@ describe('Peek', () => {
     // under the title. It is whole there, never a stub, and the title beside it is what is cut.
     expect(phone).toMatch(/\.peek \.ph > \.btn\{flex:none;height:36px;min-height:36px;margin:2px 0 0 4px;padding:0 12px\}/);
     expect(phone).not.toMatch(/\.peek \.ph > \.btn\{[^}]*order:/);
-    // Only a picker (a chart's range, as wide as its value) takes the line after.
+    // Only a picker with no icon to stand for it takes the line after.
     expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
     expect(phone).toContain('.peek .ph .ibtn{width:40px;height:40px}');
     // Every fact is shown there, on as many lines as they take, and a long one is cut inside its line.
@@ -334,7 +334,7 @@ describe('Peek', () => {
     expect(phone).not.toContain('@container');
   });
 
-  it("puts a picker among the actions (a chart's range) on a phone's second line, under the title", async () => {
+  it("draws a picker among the actions (a chart's range) as its icon on a phone, on the title's line", async () => {
     const { RangeChip } = await import('./RangeChip');
     render(
       <Peek title="Calls" onClose={nothing} onCopyLink={nothing}
@@ -347,9 +347,14 @@ describe('Peek', () => {
     expect(chip.matches('.peek .ph > .pop-wrap > .btn.pick')).toBe(true);
     const css = await sheet('peek.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // It is as wide as its value, and beside the title it left the title two letters. It takes the line after the
-    // title's, where the id and the time are, as tall as a text action; the icons stay on the first line.
-    expect(phone).toContain('.peek .ph > .pop-wrap:has(> .pick){order:3;margin:0 0 6px 6px}');
+    // It is as wide as its value, and beside the title it left the title two letters: there it is its icon, the size of
+    // the bar's other icons. Its value stays in its name, and is ticked in the list it opens.
+    expect(phone).toContain('.peek .ph > .pop-wrap > .pick:has(> svg + .pick-v){width:40px;height:40px;padding:0;background:none;box-shadow:none}');
+    expect(phone).toContain('.pick:has(> svg + .pick-v) > :is(.pick-v,.pick-chev){display:none}');
+    expect(chip.matches(':has(> svg + .pick-v)')).toBe(true);
+    expect([...chip.children].filter((x) => !x.matches('.pick-v, .pick-chev')).map((x) => x.tagName.toLowerCase())).toEqual(['svg']);
+    // One with no icon has nothing to be drawn as: it keeps its words, on the line after the title's.
+    expect(phone).toContain('.peek .ph > .pop-wrap:has(> .pick > .pick-v:first-child){order:3;margin:0 0 6px 6px}');
     expect(phone).toContain('.peek .ph > .pop-wrap > .pick{height:36px}');
     expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
     // At desktop widths it stays in the bar, among the actions.

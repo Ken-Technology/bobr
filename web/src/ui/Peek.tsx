@@ -76,8 +76,7 @@ const InLayout = createContext(false);
 // stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the
 // screen's own; a text button passed there stays on the title's line on a phone, whole.
 // On a phone the id chip and the facts sit under the title, full size, a picker among the actions (a
-// RangeChip, as wide as its value) on the line after, and Copy link is a row of the More menu, where its icon
-// has no room. A peek in a layout starts at the top of
+// RangeChip) is its icon alone, and Copy link is a row of the More menu, where its icon has no room. A peek in a layout starts at the top of
 // a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
 // link has the peek copy the link itself and say so: true is the address of the page, which holds the open
 // object, and a string is that address. It copies as the id chip beside it does: by the browser's clipboard, and

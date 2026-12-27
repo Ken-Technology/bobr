@@ -89,8 +89,8 @@
 /* A phone: the bar has room for a thumb, and two lines. The first holds back, previous and next, the status and
    the title, then the actions: the icons, and a text action a screen passed, 36px tall and whole, never alone on
    a line of its own. The id chip and the facts sit under the title, every fact shown, on as many lines as they
-   take; a picker (a chart's range, as wide as its value) is on the line after. No keys and no position; the
-   peek's own actions (its menu) and Copy link are rows of the More menu at the end of the first line (Peek draws
+   take. A picker (a chart's range, as wide as its value) is its icon alone, its value in its name and ticked in the
+   list it opens; one with no icon keeps its words, on the line after. No keys and no position; the peek's own actions (its menu) and Copy link are rows of the More menu at the end of the first line (Peek draws
    the menu on a phone, and no button for them); in a layout the back chevron is the close.
    A peek in a layout covers its list, and starts at the top of the screen: the page's header over the layout
    (its crumbs, title and tabs) is not drawn while the peek is open, and is back with the list when it closes. */
@@ -112,8 +112,10 @@
   .peek-layout > .panel.peek .ph > .ibtn[aria-label="Close"]{display:none}
   .pk-ab{display:block;flex-basis:100%;height:0;order:2}
   .peek .ph > .btn{flex:none;height:36px;min-height:36px;margin:2px 0 0 4px;padding:0 12px}
-  .peek .ph > .pop-wrap:has(> .pick){order:3;margin:0 0 6px 6px}
+  .peek .ph > .pop-wrap:has(> .pick > .pick-v:first-child){order:3;margin:0 0 6px 6px}
   .peek .ph > .pop-wrap > .pick{height:36px}
+  .peek .ph > .pop-wrap > .pick:has(> svg + .pick-v){width:40px;height:40px;padding:0;background:none;box-shadow:none}
+  .peek .ph > .pop-wrap > .pick:has(> svg + .pick-v) > :is(.pick-v,.pick-chev){display:none}
   .peek .pbody{padding:14px 16px 32px}
   .peek.flush .pbody{flex-direction:column;padding:0}
 }
