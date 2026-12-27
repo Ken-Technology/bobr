@@ -26,8 +26,10 @@ import { toast } from '../../ui/Toast';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
+import { DeleteObjectDialog } from './DeleteObject';
 import { CircuitText, HoldList, last429Text, loadNote, LoadMeter, RateLimit, tierName, useCapacity, Whole } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
+import { dismissRenameSaid, RenameSaid } from './RenameSaid';
 import { limitsText } from '../../ui/RouteView';
 import { useUsage } from './usage';
 import { VendorListFailing } from './VendorListFailing';
@@ -38,7 +40,7 @@ import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
 import { useVendorChecks, vendorStatus } from './vendorStatus';
-import { backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
+import { aloneRename, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice } from '../../lib/renames';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
 // route, and the entry.
@@ -236,7 +238,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
 }
 
 // VendorPage is one vendor. Edit is the page's filled button, named as on the operation's and the model's pages;
-// Privacy, Mapping, Rotate key and Rename are in the More menu before it. A person who may edit vendors gets
+// Privacy, Mapping, Rotate key, Rename and Delete are in the More menu before it. A person who may edit vendors gets
 // them: Edit and Privacy open the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted
 // from the form leaves the page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
 // renamed vendor's page opens under its new name, and so does an address that names one of its former names.
@@ -246,6 +248,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const [mappingOf, setMappingOf] = useState<ApiObject | null>(null);
   const [rotating, setRotating] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // done is the line over the page: after a key was stored, a rename, or an undo that gave the vendor its name back.
   const [done, setDone] = usePageNotice('vendor', name);
   const o = byName(r.vendors, name);
@@ -267,7 +270,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   // undone follows the name an undo gave back, else reads the lists again.
   const undone = (res: BulkResult) => {
     const back = renamedBack(res, 'vendor', name);
-    if (back) follow(back, backWords('vendor', name, back), res);
+    if (back) follow(back, renamedBackSaid('vendor', name, back), res);
     else r.reload();
   };
   // nowNamed is the vendor's name now when this address names a former name of it: the page opens there.
@@ -282,8 +285,10 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const checks = useVendorChecks();
   const st = vendorStatus(o ? checks.of(name) : undefined, checks.loaded);
   // A new action takes the last answer's toast away, so it does not lie over the drawer that opens.
+  const renamedAlone = done && aloneRename(done.result);
   const start = (open: () => void) => {
-    if (done) dismissApplied(done.result);
+    if (renamedAlone) dismissRenameSaid(renamedAlone);
+    else if (done) dismissApplied(done.result);
     setDone(undefined);
     open();
   };
@@ -298,6 +303,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
           ...(v.adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
           { key: 'rotate', label: 'Rotate key', disabled: noKeyWhy(o) !== undefined, reason: noKeyWhy(o), run: () => start(() => setRotating(true)) },
           { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
+          { key: 'delete', label: 'Delete', danger: true, run: () => start(() => setDeleting(true)) },
         ]} />
       </span>
       <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
@@ -328,7 +334,11 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       {header}
       <div className="scroll">
         <div className="content">
-          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
+          {/* What the last action did. A rename made alone is said as the operation's page says its own: one
+              sentence with Undo. A rename made in a set, a stored key and an undo are SetApplied's. */}
+          {done && (renamedAlone
+            ? <RenameSaid message={done.message} change={renamedAlone} where="under History" onUndone={(back) => follow(back, renamedBackSaid('vendor', name, back))} />
+            : <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />)}
           <div className="two rg-first">
             <Connection v={v} />
             <Prices r={r} o={o} />
@@ -340,7 +350,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             <WhereUsed kind="vendor" name={name} />
           </div>
           <div className="rg-gap">
-            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={(to) => (to ? follow(to, backWords('vendor', name, to)) : r.reload())} />
+            <Changes kind="vendor" name={name} title="History" version={o.version} onReverted={(to) => (to ? follow(to, renamedBackSaid('vendor', name, to)) : r.reload())} />
           </div>
         </div>
       </div>
@@ -359,11 +369,20 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
             setDone({ result, message });
           }} />
       )}
+      {/* Delete from the More menu: the list opens after it, as after the form's own Delete. A vendor a model
+          still routes to is refused, and the dialog says by which. */}
+      {deleting && (
+        <DeleteObjectDialog kind="vendor" noun="vendor" object={o} onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('vendors'));
+          }} />
+      )}
       {renaming && (
         <RenameDrawer target={{ kind: 'vendor', name }} onClose={() => setRenaming(false)}
           onRenamed={(to, res) => {
             setRenaming(false);
-            follow(to, renamedWords('vendor', name, to, res, 'under History'), res);
+            follow(to, renamedSaid('vendor', name, to), res);
           }} />
       )}
     </>

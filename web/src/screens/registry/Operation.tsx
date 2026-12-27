@@ -4,11 +4,10 @@
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from 'react';
-import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import type { ApiObject, Change, ModelSpec, ThinkingLevel } from '../../api/types';
+import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, navigate, parseHash, replaceHash } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
@@ -23,8 +22,10 @@ import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
+import { DeleteObjectDialog } from './DeleteObject';
 import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
 import { OverridesCard } from './OverridesCard';
+import { RenameSaid } from './RenameSaid';
 import { USE_WORDS } from './PrivacyFields';
 import {
   byName, editRole, type Effective, effectiveRoute, opView, type OpView, type Registry, type Served, served, SETTING_KEYS,
@@ -37,9 +38,8 @@ import {
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
-import { formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renames, usePageNotice } from '../../lib/renames';
+import { aloneRename, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
-import { toast } from '../../ui/Toast';
 import './operation-page.css';
 
 export type OpTab = 'overview' | 'route' | 'changes';
@@ -495,48 +495,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <Chip className="op-fact"><span className="op-fl">{label}</span><span className="op-fv">{children}</span></Chip>;
 }
 
-// What the page's toast says after a rename, and after an undo or a revert gave the name back: one sentence, verb
-// first, that names the operation with its article. That calls to a former name still run here is a fact of the
-// header (Formerly), where it stays.
-const renamedToWords = (from: string, to: string) => `Renamed the operation \`${from}\` to \`${to}\`.`;
-const renamedBackWords = (from: string, to: string) => `Renamed the operation \`${from}\` back to \`${to}\`.`;
-
-// alone is the one change of a rename made alone: it rewrote no other object, so the server made no change set and
-// SetApplied has no Undo all for it. Its Undo is the revert of that change.
-const alone = (res: BulkResult): Change | undefined =>
-  (!res.change_set && res.changes.length === 1 && renames(res.changes[0]) && res.changes[0].id > 0 ? res.changes[0] : undefined);
-
-// The toast of each rename made alone, by its change, so a page drawn again does not say it twice.
-const saidAlone = new WeakMap<Change, string>();
-
-// RenameSaid is the toast after a rename made alone: what was renamed, with Undo, which reverts the rename's one
-// change and tells the page the name the operation has again. A refused revert says so and where the Revert is.
-// The toast goes when the operation's page is left, as SetApplied's line about one object does.
-function RenameSaid({ message, change, onUndone }: { message: string; change: Change; onUndone(back: string): void }) {
-  useEffect(() => {
-    if (saidAlone.has(change)) return;
-    const at = parseHash(location.hash);
-    const undo = async () => {
-      try {
-        await api.send('POST', `/admin/v1/changes/${change.id}/revert`);
-        onUndone(change.renamed_from!);
-      } catch (e) {
-        // The server's sentence may end with its own period: the toast adds one.
-        const why = e instanceof ApiError ? e.message.replace(/\.\s*$/, '') : 'the server did not answer';
-        toast({ tone: 'fail', message: `The rename was not undone: ${why}. Revert it on the Changes tab.` });
-      }
-    };
-    saidAlone.set(change, toast({
-      message: <ChangeLine text={message} />,
-      leaves: (to) => to.path !== at.path || to.rest[0] !== at.rest[0],
-      action: { label: 'Undo', run: () => void undo() },
-    }));
-    // Once for a change: onUndone is the page's own and follows the name whichever draw made it.
-  }, [change, message]);
-  // Unmounted with the page it was said on: the toast host takes it away by leaves.
-  return null;
-}
-
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
   // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants. A save from
@@ -546,6 +504,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   const canEdit = can(session, editRole('operation'));
   const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
+  const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
   // list holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
@@ -566,7 +525,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   // undone follows the name an undo gave back, else reads the lists again.
   const undone = (res: BulkResult) => {
     const back = renamedBack(res, 'operation', name);
-    if (back) follow(back, renamedBackWords(name, back), res);
+    if (back) follow(back, renamedBackSaid('operation', name, back), res);
     else r.reload();
   };
   // nowNamed is the operation's name now when this address names a former name of it: the page opens there.
@@ -582,7 +541,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
   // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
-  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename, then the page's
+  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename and Delete, then the page's
   // one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line of facts,
   // a chip each: the version is not one of them, the chip beside the name says it.
   const spec = o && opView(r, o).spec;
@@ -610,7 +569,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       )}
       actions={o && canEdit && (
         <>
-          <MoreMenu label={`More for operation ${name}`} items={[{ key: 'rename', label: 'Rename', run: () => setRenaming(true) }]} />
+          <MoreMenu label={`More for operation ${name}`} items={[
+            { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+            { key: 'delete', label: 'Delete', danger: true, run: () => setDeleting(true) },
+          ]} />
           <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
@@ -636,8 +598,8 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       <div className="scroll">
         <div className="content">
           {/* What a rename did: one made in a set is said with Undo all for the set, one made alone with its own Undo. */}
-          {notice && (alone(notice.result)
-            ? <RenameSaid message={notice.message} change={alone(notice.result)!} onUndone={(back) => follow(back, renamedBackWords(name, back))} />
+          {notice && (aloneRename(notice.result)
+            ? <RenameSaid message={notice.message} change={aloneRename(notice.result)!} where="on the Changes tab" onUndone={(back) => follow(back, renamedBackSaid('operation', name, back))} />
             : <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />)}
           {tab === 'overview' && (
             <Overview
@@ -650,7 +612,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           {tab === 'route' && <Route r={r} v={v} />}
           {tab === 'changes' && (
             <Changes kind="operation" name={name} version={o.version}
-              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, renamedBackWords(name, renamedTo)) : r.reload())} />
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, renamedBackSaid('operation', name, renamedTo)) : r.reload())} />
           )}
         </div>
       </div>
@@ -666,11 +628,19 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             navigate(href('operations'));
           }} />
       )}
+      {/* Delete from the More menu: the list opens after it, as after the editor's own Delete. */}
+      {deleting && (
+        <DeleteObjectDialog kind="operation" noun="operation" object={o} onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('operations'));
+          }} />
+      )}
       {renaming && (
         <RenameDrawer target={{ kind: 'operation', name }} onClose={() => setRenaming(false)}
           onRenamed={(to, res) => {
             setRenaming(false);
-            follow(to, renamedToWords(name, to), res);
+            follow(to, renamedSaid('operation', name, to), res);
           }} />
       )}
     </>

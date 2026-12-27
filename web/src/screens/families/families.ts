@@ -8,8 +8,8 @@ import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { ApiObject, FamilySpec, FamilyStatus, Follow, Move, Notice } from './types';
 
-// CATALOG_TABS are the catalog screen's scope switch, kept with it. The families list no longer draws it: Families
-// is a tab of Models. The name stays for what imports it from here.
+// CATALOG_TABS were the catalog screen's scope switch. No page draws it now: Catalog, Families and Review are tabs
+// of Models. The name stays for what imports it from here.
 export { CATALOG_TABS } from '../catalog/catalog';
 
 // newestFirst orders by created_at, newest first, and by id between rows of the same time.

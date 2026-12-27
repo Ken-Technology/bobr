@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { ApiObject, Change, ChangeSet } from '../api/types';
 import { renderHook } from '@testing-library/react';
-import { backWords, formerNameProblem, formerOwner, formerWords, isPageNotice, leaveNotice, NO_RESULT, renamedBack, renamedWords, renameLine, usePageNotice } from './renames';
+import { aloneRename, backWords, formerNameProblem, formerOwner, formerWords, isPageNotice, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, renamedWords, renameLine, usePageNotice } from './renames';
 
 const change = (kind: string, name: string, renamed_from?: string): Change => ({
   id: 1, project: 'demo', kind, name, version: 2, before: {}, after: {}, reason: '', actor: 'ana@example.com', actor_kind: 'user',
@@ -43,6 +43,25 @@ describe('rename words', () => {
     expect(backWords('operation', 'support.triage', 'support.classify')).toBe('Renamed operation `support.triage` back to `support.classify`.');
     expect(formerWords('operation', 'lead.fit', 'lead.score')).toBe('Operation `lead.fit` is now called `lead.score`. Calls to `lead.fit` still run here.');
     expect(formerWords('vendor', 'fake-j', 'fake-k')).toBe('Vendor `fake-j` is now called `fake-k`.');
+  });
+
+  it('says a rename in one sentence that names the object with its article, the same for every kind', () => {
+    expect(renamedSaid('model', 'small-2', 'small-3')).toBe('Renamed the model `small-2` to `small-3`.');
+    expect(renamedSaid('vendor', 'fake-j', 'fake-k')).toBe('Renamed the vendor `fake-j` to `fake-k`.');
+    expect(renamedSaid('operation', 'search.rerank', 'search.rank')).toBe('Renamed the operation `search.rerank` to `search.rank`.');
+    expect(renamedBackSaid('model', 'small-3', 'small-2')).toBe('Renamed the model `small-3` back to `small-2`.');
+  });
+
+  it('finds the one change of a rename made alone, and none in a set or in another write', () => {
+    const renamed = { ...change('vendor', 'fake-k', 'fake-j'), id: 7 };
+    expect(aloneRename({ changes: [renamed] })).toBe(renamed);
+    expect(aloneRename({ changes: [renamed], change_set: null })).toBe(renamed);
+    expect(aloneRename({ changes: [renamed], change_set: SET })).toBeUndefined();
+    expect(aloneRename({ changes: [renamed, change('operation', 'support.reply')] })).toBeUndefined();
+    expect(aloneRename({ changes: [change('vendor', 'fake-k')] })).toBeUndefined();
+    // A dry run's change has no id: nothing was stored to revert.
+    expect(aloneRename({ changes: [{ ...renamed, id: 0 }] })).toBeUndefined();
+    expect(aloneRename({ changes: [] })).toBeUndefined();
   });
 
   it("words a refusal for another object's former name, and no other refusal", () => {

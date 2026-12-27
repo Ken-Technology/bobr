@@ -35,12 +35,12 @@ describe('catalog list', () => {
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
     expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: /^Catalog( \d+)?$/ }).getAttribute('aria-current')).toBe('page');
-    // The catalog's three parts are the toolbar's scope switch, not a second row of tabs.
+    // Families and Review are tabs of Models, the one way to them: the catalog draws no switch of its own, neither
+    // a second row of tabs nor a scope in its toolbar.
     expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
-    const scope = within(screen.getByRole('toolbar', { name: 'Identities' })).getByRole('group', { name: 'Catalog' });
-    expect(within(scope).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual(
-      [['Identities', 'true'], ['Families', 'false'], ['Review', 'false']],
-    );
+    expect(within(screen.getByRole('toolbar', { name: 'Identities' })).queryByRole('group', { name: 'Catalog' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Families' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
     await screen.findByRole('link', { name: 'acme/swift-4' });
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
     expect(screen.getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
@@ -93,10 +93,13 @@ describe('catalog list', () => {
     expect((screen.getByLabelText('Search the catalog') as HTMLInputElement).value).toBe('swift');
   });
 
-  it('opens another part of the catalog from the scope switch', async () => {
+  it('leads to Families and Review from the tabs of Models, at the addresses the old switch had', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
     await screen.findByRole('link', { name: 'acme/swift-1' });
-    await user.click(within(screen.getByRole('group', { name: 'Catalog' })).getByRole('button', { name: 'Families' }));
+    const tabs = within(screen.getByRole('navigation', { name: 'Models' }));
+    expect(['Catalog', 'Families', 'Review'].map((t) => tabs.getByRole('link', { name: new RegExp(`^${t}( \\d+)?$`) }).getAttribute('href')))
+      .toEqual(['#/catalog', '#/families', '#/review']);
+    await user.click(tabs.getByRole('link', { name: /^Families( \d+)?$/ }));
     await waitFor(() => expect(window.location.hash).toBe('#/families'));
   });
 
@@ -280,8 +283,9 @@ describe('catalog list', () => {
     expect(upstream.className).toBe('btn out');
     expect(screen.getByRole('main').querySelector('.btn.pri')).toBeNull();
     expect(box.textContent).not.toContain('bobr catalog');
-    // The toolbar, and with it the way to Families and Review, stays over an empty catalog.
-    expect(screen.getByRole('group', { name: 'Catalog' })).toBeTruthy();
+    // The toolbar stays over an empty catalog, and so do the tabs of Models, the way to Families and Review.
+    expect(screen.getByRole('toolbar', { name: 'Identities' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: /^Families( \d+)?$/ }).getAttribute('href')).toBe('#/families');
     cleanup();
     const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
     const none = (await screen.findByText('No identities match')).closest('.empty') as HTMLElement;
@@ -474,6 +478,9 @@ describe('one identity', () => {
     expect(box.querySelector('.empty-i')).toBeTruthy();
     expect(box.textContent).toContain('A catalog model is <lab>/<model>, such as acme/swift-3.');
     expect(within(box).getByRole('link', { name: 'All of the catalog' }).getAttribute('href')).toBe('#/catalog');
+    // The page is named as the address wrote it, "acme", with no slash after it: in the title and in the crumbs.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('acme');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toMatch(/Catalog\s*\/?\s*acme$/);
     // An address that is no identity is no page to come back to: Search does not list it under Recently viewed.
     await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
   });
