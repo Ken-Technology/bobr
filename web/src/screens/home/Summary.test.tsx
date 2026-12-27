@@ -51,8 +51,11 @@ describe("Home's summary on the demo", () => {
     expect(tiles.every((t) => t.href)).toBe(true);
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).getByText('against the 24 hours before')).toBeTruthy();
-    expect(within(block).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
+    expect(within(block.querySelector<HTMLElement>('.tiles')!).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
       tiles.map((t) => [[t.label, t.value, t.delta?.text, t.hint].filter(Boolean).join(', '), t.href]));
+    // The one other link of the block is the quiet way to the sheet that sends a call, at the right of its heading.
+    const send = within(block).getByRole('link', { name: 'Send another call' });
+    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'hm-blk-h']);
     // The page is the kit's column, with the blocks in order.
     const column = document.querySelector('main .content')!;
     expect([...column.querySelectorAll(':scope > section, :scope > .hm-grid > section')].map((s) => s.querySelector('h2')!.textContent)).toEqual(
@@ -236,7 +239,8 @@ describe("Home's summary on a project with less", () => {
     await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets: [quota] }) });
     const block = screen.getByRole('region', { name: 'Recent traces' });
     expect(within(block).getByText('No traces yet')).toBeTruthy();
-    expect(within(block).getByText('A trace lists once your app sends spans.')).toBeTruthy();
+    // A call sent alone through the gateway has a trace page and is not listed: the block says where it is.
+    expect(within(block).getByText('A trace lists once your app sends spans. A call on its own shows under Calls.')).toBeTruthy();
     expect(within(block).getByRole('link', { name: 'Open Traces' }).getAttribute('href')).toBe('#/traces');
     // The budget that blocks is red, and says so in words.
     const row = rowsOf(TABLES[3])[0];
