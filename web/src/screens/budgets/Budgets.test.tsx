@@ -125,10 +125,12 @@ describe('budgets screen', () => {
     expect(caller.getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Aana%40example\.com&since=\d{4}-\d{2}-01&until=\d{4}-\d{2}-01$/);
   });
 
-  it('on a phone, names the select-all box and drops the State label', async () => {
+  it('on a phone, leaves "Select all" to the table and drops the State label', async () => {
     const css = await cssOf('budgets.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.bud \.dtbl\.can-sel \.dtbl-hd::after\{content:"Select all"/);
+    // The table says "Select all" beside its header box itself, or draws its sort buttons there: a second one
+    // from this sheet stood beside them.
+    expect(css).not.toContain('Select all');
     expect(phone).toMatch(/\.bud \.dtbl-aside \.dtbl-lbl\{display:none\}/);
     expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row:has\(> \.dtbl-aside\):has\(\.bud-edit\)\{grid-template-columns:minmax\(0,1fr\) auto auto\}/);
     expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-edit\)\{display:block;grid-column:3;grid-row:1;align-self:center\}/);

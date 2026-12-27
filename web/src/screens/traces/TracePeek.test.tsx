@@ -21,7 +21,7 @@ const peek = () => screen.findByRole('complementary', { name: 'invoke_agent supp
 const steps = async () => within(await peek()).findByRole('list', { name: 'Steps' });
 const stepRow = (list: HTMLElement, i: number) => within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!;
 // The ids of the rows in the list, read from the links of their names.
-const rowIds = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
+const rowIds = (t: HTMLElement) => within(t).getAllByRole('row').filter((r) => r.classList.contains('dtbl-row'))
   .map((r) => new URLSearchParams(within(r).getAllByRole('link')[0].getAttribute('href')!.split('?')[1]).get('peek')!);
 
 describe('trace peek', () => {
@@ -44,8 +44,8 @@ describe('trace peek', () => {
     // The list is still there, its open row marked.
     expect(name.closest('tr')!.getAttribute('aria-current')).toBeTruthy();
     expect(document.querySelector('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
-    // The toolbar stays above the list and the trace, not inside the list's column.
-    expect(screen.getByRole('toolbar', { name: 'Traces' }).closest('.peek-layout')).toBeNull();
+    // The toolbar is the layout's own, above the list, so it folds to the search while the trace is open.
+    expect(screen.getByRole('toolbar', { name: 'Traces' }).closest('.peek-layout[data-peek] > .peek-side > .peek-tb')).not.toBeNull();
   });
 
   it("the header keeps the trace's context: its status, its id to copy, when it started, its user and session", async () => {

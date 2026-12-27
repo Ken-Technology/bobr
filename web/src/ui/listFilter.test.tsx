@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { Facet } from './filter';
 import { matchesText, useListFilter } from './listFilter';
 
@@ -38,6 +38,29 @@ describe('useListFilter', () => {
     const { result } = renderHook(() => useListFilter('datasets', FACETS));
     expect(result.current.filtering).toBe(false);
     expect(result.current.scope).toBe('');
+  });
+
+  it('replaces the address in place when asked, so typing adds no step to the history', () => {
+    window.location.hash = '#/datasets?kind=labels';
+    const { result } = renderHook(() => useListFilter('datasets', FACETS));
+    const before = window.history.length;
+    act(() => result.current.onChange({ kind: 'labels' }, 'go', 'replace'));
+    expect(window.location.hash).toBe('#/datasets?kind=labels&q=go');
+    act(() => result.current.onChange({ kind: 'labels' }, 'gold', 'replace'));
+    expect(window.location.hash).toBe('#/datasets?kind=labels&q=gold');
+    expect(window.history.length).toBe(before);
+    expect(result.current.q).toBe('gold');
+  });
+
+  it('keeps the parameters a list names, and only those, through a change and a clear', async () => {
+    window.location.hash = '#/datasets?sort=name&kind=labels&q=help&other=x';
+    const { result } = renderHook(() => useListFilter('datasets', FACETS, { keep: ['sort', 'tab'] }));
+    expect(result.current.clear).toBe('#/datasets?sort=name');
+    act(() => result.current.onChange({ kind: 'cases' }, ''));
+    expect(window.location.hash).toBe('#/datasets?sort=name&kind=cases');
+    // What is kept is no part of the filter: it neither filters nor scopes the ticks.
+    await waitFor(() => expect(result.current.scope).toBe('kind:cases'));
+    expect(result.current.filtering).toBe(true);
   });
 
   it('writes a change into the address', async () => {

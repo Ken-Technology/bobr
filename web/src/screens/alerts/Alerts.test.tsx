@@ -341,6 +341,11 @@ describe('alert panel', () => {
     expect(chart.querySelectorAll('path.ch-line')).toHaveLength(1);
     expect(p.queryByRole('list', { name: 'Legend' })).toBeNull();
     expect(chart.querySelector('.ch-thr')).toBeNull();
+    // The chart stands on its own, outside a chart card, so it asks for the table of its values: a row per hour
+    // for a screen reader, headed by the time and the line's name.
+    const values = within(chart as HTMLElement).getByRole('table', { name: 'cost over the last 24 hours' });
+    expect(within(values).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Time', 'cost']);
+    expect(within(values).getAllByRole('rowheader').length).toBeGreaterThanOrEqual(24);
     expect(p.getByText(/The threshold is a percent change against the previous window/)).toBeTruthy();
     // The y labels are the measure's, short; a point is the measure's value, not a percent change.
     expect([...svg.querySelectorAll('g > text')].map((t) => t.textContent)).toEqual(['$0', '$500', '$1k', '$1.5k']);

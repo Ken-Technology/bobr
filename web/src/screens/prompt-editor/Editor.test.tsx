@@ -284,7 +284,9 @@ describe('prompt editor', () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     const view = await editorOf('Template');
     expect(button('Save').disabled).toBe(true);
-    expect(button('Save').title).toBe('No changes yet');
+    // As an editor's sheet: the button is off and says nothing more. "No changes yet" is gone.
+    expect(button('Save').title).toBe('');
+    expect(document.body.textContent).not.toContain('No changes yet');
     write(view, 'We', 0, 3);
     expect(button('Save').disabled).toBe(false);
     expect(button('Save').title).toBe('');

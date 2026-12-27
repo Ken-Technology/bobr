@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byFor, listHref, listParams, listQuery, orderOf, PAGE, sortOf, timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams, viewPath,
-  viewQuery } from './list';
+import { byFor, dayOf, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams,
+  viewPath, viewQuery } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -134,6 +134,43 @@ describe('the trace list order', () => {
     expect(orderOf({ key: 'errors', dir: 'asc' })).toBe('-errors');
     expect(orderOf({ key: 'name', dir: 'asc' })).toBeUndefined();
   });
+
+  it('asks newest first on the first press on Started from another order', () => {
+    // The table starts a column it was not sorted by at ascending: from Cost that would be oldest first.
+    expect(orderOf({ key: 'started', dir: 'asc' }, '-cost_usd')).toBeUndefined();
+    expect(orderOf({ key: 'started', dir: 'asc' }, '-duration_ms')).toBeUndefined();
+    expect(orderOf({ key: 'started', dir: 'asc' }, '-errors')).toBeUndefined();
+    // From newest first a press asks the oldest, and the next the newest again.
+    expect(orderOf({ key: 'started', dir: 'asc' }, undefined)).toBe('started_at');
+    expect(orderOf({ key: 'started', dir: 'asc' }, '-started_at')).toBe('started_at');
+    expect(orderOf({ key: 'started', dir: 'desc' }, 'started_at')).toBeUndefined();
+  });
+});
+
+describe('what the trace list shows', () => {
+  it('is the filter, the order and the range, the defaults as nothing', () => {
+    expect(listKey({ range: '24h', order: '-started_at' })).toBe(listKey({}));
+    expect(listKey({ range: '90m' })).toBe(listKey({})); // a range the address cannot name is 24 hours
+    expect(listKey({ q: 'status:error' })).not.toBe(listKey({}));
+    expect(listKey({ range: '7d' })).not.toBe(listKey({}));
+    expect(listKey({ order: '-cost_usd' })).not.toBe(listKey({}));
+    // Fixed dates stand in place of the range.
+    expect(listKey({ since: '2026-11-24T10:00:00Z', range: '7d' })).toBe(listKey({ since: '2026-11-24T10:00:00Z' }));
+  });
+
+  it('leaves out the open view and the trace open beside the list', () => {
+    expect(listKey({ q: 'status:error', view: 'my-errors', peek: 'abc', span: 's1', tab: 'output' })).toBe(listKey({ q: 'status:error' }));
+  });
+});
+
+describe('a day of the trace list', () => {
+  it('is Today, Yesterday, then the date, in UTC', () => {
+    expect(dayOf('2026-11-24T09:40:00Z', NOW)).toBe('Today, Nov 24');
+    expect(dayOf('2026-11-24T00:00:00Z', NOW)).toBe('Today, Nov 24');
+    expect(dayOf('2026-11-23T23:59:59Z', NOW)).toBe('Yesterday, Nov 23');
+    expect(dayOf('2026-11-22T12:00:00Z', NOW)).toBe('Nov 22');
+    expect(dayOf('2026-10-31T12:00:00Z', new Date('2026-11-01T00:30:00Z'))).toBe('Yesterday, Oct 31');
+  });
 });
 
 describe('a saved traces view', () => {
@@ -155,6 +192,20 @@ describe('a saved traces view', () => {
       .toEqual({ q: undefined, order: undefined, range: undefined, since: undefined, until: undefined, view: 'all' });
     expect(viewParams({ name: 'old', query: { measures: ['traces'], where: 'env:staging' } }).range).toBeUndefined();
     expect(viewParams({ name: 'odd', query: { measures: ['traces'], window: '90m' } }).range).toBeUndefined();
+  });
+
+  it('keeps the range the page has when it was saved without one', () => {
+    const old = { name: 'old', query: { measures: ['traces'], where: 'env:staging' } };
+    expect(viewParams(old, { q: 'status:error', range: '7d', order: '-cost_usd' }))
+      .toEqual({ q: 'env:staging', order: undefined, range: '7d', since: undefined, until: undefined, view: 'old' });
+    expect(viewParams(old, { since: '2026-11-24T10:00:00Z', until: '2026-11-24T11:00:00Z' }))
+      .toMatchObject({ since: '2026-11-24T10:00:00Z', until: '2026-11-24T11:00:00Z', range: undefined });
+    // A view with a range, or with dates, opens its own.
+    expect(viewParams({ name: 'day', query: { measures: ['traces'], window: '24h' } }, { range: '7d' }).range).toBeUndefined();
+    expect(viewParams({ name: 'week', query: { measures: ['traces'], window: '7d' } }, { since: '2026-11-24T10:00:00Z' }))
+      .toMatchObject({ range: '7d', since: undefined });
+    expect(viewParams({ name: 'fixed', query: { measures: ['traces'], since: '2026-11-01T00:00:00Z' } }, { range: '7d' }))
+      .toMatchObject({ range: undefined, since: '2026-11-01T00:00:00Z' });
   });
 
   it('is stored under its name, shared or not', () => {
