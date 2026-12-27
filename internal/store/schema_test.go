@@ -440,6 +440,9 @@ var wantSchema = map[string][]string{
 	"capture_off_scan": { // observability: 1105
 		"project text NO", "trace_id text NO", "span_id text NO",
 	},
+	"traces_summary_scan": { // observability: 1220
+		"project text NO", "trace_id text NO",
+	},
 	"trace_comments": {
 		"id uuid NO", "project text NO", "trace_id text NO", "span_id text NO", "session_id text NO",
 		"author text NO", "body bytea NO", "created_at timestamp with time zone NO", "posted_by text YES",

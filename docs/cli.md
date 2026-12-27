@@ -603,7 +603,7 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr explain cost` | read | what cost most more than in the window before | `bobr explain cost --since 1d` |
 | `bobr explain cache` | read | what lost the most cache hits against the window before | `bobr explain cache --since 1d --by model` |
 | `bobr explain errors` | read | what failed most more than in the window before | `bobr explain errors --since 2h --by vendor` |
-| `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's | `bobr view save errs --measure error_rate --by vendor --since 24h` |
+| `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's; with `--expected-updated-at`, only over the view you read | `bobr view save errs --measure error_rate --by vendor --since 24h` |
 | `bobr view list` | read | the presets, the shared views and your own | `bobr view list` |
 | `bobr view show <name>` | read | one view: your own, else the shared one, else the preset | `bobr view show errs --json` |
 | `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay | `bobr view delete errs` |

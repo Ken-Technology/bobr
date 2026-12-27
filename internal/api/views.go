@@ -125,17 +125,20 @@ func (a *API) getView(w http.ResponseWriter, r *http.Request) {
 
 // viewInput is the body of PUT /admin/v1/views/{name}. A dashboard sends charts and no query. ExpectedUpdatedAt is
 // the updated_at of the view the caller read, when it wants the write refused if the view moved since.
+// ExpectedAbsent is true when the caller makes a new view and wants the write refused if one is stored.
 type viewInput struct {
 	Page              string                `json:"page"`
 	Query             core.QuerySpec        `json:"query"`
 	Charts            []core.DashboardChart `json:"charts"`
 	ExpectedUpdatedAt *time.Time            `json:"expected_updated_at"`
+	ExpectedAbsent    bool                  `json:"expected_absent"`
 }
 
 // putView creates or replaces a view: the caller's own, or with shared=true the shared one, which needs change.
-// It answers 409 conflict when the stored view is a dashboard and the body a view of one query, or the reverse,
-// and, with expected_updated_at, when the stored view is no longer the one that was read. A view has no change
-// row, so what such a write replaced could not be brought back.
+// It answers 409 conflict when the stored view is a dashboard and the body a view of one query, or the reverse;
+// with expected_updated_at, when the stored view is no longer the one that was read; and with expected_absent,
+// when a view of that owner and name is stored. A view has no change row, so what such a write replaced could
+// not be brought back.
 func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 	name, shared, ok := viewTarget(w, r)
 	if !ok {
@@ -158,6 +161,10 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	if in.ExpectedAbsent && in.ExpectedUpdatedAt != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "send expected_updated_at or expected_absent, not both")
+		return
+	}
 	v := core.View{Project: p.Project, Name: name, Owner: p.Name, Page: in.Page, Query: in.Query, Charts: in.Charts,
 		UpdatedAt: a.p.Clock.Now().UTC().Truncate(time.Microsecond), UpdatedBy: p.Name}
 	if len(v.Charts) == 0 {
@@ -167,9 +174,12 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 		v.Owner = ""
 	}
 	var err error
-	if in.ExpectedUpdatedAt != nil {
+	switch {
+	case in.ExpectedUpdatedAt != nil:
 		err = a.p.Store.PutViewIfUnchanged(r.Context(), v, *in.ExpectedUpdatedAt)
-	} else {
+	case in.ExpectedAbsent:
+		err = a.p.Store.PutViewIfAbsent(r.Context(), v)
+	default:
 		err = a.p.Store.PutView(r.Context(), v)
 	}
 	if err != nil {
@@ -260,10 +270,22 @@ func checkViewQuery(q core.QuerySpec) error {
 
 // deleteView deletes the caller's own view, or with shared=true the shared one, which needs change. A preset
 // cannot be deleted; without shared, a preset's name deletes the caller's own view of that name when there is one.
+// With expected_updated_at in the query it deletes only the view that was read, and answers 409 conflict when the
+// view was written since. The answer holds the view as it was stored: a view has no change row, so that is all a
+// client has to put it back from.
 func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 	name, shared, ok := viewTarget(w, r)
 	if !ok {
 		return
+	}
+	var readAt *time.Time
+	if v := r.URL.Query().Get("expected_updated_at"); v != "" {
+		at, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z")
+			return
+		}
+		readAt = &at
 	}
 	p := principal(r)
 	if !canWriteShared(w, p, shared) {
@@ -278,7 +300,8 @@ func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 	if shared {
 		owner = ""
 	}
-	if err := a.p.Store.DeleteView(r.Context(), p.Project, owner, name); err != nil {
+	v, err := a.p.Store.TakeView(r.Context(), p.Project, owner, name, readAt)
+	if err != nil {
 		if isPreset && errors.Is(err, core.ErrNotFound) {
 			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "presets cannot be deleted")
 			return
@@ -286,7 +309,7 @@ func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "deleted": true})
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "deleted": true, "view": v})
 }
 
 // savedQuery returns the query of the view q.Saved names for p (own, then shared, then preset), with every

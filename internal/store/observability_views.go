@@ -22,26 +22,9 @@ import (
 // ListViews returns the project's shared views and, when owner is not "", owner's own, ordered by owner then name,
 // so the shared ones come first. Never nil.
 func (s *PG) ListViews(ctx context.Context, project, owner string) ([]core.View, error) {
-	rows, _ := s.pool.Query(ctx, `SELECT project, owner, name, page, query, charts, updated_at, updated_by FROM views
+	rows, _ := s.pool.Query(ctx, `SELECT `+viewColumns+` FROM views
 		WHERE project = $1 AND (owner = '' OR owner = $2) ORDER BY owner, name COLLATE "C"`, project, owner)
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.View, error) {
-		var v core.View
-		var query, charts []byte
-		if err := row.Scan(&v.Project, &v.Owner, &v.Name, &v.Page, &query, &charts, &v.UpdatedAt, &v.UpdatedBy); err != nil {
-			return v, err
-		}
-		v.UpdatedAt = v.UpdatedAt.UTC()
-		if err := json.Unmarshal(query, &v.Query); err != nil {
-			return v, fmt.Errorf("view %s: the stored query: %w", v.Name, err)
-		}
-		if err := json.Unmarshal(charts, &v.Charts); err != nil {
-			return v, fmt.Errorf("view %s: the stored charts: %w", v.Name, err)
-		}
-		if len(v.Charts) == 0 {
-			v.Charts = nil // a view with no chart reads as it was written
-		}
-		return v, nil
-	})
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.View, error) { return scanView(row) })
 	if err != nil {
 		return nil, err
 	}
@@ -51,22 +34,63 @@ func (s *PG) ListViews(ctx context.Context, project, owner string) ([]core.View,
 	return out, nil
 }
 
+// viewColumns is the column list of views, in the order of scanView.
+const viewColumns = `project, owner, name, page, query, charts, updated_at, updated_by`
+
+// scanView reads one row of viewColumns. Its time is UTC, and a view with no chart reads as it was written.
+func scanView(row pgx.Row) (core.View, error) {
+	var v core.View
+	var query, charts []byte
+	if err := row.Scan(&v.Project, &v.Owner, &v.Name, &v.Page, &query, &charts, &v.UpdatedAt, &v.UpdatedBy); err != nil {
+		return v, err
+	}
+	v.UpdatedAt = v.UpdatedAt.UTC()
+	if err := json.Unmarshal(query, &v.Query); err != nil {
+		return v, fmt.Errorf("view %s: the stored query: %w", v.Name, err)
+	}
+	if err := json.Unmarshal(charts, &v.Charts); err != nil {
+		return v, fmt.Errorf("view %s: the stored charts: %w", v.Name, err)
+	}
+	if len(v.Charts) == 0 {
+		v.Charts = nil
+	}
+	return v, nil
+}
+
 // PutView creates or replaces the view of v's project, owner and name, with v.UpdatedAt and v.UpdatedBy as given.
 // Its charts replace the stored ones; none is stored as an empty list. A dashboard never replaces a view of one
 // query, nor the reverse: that is ErrConflict, with a sentence that says which the stored one is.
 func (s *PG) PutView(ctx context.Context, v core.View) error {
-	return s.putView(ctx, v, nil)
+	return s.putView(ctx, v, viewAny, time.Time{})
 }
 
 // PutViewIfUnchanged is PutView for a writer that read the view first: it replaces the stored view only while its
-// UpdatedAt is still readAt, and creates none. A view written or deleted since is ErrConflict.
+// UpdatedAt is still readAt, and creates none. A view written or deleted since is ErrConflict. So is a view the
+// owner never had while the project has a shared one of the name, which is what a read of the owner's own answers:
+// the sentence says the view is the project's.
 func (s *PG) PutViewIfUnchanged(ctx context.Context, v core.View, readAt time.Time) error {
-	return s.putView(ctx, v, &readAt)
+	return s.putView(ctx, v, viewRead, readAt)
 }
 
+// PutViewIfAbsent is PutView for a writer that makes a new view: it creates the view and replaces none. A view of
+// v's project, owner and name that is stored, of either kind, is ErrConflict.
+func (s *PG) PutViewIfAbsent(ctx context.Context, v core.View) error {
+	return s.putView(ctx, v, viewAbsent, time.Time{})
+}
+
+// viewExpects is what a write of a view expects to find stored.
+type viewExpects int
+
+const (
+	viewAny    viewExpects = iota // whatever is stored, or nothing
+	viewRead                      // the view that was read: the one with that updated_at
+	viewAbsent                    // no view
+)
+
 // putView writes v in one statement that also checks what it replaces: a view of the same kind (a dashboard or a
-// view of one query), and with readAt the one that was read. A statement that wrote no row was refused.
-func (s *PG) putView(ctx context.Context, v core.View, readAt *time.Time) error {
+// view of one query); with viewRead the one that was read at readAt; with viewAbsent nothing. A statement that
+// wrote no row was refused.
+func (s *PG) putView(ctx context.Context, v core.View, expects viewExpects, readAt time.Time) error {
 	query, err := json.Marshal(v.Query)
 	if err != nil {
 		return err
@@ -77,36 +101,57 @@ func (s *PG) putView(ctx context.Context, v core.View, readAt *time.Time) error 
 			return err
 		}
 	}
+	const insert = `INSERT INTO views (project, owner, name, page, query, charts, updated_at, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) `
 	var tag pgconn.CommandTag
-	if readAt == nil {
-		tag, err = s.pool.Exec(ctx, `INSERT INTO views (project, owner, name, page, query, charts, updated_at, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-			ON CONFLICT (project, owner, name) DO UPDATE SET page = EXCLUDED.page, query = EXCLUDED.query,
+	switch expects {
+	case viewAbsent:
+		tag, err = s.pool.Exec(ctx, insert+`ON CONFLICT (project, owner, name) DO NOTHING`,
+			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy)
+		if err == nil && tag.RowsAffected() == 0 {
+			return core.Errorf(core.ErrConflict,
+				"view %s exists already: a write with expected_absent only creates; read the view, or pick another name", v.Name)
+		}
+		return err
+	case viewRead:
+		tag, err = s.pool.Exec(ctx, `UPDATE views SET page = $4, query = $5, charts = $6, updated_at = $7, updated_by = $8
+			WHERE project = $1 AND owner = $2 AND name = $3 AND updated_at = $10 AND (page = $9) = ($4 = $9)`,
+			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy, core.ViewPageDashboard, readAt)
+	default:
+		tag, err = s.pool.Exec(ctx, insert+`ON CONFLICT (project, owner, name) DO UPDATE SET page = EXCLUDED.page, query = EXCLUDED.query,
 				charts = EXCLUDED.charts, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
 			WHERE (views.page = $9) = (EXCLUDED.page = $9)`,
 			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy, core.ViewPageDashboard)
-	} else {
-		tag, err = s.pool.Exec(ctx, `UPDATE views SET page = $4, query = $5, charts = $6, updated_at = $7, updated_by = $8
-			WHERE project = $1 AND owner = $2 AND name = $3 AND updated_at = $10 AND (page = $9) = ($4 = $9)`,
-			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy, core.ViewPageDashboard, *readAt)
 	}
 	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
-	return s.viewRefusal(ctx, v, readAt != nil)
+	return s.viewRefusal(ctx, v, expects == viewRead)
 }
 
-// viewRefusal says why putView wrote no row, from the view stored now. The read comes after the refused write, so
-// it only words the error: nothing is decided from it.
+// viewRefusal says why putView wrote no row, from the views stored now. The read comes after the refused write, so
+// it only words the error: nothing is decided from it. It reads the view of v's owner and the project's shared one
+// of the name: an owner's view that is not there while the shared one is was never the owner's, not deleted.
 func (s *PG) viewRefusal(ctx context.Context, v core.View, wasRead bool) error {
 	var page string
-	err := s.pool.QueryRow(ctx, `SELECT page FROM views WHERE project = $1 AND owner = $2 AND name = $3`,
-		v.Project, v.Owner, v.Name).Scan(&page)
-	gone := errors.Is(err, pgx.ErrNoRows)
+	gone, shared := true, false
+	rows, _ := s.pool.Query(ctx, `SELECT owner, page FROM views WHERE project = $1 AND owner IN ($2, '') AND name = $3`,
+		v.Project, v.Owner, v.Name)
+	var owner, p string
+	if _, err := pgx.ForEachRow(rows, []any{&owner, &p}, func() error {
+		if owner == v.Owner {
+			gone, page = false, p
+		} else {
+			shared = true
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	board, toBoard := page == core.ViewPageDashboard, v.Page == core.ViewPageDashboard
 	switch {
-	case err != nil && !gone:
-		return err
+	case gone && wasRead && shared:
+		return core.Errorf(core.ErrConflict, "view %s is the project's shared view, not your own: send the write with shared=true", v.Name)
 	case gone && wasRead:
 		return core.Errorf(core.ErrConflict, "view %s was deleted since it was read", v.Name)
 	case !gone && board && !toBoard:
@@ -125,12 +170,29 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, wasRead bool) error {
 
 // DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound.
 func (s *PG) DeleteView(ctx context.Context, project, owner, name string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM views WHERE project = $1 AND owner = $2 AND name = $3`, project, owner, name)
-	if err != nil {
-		return err
+	_, err := s.TakeView(ctx, project, owner, name, nil)
+	return err
+}
+
+// TakeView deletes one view and answers it as it was stored; owner "" is a shared one. With readAt it deletes only
+// the view that was read, the one whose UpdatedAt is still readAt: a view written since is ErrConflict and stays.
+// No such view is ErrNotFound, with readAt too: a view deleted since it was read is gone, as the caller wants it.
+func (s *PG) TakeView(ctx context.Context, project, owner, name string, readAt *time.Time) (core.View, error) {
+	v, err := scanView(s.pool.QueryRow(ctx, `DELETE FROM views WHERE project = $1 AND owner = $2 AND name = $3
+		AND ($4::timestamptz IS NULL OR updated_at = $4) RETURNING `+viewColumns, project, owner, name, readAt))
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return v, err
 	}
-	if tag.RowsAffected() == 0 {
-		return core.Errorf(core.ErrNotFound, "view %s not found", name)
+	// The read comes after the refused delete, so it only words the error.
+	var stored bool
+	if readAt != nil {
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = $2 AND name = $3)`,
+			project, owner, name).Scan(&stored); err != nil {
+			return core.View{}, err
+		}
 	}
-	return nil
+	if stored {
+		return core.View{}, core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", name)
+	}
+	return core.View{}, core.Errorf(core.ErrNotFound, "view %s not found", name)
 }

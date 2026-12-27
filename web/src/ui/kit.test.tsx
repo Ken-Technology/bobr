@@ -1122,14 +1122,20 @@ describe('kit', () => {
     expect(failed.container.querySelector('[data-gone]')).toBeNull();
   });
 
-  it("marks an error state gone for the server's 404 and for no other answer", () => {
-    const { container } = render(<ErrorState error={new ApiError(404, 'not_found', 'no session named s-1')} onRetry={() => undefined} />);
+  it("marks an error state gone only for the read of the page's own object, and then for the server's 404 and no other answer", () => {
+    const missing = new ApiError(404, 'not_found', 'no session named s-1');
+    // A 404 alone says only that some request found nothing: a card of a page that is there may show it.
+    const part = render(<ErrorState error={missing} onRetry={() => undefined} />);
+    expect(part.container.querySelector('[data-gone]')).toBeNull();
+    cleanup();
+    // The page says the read was of its own object: its 404 is the object that is not there.
+    const { container } = render(<ErrorState own error={missing} onRetry={() => undefined} />);
     expect(container.querySelector('.empty')?.getAttribute('data-gone')).toBe('');
     expect(screen.getByText('no session named s-1')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-    for (const error of [new ApiError(500, 'internal', 'the store is down'), new ApiError(403, 'forbidden', 'not yours'), new ApiError(400, 'invalid', 'bad filter')]) {
+    for (const error of [new ApiError(500, 'internal', 'the store is down'), new ApiError(403, 'forbidden', 'not yours'), new ApiError(400, 'invalid', 'bad filter'), new TypeError('Failed to fetch')]) {
       cleanup();
-      expect(render(<ErrorState error={error} />).container.querySelector('[data-gone]')).toBeNull();
+      expect(render(<ErrorState own error={error} />).container.querySelector('[data-gone]')).toBeNull();
     }
   });
 

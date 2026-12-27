@@ -629,9 +629,11 @@ const QUERY: Struct = {
   },
 };
 const CHART: Struct = { go: 'core.DashboardChart', fields: { title: 'string', type: 'string', query: QUERY, span: 'int' } };
-const INPUT: Struct = { go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART], expected_updated_at: 'time.Time' } };
-// expected_updated_at is '' when the body names none, or null.
-interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[]; expected_updated_at: string }
+const INPUT: Struct = {
+  go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART], expected_updated_at: 'time.Time', expected_absent: 'bool' },
+};
+// expected_updated_at is '' when the body names none, or null; expected_absent is false then.
+interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[]; expected_updated_at: string; expected_absent: boolean }
 
 const isStruct = (s: Shape): s is Struct => typeof s === 'object' && 'fields' in s;
 const isList = (s: Shape): s is readonly [Shape] => Array.isArray(s);
@@ -733,12 +735,15 @@ function viewProblem(input: ViewInput): string {
 // viewFixtures answers GET /admin/v1/views and PUT and DELETE /admin/v1/views/{name} from views,
 // which PUT and DELETE change. A preset is never changed or deleted. A view of page dashboard keeps its charts.
 // A PUT answers what the server's putView answers: the same checks in the same order, with its messages. So it
-// refuses, 409, a dashboard over a view of one query of the same owner and name and the reverse, and with
-// expected_updated_at a view that is no longer the one that was read. Each write stores a later updated_at.
+// refuses, 409, a dashboard over a view of one query of the same owner and name and the reverse, with
+// expected_updated_at a view that is no longer the one that was read, and with expected_absent a view that is
+// stored. Each write stores a later updated_at. A DELETE takes shared and expected_updated_at in its query, as the
+// app sends them, refuses, 409, a view that is no longer the one that was read, and answers the view it deleted.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
   const isBoard = (page: string) => page === 'dashboard';
+  const moved = (name: string) => conflict(`view ${name} was changed by another write since it was read`);
   return [
     {
       method: 'GET',
@@ -760,9 +765,16 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         if (typeof input === 'string') return invalid(input);
         const problem = viewProblem(input);
         if (problem) return invalid(problem);
+        if (input.expected_absent && input.expected_updated_at) return invalid('send expected_updated_at or expected_absent, not both');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
         const was = i < 0 ? undefined : views[i];
-        // The store's refusals (internal/store's viewRefusal), in its order and its words.
+        // The store's refusals (internal/store's putView and viewRefusal), in its order and its words.
+        if (was && input.expected_absent) {
+          return conflict(`view ${name} exists already: a write with expected_absent only creates; read the view, or pick another name`);
+        }
+        if (!was && input.expected_updated_at && views.some((v) => v.name === name && v.owner === '')) {
+          return conflict(`view ${name} is the project's shared view, not your own: send the write with shared=true`);
+        }
         if (!was && input.expected_updated_at) return conflict(`view ${name} was deleted since it was read`);
         if (was && isBoard(was.page) && !isBoard(input.page)) {
           return conflict(`view ${name} is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first`);
@@ -770,9 +782,7 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         if (was && !isBoard(was.page) && isBoard(input.page)) {
           return conflict(`view ${name} is a view of the ${was.page} page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first`);
         }
-        if (was && input.expected_updated_at && Date.parse(input.expected_updated_at) !== Date.parse(was.updated_at ?? '')) {
-          return conflict(`view ${name} was changed by another write since it was read`);
-        }
+        if (was && input.expected_updated_at && Date.parse(input.expected_updated_at) !== Date.parse(was.updated_at ?? '')) return moved(name);
         // Never the updated_at it replaces, also under a test's stopped clock: the next writer's check needs it to move.
         const at = Math.max(Date.now(), was?.updated_at ? Date.parse(was.updated_at) + 1 : 0);
         const view: SavedView = {
@@ -787,14 +797,19 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
     {
       method: 'DELETE',
       path: VIEW_PATH,
-      reply: (_req, m) => {
+      reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
-        const owner = m![2] ? '' : ME;
+        const owner = m![2] || req.query.get('shared') === 'true' ? '' : ME;
+        const readAt = req.query.get('expected_updated_at') ?? '';
+        if (readAt && !(RFC3339.test(readAt) && !Number.isNaN(Date.parse(readAt)))) {
+          return invalid('expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z');
+        }
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be deleted');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
         if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `no view ${name}` } } };
-        views.splice(i, 1);
-        return { body: { name, deleted: true } };
+        if (readAt && Date.parse(readAt) !== Date.parse(views[i].updated_at ?? '')) return moved(name);
+        const [view] = views.splice(i, 1);
+        return { body: { name, deleted: true, view } };
       },
     },
   ];

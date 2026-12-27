@@ -11,6 +11,7 @@
 // a step or a tab inside it), so Back closes the peek and never replays every row a person moved through.
 import { Children, createContext, Fragment, type HTMLAttributes, isValidElement, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
 import { usePhone } from '../lib/usePhone';
+import { copyByField, copyText } from './copyByField';
 import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
 import { MoreMenu } from './MoreMenu';
 import { toast } from './Toast';
@@ -60,7 +61,7 @@ const InLayout = createContext(false);
 // whole screen and has no scrim.
 // The bar reads, from the left: previous and next (with K and J beside them), position ("2 of 14"),
 // status (a StatusIcon), the title, idChip (an id as text is drawn as a copy chip; a node is drawn as it
-// is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with
+// is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with link or
 // onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
 // element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
 // When the bar is too narrow the keys go first; then the facts, one at a time, the last first; then the id
@@ -70,10 +71,14 @@ const InLayout = createContext(false);
 // size, text actions and a picker among the actions (a RangeChip) on the line after, and Copy link is a row
 // of a More menu at the end of the bar, where its icon has no room. A peek in a layout starts at the top of
 // a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
-// onCopyLink copies the link, and the peek says so: a screen answers the clipboard's own promise
-// (() => navigator.clipboard.writeText(location.href)) and the peek says "Copied the link." once it settles, or
-// that it could not when the browser refuses or has no clipboard. No screen writes that toast. One whose
-// onCopyLink answers nothing has said so itself, as screens did before the peek owned the line.
+// link has the peek copy the link itself and say so: true is the address of the page, which holds the open
+// object, and a string is that address. It copies as the id chip beside it does: by the browser's clipboard, and
+// by a field nobody sees where the page has no clipboard (plain http on a host that is not localhost) or the
+// browser refused it. It says "Copied the link.", or that it could not when neither took the text. No screen
+// writes that toast. onCopyLink is for a screen that copies for itself: one that answers the clipboard's own
+// promise has the peek say the line once it settles, and where its copy throws or is refused the peek copies the
+// page's address by the field, so no peek fails where the id chip copies. One whose onCopyLink answers nothing
+// has said so itself, as screens did before the peek owned the line.
 // J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
 // another peek or panel stays as it is. A key typed in a field, held with Ctrl, Cmd or Alt, or already
 // used does nothing; neither does one pressed while a dialog or drawer (aria-modal) is open over the
@@ -86,7 +91,7 @@ const InLayout = createContext(false);
 // data-active, which is the row shown last, not the one first opened; with no such row, to what had the
 // focus on open. Where the peek covers its list (below 1150px) the row takes the focus as soon as the list
 // is drawn again.
-export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, status, idChip, meta, onCopyLink, size = 'md', children, className, ...rest }: {
+export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, status, idChip, meta, link, onCopyLink, size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   onPrev?(): void;
@@ -97,6 +102,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   status?: ReactNode;
   idChip?: ReactNode;
   meta?: ReactNode;
+  link?: boolean | string;
   onCopyLink?(): void | Promise<unknown>;
   size?: 'md' | 'wide';
   children: ReactNode;
@@ -149,13 +155,20 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
     e.preventDefault();
     move();
   };
+  const copies = Boolean(link || onCopyLink);
   const copyLink = () => {
-    const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+    const say = (ok: boolean) => (ok ? toast('Copied the link.') : toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' }));
+    if (link) {
+      void copyText(link === true ? location.href : link).then(say);
+      return;
+    }
+    // The screen's own copy had no clipboard, or was refused it: the field copies the page's address.
+    const byField = () => say(copyByField(location.href));
     try {
       const copied = onCopyLink?.();
-      if (copied instanceof Promise) copied.then(() => toast('Copied the link.'), failed);
+      if (copied instanceof Promise) copied.then(() => say(true), byField);
     } catch {
-      failed();
+      byField();
     }
   };
   const moves = Boolean(onPrev || onNext || position);
@@ -192,13 +205,13 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
         <>
           <span className="pk-ab" />
           {actions}
-          {onCopyLink && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={copyLink} />}
+          {copies && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={copyLink} />}
           {expandHref && (
             <a className="ibtn pk-full" href={expandHref} aria-label="Open full page" title="Open full page">
               <Icon name="expand" />
             </a>
           )}
-          {onCopyLink && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: copyLink }]} />}
+          {copies && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: copyLink }]} />}
         </>
       }
     >

@@ -245,21 +245,34 @@ describe('ObjectEditor', () => {
     expect(limit().value).toBe('150');
   });
 
-  it('says so in the footer when the browser does not let bobr copy, and offers no copy without a clipboard', async () => {
+  it('says so in the footer when nothing lets bobr copy, and copies by a field where the browser has no clipboard', async () => {
     const { user } = await setup({ props: { onDeleted: vi.fn() } });
     const refuse = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     const clipboard = vi.spyOn(navigator, 'clipboard', 'get');
+    const exec = (document as { execCommand?: unknown }).execCommand;
     try {
+      // The clipboard refused, and this browser copies no selected text either.
       await user.click(within(sheet()).getByRole('button', { name: 'More' }));
       await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
       expect((await within(footer()).findByRole('alert')).textContent).toBe('The browser did not let bobr copy it.');
-      // A browser that gives the page no clipboard: the menu holds only what works there.
+      // A browser that gives the page no clipboard (plain http): the menu still offers the copy, and a field
+      // nobody sees takes the JSON.
       clipboard.mockReturnValue(undefined as unknown as Clipboard);
+      const copied: string[] = [];
+      (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+        copied.push((document.activeElement as HTMLTextAreaElement).value);
+        return true;
+      });
       await setLimit(user, '150');
-      expect(await moreItems(user)).toEqual(['Delete budget']);
+      expect(await moreItems(user)).toEqual(['Copy as JSON', 'Delete budget']);
+      await user.click(within(sheet()).getByRole('button', { name: 'More' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Copy as JSON' }));
+      expect((await within(footer()).findByRole('status')).textContent).toBe('Copied the budget as JSON.');
+      expect(copied).toEqual([JSON.stringify(STORED.spec, null, 2)]);
     } finally {
       refuse.mockRestore();
       clipboard.mockRestore();
+      (document as { execCommand?: unknown }).execCommand = exec;
     }
   });
 

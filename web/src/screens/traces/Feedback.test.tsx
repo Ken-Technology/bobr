@@ -115,6 +115,25 @@ describe('span panel: scores', () => {
     expect(await within(s3b).findByText('grounded')).toBeTruthy();
   });
 
+  it('a score keeps every whole digit and up to four decimals: it is not rounded to four digits', async () => {
+    const score = (id: string, name: string, value: number): TraceScore =>
+      ({ id, name, source: 'code', state: 'scored', value, created_at: NOW, trace_id: AGENT_TRACE });
+    const scores = [
+      score('n-1', 'tokens_used', 12345), score('n-2', 'latency_ms', 98765.4), score('n-3', 'recall', 0.82349), score('n-4', 'drift', -0.00001),
+      score('n-5', 'margin', 1234.56789), score('n-6', 'huge', 1e21),
+    ];
+    const route: FixtureRoute = { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/scores`, reply: () => ({ body: { scores } }) };
+    const { user } = show([route]);
+    const s1 = await region(await open(user, 0), 'Scores');
+    const valueOf = async (name: string) => itemOf(await within(s1).findByText(name)).querySelector('.tv-fb-h .mono')!.textContent;
+    expect(await valueOf('tokens_used')).toBe('12345');
+    expect(await valueOf('latency_ms')).toBe('98765.4');
+    expect(await valueOf('recall')).toBe('0.8235');
+    expect(await valueOf('drift')).toBe('0'); // what rounds to nothing has no sign
+    expect(await valueOf('margin')).toBe('1234.5679');
+    expect(await valueOf('huge')).toBe('1000000000000000000000'); // never an exponent
+  });
+
   it('adds a score to a step with a key sign-in', async () => {
     const { user, calls } = show([], true);
     const s5 = await open(user, 4);

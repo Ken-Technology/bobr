@@ -22,7 +22,7 @@ export function User({ id }: { id: string }) {
   const traces = (more = '') => listHref({ q: termOf({ key: 'user', op: 'eq', values: [id] }) + more, since: data?.user.first_at });
   let body;
   if (error) {
-    body = <ErrorState error={error} onRetry={reload} />;
+    body = <ErrorState own error={error} onRetry={reload} />;
   } else if (!data) {
     body = <div className="tl-wait" aria-busy="true" aria-label="Loading" />;
   } else {

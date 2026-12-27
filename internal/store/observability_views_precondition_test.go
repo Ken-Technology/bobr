@@ -1,0 +1,139 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/testdb"
+)
+
+// PutViewIfAbsent only creates: a view of that owner and name that is stored, whatever its kind, is not replaced.
+// So a client that makes a new dashboard never empties one someone else stored under the name meanwhile.
+func TestViewsStorePutIfAbsent(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	chart := core.DashboardChart{Title: "Calls", Type: "line", Span: 1, Query: core.QuerySpec{Measures: []string{"calls"}}}
+	theirs := core.View{Project: "views-a1", Owner: "", Name: "team-board", Page: "dashboard",
+		Charts: []core.DashboardChart{chart, chart}, UpdatedAt: at, UpdatedBy: "bo"}
+	if err := st.PutViewIfAbsent(ctx, theirs); err != nil {
+		t.Fatalf("create a view that is not stored: %v", err)
+	}
+	const exists = "view team-board exists already: a write with expected_absent only creates; read the view, or pick another name"
+	mine := core.View{Project: "views-a1", Owner: "", Name: "team-board", Page: "dashboard", UpdatedAt: at.Add(time.Hour), UpdatedBy: "ana"}
+	if err := st.PutViewIfAbsent(ctx, mine); !errors.Is(err, core.ErrConflict) || err.Error() != exists {
+		t.Fatalf("create over a stored dashboard: %v, want a conflict: %s", err, exists)
+	}
+	// A view of one query under the name is refused in the same words: nothing of the stored one is replaced.
+	plain := mine
+	plain.Page, plain.Query = "analytics", core.QuerySpec{Measures: []string{"calls"}}
+	if err := st.PutViewIfAbsent(ctx, plain); !errors.Is(err, core.ErrConflict) || err.Error() != exists {
+		t.Fatalf("create a view of one query over a stored dashboard: %v, want a conflict: %s", err, exists)
+	}
+	stored, err := st.ListViews(ctx, "views-a1", "ana")
+	if err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], theirs) {
+		t.Fatalf("after the refused creates: %+v %v, want only %+v", stored, err, theirs)
+	}
+	// Another owner's view of the name, and another project's, are not in the way.
+	mine.Owner = "ana"
+	if err := st.PutViewIfAbsent(ctx, mine); err != nil {
+		t.Fatalf("ana's own team-board beside the project's: %v", err)
+	}
+	mine.Owner, mine.Project = "", "views-a2"
+	if err := st.PutViewIfAbsent(ctx, mine); err != nil {
+		t.Fatalf("another project's team-board: %v", err)
+	}
+}
+
+// TakeView deletes a view and answers it as it was stored; with the updated_at that was read, only while the
+// stored view still has it. So a client that puts a deleted dashboard back restores what was stored, and a delete
+// never removes charts someone else added since the page read it.
+func TestViewsStoreTakeView(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 2, 9, 30, 0, 123456000, time.UTC)
+	chart := func(title string) core.DashboardChart {
+		return core.DashboardChart{Title: title, Type: "line", Span: 2, Query: core.QuerySpec{Measures: []string{"calls"}, By: []string{"vendor"}}}
+	}
+	board := core.View{Project: "views-t1", Owner: "", Name: "team-board", Page: "dashboard",
+		Charts: []core.DashboardChart{chart("One")}, UpdatedAt: at, UpdatedBy: "ana"}
+	if err := st.PutView(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+	// Someone else adds a chart.
+	moved := board
+	moved.Charts, moved.UpdatedAt, moved.UpdatedBy = []core.DashboardChart{chart("One"), chart("X")}, at.Add(time.Minute), "bo"
+	if err := st.PutViewIfUnchanged(ctx, moved, at); err != nil {
+		t.Fatal(err)
+	}
+	const changed = "view team-board was changed by another write since it was read"
+	if _, err := st.TakeView(ctx, "views-t1", "", "team-board", &at); !errors.Is(err, core.ErrConflict) || err.Error() != changed {
+		t.Fatalf("delete with the updated_at read before the other write: %v, want a conflict: %s", err, changed)
+	}
+	if vs, err := st.ListViews(ctx, "views-t1", ""); err != nil || len(vs) != 1 || !reflect.DeepEqual(vs[0], moved) {
+		t.Fatalf("after the refused delete: %+v %v, want %+v", vs, err, moved)
+	}
+	got, err := st.TakeView(ctx, "views-t1", "", "team-board", &moved.UpdatedAt)
+	if err != nil || !reflect.DeepEqual(got, moved) {
+		t.Fatalf("delete with the updated_at stored: %+v %v, want %+v", got, err, moved)
+	}
+	if vs, err := st.ListViews(ctx, "views-t1", ""); err != nil || len(vs) != 0 {
+		t.Fatalf("after the delete: %+v %v", vs, err)
+	}
+	// A view that is not stored is not found, with or without the updated_at.
+	for _, readAt := range []*time.Time{nil, &at} {
+		if _, err := st.TakeView(ctx, "views-t1", "", "team-board", readAt); !errors.Is(err, core.ErrNotFound) || err.Error() != "view team-board not found" {
+			t.Fatalf("delete a view that is gone: %v", err)
+		}
+	}
+	// Without an updated_at the stored view goes whatever it holds, and is answered: a view of one query with no chart.
+	plain := core.View{Project: "views-t1", Owner: "ana", Name: "errs", Page: "analytics",
+		Query: core.QuerySpec{Measures: []string{"errors"}, Window: "24h"}, UpdatedAt: at, UpdatedBy: "ana"}
+	if err := st.PutView(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.TakeView(ctx, "views-t1", "ana", "errs", nil); err != nil || !reflect.DeepEqual(got, plain) {
+		t.Fatalf("delete with no updated_at: %+v %v, want %+v", got, err, plain)
+	}
+}
+
+// A write that names an updated_at for a view the owner does not have, while the project has a shared view of the
+// name, says so: GET at the personal address answers the shared view, so its updated_at is what such a writer read.
+func TestViewsStoreSharedViewReadAsOwn(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	shared := core.View{Project: "views-s1", Owner: "", Name: "team-board", Page: "analytics",
+		Query: core.QuerySpec{Measures: []string{"calls"}}, UpdatedAt: at, UpdatedBy: "bo"}
+	if err := st.PutView(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	own := shared
+	own.Owner, own.UpdatedAt, own.UpdatedBy = "ana", at.Add(time.Hour), "ana"
+	const isShared = "view team-board is the project's shared view, not your own: send the write with shared=true"
+	if err := st.PutViewIfUnchanged(ctx, own, at); !errors.Is(err, core.ErrConflict) || err.Error() != isShared {
+		t.Fatalf("a write to ana's own with the shared view's updated_at: %v, want a conflict: %s", err, isShared)
+	}
+	if vs, err := st.ListViews(ctx, "views-s1", "ana"); err != nil || len(vs) != 1 || !reflect.DeepEqual(vs[0], shared) {
+		t.Fatalf("after the refused write: %+v %v, want only the shared view", vs, err)
+	}
+	// With no shared view of the name, a view of one's own that is gone was deleted.
+	own.Name = "mine"
+	if err := st.PutViewIfUnchanged(ctx, own, at); !errors.Is(err, core.ErrConflict) || err.Error() != "view mine was deleted since it was read" {
+		t.Fatalf("a write to a view of ana's own that is gone: %v", err)
+	}
+	// The shared view itself, gone, was deleted too.
+	if err := st.DeleteView(ctx, "views-s1", "", "team-board"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutViewIfUnchanged(ctx, shared, at); !errors.Is(err, core.ErrConflict) || err.Error() != "view team-board was deleted since it was read" {
+		t.Fatalf("a write to the shared view that is gone: %v", err)
+	}
+}
