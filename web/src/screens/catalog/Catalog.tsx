@@ -22,7 +22,7 @@ import { Button, Icon, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, readListText, toAddress } from '../../ui/listTools';
-import { SearchField } from '../../ui/SearchField';
+import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
@@ -45,6 +45,8 @@ const FIELDS: FilterField[] = [
 ];
 // What a typed term the server cannot hold is answered with: it takes no "is not", no prefix and no second value.
 const ONE_VALUE = 'The catalog filters by one exact value, such as lab:acme.';
+// So the search help names the one form of typed filter this server takes.
+const HELP = [SEARCH_FORMS.exact];
 
 // StatusText is a catalog status as the app's one status mark with its word beside it, and the status as stored on
 // hover; "-" with none. It uses the kit's mark only: a model's page draws it too, through Facts.
@@ -98,19 +100,16 @@ function WeekChanges() {
 
 // The list's columns, a constant so useColumns gets the same array on every render. The status is the mark first
 // in the row, its word the mark's name; two statuses share the amber mark, so a row that is not Available also
-// says which in a chip after its identity. A phone row is the mark, the identity and the release date, then the
+// says which in a chip after its identity, outside the row's link. The identity is the row's link, in the code
+// font, cut by the table when it is long. A phone row is the mark, the identity and the release date, then the
 // family and the context window.
 const COLUMNS: Column<CatalogModel>[] = [
   // The icon column is as narrow as its icon, so its header is for a screen reader (the kit's sr) and the columns menu.
   { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (m) => <StatusMark value={m.status} /> },
-  { key: 'id', header: 'Identity', hideable: false,
-    cell: (m) => (
-      <span className="ct-id">
-        <a className="ent mono" href={identityHref(m.id)} title={m.id}>{m.id}</a>
-        {m.status && m.status !== 'ga' && <Chip size="sm">{statusOf(m.status).word}</Chip>}
-      </span>
-    ) },
+  { key: 'id', header: 'Identity', hideable: false, mono: true, cell: (m) => m.id,
+    // ct-word: the status is a word, so it leaves the column's code font.
+    after: (m) => (m.status && m.status !== 'ga' ? <Chip size="sm" className="ct-word">{statusOf(m.status).word}</Chip> : null) },
   { key: 'family', header: 'Family', phone: 'line', phoneLabel: false,
     cell: (m) => (m.family ? <Chip outline mono href={filterHref('catalog', { family: m.family })}>{m.family}</Chip> : null) },
   { key: 'released', header: 'Released', phone: 'end', cell: (m) => m.release_date },
@@ -192,7 +191,7 @@ export function CatalogList() {
       <Toolbar label="Identities" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <Segmented<string> className="pk-hide" label="Catalog" value="catalog" options={CATALOG_TABS}
           onChange={(v) => navigate(CATALOG_TABS.find((t) => t.value === v)!.href)} />
-        <SearchField placeholder="Search the catalog" value={typed} error={refused} onCommit={commit}
+        <SearchField placeholder="Search the catalog" value={typed} error={refused} onCommit={commit} help={HELP}
           onChange={(text) => {
             setTyped(text);
             setRefused(undefined);
@@ -214,7 +213,7 @@ export function CatalogList() {
         }}
         onMore={next ? () => void loadMore() : undefined} busy={busy}>
         <DataTable label="Identities" rows={models} columns={cols.columns} rowKey={(m) => m.id} stickyHeader density={density}
-          onRowClick={(m) => navigate(identityHref(m.id))} />
+          rowHref={(m) => identityHref(m.id)} />
       </ListBody>
     </>
   );

@@ -47,8 +47,12 @@ describe('catalog list', () => {
     const ga = rowOf('acme/swift-1');
     expect(within(ga).getByRole('img', { name: 'Available' })).toBeTruthy();
     expect(within(ga).queryByText('Available')).toBeNull();
-    // An identity keeps the code font, at the weight of the text around it.
-    expect(within(ga).getByRole('link', { name: 'acme/swift-1' }).className).toBe('ent mono');
+    // An identity is the row's link, in the code font; a long one is cut by the table, whole in its tooltip.
+    const name = within(ga).getByRole('rowheader');
+    expect(name.classList.contains('mono')).toBe(true);
+    expect(name.getAttribute('title')).toBe('acme/swift-1');
+    // The chip is outside the link, so the link is named by the identity alone.
+    expect(within(row).getByRole('link', { name: 'nimbus/cirrus-1' }).textContent).toBe('nimbus/cirrus-1');
     // The list creates nothing: no filled button on the page.
     expect(screen.getByRole('main').querySelector('.btn.pri')).toBeNull();
   });
@@ -170,6 +174,18 @@ describe('catalog list', () => {
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByRole('link', { name: 'acme/swift-4' });
     expect(loaded()).toBe('4 loaded');
+    // With every page here the footer says what the rows are.
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('link', { name: 'nimbus/cirrus-1' });
+    expect(loaded()).toBe('5 identities');
+  });
+
+  it('names in its help only the typed filter the server takes', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-1' });
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = screen.getByRole('dialog', { name: 'Search help' });
+    expect([...help.querySelectorAll('dt')].map((t) => t.textContent)).toEqual(['key:value']);
   });
 
   it('keeps the rows when a later page fails, and asks for that page again', async () => {

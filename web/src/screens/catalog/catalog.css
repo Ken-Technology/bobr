@@ -24,11 +24,10 @@
 .ct .ct-lines + .ct-note{margin-top:-6px}
 .ct .ct-week .ct-note{padding:0 20px 12px;font-size:13px}
 
-/* the list. An identity in its row: one line, cut at 320px with all of it in its tooltip, at the normal weight on a phone
-   too (a phone row's title is medium, which the code font draws as bold), then the chip of a status that is not
-   Available */
-.ct .ct-id{display:flex;align-items:center;gap:8px;min-width:0}
-.ct .ct-id > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+/* the list, by its name. An identity keeps the normal weight on a phone too, where a row's title is medium, which
+   the code font draws as bold; the chip after it (a status that is not Available) is a word, in the text font */
+.ct .dtbl[aria-label="Identities"] .dtbl-title{font-weight:400}
+.ct .ct-word{font-family:var(--sans)}
 
 /* an offer's row, edge to edge in its card */
 .ct .ct-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
@@ -79,7 +78,6 @@
   .ct .ct-note,.ct .ct-names,.ct .ct-tl{padding-left:14px;padding-right:14px}
   .ct .ct-week-h{padding-left:16px}
   .ct .ct-lines,.ct .ct-week .ct-note{padding-left:16px;padding-right:16px}
-  .ct .ct-id > a{max-width:100%}
   .ct .ct-tr{padding:0 14px}
   .ct .ct-tr.th{display:none}
   .ct .ct-offers > .ct-tr:nth-child(2){border-top:0}
