@@ -10,6 +10,7 @@ import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
+import { Progress } from '../../ui/Progress';
 import { KeyValues } from '../../ui/ValueRows';
 import { Lane } from '../batch-jobs/BatchJobs';
 import { busyRate, cancelMs, failRate, inFlight, num, sourceOf, span, type Target, targetName, times } from './targets';
@@ -17,15 +18,15 @@ import { busyRate, cancelMs, failRate, inFlight, num, sourceOf, span, type Targe
 // PRIORS is what the numbers of a target are before it has samples; the list says the same under its table.
 export const PRIORS = 'A target plans with its priors until it has 10 samples.';
 
-// InFlight is a target's vendor batches in flight against its max_active, "2 of 10", over a bar; nothing for a
-// lane that has no such limit.
+// InFlight is a target's vendor batches in flight against its max_active, "2 of 10", over the kit's Progress;
+// nothing for a lane that has no such limit.
 export function InFlight({ t }: { t: Target }) {
   const f = inFlight(t);
   if (!f) return null;
   return (
     <span className="bt-fl">
       {f.text}
-      <span className="bt-bar" aria-hidden="true"><i style={{ width: `${Math.round(f.fraction * 100)}%` }} /></span>
+      <Progress value={num(t.in_flight) ?? 0} max={t.max_active} label="Batches in flight" />
     </span>
   );
 }
