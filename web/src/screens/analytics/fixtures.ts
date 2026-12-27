@@ -12,6 +12,7 @@
 import type { components } from '../../api/schema';
 import { emptyDemo } from '../../fixtures/empty';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { TRACE_BYS, TRACE_MEASURES } from '../traces/list';
 import { BYS, MEASURES } from './analytics';
 
 type QuerySpec = components['schemas']['QuerySpec'];
@@ -399,11 +400,15 @@ function merge(keys: string[], parts: (Group | undefined)[]): Group {
 }
 
 const isMeasure = (m: string) => m in VALUE;
-const WINDOW = /^([1-9]\d{0,5})([mhd])$/;
+const WINDOW = /^(\d+)([mhd])$/;
+const MAX_WINDOW_MS = 9_223_372_036_854; // the longest time the server's clock type holds: 2^63 ns
 
+// windowMs is a view's window in ms, as the server's windowDuration reads it (internal/api/views.go): a whole
+// number followed by m, h or d, a day being 24 hours. NaN for anything else, and for one too long to hold.
 function windowMs(w: string): number {
-  const m = WINDOW.exec(w)!;
-  return Number(m[1]) * { m: 60_000, h: HOUR, d: DAY }[m[2] as 'm' | 'h' | 'd'];
+  const m = WINDOW.exec(w);
+  const ms = m ? Number(m[1]) * { m: 60_000, h: HOUR, d: DAY }[m[2] as 'm' | 'h' | 'd'] : NaN;
+  return ms <= MAX_WINDOW_MS ? ms : NaN;
 }
 
 // answer is the fixture's POST /admin/v1/query, the server's rules in small: the catalog, at most two
@@ -419,7 +424,9 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = [], em
     const sent = Object.fromEntries(Object.entries(body).filter(([k, x]) => k !== 'saved' && x !== undefined)) as QuerySpec;
     spec = { ...v.query, ...sent };
     if (spec.window && !sent.since) {
-      spec.since = iso(now - windowMs(spec.window));
+      const ms = windowMs(spec.window);
+      if (Number.isNaN(ms)) return invalid(`view ${v.name}: query.window takes a duration like 1h or 7d`);
+      spec.since = iso(now - ms);
       spec.until ??= iso(now);
     }
     delete spec.window;
@@ -562,31 +569,117 @@ const VIEW_PATH = /^\/admin\/v1\/views\/([^/?]+)(\?shared=true)?$/;
 const PAGES = ['analytics', 'calls', 'traces', 'dashboard'];
 const CHART_TYPES = ['line', 'bar', 'number', 'table'];
 const MAX_CHARTS = 24;
+const BODY_LIMIT = 64 << 10; // the server's viewBodyLimit
 
-// queryProblem is why a view or a chart cannot hold query, or '' when it can.
+// A Shape is a Go type the server reads a PUT's body into: a string, an int, a bool, a time, a list of one
+// shape, or a struct, named as Go's messages name it. omit marks the struct whose empty fields the server
+// leaves out of its JSON (core.QuerySpec), so the demo stores and answers a query as the server does.
+type Shape = 'string' | 'int' | 'bool' | 'time.Time' | readonly [Shape] | Struct;
+interface Struct { go: string; fields: Record<string, Shape>; omit?: boolean }
+const QUERY: Struct = {
+  go: 'core.QuerySpec',
+  omit: true,
+  fields: {
+    grain: 'string', measures: ['string'], by: ['string'], where: 'string', since: 'time.Time', until: 'time.Time', window: 'string',
+    interval: 'string', compare: 'string', order: 'string', limit: 'int', raw: 'bool', saved: 'string',
+  },
+};
+const CHART: Struct = { go: 'core.DashboardChart', fields: { title: 'string', type: 'string', query: QUERY, span: 'int' } };
+const INPUT: Struct = { go: 'api.viewInput', fields: { page: 'string', query: QUERY, charts: [CHART] } };
+interface ViewInput { page: string; query: QuerySpec; charts: DashboardChart[] }
+
+const isStruct = (s: Shape): s is Struct => typeof s === 'object' && 'fields' in s;
+const isList = (s: Shape): s is readonly [Shape] => Array.isArray(s);
+const goType = (s: Shape): string => (isList(s) ? `[]${goType(s[0])}` : isStruct(s) ? s.go : s);
+const jsonKind = (v: unknown) => (Array.isArray(v) ? 'array' : typeof v === 'boolean' ? 'bool' : typeof v);
+const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+
+// zeroOf is Go's zero value of a shape: what a field left out, or sent as null, holds.
+function zeroOf(s: Shape): unknown {
+  if (isList(s)) return [];
+  if (isStruct(s)) return s.omit ? {} : Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, zeroOf(f)]));
+  return s === 'int' ? 0 : s === 'bool' ? false : '';
+}
+const isZero = (v: unknown) => v === '' || v === 0 || v === false || (Array.isArray(v) && !v.length);
+
+// readInput reads the body of a PUT as the server's readJSON does (internal/api/errors.go), into the shape of its
+// viewInput: a field the shape lacks is refused, null is the zero value, and a value of another type is refused
+// in the words of Go's encoding/json. The first thing wrong in the body is the one named. It answers the
+// input, or the message of the 400. Not copied: Go also takes a field's name in any case, and says which part
+// of a time it could not read.
+function readInput(text: string | undefined): ViewInput | string {
+  if (!text?.trim()) return 'the body is empty; send a JSON object';
+  if (new TextEncoder().encode(text).length > BODY_LIMIT) return `the body is larger than ${BODY_LIMIT} bytes`;
+  let problem = '';
+  const refuse = (message: string) => {
+    problem ||= `the body is not the JSON this route takes: ${message}`;
+  };
+  const read = (shape: Shape, v: unknown, at: string, into: string): unknown => {
+    const wrong = (kind = jsonKind(v)) => {
+      refuse(`json: cannot unmarshal ${kind} into ${into} of type ${goType(shape)}`);
+      return zeroOf(shape);
+    };
+    if (v === null) return zeroOf(shape);
+    if (isList(shape)) return Array.isArray(v) ? v.map((x, i) => read(shape[0], x, `${at}.${i}`, `${at}.${i}`)) : wrong();
+    if (isStruct(shape)) {
+      if (typeof v !== 'object' || Array.isArray(v)) return wrong();
+      const out = zeroOf(shape) as Record<string, unknown>;
+      for (const [k, x] of Object.entries(v)) {
+        if (!Object.hasOwn(shape.fields, k)) refuse(`json: unknown field "${k}"`);
+        else out[k] = read(shape.fields[k], x, `${at}.${k}`, `Go struct field ${at}.${k}`);
+      }
+      // The fields in the struct's order, as the server writes them.
+      return Object.fromEntries(Object.keys(shape.fields).filter((k) => k in out && !(shape.omit && isZero(out[k]))).map((k) => [k, out[k]]));
+    }
+    if (shape === 'int') return typeof v !== 'number' ? wrong() : Number.isInteger(v) ? v : wrong(`number ${v}`);
+    if (shape === 'bool') return typeof v === 'boolean' ? v : wrong();
+    if (typeof v !== 'string') return wrong();
+    if (shape === 'time.Time' && !(RFC3339.test(v) && !Number.isNaN(Date.parse(v)))) refuse(`parsing time "${v}" as "2006-01-02T15:04:05Z07:00"`);
+    return v;
+  };
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    return `the body is not the JSON this route takes: ${(e as Error).message}`;
+  }
+  const input = read(INPUT, body, 'viewInput', 'Go value') as ViewInput;
+  return problem || input;
+}
+
+// queryProblem is why a view or a chart cannot hold query, or '' when it can: the checks of the server's
+// checkViewQuery (internal/api/views.go), in its order and its words. A by is a dimension of the first measure's
+// grain, and never a key that only filters.
 function queryProblem(query: QuerySpec): string {
-  if (query.saved) return 'a view cannot run another view';
+  if (query.saved) return 'a view cannot name another view (query.saved)';
+  const measures = query.measures ?? [];
+  if (!measures.length) return 'query.measures needs at least one measure';
+  const trace = (m: string) => TRACE_MEASURES.find((x) => x.name === m);
+  for (const m of measures) if (!MEASURES.some((x) => x.name === m) && !trace(m)) return `unknown measure ${m}`;
+  const by = query.by ?? [];
+  if (by.length > 2) return 'query.by takes at most two dimensions';
+  const grain = trace(measures[0])?.grain;
+  const dimensions = grain ? TRACE_BYS.filter((b) => b.grain === grain) : BYS;
+  for (const b of by) if (!dimensions.some((d) => d.name === b)) return `unknown dimension ${b}`;
+  if (query.window && Number.isNaN(windowMs(query.window))) return 'query.window takes a duration like 1h or 7d';
   if (query.window && query.since) return 'a view takes window or since, not both';
-  if (query.window && !WINDOW.test(query.window)) return 'window is a whole number followed by m, h or d';
+  if (query.window && query.until) return 'a view takes window or until, not both';
   return '';
 }
 
 // viewProblem is why the body of a PUT cannot be stored, or '' when it can: the checks of the server's
-// checkViewInput, in its order. A dashboard holds charts and no query; any other page holds a query and no chart.
-function viewProblem(input: { page?: string; query?: QuerySpec; charts?: Partial<DashboardChart>[] }): string {
-  const own = input.query ?? {};
-  const charts = input.charts ?? [];
-  if (!PAGES.includes(input.page ?? '')) return 'page must be analytics, calls, traces or dashboard';
-  if (input.page !== 'dashboard') return charts.length ? 'only a dashboard holds charts (page dashboard)' : queryProblem(own);
-  if (Object.keys(own).length) return 'a dashboard holds charts, not a query';
-  if (charts.length > MAX_CHARTS) return `a dashboard holds at most ${MAX_CHARTS} charts`;
-  for (const [i, c] of charts.entries()) {
-    if (!c.title?.trim()) return `charts[${i}].title is empty`;
-    if (!CHART_TYPES.includes(c.type ?? '')) return `charts[${i}].type must be line, bar, number or table`;
+// checkViewInput, in its order and its words. A dashboard holds charts and no query; any other page holds a query
+// and no chart. A query whose every field is empty is no query: readInput has left those fields out.
+function viewProblem(input: ViewInput): string {
+  if (!PAGES.includes(input.page)) return 'page must be analytics, calls, traces or dashboard';
+  if (input.page !== 'dashboard') return input.charts.length ? 'only a dashboard holds charts (page dashboard)' : queryProblem(input.query);
+  if (Object.keys(input.query).length) return 'a dashboard holds charts, not a query';
+  if (input.charts.length > MAX_CHARTS) return `a dashboard holds at most ${MAX_CHARTS} charts`;
+  for (const [i, c] of input.charts.entries()) {
+    if (!c.title.trim()) return `charts[${i}].title is empty`;
+    if (!CHART_TYPES.includes(c.type)) return `charts[${i}].type must be line, bar, number or table`;
     if (c.span !== 1 && c.span !== 2) return `charts[${i}].span must be 1 or 2`;
-    const query = c.query ?? {};
-    if (!query.measures?.length) return `charts[${i}]: query.measures needs at least one measure`;
-    const problem = queryProblem(query);
+    const problem = queryProblem(c.query);
     if (problem) return `charts[${i}]: ${problem}`;
   }
   return '';
@@ -594,6 +687,7 @@ function viewProblem(input: { page?: string; query?: QuerySpec; charts?: Partial
 
 // viewFixtures answers GET /admin/v1/views and PUT and DELETE /admin/v1/views/{name} from views,
 // which PUT and DELETE change. A preset is never changed or deleted. A view of page dashboard keeps its charts.
+// A PUT answers what the server's putView answers: the same checks in the same order, with its messages.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   return [
@@ -611,20 +705,15 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
       reply: (req, m) => {
         const name = decodeURIComponent(m![1]);
         const owner = m![2] ? '' : ME;
-        if (!NAME.test(name)) return invalid('a name is 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit');
+        if (!NAME.test(name)) return invalid("a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit");
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be changed');
-        let input: { page?: string; query?: QuerySpec; charts?: DashboardChart[] };
-        try {
-          input = JSON.parse(req.body ?? '{}') as typeof input;
-        } catch {
-          return invalid('the body is not JSON');
-        }
+        const input = readInput(req.body);
+        if (typeof input === 'string') return invalid(input);
         const problem = viewProblem(input);
         if (problem) return invalid(problem);
-        const dashboard = input.page === 'dashboard';
         const view: SavedView = {
-          project: 'demo', name, owner, page: input.page as SavedView['page'], query: dashboard ? {} : (input.query ?? {}),
-          ...(input.charts?.length ? { charts: input.charts } : {}), updated_at: new Date().toISOString(), updated_by: ME,
+          project: 'demo', name, owner, page: input.page as SavedView['page'], query: input.query,
+          ...(input.charts.length ? { charts: input.charts } : {}), updated_at: new Date().toISOString(), updated_by: ME,
         };
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
         if (i < 0) views.push(view);

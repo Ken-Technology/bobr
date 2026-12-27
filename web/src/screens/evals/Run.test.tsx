@@ -164,6 +164,17 @@ describe('a run: what the split keeps', () => {
   };
   const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
 
+  // The title holds the suite and then the run's id; the crumb line, and the shell's list of viewed pages, name the run.
+  it("ends the crumb line with the run's id alone, not the suite and the id glued together", async () => {
+    at('#/evals/runs/run-q3');
+    const title = await screen.findByRole('heading', { level: 1 });
+    await waitFor(() => expect(title.textContent).toBe('support-qualityrun-q3'));
+    const line = title.closest('header')!.querySelector('.hdr-crumbs')!;
+    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
+    expect(read).toMatch(/(^| )Evals \/ run-q3$/);
+    expect(read).not.toContain('support-qualityrun-q3');
+  });
+
   // RunState moved out of the runs list; the header still shows a failed run's status, stop reason and all.
   it("shows a failed run's status and stop reason in the header", async () => {
     const failed = { ...runs['run-q1'], status: 'failed', stop_reason: 'spend cap reached' };

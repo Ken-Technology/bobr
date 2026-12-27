@@ -127,27 +127,57 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   );
 }
 
-// IdChip shows an id in the code font and copies it on a click. label says what the id is ("key id").
+// copyByField copies text where the page has no clipboard (plain http) or the browser refused it: it selects the
+// text in a field nobody sees and asks the document to copy, then gives the focus back. It says whether that worked.
+function copyByField(text: string): boolean {
+  if (typeof document.execCommand !== 'function') return false;
+  const before = document.activeElement;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.setAttribute('aria-hidden', 'true');
+  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
+  document.body.appendChild(field);
+  let ok = false;
+  try {
+    field.focus({ preventScroll: true });
+    field.select();
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  field.remove();
+  if (before instanceof HTMLElement) before.focus({ preventScroll: true });
+  return ok;
+}
+
+// IdChip shows an id in the code font and copies it on a click. label says what the id is ("key id"). For 1.5
+// seconds after a click its name, its tooltip and its icon say how the copy went: "Copied", or "Copy failed" when
+// neither the clipboard nor a hidden field took the text. An id too long for its place is cut with an ellipsis.
 export function IdChip({ value, label = 'id', className, onClick, ...rest }: { value: string; label?: string } & HTMLAttributes<HTMLButtonElement>) {
-  const [copied, setCopied] = useState(false);
+  const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  const say = (ok: boolean) => {
+    setSaid(ok ? 'copied' : 'failed');
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaid(null), 1500);
+  };
+  const word = said === 'copied' ? 'Copied' : said === 'failed' ? 'Copy failed' : undefined;
   return (
     <button
-      type="button" title={`Copy the ${label}`} {...rest} className={cx('idchip', className)}
-      aria-label={copied ? `Copied ${value}` : `Copy the ${label} ${value}`}
+      type="button" title={word ?? `Copy the ${label}`} {...rest} className={cx('idchip', className)}
+      aria-label={word ? `${word} ${value}` : `Copy the ${label} ${value}`}
       onClick={(e) => {
         onClick?.(e);
         const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-        clipboard?.writeText?.(value).then(() => {
-          setCopied(true);
-          window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => setCopied(false), 1500);
-        }, () => undefined);
+        // With no clipboard the field copies now, inside the click, which is when a browser allows it.
+        if (!clipboard?.writeText) say(copyByField(value));
+        else clipboard.writeText(value).then(() => say(true), () => say(copyByField(value)));
       }}
     >
-      {value}
-      <Icon name={copied ? 'check' : 'copy'} size={12} />
+      <span className="idchip-v">{value}</span>
+      <Icon name={said === 'copied' ? 'check' : said === 'failed' ? 'x' : 'copy'} size={12} />
     </button>
   );
 }
@@ -161,10 +191,13 @@ export const HeaderRoot = createContext<{ root?: { label: string; href: string }
 // PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
 // the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
 // with no crumbs under no root draws the bar alone. The page's name in the crumb line is printed by CSS from
-// data-label, so the document holds the name once, in the h1.
-export function PageHeader({ icon, title, crumbs, tabs, actions, idChip, status, className, ...rest }: {
+// data-label, so the document holds the name once, in the h1. label is that name, for the crumb line and for viewed,
+// when the title holds more than it (a suite before a run's id, pills after a prompt's name); without it the name is
+// the title's text. A page with no name yet ends its line at the last link.
+export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
+  label?: string;
   crumbs?: { label: string; href: string }[];
   tabs?: ReactNode;
   actions?: ReactNode;
@@ -174,34 +207,37 @@ export function PageHeader({ icon, title, crumbs, tabs, actions, idChip, status,
   const ctx = useContext(HeaderRoot);
   const h1 = useRef<HTMLHeadingElement>(null);
   const [read, setRead] = useState('');
+  const given = named ?? (typeof title === 'string' ? title : undefined);
   // A title that is not text (a name in the code font, a name with a pill) is read from the h1 once it is drawn.
   useLayoutEffect(() => {
-    if (typeof title !== 'string') setRead(h1.current?.textContent ?? '');
+    if (given === undefined) setRead(h1.current?.textContent ?? '');
   });
-  const label = typeof title === 'string' ? title : read;
+  const label = given ?? read;
   const deep = !!crumbs?.length;
   const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
   const viewed = ctx?.viewed;
   useEffect(() => {
     if (deep && label && viewed) viewed({ href: window.location.hash, label });
   }, [deep, label, viewed]);
+  const sep = <span className="sep" aria-hidden="true">/</span>;
   return (
     <header {...rest} className={cx('hdr', className)}>
       {(root || deep) && (
         <nav className="hdr-crumbs" aria-label="Breadcrumb">
-          {root && (
-            <>
-              <a className="crumb-root" href={root.href}>{root.label}</a>
-              <span className="sep" aria-hidden="true">/</span>
-            </>
-          )}
-          {crumbs?.map((c) => (
-            <Fragment key={c.href}>
+          {root && <a className="crumb-root" href={root.href}>{root.label}</a>}
+          {crumbs?.map((c, i) => (
+            // Two crumbs may open one address, so the place is part of the key.
+            <Fragment key={`${i} ${c.href}`}>
+              {(root || i > 0) && sep}
               <a className="crumb" href={c.href}>{c.label}</a>
-              <span className="sep" aria-hidden="true">/</span>
             </Fragment>
           ))}
-          <span className="crumb-here" aria-hidden="true" data-label={label} />
+          {label && (
+            <>
+              {sep}
+              <span className="crumb-here" aria-hidden="true" data-label={label} />
+            </>
+          )}
         </nav>
       )}
       <div className="hdr-bar">

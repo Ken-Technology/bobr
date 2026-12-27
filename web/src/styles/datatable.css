@@ -27,14 +27,15 @@
 .dtbl .r .dtbl-sort{flex-direction:row-reverse}
 
 /* the checkbox column */
-.dtbl .dtbl-ckcol{width:40px}
-.dtbl .dtbl-ck{width:40px;padding-right:0;cursor:pointer;user-select:none}
+.dtbl .dtbl-ckcol{width:36px}
+.dtbl .dtbl-ck{width:36px;padding-right:0;cursor:pointer;user-select:none}
 .dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 .dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
 .dtbl .dtbl-ck:has(input:disabled){cursor:default}
-/* an icon column: the row's status, as narrow as its icon, before the title */
+/* an icon column: the row's status, as narrow as its icon, before the title; after the checkbox it is 30px, so
+   the box sits 20px from the table's edge, the icon 44px and the name 76px */
 .dtbl .dtbl-ic{width:1px;padding-right:0}
-.dtbl .dtbl-ck + .dtbl-ic{padding-left:8px}
+.dtbl .dtbl-ck + .dtbl-ic{width:30px;padding-left:8px}
 /* its icon is a flex box, so no line box sits around it and a dot drawn by ::before keeps its size */
 .dtbl .dtbl-ic > *{display:flex}
 
@@ -42,8 +43,9 @@
 .dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
 .dtbl tbody tr:last-child > *{border-bottom:0}
 .dtbl-row{transition:background-color 150ms var(--ease)}
-.dtbl.click .dtbl-row{cursor:pointer}
-.dtbl.click .dtbl-row:hover{background:var(--hover)}
+/* a row that opens (onRowClick, or an address from rowHref) shows it; a row that does not is left plain */
+.dtbl .dtbl-row.click{cursor:pointer}
+.dtbl .dtbl-row.click:hover{background:var(--hover)}
 .dtbl .dtbl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .dtbl .dtbl-row.sel{background:var(--violet-row)}
 .dtbl .dtbl-row.on{background:var(--sel)}
@@ -62,12 +64,18 @@
 .dtbl .dtbl-empty td{height:auto;padding:40px 16px;text-align:center;color:var(--muted)}
 /* an EmptyState brings its own padding */
 .dtbl .dtbl-empty td:has(> .empty){padding:0}
+/* and in a table it is the compact one, on the page as in a card: 56px above and below made a 135px empty row */
+.dtbl .dtbl-empty .empty{padding:28px 16px}
 .dtbl .dtbl-more td{height:auto;padding:12px 16px}
 .dtbl .dtbl-more div{display:flex;align-items:center;justify-content:center;gap:12px;font-size:12.5px;color:var(--muted)}
 .dtbl tfoot td{padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
-/* beside an open peek a table with kept columns shows only what it marks: kept columns, the title, the icon, the checkbox */
-.peek-layout[data-peek] .peek-list .dtbl:has([data-keep]) :is(th,td,col):not([data-keep]){display:none}
+/* beside an open peek a table with kept columns shows only what it marks: kept columns, the title, the icon, the
+   checkbox. Child selectors from the table's own columns and rows, so a table inside a cell or a sub-row is not
+   reached, and a table that keeps every column stays whole when one inside it marks a column. */
+.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > col:not([data-keep]),.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}
+/* a row of group names with no kept group shows nothing there, so the header row under it takes the top line back */
+.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > thead > .dtbl-grp:not(:has(> [data-keep])) + .dtbl-hd > *{border-top:1px solid var(--line)}
 
 /* in a card: the card's 16px at the left, and a table that opens the card has no line above and the card's corners.
    Wide screens only: on a phone a card's cells have no padding, and these rules would outrank that. */
@@ -76,6 +84,14 @@
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > *{border-top:0}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :first-child{border-top-left-radius:10px}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :last-child{border-top-right-radius:10px}
+  /* beside an open peek, in a table with kept columns, the name has the room the kept columns leave (never under
+     120px) and a longer one is cut with an ellipsis; the cell's tooltip holds all of it. The kept values stay on
+     one line, or the name's 100% would wrap them. Not on a phone, where the name is a card's title and wraps. */
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > tbody > .dtbl-row > td{white-space:nowrap}
+  /* the name's 100% would also squeeze the box and the icon after it to their contents */
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck{min-width:36px}
+  .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck + .dtbl-ic{min-width:30px}
 }
 
 /* a phone: a bar with the select-all box and the sort buttons, then one card per row */

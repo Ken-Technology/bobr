@@ -18,6 +18,8 @@
 .views-save{display:flex;flex-direction:column;gap:10px;padding:4px 6px 6px}
 .views-save .pop-lbl{padding:2px 0 0}
 .views-save .views-err{margin:0}
+/* a name is one word of up to 128 characters: the hint that quotes it breaks inside it */
+.views-save .field-hint{overflow-wrap:anywhere}
 .views-check{display:flex;align-items:center;gap:8px;font-size:13px}
 .views-check input{width:15px;height:15px;margin:0;accent-color:var(--fill)}
 .views-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:13px}

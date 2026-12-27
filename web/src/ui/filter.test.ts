@@ -155,6 +155,19 @@ describe('the server term form', () => {
     expect(withoutTerm('status:ok', 3)).toBe('status:ok');
   });
 
+  it('closes a quote left open before it adds a term after it', () => {
+    const f: Filter = { key: 'model', op: 'eq', values: ['large-1'] };
+    const text = withTerm('tenant:"open refund', f);
+    expect(text).toBe('tenant:"open refund" model:large-1');
+    expect(splitTerms(text).map(parseTerm)).toEqual([{ key: 'tenant', op: 'eq', values: ['open refund'] }, f]);
+    // A backslash at the end would take the closing quote with it: it is written as the backslash it is.
+    expect(withTerm('tenant:"open\\', f)).toBe('tenant:"open\\\\" model:large-1');
+    expect(parseTerm(splitTerms(withTerm('tenant:"open\\', f))[0])).toEqual({ key: 'tenant', op: 'eq', values: ['open\\'] });
+    // A term written in place of the open one needs no quote, and a closed text stays as typed.
+    expect(withTerm('status:ok tenant:"open refund', f, 1)).toBe('status:ok model:large-1');
+    expect(withTerm('tenant:"north team" x', f)).toBe('tenant:"north team" x model:large-1');
+  });
+
   it('knows the numbers the server compares with', () => {
     for (const v of ['0.01', '+1', '-2.', '.5', '250']) expect(isFilterNumber(v), v).toBe(true);
     for (const v of ['', 'abc', '1e3', '1,5', '.', '1'.repeat(41)]) expect(isFilterNumber(v), v).toBe(false);

@@ -4,12 +4,15 @@
 import { SessionProvider, useSession } from './session/session';
 import { SignIn } from './session/SignIn';
 import { Shell } from './shell/Shell';
+import { ToastHost } from './ui/Toast';
 
-// App shows a blank canvas while it learns who is signed in, then the sign-in screen or the shell.
+// App shows a blank canvas while it learns who is signed in, then the sign-in screen or the shell. The
+// toasts are drawn over either.
 export function App() {
   return (
     <SessionProvider>
       <Gate />
+      <ToastHost />
     </SessionProvider>
   );
 }
