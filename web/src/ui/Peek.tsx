@@ -43,8 +43,10 @@ function byKeyboard(el: Element | null): el is HTMLElement {
 
 // factsOf is the meta as the facts it holds: each element as it is, each run of text in a part of its own, and
 // nothing for what draws nothing. A fragment is its children, so a screen may group the facts as it likes.
+// The callback says what it returns: left to be inferred, the element's type is read from whichever JSX types the
+// build met first, and the check passed or failed by the order the files were read in.
 function factsOf(meta: ReactNode): ReactNode[] {
-  return Children.toArray(meta).flatMap((node) => {
+  return Children.toArray(meta).flatMap((node): ReactNode[] => {
     if (isValidElement<{ children?: ReactNode }>(node)) return node.type === Fragment ? factsOf(node.props.children) : [node];
     return node === '' ? [] : [<span>{node}</span>];
   });

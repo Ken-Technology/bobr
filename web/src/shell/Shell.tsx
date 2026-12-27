@@ -10,11 +10,12 @@ import {
 } from 'react';
 import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
-import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
+import { SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
 import { copyText } from '../ui/copyByField';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
+import { backHref, rememberBack } from './back';
 import { SectionCounts } from './counts';
 import { goneOf } from './gone';
 import { ShellPalette } from './palette';

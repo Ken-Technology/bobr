@@ -6,35 +6,17 @@
 // sees under their group's heading, in the order of shell/sections.ts, and both start with "Back to app", which
 // opens the last page the person was on outside Settings. The shell keeps that address with rememberBack, in
 // sessionStorage['bobr-back'], beside who it was kept for: it is the browser tab's own, a reload in Settings
-// keeps it, and the next person who signs in on the tab does not get it. This folder is no screen (it has no
-// index.tsx): the shell draws these two, and the seven Settings pages are in their own folders.
+// keeps it, the next person who signs in on the tab does not get it, and signing out removes it. This folder is
+// no screen (it has no index.tsx): the shell draws these two, and the seven Settings pages are in their own
+// folders.
 import { href, navigate } from '../../shell/route';
 import type { Tab } from '../../shell/sections';
 import { Button, Icon } from '../../ui/kit';
 import './settings.css';
 
-const KEY = 'bobr-back';
-const LANDING = '#/';
-
-// rememberBack keeps hash, the address of a page outside Settings, for who ("<project>/<name>").
-export function rememberBack(who: string, hash: string): void {
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify({ who, to: hash.startsWith('#/') ? hash : LANDING }));
-  } catch {
-    // A browser that blocks storage: Back to app opens the landing page.
-  }
-}
-
-// backHref is where "Back to app" goes for who: the address kept for them, or the landing page.
-export function backHref(who: string): string {
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as { who?: unknown; to?: unknown } | null;
-    if (kept && typeof kept === 'object' && kept.who === who && typeof kept.to === 'string' && kept.to.startsWith('#/')) return kept.to;
-  } catch {
-    // Nothing kept, or not what this file wrote.
-  }
-  return LANDING;
-}
+// The kept address is the shell's (shell/back.ts), where the session reaches it at sign-out; its two functions are
+// still exported from here.
+export { backHref, rememberBack } from '../../shell/back';
 
 export interface MenuGroup { label: string; tabs: Tab[] }
 

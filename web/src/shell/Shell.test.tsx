@@ -803,6 +803,17 @@ describe('shell', () => {
     expect(localStorage.getItem('bobr-key')).toBeNull();
   });
 
+  it('forgets the page Back to app opens when the person signs out', async () => {
+    const { user } = renderWithApp({ hash: '#/vendors?state=failing' });
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    // The shell kept the page for Back to app, in the tab's own storage.
+    expect(JSON.parse(sessionStorage.getItem('bobr-back')!)).toEqual({ who: 'demo/ana@example.com', to: '#/vendors?state=failing' });
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    // The tab stays open: the next person to sign in on it finds no address of the last one's.
+    expect(sessionStorage.getItem('bobr-back')).toBeNull();
+  });
+
   it('signs out with a key by forgetting it', async () => {
     const { calls, user } = renderWithApp({ search: '?fixture=key' });
     await user.type(await screen.findByLabelText('API key'), 'bobr_k');
