@@ -43,8 +43,8 @@ export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor
             loading={a.loading} error={a.error} onRetry={reload}
             empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
             // The value of the range, in the card's own header slot, a link to the calls behind the chart. A number
-            // card says its value once, large, in its body.
-            total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}
+            // card says its value once, large, in its body, and a range with no value has none to head the card.
+            total={shape && c.type !== 'number' && shape.total !== null ? formatValue(shape.total, shape.unit) : undefined}
             totalHref={shape ? drillFor(c, shape, scope) : undefined}
             actions={cardActions?.(c)}>
             {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={now} words={words} />}

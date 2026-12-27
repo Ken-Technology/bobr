@@ -125,13 +125,15 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
 // bar list's or a table's, one per key over the window; total (and previous, with compare) the stat of its
 // first measure. by is the dimension of the keys when the chart is split by one. before is the window before,
 // one value per bucket, for a time chart of one measure that is not split, under compare: the comparison line.
+// A row's value, and the total, is null when the answer has none (a percentile of no calls): the chart draws
+// the dash for it, as a line draws a gap, and never 0.
 export interface Shape {
   unit: Unit;
   additive: boolean;
   by?: string;
   lines: { key: string; label: string; points: (number | null)[]; tone?: 'other' }[];
-  rows: { key: string; label: string; value: number }[];
-  total: number;
+  rows: { key: string; label: string; value: number | null }[];
+  total: number | null;
   previous?: number;
   before?: (number | null)[];
 }

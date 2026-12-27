@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buckets,
+  changeText,
   drillHref,
   drillQuery,
   type Filter,
@@ -790,6 +791,30 @@ describe('the readers by column', () => {
     expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, 0.04], delta: [10, -0.02] }), 'error_rate')).toEqual({ value: 0.02, previous: 0.04 });
     expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, null] }), 'error_rate')).toEqual({ value: 0.02 });
     expect(totalOf(res(c, []), 'calls')).toEqual({ value: 0 });
+    // A total the answer has no value for is none, not 0: no call of the window has an error rate to read.
+    expect(totalOf(res(c, [], { keys: [], values: [0, null] }), 'error_rate')).toEqual({ value: null });
+    expect(totalOf(res(c, [], { keys: [], values: [0, null], previous: [30, 0.04] }), 'error_rate')).toEqual({ value: null, previous: 0.04 });
+  });
+
+  it('keeps a null value null in the table, ranked after the keys that have one', () => {
+    const c = cols(true, ['ttft_p95_ms', false]);
+    const r = res(c, [
+      { keys: ['_other'], values: [300] }, { keys: ['embed-1'], values: [null], previous: [null], delta: [null] },
+      { keys: ['large-1'], values: [420], previous: [400], delta: [20] }, { keys: ['small-1'], values: [0] },
+    ], { keys: [], values: [380] });
+    // A key with no value is not a key at 0: it comes after every key that has one, and Others stays last.
+    expect(tableFrom(r, false, 'ttft_p95_ms')).toEqual([
+      { key: 'large-1', label: 'large-1', value: 420, previous: 400, delta: 20, share: null },
+      { key: 'small-1', label: 'small-1', value: 0, share: null },
+      { key: 'embed-1', label: 'embed-1', value: null, share: null },
+      { key: '_other', label: 'Others', value: 300, share: null },
+    ]);
+    // Of a measure that adds up it has no share either, and it is no part of the sum.
+    const calls = res(cols(true, ['calls', true]), [{ keys: ['a'], values: [null] }, { keys: ['b'], values: [3] }, { keys: ['c'], values: [1] }]);
+    expect(tableFrom(calls).map((x) => [x.key, x.value, x.share])).toEqual([['b', 3, 0.75], ['c', 1, 0.25], ['a', null, null]]);
+    expect(changeText(tableFrom(r, false, 'ttft_p95_ms')[2])).toBe('');
+    // A value there is none of is written as the dash every empty cell shows.
+    expect([formatValue(null, 'ms'), formatValue(null, 'ratio'), formatValue(0, 'ms')]).toEqual(['–', '–', '0 ms']);
   });
 
   it('reads the table of the asked measure', () => {

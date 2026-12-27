@@ -185,7 +185,7 @@ describe('what a chart draws', () => {
     // The total is the answer's, for this chart's measure (the second of the request).
     expect(shape.total).toBe(res.totals.values[1]);
     expect(shape.previous).toBe(res.totals.previous![1]);
-    expect(shape.lines[0].points.reduce<number>((s, v) => s + (v ?? 0), 0)).toBeCloseTo(shape.total, 4);
+    expect(shape.lines[0].points.reduce<number>((s, v) => s + (v ?? 0), 0)).toBeCloseTo(shape.total!, 4);
     // Under compare a chart that is not split also has the window before, bucket by bucket: the comparison line.
     expect(shape.before).toHaveLength(7);
     expect(shape.before!.some((v) => (v ?? 0) > 0)).toBe(true);
@@ -199,7 +199,7 @@ describe('what a chart draws', () => {
     expect(shape.lines.at(-1)).toMatchObject({ key: '_other', label: 'Others', tone: 'other' });
     expect(shape.lines.slice(0, -1).every((l) => l.tone === undefined && l.label === l.key)).toBe(true);
     expect(shape.rows.map((r) => r.key)).toEqual(shape.lines.map((l) => l.key));
-    expect(shape.rows.reduce((s, r) => s + r.value, 0)).toBeCloseTo(shape.total, 4);
+    expect(shape.rows.reduce((s, r) => s + (r.value ?? 0), 0)).toBeCloseTo(shape.total!, 4);
     expect(shape.previous).toBeUndefined();
     // A split chart has no comparison line, compare or not: nine lines are enough.
     expect(run('cost-and-tokens', 'cost_usd', { ...under('cost-and-tokens'), compare: true }).shape.before).toBeUndefined();
@@ -258,11 +258,27 @@ describe('what a chart draws', () => {
     const bar = of(own[0]);
     expect(bar.lines).toEqual([]);
     expect(bar.rows.map((r) => r.key).sort()).toEqual(['fake-a', 'fake-b', 'fake-c']);
-    expect(bar.rows.reduce((s, r) => s + r.value, 0)).toBe(bar.total);
+    expect(bar.rows.reduce((s, r) => s + (r.value ?? 0), 0)).toBe(bar.total);
     const number = of(own[1]);
     expect(number).toMatchObject({ unit: 'ratio', additive: false, lines: [] });
     expect(number.total).toBeGreaterThan(0);
     // With no grouping the one row is the chart's own, named by its title.
     expect(number.rows).toEqual([{ key: '', label: 'Error rate', value: number.total }]);
+  });
+
+  it('keeps a value the answer has none of as none: a row and a total that are null, the row last', () => {
+    const [bar, number] = keyed([
+      { title: 'TTFT p95 by model', type: 'bar', span: 1, query: { measures: ['ttft_p95_ms'], by: ['model'] } },
+      { title: 'TTFT p95', type: 'number', span: 1, query: { measures: ['ttft_p95_ms'] } },
+    ]);
+    const columns: QueryResult['columns'] = [{ name: 'model', kind: 'key' }, { name: 'ttft_p95_ms', kind: 'measure', unit: 'ms', additive: false }];
+    const res: QueryResult = {
+      columns, rows: [{ keys: ['embed-1'], values: [null] }, { keys: ['large-1'], values: [420] }],
+      totals: { keys: [], values: [420] }, filters: [], source: 'raw', approximate: false,
+    };
+    // A model that streams nothing has no time to first token: not 0 ms, and not ahead of the model that has one.
+    expect(shapeOf(bar, WEEK, res, []).rows).toEqual([{ key: 'large-1', label: 'large-1', value: 420 }, { key: 'embed-1', label: 'embed-1', value: null }]);
+    const none: QueryResult = { ...res, columns: [columns[1]], rows: [{ keys: [], values: [null] }], totals: { keys: [], values: [null] } };
+    expect(shapeOf(number, WEEK, none, [])).toMatchObject({ total: null, rows: [{ key: '', label: 'TTFT p95', value: null }] });
   });
 });

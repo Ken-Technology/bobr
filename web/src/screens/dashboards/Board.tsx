@@ -130,7 +130,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                     const t = res?.data && totalOf(res.data, m);
                     // The change against the window before, when that window had a value to compare with. Without
                     // one (a request that failed, a window before with nothing in it) the tile says no "vs".
-                    const change = t && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
+                    const change = t && t.value !== null && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
                     return (
                       <StatTile key={m} label={c?.title ?? m} loading={!res || res.loading}
                         value={t && res?.data ? formatValue(t.value, columnOf(res.data, m).unit) : NONE}

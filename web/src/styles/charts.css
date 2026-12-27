@@ -136,6 +136,8 @@ a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}
 .hb-t{height:8px;border-radius:2px 99px 99px 2px;background:var(--series-1)}
 .hb-t.fail{background:var(--series-fail)}
 .hb-v{text-align:right;color:var(--text)}
+/* a key with no value: the faint dash of an empty cell, so it does not read as a minus sign */
+.hb-none{color:var(--faint)}
 
 @media (max-width:767px){
   /* a long name leaves the bars their room */

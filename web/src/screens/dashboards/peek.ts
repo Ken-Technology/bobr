@@ -33,16 +33,17 @@ export function peekRequests(d: Pick<Dashboard, 'lead'>, c: ChartDef, scope: Sco
 }
 
 // SeriesRow is a line of the series table: a key of the grouping, or a measure of a chart of several, with
-// its value over the window, its share of the whole (a measure that adds up only), the earlier window's
-// value and the change in words. all marks the last line, the whole window.
-export interface SeriesRow { key: string; label: string; value: number; share: number | null; previous?: number; change: string; all?: boolean }
+// its value over the window (null when the answer has none for it), its share of the whole (a measure that
+// adds up only), the earlier window's value and the change in words. all marks the last line, the whole window.
+export interface SeriesRow { key: string; label: string; value: number | null; share: number | null; previous?: number; change: string; all?: boolean }
 
 export function seriesRows(c: ChartDef, scope: Scope, res: QueryResult): SeriesRow[] {
   const measures = c.query.measures?.length ? c.query.measures : ['calls'];
   // whole is a measure over the whole window. As the last line of a split chart it is every call, with its share.
   const whole = (m: string, label: string, all?: { share: number | null }): SeriesRow => {
     const t = totalOf(res, m);
-    const delta = t.previous === undefined ? undefined : t.value - t.previous;
+    // No change is worked out from a window with no value.
+    const delta = t.previous === undefined || t.value === null ? undefined : t.value - t.previous;
     return { key: all ? '' : m, label, value: t.value, share: all ? all.share : null, previous: t.previous,
       change: changeText({ key: '', label: '', value: t.value, share: null, previous: t.previous, delta }), ...(all ? { all: true } : {}) };
   };
@@ -73,14 +74,15 @@ export function slowTerm(measure: string, value: number): string {
 
 // behind is the list behind the open chart, or behind one line of its table: the link to it, and for calls
 // the query of GET /admin/v1/calls that lists them here. A trace measure's list is the trace list: a link only.
-export function behind(c: ChartDef, shape: Shape, scope: Scope, at: { key?: string; value?: number } = {}):
+export function behind(c: ChartDef, shape: Shape, scope: Scope, at: { key?: string; value?: number | null } = {}):
   { traces: boolean; href: string; query?: { q: string; since: string; until: string } } {
   const many = (c.query.measures?.length ?? 0) > 1;
   const measure = many && at.key ? at.key : firstOf(c);
   const link = drillFor(c, shape, scope, at.key === undefined ? {} : { key: at.key });
   if (traceMeasure(measure)) return { traces: true, href: link };
   const read = parseHash(link).query;
-  const q = [read.get('q') ?? '', slowTerm(measure, at.value ?? shape.total)].filter(Boolean).join(' ');
+  // A line with no value has no slow calls to narrow to: its own calls, all of them.
+  const q = [read.get('q') ?? '', slowTerm(measure, (at.value === undefined ? shape.total : at.value) ?? 0)].filter(Boolean).join(' ');
   const since = read.get('since') ?? scope.since;
   const until = read.get('until') ?? scope.until;
   const e = encodeURIComponent;

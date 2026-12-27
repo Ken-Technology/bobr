@@ -53,7 +53,7 @@ describe('the series table', () => {
     expect(rows.at(-2)).toMatchObject({ key: '_other', label: 'Others' });
     // The last line is every call of the window: all of a measure that adds up.
     expect(rows.at(-1)).toMatchObject({ key: '', label: 'All calls', share: 1, all: true });
-    expect(rows.slice(0, -1).reduce((s, r) => s + r.value, 0)).toBeCloseTo(rows.at(-1)!.value, 2);
+    expect(rows.slice(0, -1).reduce((s, r) => s + (r.value ?? 0), 0)).toBeCloseTo(rows.at(-1)!.value!, 2);
     expect(rows.slice(0, -1).reduce((s, r) => s + (r.share ?? 0), 0)).toBeCloseTo(1, 4);
     // A change under zero has the real minus sign, as every change in the app.
     expect(rows.every((r) => r.previous !== undefined && /^([+\u2212]\d+\.\d%|0\.0%|new)$/.test(r.change))).toBe(true);
@@ -70,6 +70,23 @@ describe('the series table', () => {
     expect(rowsOf('overview', 'tokens', { ...WEEK, by: 'vendor' }).map((r) => [r.key, r.label, r.all])).toEqual([
       ['input_tokens', 'Input tokens', undefined], ['output_tokens', 'Output tokens', undefined],
     ]);
+  });
+
+  it('keeps a key with no value as none, after the keys that have one, and a whole window with none', () => {
+    const [c] = keyed([{ title: 'TTFT p95 by model', type: 'bar', span: 1, query: { measures: ['ttft_p95_ms'], by: ['model'] } }]);
+    const res: QueryResult = {
+      columns: [{ name: 'model', kind: 'key' }, { name: 'ttft_p95_ms', kind: 'measure', unit: 'ms', additive: false }],
+      rows: [{ keys: ['embed-1'], values: [null], previous: [null], delta: [null] }, { keys: ['large-1'], values: [420], previous: [400], delta: [20] }],
+      totals: { keys: [], values: [null], previous: [400] }, filters: [], source: 'raw', approximate: false,
+    };
+    expect(seriesRows(c, WEEK, res).map((r) => [r.key, r.value, r.previous, r.change, r.all])).toEqual([
+      ['large-1', 420, 400, '+5.0%', undefined], ['embed-1', null, undefined, '', undefined],
+      // The whole window has no value now: no change is worked out from nothing.
+      ['', null, 400, '', true],
+    ]);
+    // The calls behind a line with no value are its calls, not the slow ones over 0 ms.
+    const shape = shapeOf(c, WEEK, res, []);
+    expect(behind(c, shape, WEEK, { key: 'embed-1', value: null }).query!.q).toBe('model:embed-1');
   });
 
   it('names the earlier window over its change column', () => {
@@ -103,7 +120,7 @@ describe('the list behind an open chart', () => {
     expect(behind(errors, shapeFor(errors, scope), scope).query!.q).toBe('vendor:fake-a -status:ok');
     const p95 = chartOf('latency', 'latency_p95_ms');
     const shape = shapeFor(p95, scope);
-    expect(behind(p95, shape, scope).query!.q).toBe(`vendor:fake-a latency:>=${Math.round(shape.total)}`);
+    expect(behind(p95, shape, scope).query!.q).toBe(`vendor:fake-a latency:>=${Math.round(shape.total!)}`);
     expect(behind(p95, shape, scope, { key: 'support.reply', value: 1234.4 }).query!.q).toBe('vendor:fake-a operation:support.reply latency:>=1234');
     expect([slowTerm('call_latency_p95_ms', 900.6), slowTerm('ttft_p50_ms', 120), slowTerm('cost_usd', 5), slowTerm('latency_p50_ms', 0)])
       .toEqual(['latency:>=901', 'ttft:>=120', '', '']);

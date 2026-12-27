@@ -315,6 +315,49 @@ describe("the project's own dashboards", () => {
     expect(screen.queryByText('No calls match this filter')).toBeNull();
   });
 
+  it('draw a key with no value as the dash, after the keys that have one, in the bar list, the table and the open chart', async () => {
+    // A model that streams nothing has no time to first token: the server answers null for it, ranked first.
+    const ttft: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        const spec = JSON.parse(req.body ?? '{}') as QuerySpec;
+        const split = spec.by?.length === 1;
+        const row = (key: string, value: number | null, previous: number | null) =>
+          ({ keys: split ? [key] : [], values: [value], ...(spec.compare ? { previous: [previous], delta: [value === null || previous === null ? null : value - previous] } : {}) });
+        return { body: {
+          columns: [...(split ? [{ name: 'model', kind: 'key' }] : []), { name: 'ttft_p95_ms', kind: 'measure', unit: 'ms', additive: false }],
+          rows: split ? [row('embed-1', null, null), row('large-1', 420, 400)] : [row('', null, null)],
+          totals: { keys: [], values: [split ? 420 : null], ...(spec.compare ? { previous: [400] } : {}) }, filters: [], source: 'raw', approximate: false,
+        } };
+      },
+    };
+    const by: DashboardChart['query'] = { measures: ['ttft_p95_ms'], by: ['model'] };
+    const { user } = await renderSettled({
+      routes: [ttft, ...withViews(shared('team', [
+        { title: 'Bars', type: 'bar', span: 1, query: by }, { title: 'Rows', type: 'table', span: 1, query: by },
+        { title: 'One', type: 'number', span: 1, query: { measures: ['ttft_p95_ms'] } },
+      ]))],
+      hash: '#/dashboards/team',
+    });
+    // The bar list: the model with a value first, the one with none last, a dash and no bar, never "0 ms".
+    const bars = within(within(box('Bars')).getByRole('list', { name: 'Bars' })).getAllByRole('listitem');
+    expect(bars.map((li) => [li.querySelector('.hb-l')!.textContent, li.querySelector('.hb-v')!.textContent, li.querySelector('.hb-t') !== null]))
+      .toEqual([['large-1', '420 ms', true], ['embed-1', '–', false]]);
+    // The table: the same order, the empty cell's dash.
+    // A table's line as read: its name (the row's header) and its first value.
+    const read = (table: HTMLElement) => within(table).getAllByRole('row').slice(1).map((tr) => [tr.querySelector('th')!.textContent, tr.querySelector('.dtbl-v')!.textContent]);
+    expect(read(within(box('Rows')).getByRole('table', { name: 'Rows' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–']]);
+    expect(box('Rows').querySelector('.dtbl-v .none')!.textContent).toBe('–');
+    // A number with no value is the dash, and its card is headed by no total.
+    expect(box('One').querySelector('.dash-num')!.textContent).toBe('–');
+    expect(box('One').querySelector('.cc-v')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/(^|\D)0 ms/);
+    // Opened large, the series table says the same.
+    await user.click(within(box('Bars')).getByRole('link', { name: 'Expand Bars' }));
+    const peek = within(await screen.findByRole('complementary', { name: 'Bars' }));
+    expect(read(await peek.findByRole('table', { name: 'Series' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–'], ['All calls', '420 ms']]);
+  });
+
   it('make a new dashboard under a name of its own, and start it empty', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
     await user.click(strip().getByRole('button', { name: 'New dashboard' }));

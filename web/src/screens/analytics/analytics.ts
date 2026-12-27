@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
-import { count, dateShort, delta, duration, money, percent, timeOfDay } from '../../lib/format';
+import { count, dateShort, delta, duration, money, NONE, percent, timeOfDay } from '../../lib/format';
 import { quote, termOf } from '../../ui/filter';
 
 type S = components['schemas'];
@@ -458,35 +458,40 @@ export function linesFrom(res: QueryResult, buckets: string[], measure?: string,
 }
 
 // totalOf is a measure over the whole window, every key: the answer's totals, and with compare the window
-// before. An answer with no totals is 0.
-export function totalOf(res: QueryResult, measure?: string): { value: number; previous?: number } {
+// before. An answer with no totals is 0. A total the answer holds as null stays null: the window has no value
+// for the measure (a ratio or a percentile of no calls), which is not a value of 0.
+export function totalOf(res: QueryResult, measure?: string): { value: number | null; previous?: number } {
   const at = measureAt(res, measure);
+  const value = res.totals?.values?.[at];
   const previous = res.totals?.previous?.[at];
-  return { value: res.totals?.values?.[at] ?? 0, ...(previous === null || previous === undefined ? {} : { previous }) };
+  return { value: value === undefined ? 0 : value, ...(previous === null || previous === undefined ? {} : { previous }) };
 }
 
 // TableRow is one line of the table: the key, its value, with compare the earlier window's value and
 // the change, and its share of the total (null when the total is 0 or the measure does not add up).
-// label shows "_other" as "Others" and "" as "(none)".
-export interface TableRow { key: string; label: string; value: number; previous?: number; delta?: number; share: number | null }
+// label shows "_other" as "Others" and "" as "(none)". value is null for a key the answer has no value for:
+// it is drawn as the dash, never as 0, and has no share.
+export interface TableRow { key: string; label: string; value: number | null; previous?: number; delta?: number; share: number | null }
 
 // labelFor is how a key reads: "_other" is "Others" and "" is "(none)".
 export function labelFor(key: string): string {
   return key === OTHER ? 'Others' : key === '' ? '(none)' : key;
 }
 
-// tableFrom turns the table answer, rows of [key], into the table's lines in the answer's order, Others
-// last. The total is the answer's totals, or the sum of the rows when it has none. measure is the one to
-// read when the answer has several; without it, the first.
+// tableFrom turns the table answer, rows of [key], into the table's lines in the answer's order, the keys
+// with no value after those that have one, Others last. The total is the answer's totals, or the sum of the
+// rows when it has none. measure is the one to read when the answer has several; without it, the first.
 export function tableFrom(res: QueryResult, additive = true, measure?: string): TableRow[] {
   const at = measureAt(res, measure);
-  const rows = [...res.rows].sort((a, b) => Number(a.keys[0] === OTHER) - Number(b.keys[0] === OTHER));
+  // 0 for a key with a value, 1 for one with none, 2 for Others: the sort is stable, so each keeps the answer's order.
+  const place = (r: QueryRow) => (r.keys[0] === OTHER ? 2 : (r.values[at] ?? null) === null ? 1 : 0);
+  const rows = [...res.rows].sort((a, b) => place(a) - place(b));
   const sum = rows.reduce((s, r) => s + (r.values[at] ?? 0), 0);
   const total = res.totals?.values?.[at] ?? sum;
   return rows.map((r) => {
     const key = r.keys[0] ?? '';
-    const value = r.values[at] ?? 0;
-    const row: TableRow = { key, label: labelFor(key), value, share: additive && total ? value / total : null };
+    const value = r.values[at] ?? null;
+    const row: TableRow = { key, label: labelFor(key), value, share: additive && total && value !== null ? value / total : null };
     if (r.previous) row.previous = r.previous[at] ?? undefined;
     if (r.delta) row.delta = r.delta[at] ?? undefined;
     return row;
@@ -503,7 +508,9 @@ export function columnOf(res: QueryResult, measure: string): { unit: Unit; addit
 }
 
 // formatValue writes a value in its unit: money for usd, percent for ratio, duration for ms, count for count.
-export function formatValue(v: number, unit: Unit): string {
+// No value (null) is the dash an empty cell shows, in any unit.
+export function formatValue(v: number | null, unit: Unit): string {
+  if (v === null) return NONE;
   return unit === 'usd' ? money(v) : unit === 'ratio' ? percent(v) : unit === 'ms' ? duration(v) : count(v);
 }
 
