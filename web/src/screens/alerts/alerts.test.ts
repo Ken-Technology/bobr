@@ -1,10 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { filterRows, readListText } from '../../ui/listTools';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, buckets, chartQuery, formatValue, lastChange, lastHourOpen, ruleText, seriesFrom, sortAlerts,
-  stateOf, valueText, windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, formatValue, lastChange, lastHourOpen, ruleText,
+  scopeOne, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, valueText, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -54,15 +55,20 @@ describe('worstState', () => {
 });
 
 describe('stateOf', () => {
-  it('reads off, not evaluated, bad filter and no data before the series', () => {
+  it('reads off, not evaluated, bad filter and no data before the series, each with the status word of its mark', () => {
     const firing = [st('firing')];
-    expect(stateOf(status({ spec: spec({ disabled: true }), states: firing }), NOW)).toMatchObject({ text: 'Off', tone: 'none' });
-    expect(stateOf(status({ over_limit: true, states: firing }), NOW)).toMatchObject({ text: 'Not evaluated', tone: 'none' });
-    expect(stateOf(status({ where_error: 'unknown key', states: firing }), NOW)).toMatchObject({ text: 'Bad filter', tone: 'warn' });
-    expect(stateOf(status({}), NOW)).toMatchObject({ text: 'No data', tone: 'none' });
-    expect(stateOf(status({ states: [st('ok'), st('firing')] }), NOW)).toMatchObject({ text: 'Firing', tone: 'fail' });
-    expect(stateOf(status({ states: [st('pending')] }), NOW)).toMatchObject({ text: 'Pending', tone: 'warn' });
-    expect(stateOf(status({ states: [st('ok')] }), NOW)).toMatchObject({ text: 'OK', tone: 'ok' });
+    const read = (a: AlertStatus) => {
+      const s = stateOf(a, NOW);
+      return [s.text, s.status];
+    };
+    expect(read(status({ spec: spec({ disabled: true }), states: firing }))).toEqual(['Off', 'off']);
+    expect(read(status({ over_limit: true, states: firing }))).toEqual(['Not evaluated', undefined]);
+    // The kit's own word for a filter that does not parse (ui/status.ts): failing until a person fixes it.
+    expect(read(status({ where_error: 'unknown key', states: firing }))).toEqual(['Bad filter', 'bad_filter']);
+    expect(read(status({}))).toEqual(['No data', undefined]);
+    expect(read(status({ states: [st('ok'), st('firing')] }))).toEqual(['Firing', 'firing']);
+    expect(read(status({ states: [st('pending')] }))).toEqual(['Pending', 'pending']);
+    expect(read(status({ states: [st('ok')] }))).toEqual(['OK', 'ok']);
   });
 
   it('is muted only while muted_until is ahead', () => {
@@ -164,5 +170,68 @@ describe('the chart', () => {
       totals: { keys: [], values: [] }, filters: [], source: 'raw', approximate: false,
     }, hours);
     expect(lines).toEqual([{ key: '', values: [0, 7] }]);
+  });
+});
+
+describe('the list filter', () => {
+  // The state field reads the clock itself.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const firing = status({
+    name: 'Shop-Errors', spec: spec({ where: 'operation:shop.checkout', notify: ['ops-hook', 'pager'], severity: 'critical' }), states: [st('ok'), st('firing')],
+  });
+  const muted = status({ name: 'cost-spike', spec: spec({ measure: 'cost_usd', muted_until: '2026-11-25T15:00:00Z' }), states: [st('firing')] });
+  const off = status({ name: 'old-check', spec: spec({ disabled: true, muted_until: '2026-11-25T15:00:00Z' }), states: [st('firing')] });
+  const idle = status({ name: 'quiet' });
+  const all = [
+    firing, muted, off, idle, status({ name: 'late', states: [st('pending')] }), status({ name: 'fine', states: [st('ok')] }),
+    status({ name: 'bad', where_error: 'unknown key' }), status({ name: 'extra', over_limit: true }),
+  ];
+
+  it('gives each alert one state: off before muted, muted before the rest', () => {
+    expect(all.map((a) => stateKey(a, NOW))).toEqual(['firing', 'muted', 'off', 'no_data', 'pending', 'ok', 'bad_filter', 'not_evaluated']);
+  });
+
+  it('filters by state, metric, channel and severity, and searches the name, the rule, the filter and the channels', () => {
+    const fields = alertFields(all);
+    const names = (text: string) => filterRows(all, readListText(text, fields), fields, alertText).map((a) => a.name);
+    // What the old switches Firing, Muted and Off held.
+    expect(names('state:firing')).toEqual(['Shop-Errors']);
+    expect(names('state:muted')).toEqual(['cost-spike']);
+    expect(names('state:off')).toEqual(['old-check']);
+    // A value's word is the value, whatever its case.
+    expect(names('state:Firing,Pending')).toEqual(['Shop-Errors', 'late']);
+    expect(names('metric:cost_usd')).toEqual(['cost-spike']);
+    expect(names('channel:pager')).toEqual(['Shop-Errors']);
+    expect(names('severity:critical')).toEqual(['Shop-Errors']);
+    expect(names('severity:warning state:ok')).toEqual(['fine']);
+    expect(names('shop')).toEqual(['Shop-Errors']);
+    expect(names('checkout')).toEqual(['Shop-Errors']);
+    expect(names('PAGER')).toEqual(['Shop-Errors']);
+    expect(names('"cost above"')).toEqual(['cost-spike']);
+    expect(readListText('state:loud', fields).errors).toEqual(['State takes Firing, Pending, OK, Muted, Off, No data, Bad filter or Not evaluated.']);
+    // Metric and Channel offer what the project's alerts hold, and anything while there is none.
+    expect(fields.find((f) => f.key === 'metric')!.values).toEqual(['cost_usd', 'error_rate']);
+    expect(fields.find((f) => f.key === 'channel')!.values).toEqual(['ops-hook', 'pager']);
+    expect(alertFields([]).find((f) => f.key === 'channel')!.values).toBeUndefined();
+  });
+
+  it('reads the one record a filter names', () => {
+    expect(scopeOne('operation:support.reply')).toEqual({ kind: 'operation', name: 'support.reply' });
+    expect(scopeOne('vendor:fake-a')).toEqual({ kind: 'vendor', name: 'fake-a' });
+    expect(scopeOne('model:large-1')).toEqual({ kind: 'model', name: 'large-1' });
+    for (const where of [undefined, '', 'operation:shop.*', '-operation:a', 'operation:a,b', 'operation:a vendor:b', 'tenant:acme', 'operation:']) {
+      expect(scopeOne(where)).toBeUndefined();
+    }
+  });
+
+  it('counts the states the footer names, leaving out the ones no alert is in', () => {
+    expect(stateTally(all, NOW)).toBe('1 firing, 1 muted, 1 off');
+    expect(stateTally([firing, idle], NOW)).toBe('1 firing');
+    expect(stateTally([idle], NOW)).toBe('');
   });
 });

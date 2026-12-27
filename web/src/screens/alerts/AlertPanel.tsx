@@ -1,17 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One alert's panel: its state and rule, its details, a 24-hour chart with the threshold, its
+// One alert's peek, beside the list: its state and rule, its details, a 24-hour chart with the threshold, its
 // events, and for the change role mute, disable and edit. Every write is a PUT of the whole
 // object with an optional note (writeAlert). Edit reads the object again and opens the alert form (AlertEditor)
-// over the panel; a save reloads the list and the events, and Delete, in the form's More menu, closes the panel.
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+// over the peek; a save reloads the list and the events, and Delete, in the form's More menu, closes the peek.
+import { type FormEvent, Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { dateShort, timeOfDay } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, EmptyState, Panel, Pill, Status } from '../../ui/kit';
+import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
+import { Button, EmptyState } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { Peek } from '../../ui/Peek';
+import { StatusMark } from '../../ui/StatusIcon';
 import { headerProblem } from '../registry/registry';
 import { Chart } from './AlertChart';
 import { AlertEditor } from './AlertForm';
@@ -26,21 +30,25 @@ const STATES: Record<string, string> = { ok: 'OK', pending: 'Pending', firing: '
 // when is a time as "Nov 25, 14:03", in local time.
 const when = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
 
-// State is the state word with its dot, and Muted beside it while muted: the table's and the panel's.
-export function State({ a, now }: { a: AlertStatus; now: Date }) {
+// State is the alert's state as its mark and its word, and Muted beside it while muted. The word is printed, so
+// StatusMark hides the mark from a screen reader.
+function State({ a, now }: { a: AlertStatus; now: Date }) {
   const s = stateOf(a, now);
   return (
-    <span className="al-state">
-      <Status tone={s.tone}>{s.text}</Status>
-      {s.muted && <Pill tone="amber">Muted</Pill>}
-    </span>
+    <>
+      <StatusMark value={s.status} label={s.text} word />
+      {s.muted && <Chip tone="warn">Muted</Chip>}
+    </>
   );
 }
 
-export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
+export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onClose, onChanged }: {
   name: string;
   alert?: AlertStatus;
   loaded: boolean; // the list answered, so a missing alert does not exist
+  position?: string; // "2 of 7" among the rows the list shows
+  onPrev?(): void;
+  onNext?(): void;
   onClose(): void;
   onChanged(): void; // reloads the list
 }) {
@@ -52,12 +60,18 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
     onChanged();
     setTick((t) => t + 1);
   }, [onChanged]);
+  const state = alert && stateOf(alert, new Date());
 
   return (
     <>
-      <Panel title={name} onClose={onClose} className="al-panel">
+      <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel"
+        status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}>
         {!alert ? (
-          loaded && <EmptyState title={`No alert named ${name}.`} />
+          loaded && (
+            <EmptyState icon="bell" title={`No alert named ${name}.`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>
+              It may have been renamed or deleted.
+            </EmptyState>
+          )
         ) : (
           <>
             <Summary a={alert} />
@@ -68,8 +82,8 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
             <Events name={alert.name} spec={alert.spec} tick={tick} />
           </>
         )}
-      </Panel>
-      {/* The alert form is a modal drawer over the panel. After a 409 it offers the latest version itself. */}
+      </Peek>
+      {/* The alert form is a modal sheet over the peek. After a 409 it offers the latest version itself. */}
       {editing && alert && (
         <AlertEditor object={editing} onClose={() => setEditing(null)} onSaved={reload}
           onDeleted={() => {
@@ -84,19 +98,21 @@ export function AlertPanel({ name, alert, loaded, onClose, onChanged }: {
 function Summary({ a }: { a: AlertStatus }) {
   const s = a.spec;
   const now = new Date();
-  const details: [string, string][] = [
+  const notify = s.notify ?? [];
+  const details: [string, ReactNode][] = [
     ['Filter', s.where || 'every call'],
     ['By', s.by || 'one series'],
     ['Minimum calls', String(s.min_calls ?? MIN_CALLS)],
     ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
     ['Repeats', s.repeat ? `every ${windowWords(s.repeat).replace(/^1 /, '')}` : 'never'],
-    ['Notifies', s.notify?.length ? s.notify.join(', ') : 'no channel'],
+    // Each channel opens Settings > Notifications: a channel has no page of its own.
+    ['Notifies', notify.length ? notify.map((c, i) => <Fragment key={c}>{i > 0 && ', '}<a className="ent" href={href('channels')}>{c}</a></Fragment>) : 'Inbox only'],
   ];
   return (
     <>
       <div className="al-top">
         <State a={a} now={now} />
-        {s.severity === 'critical' ? <Pill className="al-red">Critical</Pill> : <Pill>Warning</Pill>}
+        <Chip>{s.severity === 'critical' ? 'Critical' : 'Warning'}</Chip>
       </div>
       <p className="al-words">{ruleText(s)}</p>
       {a.where_error && <p className="al-bad" role="alert">The filter does not parse: {a.where_error}</p>}
@@ -251,7 +267,11 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
           ))}
         </ol>
       )}
-      {!page.loading && !page.error && !page.events.length && <p className="al-msg">No state changes yet.</p>}
+      {!page.loading && !page.error && !page.events.length && (
+        <EmptyState className="sm" icon="hist" title="No state changes yet">
+          A line is added here each time this alert starts or stops firing.
+        </EmptyState>
+      )}
       {page.error !== undefined && (
         <p className="al-bad">{page.error instanceof ApiError ? page.error.message : 'The events could not load.'}</p>
       )}
