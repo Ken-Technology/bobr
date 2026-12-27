@@ -13,7 +13,7 @@ import { keyFixtures } from '../screens/keys/fixtures';
 import { renderSettled } from '../test/render';
 import { baseFixtures } from './base';
 import { changeSetFixtures } from './changeSets';
-import { emptied, emptyDemo, KEPT } from './empty';
+import { emptied, emptyDemo, KEPT, writtenAt } from './empty';
 import { renameFixtures } from './renames';
 import { secretFixtures } from './secrets';
 import { thinkingFixtures } from './thinking';
@@ -92,6 +92,20 @@ describe('emptied', () => {
     const settings = { kind: 'settings', name: 'project', spec: { observability: { channels: { mine: { type: 'slack' } } } } };
     expect(emptied('/admin/v1/objects/settings/project', settings, new Set())).toBe(settings);
     expect(emptied('/admin/v1/presets', [{ name: 'fake-a' }], written)).toEqual([{ name: 'fake-a' }]);
+  });
+
+  it('keeps a call of the ledger by its caller: the calls of the keys that were written, in the list and in one call', () => {
+    const keys = new Set(['first-key', 'key-2']);
+    const mine = { id: 'c-2', caller: 'first-key' };
+    const rows = [{ id: 'c-1', caller: 'docs-bot' }, mine, { id: 'key-2' }, { id: 'c-3', name: 'first-key' }];
+    expect(emptied('/admin/v1/calls', { calls: rows, next_cursor: 'c9' }, keys)).toEqual({ calls: [mine], next_cursor: '' });
+    expect(emptied('/admin/v1/calls/c-2', { call_id: 'c-2', attempts: [mine] }, keys)).toEqual({ call_id: 'c-2', attempts: [mine] });
+    expect(emptied('/admin/v1/calls/c-1', { call_id: 'c-1', attempts: [rows[0]] }, keys)).toEqual({ call_id: 'c-1', attempts: [] });
+    // With no key written the ledger is as empty as any list, and another list still goes by name and id.
+    expect(emptied('/admin/v1/calls', { calls: rows, next_cursor: '' })).toEqual({ calls: [], next_cursor: '' });
+    expect(emptied('/admin/v1/callers', rows, keys)).toEqual([{ id: 'key-2' }, { id: 'c-3', name: 'first-key' }]);
+    expect([writtenAt('/admin/v1/calls'), writtenAt('/admin/v1/calls/c-2'), writtenAt('/admin/v1/keys'), writtenAt('/admin/v1/callers')])
+      .toEqual(['/admin/v1/keys', '/admin/v1/keys', '/admin/v1/keys', '/admin/v1/callers']);
   });
 
   it('leaves the session and what bobr ships', () => {
@@ -413,6 +427,30 @@ describe('a write in the emptied demo', () => {
 
     expect((await call('PUT', '/admin/v1/views/my-view', { page: 'analytics', query: { measures: ['calls'], by: ['vendor'] } })).status).toBe(200);
     expect(names(((await call('GET', '/admin/v1/views')).body as { views: unknown }).views)).toEqual(['my-view']);
+  });
+
+  // The quickstart waits for the first call of the key it made: the demo's ledger makes one arrive on the third
+  // read for that caller (src/screens/calls/fixtures.ts), and the emptied demo lets that call through.
+  it('shows the first call of a key a person makes, in the ledger and on its page, and no call of the demo\'s', async () => {
+    at('?fixture=empty');
+    const send = fixtureTransport(demoRoutes());
+    const get = async (path: string, query: Record<string, string> = {}) => {
+      const res = await send({ method: 'GET', path, query: new URLSearchParams(query), headers: {} });
+      return JSON.parse(res.body) as { calls: { id: string; call_id: string; caller: string }[]; attempts: { id: string }[] };
+    };
+    const poll = async (caller: string) => (await get('/admin/v1/calls', { q: `caller:${caller}`, limit: '1' })).calls;
+    // A caller nobody made a key for gets a call from the demo, which the emptied demo does not show.
+    for (let i = 0; i < 4; i++) expect(await poll('no-such-key')).toEqual([]);
+    expect((await get('/admin/v1/calls', { limit: '500' })).calls).toEqual([]);
+
+    const made = await send({ method: 'POST', path: '/admin/v1/keys', query: new URLSearchParams(), headers: {}, body: JSON.stringify({ name: 'emptied-first-key', role: 'call' }) });
+    expect(made.status).toBe(201);
+    expect(await poll('emptied-first-key')).toEqual([]);
+    expect(await poll('emptied-first-key')).toEqual([]);
+    const [call] = await poll('emptied-first-key');
+    expect(call.caller).toBe('emptied-first-key');
+    expect((await get('/admin/v1/calls', { limit: '500' })).calls.map((c) => c.id)).toEqual([call.id]);
+    expect((await get(`/admin/v1/calls/${call.call_id}`)).attempts.map((a) => a.id)).toEqual([call.id]);
   });
 });
 
