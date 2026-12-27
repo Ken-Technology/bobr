@@ -11,11 +11,12 @@
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
 // A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
 // that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
+// Opening it is a step of the history; a pick and a close are none.
 import { Fragment, useMemo } from 'react';
 import { dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
-import { href, navigate, parseHash } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
 import { useBulk } from '../../ui/BulkBar';
@@ -177,16 +178,17 @@ export function Budgets({ query }: { query: URLSearchParams }) {
       </ListBody>
       {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"). */}
       {admin && bulk.bar}
-      {/* A new budget, from the address. The template step and the form are one sheet at two addresses: a pick goes
-          to the form's. Cancel, Close and Escape leave ?new, back to the list as its filter has it; so does a save,
-          after the list is read again. */}
+      {/* A new budget, from the address. The template step and the form are one sheet at two addresses and one
+          entry of the history: a pick puts the form's address in the place of the template step's. Cancel, Close and
+          Escape leave ?new, back to the list as its filter has it; so does a save, after the list is read again.
+          Leaving is in place too: the list's address takes the sheet's entry, so Back never opens the sheet again. */}
       {fresh !== null && (
         <BudgetEditor
           key={`new ${fresh}`}
           start={fresh}
-          onStart={(key) => navigate(listHref(key))}
+          onStart={(key) => replaceHash(listHref(key))}
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('new')) navigate(listHref());
+            if (parseHash(window.location.hash).query.has('new')) replaceHash(listHref());
           }}
           onSaved={() => list.reload()}
         />

@@ -8,6 +8,7 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 import { useStored } from '../../lib/stored';
 import { can, useSession } from '../../session/session';
+import { useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Checklist } from '../../ui/Checklist';
 import { toast } from '../../ui/Toast';
@@ -48,6 +49,8 @@ export function Home(): ReactElement {
     },
     traces: sum.traces.reload,
   };
+  // read is every read asked again now, and the traces once more a moment later.
+  const read = useRef<() => void>(() => undefined);
   useEffect(() => {
     let last = Date.now();
     let late: number | undefined;
@@ -55,11 +58,14 @@ export function Home(): ReactElement {
       window.clearTimeout(late);
       late = window.setTimeout(() => again.current.traces(), SUMMARY_MS);
     };
-    const back = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - last < AGAIN_MS) return;
+    read.current = () => {
       last = Date.now();
       again.current.all();
       later();
+    };
+    const back = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < AGAIN_MS) return;
+      read.current();
     };
     later();
     document.addEventListener('visibilitychange', back);
@@ -70,6 +76,16 @@ export function Home(): ReactElement {
       window.removeEventListener('focus', back);
     };
   }, []);
+
+  // The sheet that sends a call stands over Home at an address of its own (screens/quickstart), and the shell keeps
+  // Home as it is under it: nothing is read while the sheet is open. When the sheet closes, the address is Home's
+  // again and Home reads again, however soon: the key made in the sheet and the call sent from it are new.
+  const under = useRoute().path !== 'home';
+  const was = useRef(under);
+  useEffect(() => {
+    if (was.current && !under) read.current();
+    was.current = under;
+  }, [under]);
 
   const steps = !hidden && start.settled ? stepsOf(start.reads, now) : [];
   const allDone = steps.length > 0 && !start.failed && steps.every((x) => x.done);

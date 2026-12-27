@@ -10,7 +10,7 @@ import { ago, count } from '../../lib/format';
 import { editRole, NAME, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate, parseHash } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { MultiSelect } from '../../ui/Combobox';
 import { NumberField } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Field, Icon } from '../../ui/kit';
@@ -111,11 +111,12 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
   const asked = query?.get('register') ?? null;
   const registering = asked !== null && mayRegister && NAME.test(asked) && listed && !known.has(asked) ? asked : null;
   const editing = admin && !!query?.has('edit');
-  // close leaves the address alone when it holds no sheet of this tab any more: none at all, or another page's
+  // close puts the page's address in the place of the sheet's entry of the history, so Back never opens the sheet
+  // again. It leaves the address alone when it holds no sheet of this tab any more: none at all, or another page's
   // (a save that was answered after the person went to #/channels?edit=ops-hook).
   const close = () => {
     const now = parseHash(window.location.hash).query;
-    if (onPage(PAGE) && SHEETS.some((k) => now.has(k))) navigate(HERE);
+    if (onPage(PAGE) && SHEETS.some((k) => now.has(k))) replaceHash(HERE);
   };
   return (
     <>
