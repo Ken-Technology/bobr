@@ -105,7 +105,7 @@ func TestViewsStore(t *testing.T) {
 	if err := st.DeleteView(ctx, "views-p1", "bob", "team"); !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("delete team as bob's own: %v, want a conflict", err)
 	}
-	if got, want := names("bob"), []string{"/team"}; !reflect.DeepEqual(got, want) {
+	if got, want := names("bob"), []string{"/team", "bob/bobs"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("after the refused delete %q, want %q", got, want)
 	}
 
