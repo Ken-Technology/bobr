@@ -373,6 +373,92 @@ describe('Popover: where it opens', () => {
   });
 });
 
+describe('Popover: inside a box that scrolls or clips', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  interface Box { top: number; bottom: number; left?: number; right?: number }
+  // lay gives the scroll box (.box) and the button their places in the 1024 by 768 window, and the panel a
+  // height and, when asked, a place of its own. A box's inside is its rect: no border.
+  const lay = (box: Box, button: { top: number; bottom: number }, height: number, panel?: DOMRect) => {
+    const { left = 0, right = 1024 } = box;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('box')) return new DOMRect(left, box.top, right - left, box.bottom - box.top);
+      if (this.classList.contains('pop-wrap')) return new DOMRect(left + 20, button.top, 80, button.bottom - button.top);
+      return this.classList.contains('pop') && panel ? panel : new DOMRect();
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('pop') ? height : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('box') ? box.bottom - box.top : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('box') ? right - left : 0;
+    });
+  };
+  const menu = (placement?: 'down' | 'up') => (
+    <Popover label="Sort by" placement={placement} button={(b) => <button type="button" {...b}>Sort</button>}>
+      <button type="button" className="menu-row">Newest</button>
+    </Popover>
+  );
+  const opened = async (ui: React.ReactElement) => {
+    const user = userEvent.setup();
+    const { unmount } = render(ui);
+    await user.click(screen.getByRole('button', { name: 'Sort' }));
+    const menuEl = screen.getByRole('menu');
+    const said = [menuEl.className, menuEl.style.getPropertyValue('translate')];
+    unmount();
+    return said;
+  };
+
+  it('opens down under a sheet\'s bar, where the window has room above the button and the scroll box has none', async () => {
+    // The sheet's body starts at 64px. An upward panel of 60px on a button at 100px fits the window (100px above)
+    // and was drawn over the bar's line, cut by the body: the body has 36px above the button.
+    lay({ top: 64, bottom: 700 }, { top: 100, bottom: 130 }, 60);
+    expect(await opened(<div className="box" style={{ overflowY: 'auto' }}>{menu('up')}</div>)).toEqual(['pop', '']);
+    // With the room it asks for inside the box it still opens up.
+    lay({ top: 64, bottom: 700 }, { top: 400, bottom: 430 }, 60);
+    expect(await opened(<div className="box" style={{ overflowY: 'auto' }}>{menu('up')}</div>)).toEqual(['pop flip', '']);
+  });
+
+  it('opens up at the foot of a peek\'s scroll box, where the window has room under the button and the box has none', async () => {
+    // The peek's body ends at 500px of a 768px window: 200px of panel under a button at 440px fit the window and
+    // hung out of the body's view.
+    lay({ top: 100, bottom: 500 }, { top: 440, bottom: 470 }, 200);
+    expect(await opened(<div className="box" style={{ overflowY: 'auto' }}>{menu()}</div>)).toEqual(['pop flip', '']);
+    // A box that hides what leaves it (a panel, a card) counts the same; one that clips nothing is not measured.
+    expect(await opened(<div className="box" style={{ overflowY: 'hidden' }}>{menu()}</div>)).toEqual(['pop flip', '']);
+    expect(await opened(<div className="box" style={{ overflowY: 'clip' }}>{menu()}</div>)).toEqual(['pop flip', '']);
+    expect(await opened(<div className="box">{menu()}</div>)).toEqual(['pop', '']);
+    expect(await opened(<div className="box" style={{ overflowY: 'visible' }}>{menu()}</div>)).toEqual(['pop', '']);
+  });
+
+  it('measures every box around it, and stops at a box fixed to the window, which the boxes around it do not cut', async () => {
+    // Two boxes, the inner one tall and the outer one short: the outer one is what cuts.
+    lay({ top: 100, bottom: 500 }, { top: 440, bottom: 470 }, 200);
+    const nested = <div className="box" style={{ overflowY: 'hidden' }}><div style={{ overflowY: 'auto' }}>{menu()}</div></div>;
+    expect(await opened(nested)).toEqual(['pop flip', '']);
+    // A sheet is fixed to the window: the page's card around it, which clips, does not cut what the sheet holds.
+    const fixed = <div className="box" style={{ overflowY: 'hidden' }}><div style={{ position: 'fixed' }}>{menu()}</div></div>;
+    expect(await opened(fixed)).toEqual(['pop', '']);
+    // A layer placed by a box outside a plain scroll box is not cut by that scroll box.
+    const escaped = <div style={{ position: 'relative' }}><div className="box" style={{ overflowY: 'auto' }}><div style={{ position: 'absolute' }}>{menu()}</div></div></div>;
+    expect(await opened(escaped)).toEqual(['pop', '']);
+  });
+
+  it('slides back in by what sticks out at a side of the scroll box, not of the window', async () => {
+    // A peek from 600px to 1000px of a 1024px window: a 220px panel at 900px ends 120px past the peek's side.
+    lay({ top: 0, bottom: 768, left: 600, right: 1000 }, { top: 100, bottom: 130 }, 100, new DOMRect(900, 136, 220, 100));
+    expect(await opened(<div className="box" style={{ overflowX: 'auto' }}>{menu()}</div>)).toEqual(['pop', '-128px']);
+    // At its left side the same: 8px inside the box.
+    lay({ top: 0, bottom: 768, left: 600, right: 1000 }, { top: 100, bottom: 130 }, 100, new DOMRect(580, 136, 220, 100));
+    expect(await opened(<div className="box" style={{ overflowX: 'auto' }}>{menu()}</div>)).toEqual(['pop', '28px']);
+    // A panel that fits stays put.
+    lay({ top: 0, bottom: 768, left: 600, right: 1000 }, { top: 100, bottom: 130 }, 100, new DOMRect(640, 136, 220, 100));
+    expect(await opened(<div className="box" style={{ overflowX: 'auto' }}>{menu()}</div>)).toEqual(['pop', '']);
+  });
+});
+
 describe('Popover: opened by its caller', () => {
   it('is open when open says so, and asks to change through onOpenChange', async () => {
     const user = userEvent.setup();

@@ -313,6 +313,53 @@ describe('FilterBuilder', () => {
     width.mockRestore();
   });
 
+  it('keeps the panel inside the box that scrolls or clips around it: a peek\'s body, a sheet\'s form', async () => {
+    // A peek's body from 600px to 1000px in a 1280px window. jsdom measures nothing, so the test says where things are.
+    const at = { button: 620, panel: 360, top: 200, height: 0, box: { left: 600, right: 1000, top: 100, bottom: 500 } };
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('box')) return new DOMRect(at.box.left, at.box.top, at.box.right - at.box.left, at.box.bottom - at.box.top);
+      if (this.className.startsWith('fbld-pop')) return new DOMRect(at.button, at.top + 36, at.panel, at.height);
+      return this.className.startsWith('fbld-wrap') ? new DOMRect(at.button, at.top, 110, 30) : new DOMRect();
+    });
+    const sizes = [
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => 1280),
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('box') ? at.box.right - at.box.left : 0; }),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('box') ? at.box.bottom - at.box.top : 0; }),
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.className.startsWith('fbld-pop') ? at.height : 0; }),
+    ];
+    const user = userEvent.setup();
+    render(<div className="box" style={{ overflow: 'auto' }}><Bound /></div>);
+    const opened = async (change: Partial<typeof at>) => {
+      Object.assign(at, change);
+      const dialog = await open(user);
+      const where = [dialog.className, dialog.style.left, dialog.style.maxWidth, dialog.style.bottom];
+      await user.keyboard('{Escape}');
+      return where;
+    };
+    // The window has room at the right of the button (620 + 360 is inside 1280), and so has the box (980 of 1000).
+    expect(await opened({ button: 620 })).toEqual(['fbld-pop', '', '384px', '']);
+    // 700 + 360 passes the box's side at 1000, which the window's 1280 hid: the panel hangs from the button's
+    // right edge, and where that leaves the box at the left, 8px inside it.
+    expect(await opened({ button: 870 })).toEqual(['fbld-pop end', '', '384px', '']);
+    expect(await opened({ button: 700 })).toEqual(['fbld-pop', '-92px', '384px', '']);
+    // A panel wider than the box (the builder's 458px in a 452px peek) is as wide as the box less 8px a side.
+    expect(await opened({ button: 620, panel: 458 })).toEqual(['fbld-pop', '-12px', '384px', '']);
+    // Near the box's foot, with more room above the button than under it, it opens above the button.
+    expect(await opened({ button: 620, panel: 360, top: 440, height: 110 })).toEqual(['fbld-pop', '', '384px', 'calc(100% + 6px)']);
+    // Under the box's top it opens down, as it does where it fits.
+    expect(await opened({ top: 110 })).toEqual(['fbld-pop', '', '384px', '']);
+    expect(await opened({ top: 200 })).toEqual(['fbld-pop', '', '384px', '']);
+    rects.mockRestore();
+    for (const s of sizes) s.mockRestore();
+  });
+
+  it('gives the panel no width of its own and no side while nothing around it clips', async () => {
+    const user = userEvent.setup();
+    render(<Bound />);
+    const dialog = await open(user);
+    expect([dialog.className, dialog.getAttribute('style')]).toEqual(['fbld-pop', null]);
+  });
+
   it('closes on Escape, which a panel around it does not see, and on a press outside', async () => {
     const user = userEvent.setup();
     const seen: boolean[] = [];

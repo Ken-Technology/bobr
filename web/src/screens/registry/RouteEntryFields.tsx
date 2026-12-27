@@ -9,7 +9,7 @@ import { type ReactElement, useId } from 'react';
 import type { ApiObject, ModelSpec, RouteVendor, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch } from '../../lib/objects';
-import { NumberField, Select, Switch } from '../../ui/form';
+import { NOT_SET, NumberField, Select, Switch } from '../../ui/form';
 import type { Problem } from '../../ui/formContext';
 import { Field } from '../../ui/kit';
 import { ObjectPicker } from '../../ui/pickers';
@@ -220,14 +220,14 @@ export function RouteEntryFields({ entry: v, set, at, types, pooled, model, hint
             {options.max_tokens && (
               <Field label="Max output tokens" data-field={`${at}.max_tokens`} error={err('max_tokens')}
                 hint={hint('The most output tokens a call asks for here: a call that asks for more is lowered to this. Empty means no bound.')}>
-                <NumberField value={v.max_tokens ?? null} integer min={0} max={MAX_ENTRY_MAX_TOKENS} unit="tokens" placeholder="No bound" disabled={disabled}
+                <NumberField value={v.max_tokens ?? null} integer min={0} max={MAX_ENTRY_MAX_TOKENS} unit="tokens" placeholder={NOT_SET} disabled={disabled}
                   onChange={(n) => set(patch(v, { max_tokens: n ?? undefined }))} />
               </Field>
             )}
             {options.max_input_tokens && (
               <Field label="Max input tokens" data-field={`${at}.max_input_tokens`} error={err('max_input_tokens')}
                 hint={inputOff ?? hint("The most input this vendor takes, as bobr estimates it: a longer call skips this entry. Set it about a quarter below the vendor's limit. Empty means no limit.")}>
-                <NumberField value={v.max_input_tokens ?? null} integer min={1} unit="tokens" placeholder="No limit"
+                <NumberField value={v.max_input_tokens ?? null} integer min={1} unit="tokens" placeholder={NOT_SET}
                   disabled={disabled || (!!inputOff && v.max_input_tokens === undefined)} onChange={(n) => set(patch(v, { max_input_tokens: n ?? undefined }))} />
               </Field>
             )}
@@ -247,7 +247,7 @@ export function RouteEntryFields({ entry: v, set, at, types, pooled, model, hint
             {options.rate_limit && (
               <Field label="Rate limit" data-field={`${at}.rate_limit`} error={err('rate_limit')}
                 hint={rateOff ?? hint('Counts each try at this entry: when its bucket is full, the next entry takes the call. Only rate limits that count tries at an entry are offered.')}>
-                <ObjectPicker kind="rate_limit" value={v.rate_limit ?? null} clearable filter={atEntry} placeholder="No rate limit"
+                <ObjectPicker kind="rate_limit" value={v.rate_limit ?? null} clearable filter={atEntry} placeholder={NOT_SET}
                   noneText="No rate limit counts tries at an entry yet." disabled={disabled || (!!rateOff && !v.rate_limit)}
                   onChange={(name) => set(patch(v, { rate_limit: name ?? undefined }))} />
               </Field>

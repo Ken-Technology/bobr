@@ -11,6 +11,7 @@ import { describeChange } from '../../lib/describeChange';
 import { LADDER } from '../../lib/thinking';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 import { fixtures } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -143,7 +144,11 @@ async function fromMore(user: UserEvent, drawer: HTMLElement, label: RegExp) {
 
 async function openEdit(user: UserEvent, name: string, button = 'Edit'): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: button }));
-  return screen.findByRole('dialog', { name: `operation ${name}` });
+  const drawer = await screen.findByRole('dialog', { name: `operation ${name}` });
+  // The tests through this helper reach fields in every section. "what is open and what is folded" below tests
+  // the folds as the form draws them.
+  unfold(drawer);
+  return drawer;
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
@@ -932,5 +937,78 @@ describe('operation form: a thinking level the server would refuse', () => {
     expect(all.message).toBe('operation support.reply asks for thinking medium, but model small-2 has only none and low');
     const some = await put([{ name: 'default', weight: 60 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }, { name: 'b', weight: 20 }]);
     expect(some.message).toBe('operation support.reply (variants default and b) asks for thinking medium, but model small-2 has only none and low');
+  });
+});
+
+describe('operation form: what is open and what is folded', () => {
+  const FOLDS = ['Answer', 'Cache', 'Text and evals', 'Privacy and picks', 'Variants', 'Storage, batch and budget'];
+  // asIs opens the editor and leaves its folds as the form drew them.
+  async function asIs(user: UserEvent, name: string, button = 'Edit'): Promise<HTMLElement> {
+    await user.click(await screen.findByRole('button', { name: button }));
+    return screen.findByRole('dialog', { name: `operation ${name}` });
+  }
+  const toggle = (drawer: HTMLElement, title: string) => within(drawer).getByRole('button', { name: title });
+  const open = (drawer: HTMLElement) => FOLDS.filter((t) => toggle(drawer, t).getAttribute('aria-expanded') === 'true');
+  const chip = (drawer: HTMLElement, title: string) => toggle(drawer, title).closest('.fsec')!.querySelector('.fsec-h .chip')?.textContent;
+
+  it('opens on the group, the type and the model, with everything nobody set folded', async () => {
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.classify' });
+    const drawer = await asIs(user, 'support.classify');
+    expect([...drawer.querySelectorAll('.of h3')].map((h) => h.textContent)).toEqual(['Operation', 'Model and thinking', ...FOLDS]);
+    expect(open(drawer)).toEqual([]);
+    for (const name of ['Group', 'Type', 'Model', 'Thinking']) expect(within(drawer).getByRole('combobox', { name })).toBeTruthy();
+    expect(within(drawer).queryByRole('switch', { name: 'Sensitive' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Add variant' })).toBeNull();
+    // The settings blocks are the sheet's own sections: no Settings section wraps them, and its sentence is kept.
+    expect(within(drawer).queryByRole('heading', { name: 'Settings' })).toBeNull();
+    expect(within(drawer).getByText(/Each field set here wins over the group and the project defaults\./)).toBeTruthy();
+  });
+
+  it('opens the folds that hold what the operation sets, and a closed one says what it holds', async () => {
+    // support.reply sets max tokens, a cache block, a privacy requirement and two variants.
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply');
+    expect(open(drawer)).toEqual(['Answer', 'Cache', 'Privacy and picks', 'Variants']);
+    await user.click(toggle(drawer, 'Variants'));
+    await user.click(toggle(drawer, 'Answer'));
+    expect([chip(drawer, 'Variants'), chip(drawer, 'Answer'), chip(drawer, 'Text and evals')]).toEqual(['2 variants', '1 set', undefined]);
+    // Closed, the table stays drawn: the names typed are still there.
+    expect(nameOf(drawer, 2).value).toBe('low-thinking');
+  });
+
+  it('opens Variants when the page asks for the variants, with the focus in the table', async () => {
+    // The page offers Edit variants only for an operation that has variants, so the fold holds them and is open
+    // either way; FoldSection's own test (SettingsForm.test.tsx) covers startOpen on a fold that holds nothing.
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply', 'Edit variants');
+    expect(open(drawer)).toContain('Variants');
+    await waitFor(() => expect(document.activeElement).toBe(nameOf(drawer, 1)));
+  });
+
+  it('opens a closed fold when the review finds a problem in it, with the focus in the field', async () => {
+    const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await asIs(user, 'support.reply');
+    await setNumber(user, weightOf(drawer, 1), '0');
+    await setNumber(user, weightOf(drawer, 2), '0');
+    await user.click(toggle(drawer, 'Variants'));
+    expect(open(drawer)).not.toContain('Variants');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect(open(drawer)).toContain('Variants');
+    expect(within(footOf(drawer)).getByRole('alert').textContent).toContain('The weights must add up to more than 0');
+    expect(document.activeElement).toBe(weightOf(drawer, 1));
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('keeps the three rarely set fields together, open when one of them is set', async () => {
+    const store = objects();
+    store.operation[1] = obj('operation', 'support.classify', { group: 'support', type: 'chat', no_batch: true, budget_model: 'small-1' });
+    const { user } = renderWithApp({ routes: serve(store), hash: '#/operations/support.classify' });
+    const drawer = await asIs(user, 'support.classify');
+    expect(open(drawer)).toEqual(['Storage, batch and budget']);
+    const fold = toggle(drawer, 'Storage, batch and budget').closest('.fsec') as HTMLElement;
+    expect([...fold.querySelectorAll<HTMLElement>('[data-field]')].map((el) => el.dataset.field)).toEqual(['sensitive', 'no_batch', 'budget_model']);
+    expect(within(fold).getByRole('switch', { name: 'Refuse batch jobs' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(toggle(drawer, 'Storage, batch and budget'));
+    expect(chip(drawer, 'Storage, batch and budget')).toBe('2 set');
   });
 });

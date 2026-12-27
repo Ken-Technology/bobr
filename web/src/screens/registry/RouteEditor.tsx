@@ -17,7 +17,7 @@ import { ordinal } from '../../lib/describeChange';
 import { count, percent } from '../../lib/format';
 import { patch, unlessDefault, useObjects, useSharedGet } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
-import { NumberField, RowList, Section, Select, Switch } from '../../ui/form';
+import { NOT_SET, NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import { type FormContext, type Problem, useFormProblem } from '../../ui/formContext';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
@@ -245,7 +245,7 @@ function PoolFields({ i, pool, set, disabled, errorFor }: {
       <Field label="Wait for a free vendor" data-field={at('queue_ms')} error={errorFor?.(at('queue_ms'))}
         hint={i === 0 ? 'How long a call waits while every vendor is full. Up to 600 s. Empty means no wait.' : 'Only the first tier a call tries makes it wait.'}>
         <NumberField value={pool.queue_ms === undefined ? null : pool.queue_ms / 1000} min={0} max={MAX_QUEUE_S} step={0.1} unit="seconds"
-          placeholder="No wait" disabled={disabled} onChange={(s) => set(patch(pool, { queue_ms: s === null ? undefined : Math.round(s * 1000) }))} />
+          placeholder={NOT_SET} disabled={disabled} onChange={(s) => set(patch(pool, { queue_ms: s === null ? undefined : Math.round(s * 1000) }))} />
       </Field>
     </div>
   );
