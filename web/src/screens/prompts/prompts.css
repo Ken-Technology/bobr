@@ -10,25 +10,21 @@
 .pr .pr-plain{margin:0;font-size:13.5px}
 .pr .pr-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .pr .pr-err{font-size:12.5px;color:var(--red)}
-/* Prompts or Variables, under the header: the kit's segmented control with links for buttons, as wide as the page.
-   Grey, as a filter, so the header's tabs stay the only violet row */
-.pr .pr-parts{width:100%;padding-top:16px;padding-bottom:0}
-.pr .pr-parts .seg a{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;color:var(--muted);font-size:12.5px;font-weight:500;white-space:nowrap;text-decoration:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
-.pr .pr-parts .seg a:hover{color:var(--text)}
-.pr .pr-parts .seg a.on{background:var(--sel);color:var(--text)}
 .pr .pr-warn{margin:0;font-size:13px;color:var(--amber)}
 .pr .pr-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .pr .pr-title{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .pr .pr-acts{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 
-/* the list: the shared table in a card; a row's name with its icon. The prompt page's label rows use .pr-tr. */
+/* the list: the kit's table, edge to edge in the box it scrolls in, and the bulk bar under it; the prompt page's
+   label rows use .pr-tr */
 .pr .pr-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
-.pr .pr-list{padding:0;overflow:hidden}
-.pr .pr-cell-name{display:flex;align-items:center;gap:6px;min-width:0}
-.pr .pr-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pr .pr-list .pr-name{max-width:280px}
-.pr .pr-num{text-align:right;font-variant-numeric:tabular-nums}
+.pr .pr-box{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
+.pr .pr-sel{flex:none;border-top:1px solid var(--line)}
+/* a prompt's name: one line, cut with an ellipsis (its tooltip holds all of it) */
+.pr .pr-cell-name{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+/* what binds a prompt: two tags and a count */
+.pr .pr-used{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0}
 /* the delete drawer's list of the prompts it deletes */
 .pr .pr-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
@@ -92,4 +88,5 @@
 
 @media (max-width:767px){
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
+  .pr .pr-cell-name{max-width:100%}
 }
