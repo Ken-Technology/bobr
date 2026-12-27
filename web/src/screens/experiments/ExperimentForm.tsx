@@ -328,7 +328,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
       </Section>
 
       <Section title="Variants to compare"
-        hint={op ? <>Each variant is a setup of <span className="mono">{op}</span>: a model, a prompt and its settings. {sharesHint(started)}</>
+        hint={op ? <>Each variant is a setup of {op}: a model, a prompt and its settings. {sharesHint(started)}</>
           : `Each variant is a setup of the operation: a model, a prompt and its settings. ${sharesHint(started)}`}>
         <div data-field="control">
           <VariantsSection operation={op} control={draft.control ?? 'default'} onControl={onControl} started={started} />
@@ -394,7 +394,7 @@ function ExperimentFields({ draft, set, ctx, started, m }: FieldsProps): ReactEl
       </Section>
 
       <Section title="The plan"
-        hint={op ? <>How long the test takes to tell, from <span className="mono">{op}</span>'s calls in the last 14 days.</>
+        hint={op ? <>How long the test takes to tell, from {op}'s calls in the last 14 days.</>
           : "How long the test takes to tell, from the operation's calls in the last 14 days."}>
         <Field label="Smallest change worth seeing" data-field="mde" className="exf-mde" error={errorFor('mde')}
           hint="Smaller changes need many more units: half the change takes four times as long.">
@@ -490,7 +490,7 @@ function OtherTests({ operation, self }: { operation: string; self?: string }): 
             <EntityLink kind="experiment" name={e.name} />{` (${e.spec.state ?? 'draft'})`}
           </Fragment>
         ))}
-        {` already ${others.length === 1 ? 'tests' : 'test'} `}<span className="mono">{operation}</span>.
+        {` already ${others.length === 1 ? 'tests' : 'test'} `}<EntityLink kind="operation" name={operation} preview={false} />.
         {running ? ' Only one experiment on an operation is in force at a time.' : ''}
       </span>
     </p>
@@ -531,7 +531,7 @@ export function VariantsSection(p: { operation: string; control: string; onContr
       </div>
       {arms.length === 1 && (
         <p className="exf-one">
-          <span className="mono">{p.operation}</span> has one variant. Add another on the <a href={href('operations', p.operation)}>operation's page</a> to
+          {p.operation} has one variant. Add another on the <a href={href('operations', p.operation)}>operation's page</a> to
           compare it with.
         </p>
       )}

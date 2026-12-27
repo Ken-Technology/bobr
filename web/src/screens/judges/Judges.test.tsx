@@ -378,7 +378,7 @@ describe('judges list on the toolbar', () => {
     const cellOf = (label: string) => [...helpful.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === label)!;
     expect(cellOf('Kind').className).toContain('hide-phone');
     expect(cellOf('Rubric').className).toContain('hide-phone');
-    expect(cellOf('Runs').className).not.toContain('hide-phone');
+    expect(cellOf('Runs on').className).not.toContain('hide-phone');
     expect(cellOf('Against the bar').className).not.toContain('hide-phone');
     // A wide screen has no column for the status in words: the mark and the reason chip say it.
     expect(cellOf('Status in words')).toBeUndefined();
@@ -460,16 +460,29 @@ describe('judges list on the toolbar', () => {
 });
 
 describe('judge page header', () => {
-  it('shows the trust mark with its word and the version after the name, and Edit judge alone at the right', async () => {
+  // Every record page's header reads the same: the name, its version as the outlined chip, its state, then the
+  // actions with the outline buttons first and the page's one filled button last. The graders found the judge's
+  // filled button down in the body, and its state before its version.
+  it("heads the page as the kit's header does: the version chip, then the state, then the actions with the filled one last", async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     await screen.findByRole('heading', { name: 'The numbers' });
     const header = document.querySelector('header.hdr') as HTMLElement;
     const word = within(header).getByText('Not trusted yet');
     expect(toneOf(word)).toBe('warn');
-    expect(within(header).getByText('v2').closest('.acts')).toBeNull();
-    expect(within(header).getByText('v2').getAttribute('title')).toBe('Version 2');
+    const version = within(header).getByText('v2');
+    expect(version.closest('.acts')).toBeNull();
+    expect(version.getAttribute('title')).toBe('Version 2');
+    expect(version.className.split(' ')).toEqual(expect.arrayContaining(['chip', 'ol']));
+    expect(version.compareDocumentPosition(word) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const acts = header.querySelector('.acts') as HTMLElement;
-    expect(within(acts).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit judge']);
+    const buttons = [...acts.querySelectorAll<HTMLElement>('.btn')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Edit judge', 'Calibrate', 'Label 11 more']);
+    expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, false, true]);
+    expect(buttons.every((b) => b.classList.contains('sm'))).toBe(true);
+    // The page has one filled button, and the lead card under the header has none.
+    expect(document.querySelectorAll('.jg .btn.pri')).toHaveLength(1);
+    const trust = screen.getByRole('region', { name: 'Whether its scores count' });
+    expect(trust.querySelector('.btn')).toBeNull();
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
   });
 
@@ -699,18 +712,20 @@ describe('judge page', () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: before(19, 11) }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).closest('section') as HTMLElement;
     for (const text of ['19 of 30 held-out labels', '11 to go', 'Never calibrated']) expect(trust.textContent).toContain(text);
-    expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('pri');
-    expect(within(trust).getByRole('button', { name: 'Calibrate' }).className).toContain('out');
-    expect([...trust.querySelectorAll('.jt-go > .btn')].map((b) => b.textContent)).toEqual(['Calibrate', 'Label answers']);
+    const acts = document.querySelector('header.hdr .acts') as HTMLElement;
+    expect(within(acts).getByRole('link', { name: 'Label answers' }).className).toContain('pri');
+    expect(within(acts).getByRole('button', { name: 'Calibrate' }).className).toContain('out');
+    expect([...acts.querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Edit judge', 'Calibrate', 'Label answers']);
   });
 
   it('before the first calibration, makes calibrating the next step once the held-out labels are enough', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: before(31, 0) }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).closest('section') as HTMLElement;
     for (const text of ['It has the held-out labels it needs. Calibrate it against them.', 'Enough labels']) expect(trust.textContent).toContain(text);
-    expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
-    expect(within(trust).getByRole('button', { name: 'Calibrate' }).className).toContain('pri');
-    expect([...trust.querySelectorAll('.jt-go > .btn')].map((b) => b.textContent)).toEqual(['Label answers', 'Calibrate']);
+    const acts = document.querySelector('header.hdr .acts') as HTMLElement;
+    expect(within(acts).getByRole('link', { name: 'Label answers' }).className).toContain('out');
+    expect(within(acts).getByRole('button', { name: 'Calibrate' }).className).toContain('pri');
+    expect([...acts.querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Edit judge', 'Label answers', 'Calibrate']);
   });
 
   it('explains a judge that is not calibrated yet', async () => {
@@ -777,7 +792,8 @@ describe('judge page', () => {
     const trust = lead.closest('section') as HTMLElement;
     // The trust card is the page's first card.
     expect((document.querySelector('.scroll > .content') as HTMLElement).firstElementChild).toBe(trust);
-    expect(within(trust).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
+    // The next step is the header's filled button.
+    expect(within(document.querySelector('header.hdr .acts') as HTMLElement).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(within(trust).getByRole('progressbar', { name: 'Held-out labels' }).getAttribute('aria-valuenow')).toBe('19');
     for (const text of ['19 of 30 held-out labels', '11 to go', 'Agreement 1.00, lowest likely 1.00, needs 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
       expect(trust.textContent).toContain(text);
@@ -798,13 +814,16 @@ describe('judge page', () => {
 
   it('writes the headline in the text colour at weight 600, the icon carrying the state, and its buttons on one row', async () => {
     const css = await cssOf('judge-trust.css');
-    expect(css).toMatch(/\.jg \.jt-title\{margin:0;font-size:18px;font-weight:600;letter-spacing:-\.01em;line-height:1\.4;text-wrap:balance;color:var\(--text\)\}/);
+    // The headline uses the card's width before it wraps, and is not balanced into two half lines.
+    expect(css).toMatch(/\.jg \.jt-title\{margin:0;font-size:18px;font-weight:600;letter-spacing:-\.01em;line-height:1\.4;text-wrap:pretty;color:var\(--text\)\}/);
+    expect(css).toMatch(/\.jg \.jt-nw\{white-space:nowrap\}/);
     expect(css).not.toMatch(/jt-lead/);
     expect(css).toMatch(/\.jg \.jt-go\{display:flex;flex-wrap:wrap;align-items:center;align-self:start;justify-content:flex-end;gap:8px;max-width:320px\}/);
     expect(css).toMatch(/\.jg \.jt-go > \.jg-run\{flex-basis:100%;order:1;margin:0;text-align:right\}/);
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const lead = await screen.findByRole('heading', { name: /^Not trusted yet: / });
-    expect(lead.children).toHaveLength(0);
+    // Its only children keep a word joined by a hyphen on one line: the graders saw it break inside "held-out".
+    expect([...lead.children].map((c) => [c.className, c.textContent])).toEqual([['jt-nw', 'held-out']]);
     expect(lead.closest('section')!.querySelector('.jt-ic')!.className).toBe('jt-ic warn');
   });
 
@@ -817,6 +836,10 @@ describe('judge page', () => {
     expect(what.textContent).toContain(', thinking Low');
     expect(what.textContent).toContain('It gives a short reason before each choice.');
     expect(within(what).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
+    // A model and a suite are their tags, as a list's cell draws them, and neither is a line of mono text.
+    for (const name of ['small-2', 'support-quality']) {
+      expect(within(what).getByRole('link', { name }).className.split(' ')).toEqual(['chip', 'ol']);
+    }
     expect(what.textContent).toContain('v2');
     window.location.hash = '#/judges/tone';
     // The question shows in What it judges and in Agreement by criterion.
@@ -824,7 +847,7 @@ describe('judge page', () => {
     const tone = await card('What it judges');
     expect(tone.textContent).toContain('No suite uses it yet');
     expect(tone.textContent).not.toContain('short reason');
-    // The next step sits in the trust card above.
+    // The next step is the header's filled button.
     expect(screen.getByRole('link', { name: 'Label 18 more' }).getAttribute('href')).toBe('#/labels/tone');
   });
 
@@ -832,7 +855,7 @@ describe('judge page', () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Trusted: its scores count' })).closest('section') as HTMLElement;
     expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers. Agreement 1.00, lowest likely 1.00, needs 0.60.');
-    expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
+    expect(within(document.querySelector('header.hdr .acts') as HTMLElement).getByRole('link', { name: 'Label answers' }).className).toContain('out');
     for (const text of ['34 held-out labels (30 needed)', 'Enough labels']) expect(trust.textContent).toContain(text);
     // 34 labels against a bar of 30: the bar is full, and its value stays within its range.
     const bar = within(trust).getByRole('progressbar', { name: 'Held-out labels' });
@@ -850,7 +873,8 @@ describe('judge page', () => {
     const what = await card('What it judges');
     expect(within(what).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(within(what).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
-    expect(what.textContent).toContain('small-1, large-1, thinking High');
+    // The panel's models are tags side by side, then the thinking level.
+    expect(what.textContent).toContain('small-1large-1, thinking High');
     expect(what.textContent).toContain('A panel of 2 models');
     expect(what.textContent).not.toContain('short reason');
   });

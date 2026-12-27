@@ -530,7 +530,7 @@ export function RouteEditorDrawer({ model, onClose, onSaved }: { model: ApiObjec
   );
   return (
     <ObjectEditor<ModelSpec> kind="model" noun="model" object={object} wide initial={NO_MODEL} problem={routeProblem}
-      title={<>Route of <span className="mono">{model.name}</span></>} onClose={onClose} onSaved={onSaved}>
+      title={`Route of ${model.name}`} onClose={onClose} onSaved={onSaved}>
       {(draft, set, ctx) => <RouteForm name={model.name} draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );
@@ -542,7 +542,7 @@ function RouteForm({ name, draft, set, ctx }: { name: string; draft: ModelSpec; 
   return (
     <div className="rf">
       <p className="rf-lede">
-        Every operation that runs <span className="mono">{name}</span> calls this route. An operation with its own vendor order calls
+        Every operation that runs {name} calls this route. An operation with its own vendor order calls
         only those vendors, one tier each in that order, with no pool. Saving writes the whole model: its price and capabilities stay
         as they are.
       </p>

@@ -5,14 +5,24 @@
    screens; the call picker is a sheet, under .pg-load. The editor hosts (.pr-code) and
    the save dialog (.pr-dialog) are styled by prompts.css. */
 .pg{display:flex;flex:1;min-height:0;flex-direction:column}
-.pg .pg-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.pg .pg-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .pg .pg-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px}
 .pg .pg-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .pg .pg-note{margin:0;font-size:13px;color:var(--muted)}
 .pg .pg-err{margin:0;font-size:13px;color:var(--red)}
-.pg .pg-pick{width:auto;max-width:220px;height:30px}
+.pg .pg-pick{width:auto;min-width:0;max-width:220px;height:30px;flex:0 1 auto}
 /* why Run or Add column is off, in words beside them */
 .pg .pg-why{min-width:0;font-size:12.5px;color:var(--muted)}
+
+/* The variables' form in one short card beside the messages: a variable's name and description on the left of
+   its box, which is as wide as the rest. On a phone the box is under them, as a field's is. */
+.pg .pr-varform{gap:10px}
+.pg .pr-varform .field{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:16px;row-gap:2px;align-items:center}
+.pg .pr-varform .field > label{overflow-wrap:anywhere}
+.pg .pr-varform .field:not(:has(> .field-hint)) > label{grid-row:1 / span 2}
+.pg .pr-varform .field-hint{grid-area:2 / 1}
+.pg .pr-varform .input{grid-area:1 / 2 / span 2}
+.pg .pr-varform .field-err{grid-area:3 / 2}
 
 /* messages */
 .pg .pg-msg{display:grid;grid-template-columns:128px minmax(0,1fr) 30px;gap:8px;align-items:start}
@@ -40,17 +50,33 @@
    page's header, and the row is drawn only when it holds a line. */
 .pg .pg-run{display:flex;flex-direction:column;gap:8px;margin:16px 0 0}
 
-/* the columns: side by side, up to four */
-.pg .pg-cols{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr);margin-top:16px}
-.pg .pg-cols[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
-.pg .pg-cols[data-n="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
-.pg .pg-cols[data-n="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
-.pg .pg-col .seg{align-self:flex-start;max-width:100%;overflow-x:auto}
-.pg .pg-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+/* The columns, side by side up to four. A column is its settings and its output: one column has them beside each
+   other, several have the output under the settings, and the two rows line up across the columns. */
+.pg .pg-cols{display:grid;gap:16px;grid-template-columns:repeat(var(--pg-cols,1),minmax(0,1fr));margin-top:16px}
+.pg .pg-cols[data-n="2"],.pg .pg-cols[data-n="4"]{--pg-cols:2}
+.pg .pg-cols[data-n="3"]{--pg-cols:3}
+.pg .pg-col{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;grid-row:span 2;row-gap:0}
+.pg .pg-cols[data-n="1"] .pg-col{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:none;grid-row:auto}
+.pg .pg-set{min-width:0}
+/* the source is beside the column's name where both fit, else on a line of its own under it */
+.pg .pg-col .card-h{flex-wrap:wrap;row-gap:8px}
+.pg .pg-src{display:flex;order:1;flex:1 0 100%;min-width:0}
+.pg .pg-src .seg{flex:1;min-width:0}
+.pg .pg-src .seg button{flex:1 1 auto;padding:0 6px}
+/* A line of fields. Each takes an equal part, and one that no longer fits goes to the next line. */
+.pg .pg-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 10px}
+.pg .pg-row > .field{flex:1 1 124px}
+.pg .pg-row > .pg-wide{flex-basis:150px}
+/* a version is a short number */
+.pg .pg-row > .pg-ver{flex:0 0 84px}
+.pg .pg-ver .field-hint{white-space:nowrap}
 
-/* a column's answer */
-.pg .pg-res{display:flex;flex-direction:column;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line)}
-.pg .pg-res.err{background:var(--well);border-radius:0 0 10px 10px}
+/* a column's output: its place is there before a run */
+.pg .pg-out{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px 16px 16px;border-top:1px solid var(--line)}
+.pg .pg-cols[data-n="1"] .pg-out{border-top:0;border-left:1px solid var(--line)}
+.pg .pg-out-h{margin:0;font-size:13px;font-weight:500;color:var(--text-2)}
+.pg .pg-out-w{min-height:64px}
+.pg .pg-res{display:flex;flex-direction:column;gap:10px}
 .pg .pg-res-t{margin:0;font-size:13.5px;font-weight:600;color:var(--red)}
 .pg .pg-res-m{margin:0;font-size:13px;overflow-wrap:anywhere}
 /* the tags and chips of a result: the wrapper lays them out, the kit draws them */
@@ -61,19 +87,31 @@
 /* the call picker: a sheet with the kit's list of calls; what a pick could not read is said in its footer */
 .pg-load .pg-err{margin:0;font-size:13px;color:var(--red)}
 
-/* on a narrow screen everything stacks */
-@media (max-width:1100px){
-  .pg .pg-cols[data-n="3"],.pg .pg-cols[data-n="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:1200px){
+  .pg .pg-cols[data-n="4"]{--pg-cols:4}
+  .pg .pg-cols[data-n="1"] .pg-src,.pg .pg-cols[data-n="2"] .pg-src{order:0;flex:none}
+  .pg .pg-cols[data-n="1"] .pg-src button,.pg .pg-cols[data-n="2"] .pg-src button{padding:0 10px}
 }
-@media (max-width:767px){
-  .pg .pg-top,.pg .pg-cols[data-n]{grid-template-columns:minmax(0,1fr)}
-  .pg .pg-msg{grid-template-columns:minmax(0,1fr) 30px}
-  .pg .pg-msg .pg-role{grid-column:1 / -1}
+@media (max-width:1199px){
+  .pg .pg-varh{gap:6px}
+}
+@media (max-width:1023px){
+  .pg .pg-cols[data-n="3"]{--pg-cols:2}
   /* the Variables header: its title on one line, the example picker and Load from call below it */
   .pg .pg-varh{flex-wrap:wrap;row-gap:8px}
   .pg .pg-varh h2{flex-basis:100%}
   .pg .pg-varh .sp{display:none}
-  .pg .pg-varh .pg-pick{flex:1;min-width:0;max-width:none}
+  .pg .pg-varh .pg-pick{flex:1;max-width:none}
+}
+/* a phone stacks everything */
+@media (max-width:767px){
+  .pg .pg-top{grid-template-columns:minmax(0,1fr)}
+  .pg .pg-cols[data-n]{--pg-cols:1}
+  .pg .pg-cols[data-n="1"] .pg-col{grid-template-columns:minmax(0,1fr)}
+  .pg .pg-cols[data-n="1"] .pg-out{border-left:0;border-top:1px solid var(--line)}
+  .pg .pr-varform .field{display:flex;align-items:stretch;gap:6px}
+  .pg .pg-msg{grid-template-columns:minmax(0,1fr) 30px}
+  .pg .pg-msg .pg-role{grid-column:1 / -1}
   /* the header has no room for the reason beside Run: it takes the line above the buttons */
   .pg .pg-why{flex-basis:100%;text-align:right}
 }

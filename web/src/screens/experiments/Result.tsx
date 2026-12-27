@@ -29,7 +29,8 @@ export type Report = Pick<S['Report'], 'control' | 'arms' | 'metrics' | 'result'
 export type ResultTone = 'ok' | 'fail' | 'warn' | 'none';
 
 // resultTone is how a result reads at a glance: better, or as good and cheaper, is good; worse, a broken guardrail
-// or a split that cannot be trusted is bad; undecided or no control waits; as good and not cheaper is neither.
+// or a split that cannot be trusted is bad. Undecided or no control yet is neither, and no warning, as the marks of
+// the list and of the metrics say it (ui/status.ts); so is as good and not cheaper.
 export function resultTone(res: Pick<ExperimentResult, 'status' | 'winner'>): ResultTone {
   switch (res.status) {
     case 'better':
@@ -41,7 +42,7 @@ export function resultTone(res: Pick<ExperimentResult, 'status' | 'winner'>): Re
     case 'untrustworthy':
       return 'fail';
     default:
-      return 'warn';
+      return 'none';
   }
 }
 
@@ -157,18 +158,13 @@ export function shareWords(pct: number, calls: number): string {
 
 const callsWords = (n: number) => (n === 1 ? '1 call' : `${count(n)} calls`);
 
-// PromptSent is the prompt a group sent and its version: "v3", or "draft" for version 0. The server sends a draft's
-// 0, and leaves the version out only with no prompt; a report an older server stored left a draft's 0 out too, so a
-// prompt with no version is a draft as well.
+// PromptSent is the prompt a group sent, as its tag, with its version after the name: "v3", or "draft" for version
+// 0. The server sends a draft's 0, and leaves the version out only with no prompt; a report an older server stored
+// left a draft's 0 out too, so a prompt with no version is a draft as well.
 function PromptSent({ s }: { s: Sent }) {
   if (!s.prompt) return <span className="muted">No prompt</span>;
   const v = s.prompt_version ? `v${s.prompt_version}` : 'draft';
-  return (
-    <>
-      <EntityLink kind="prompt" name={s.prompt} variant="tag" />
-      <span className="muted">{` ${v}`}</span>
-    </>
-  );
+  return <EntityLink kind="prompt" name={s.prompt} variant="tag">{s.prompt} <span className="mono xr-ver">{v}</span></EntityLink>;
 }
 
 // ArmBlock is one arm of the card: its name and calls, then its calls by what they sent, in the kit's table.
@@ -188,7 +184,7 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
         key: 'thinking', header: 'Thinking', phone: 'line', phoneLabel: true,
         cell: (x) => (x.thinking ? <span className="xr-think">{LEVEL_WORDS[x.thinking] ?? x.thinking}</span> : <span className="muted xr-think">Not sent</span>),
       },
-      { key: 'prompt', header: 'Prompt', phone: 'line', phoneLabel: false, cell: (x) => <PromptSent s={x} /> },
+      { key: 'prompt', header: 'Prompt', phone: 'line', phoneLabel: false, nowrap: true, cell: (x) => <PromptSent s={x} /> },
       {
         key: 'share', header: 'Share', align: 'right', phone: 'line', phoneLabel: false,
         cell: (x) => (

@@ -56,10 +56,10 @@ function parts(state: CodeMirror['state'], v: CodeMirror['view']): Omit<CodeMirr
   );
   // The tokens come from tokens.css and reach into the shadow root as inherited custom properties.
   const editorTheme = v.EditorView.theme({
-    '&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: '12.5px' },
+    '&': { flex: '1 1 auto', color: 'var(--text)', backgroundColor: 'transparent', fontSize: '12.5px' },
     '&.cm-focused': { outline: 'none' },
-    '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
-    '.cm-content': { caretColor: 'var(--text)', padding: '8px 0' },
+    '.cm-scroller': { flex: '1 1 auto', fontFamily: 'var(--mono)', lineHeight: '1.55' },
+    '.cm-content': { alignSelf: 'stretch', caretColor: 'var(--text)', padding: '8px 0' },
     '.cm-line': { padding: '0 10px' },
     '.cm-gutters': { backgroundColor: 'var(--well)', color: 'var(--faint)', borderRight: '1px solid var(--line)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--sel)' },
@@ -128,6 +128,8 @@ export function CodeEditor({ value, onChange, label, minLines = 3 }: {
     void loadCodeMirror().then((cm) => {
       if (!live || !host.current) return;
       const { root, parent } = shadowParent(host.current);
+      // The editor is as tall as its host: a host a page stretches (the prompt editor's template) is all editor.
+      Object.assign(parent.style, { display: 'flex', flexDirection: 'column', flex: '1 1 auto' });
       const at = latest.current;
       const access = new cm.state.Compartment();
       const v = new cm.view.EditorView({

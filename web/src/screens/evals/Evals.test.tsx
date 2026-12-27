@@ -124,14 +124,23 @@ describe('evals list', () => {
     // Under its day a run says the time alone, in UTC as the column's head says; the whole stamp is its title.
     expect(cell(q2, STARTED).textContent).toBe(utcTime(runs['run-q2'].created_at, false));
     expect(cell(q2, STARTED).querySelector('[title]')!.getAttribute('title')).toBe(`${utcStamp(runs['run-q2'].created_at, true)} UTC`);
-    expect(within(q2).getByRole('img', { name: 'Done' }).getAttribute('data-tone')).toBe('ok');
+    // A finished run's mark is its verdict, as a suite's row draws it: run-q2 passed.
+    expect(within(q2).getByRole('img', { name: 'Passed' }).getAttribute('data-tone')).toBe('ok');
     expect(within(q2).queryByText('done')).toBeNull();
-    // A done run's check mark says it all; a run that is not done says so in words after its id.
+    // A done run's mark says it all; a run that is not done says so in words after its id.
     expect(q2.querySelector('.rl-why')).toBeNull();
     const q3 = await runRow('run-q3');
+    // Running is said once in color, by the spinning ring: the word beside the id is plain text, no chip.
+    expect(within(q3).getAllByRole('img')).toHaveLength(1);
     expect(within(q3).getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
-    expect(within(q3).getByRole('rowheader').querySelector('.rl-why')!.textContent).toBe('Running');
-    expect(cell(q2, 'Cost').querySelector('.chip')).toBeTruthy();
+    const running = within(q3).getByRole('rowheader').querySelector('.rl-why')!;
+    expect([running.textContent, running.className]).toEqual(['Running', 'rl-why']);
+    expect(q3.querySelector('.chip.ok, .chip.fail, .chip.warn')).toBeNull();
+    // A cost is a measure chip only in a list of calls: here it is a plain number at the right.
+    expect(cell(q2, 'Cost').querySelector('.chip')).toBeNull();
+    expect(cell(q2, 'Cost').closest('td')!.className.split(' ')).toContain('r');
+    // A kind is plain text in the secondary tone.
+    expect(cell(q2, 'Kind').querySelector('.muted')).toBeTruthy();
     expect(within(cell(q2, 'Suite')).getByRole('link', { name: 'support-quality' }).className).toContain('chip');
     expect(within(cell(q2, 'Operation')).getByRole('link', { name: 'support.reply' }).className).toContain('chip');
     expect(cell(await runRow('run-q0'), 'Kind').textContent).toBe('Rescore');
@@ -156,12 +165,22 @@ describe('evals list', () => {
     const words = await Promise.all(['run-a', 'run-b', 'run-c', 'run-d'].map(async (id) => cell(await runRow(id), 'Result').textContent));
     expect(words).toEqual(['Passed', 'Failed', 'Undecided', NONE]);
     expect(cell(await runRow('run-a'), 'Result').querySelector('.rl-res')!.getAttribute('title')).toBe(verdict('passed').sentence);
-    // A chip in the verdict's tone, not a second status mark: green passes, red fails, and an undecided result is
-    // neither a warning nor stale, so it has no color.
-    expect(cell(await runRow('run-a'), 'Result').querySelector('.chip.ok')).toBeTruthy();
-    expect(cell(await runRow('run-b'), 'Result').querySelector('.chip.fail')).toBeTruthy();
-    expect(cell(await runRow('run-c'), 'Result').querySelector('.chip')!.className).toBe('chip rl-res');
-    expect(cell(await runRow('run-b'), 'Result').querySelector('[role="img"]')).toBeNull();
+    // The row's first mark carries the verdict, as a suite's does: the green check passed, the red cross failed, and
+    // the empty ring undecided, which is neither a warning nor stale. A done run with no verdict is the ring too,
+    // named for what it is. The word under Result is plain text: no chip, no second mark.
+    const mark = async (id: string) => {
+      const icon = within(await runRow(id)).getByRole('img');
+      return [icon.getAttribute('aria-label'), icon.getAttribute('data-tone')];
+    };
+    expect(await mark('run-a')).toEqual(['Passed', 'ok']);
+    expect(await mark('run-b')).toEqual(['Failed', 'fail']);
+    expect(await mark('run-c')).toEqual(['Undecided', 'none']);
+    expect(await mark('run-d')).toEqual(['Done: no result', 'none']);
+    for (const id of ['run-a', 'run-b', 'run-c']) {
+      const result = cell(await runRow(id), 'Result');
+      expect(result.querySelector('.chip')).toBeNull();
+      expect(result.querySelector('[role="img"]')).toBeNull();
+    }
   });
 
   it('answers the fixture runs with their operation and headline verdict', () => {
@@ -396,17 +415,21 @@ describe('evals list', () => {
     const row = await runRow('run-f1');
     const icon = within(row).getByRole('img', { name: `Failed: ${reason}` });
     expect(icon.getAttribute('data-tone')).toBe('fail');
-    // The words are on the row, read without a hover: the kit's word, then the reason, in a red chip.
+    // The words are on the row, read without a hover: the kit's word, then the reason. The red is the mark's:
+    // the words are plain text, not a second red thing.
     const why = within(row).getByRole('rowheader').querySelector('.rl-why') as HTMLElement;
     expect(why.textContent).toBe(`Failed: ${reason}`);
-    expect(why.className).toContain('chip');
-    expect(why.className).toContain('fail');
+    expect(why.className).toBe('rl-why');
+    expect(why.getAttribute('title')).toBe(`Failed: ${reason}`);
     // The run's link is its id alone: the words are beside it, not in it.
     expect(within(row).getByRole('link', { name: 'run-f1' }).textContent).toBe('run-f1');
-    const amber = within(await runRow('run-s1')).getByRole('rowheader').querySelector('.rl-why') as HTMLElement;
-    expect([amber.textContent, amber.className.includes('warn')]).toEqual(['Stopped: cap_reached', true]);
-    const grey = within(await runRow('run-p1')).getByRole('rowheader').querySelector('.rl-why') as HTMLElement;
-    expect([grey.textContent, /warn|fail|ok/.test(grey.className)]).toEqual(['Paused', false]);
+    const s1 = await runRow('run-s1');
+    expect(within(s1).getByRole('img', { name: 'Stopped: cap_reached' }).getAttribute('data-tone')).toBe('warn');
+    expect(within(s1).getByRole('rowheader').querySelector('.rl-why')!.textContent).toBe('Stopped: cap_reached');
+    const p1 = await runRow('run-p1');
+    expect(within(p1).getByRole('img', { name: 'Paused' }).getAttribute('data-tone')).toBe('off');
+    expect(within(p1).getByRole('rowheader').querySelector('.rl-why')!.textContent).toBe('Paused');
+    expect(document.querySelector('.rl-why.chip')).toBeNull();
   });
 
   it("puts a run's status words on a phone row's second line, before its result, where a long reason wraps", async () => {
@@ -418,11 +441,12 @@ describe('evals list', () => {
     // The first line holds the id alone; the words open the result's cell, which a phone draws on the second line.
     expect(within(row).getByRole('rowheader').querySelector('.rl-why')).toBeNull();
     const how = cell(row, 'Result');
-    expect([...how.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual([`Failed: ${reason}`, 'Undecided']);
+    expect([...how.querySelectorAll('.rl-why, .rl-res')].map((c) => c.textContent)).toEqual([`Failed: ${reason}`, 'Undecided']);
+    expect(how.querySelector('.chip')).toBeNull();
     expect(how.querySelector('.rl-why')!.className).toContain('whole');
     expect(how.querySelector('.rl-why')!.hasAttribute('title')).toBe(false);
     // A done run adds no word to its check mark and its result.
-    expect([...cell(await runRow('run-q2'), 'Result').querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['Passed']);
+    expect(cell(await runRow('run-q2'), 'Result').textContent).toBe('Passed');
   });
 
   it('says when the runs cannot be read', async () => {
@@ -565,6 +589,16 @@ describe('evals list', () => {
     await runRow('run-050');
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
     expect(counted()).toBe('50 loaded');
+  });
+
+  it("says what the search looks in behind its info button, as every list's search does", async () => {
+    const { user } = at('#/evals');
+    await runRow('run-q2');
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = screen.getByRole('dialog', { name: 'Search help' });
+    // Plain words only: the typed filters of the other lists are Add filter's here, so the panel names none.
+    expect(help.textContent).toContain('Runs with the word in their id, suite, operation, kind, result, status or stop reason');
+    expect(help.textContent).not.toContain('key:value');
   });
 
   it('searches the loaded runs as the words are typed, in the address, and counts what it found', async () => {

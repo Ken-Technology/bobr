@@ -5,32 +5,52 @@
    own looks, and this sheet lays out only what the list puts in a cell and what the peek holds. */
 .hs{display:flex;flex-direction:column;flex:1;min-height:0}
 .hs .hs-muted{margin:0;color:var(--muted)}
-/* a change's first sentence: one line, cut with an ellipsis (its tooltip holds all of it) */
-.hs .hs-line{display:block;max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the kind of change a row is, as an icon: a word about what was done, never a state, so it has no color */
+.hs .hs-mark{display:flex;flex:none;color:var(--muted)}
+/* a change's first sentence: the width its column has, on two lines when one is too short, and an ellipsis past that
+   (its tooltip holds all of it) */
+.hs .hs-line{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.hs .dtbl.compact .hs-line,.hs [data-peek] .hs-line{-webkit-line-clamp:1}
 .hs .hs-line .mono{font-size:12.5px}
+/* the object and who made the change, as the row's second line beside an open change, where the table drops their
+   columns; anywhere else the columns say it */
+.hs .hs-line2{display:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.4;color:var(--muted)}
+.hs [data-peek] .hs-line2{display:block}
 /* the object: the kind in grey, the name in the text color, on one line (its tooltip holds all of it). A link takes
    the kit's linked-name look. */
-.hs .hs-obj{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hs .hs-obj{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-obj .hs-kind{color:var(--muted)}
-.hs .hs-obj .mono{font-size:12.5px}
 /* who made it: the badge, then the name. The badge is a ring, never a filled disc: it marks no selection. */
-.hs .hs-by{display:flex;align-items:center;gap:6px;min-width:0;max-width:150px}
+.hs .hs-by{display:flex;align-items:center;gap:6px;min-width:0}
 .hs .hs-by > span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hs .hs-by .avatar{flex:none}
 .hs .hs-by .avatar{width:20px;height:20px;font-size:9px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}
 .hs .hs-by .avatar svg{width:13px;height:13px}
 .hs .hs-when{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 /* in the peek the object and who made the change have the panel's width, and wrap */
-.hs .hs-peek .hs-obj,.hs .hs-peek .hs-by{max-width:none}
 .hs .hs-peek .hs-obj,.hs .hs-peek .hs-by > span:last-child{overflow:visible;white-space:normal;overflow-wrap:anywhere}
 /* the peek: the facts, then each part under its own title */
 .hs .hs-peek .kv{margin-bottom:8px}
 .hs .hs-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;overflow-wrap:anywhere}
 .hs .hs-peek .bulk-rv{margin-top:8px}
+.hs .hs-side:not(:last-child){margin-bottom:10px}
+/* the diff: a field's place, then its old line on a tint and its new one in the text color, each after its mark */
+.hs .hs-diff{display:flex;flex-direction:column;gap:12px;margin:0}
+.hs .hs-d > dt{margin-bottom:4px;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.hs .hs-d > dd{margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.hs .hs-diff del,.hs .hs-diff ins{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 6px;padding:5px 10px;font-size:13px;line-height:1.5;color:var(--text);text-decoration:none}
+.hs .hs-diff del{background:var(--well);color:var(--muted)}
+.hs .hs-diff del + ins{border-top:1px solid var(--line)}
+.hs .hs-diff .hs-sign{font-family:var(--mono);color:var(--muted);user-select:none}
+.hs .hs-diff .hs-v{white-space:pre-wrap;overflow-wrap:anywhere}
+@media (min-width:768px){
+  /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. Under
+     940px the columns would be too narrow to read: the list's box scrolls sideways, as the kit's lists do. Beside
+     an open change the kit drops columns and gives the change the rest by itself. */
+  .hs .peek-layout:not([data-peek]) .dtbl{table-layout:fixed;min-width:940px}
+}
 @media (max-width:767px){
   /* A phone row is two lines: the object and who made the change share the second, each cut to its part of it. */
   .hs .dtbl-row > td:has(.hs-obj){flex:0 1 auto;max-width:60%}
   .hs .dtbl-row > td:has(.hs-by){flex:1 1 0}
-  .hs .dtbl-row .hs-obj,.hs .dtbl-row .hs-by{max-width:100%}
-  .hs .hs-line{max-width:100%}
 }

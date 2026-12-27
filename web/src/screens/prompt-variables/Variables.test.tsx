@@ -52,12 +52,12 @@ describe('Prompts > Variables', () => {
     await screen.findByText('invoice_id');
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
     expect(cellsOf('tone')).toEqual(['tone', 'optional', 'plain', 'billing/invoice-note v1', NONE]);
-    expect(cellsOf('product')).toEqual(['product', NONE, NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
+    expect(cellsOf('product')).toEqual(['product', NONE, NONE, 'onboarding/welcome v3support/reply-system v3', 'The product the customer uses']);
     const product = screen.getByText('product', { selector: 'th a' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
-    expect(link.querySelector('.mono')).toBeNull();
-    expect([link.className, link.querySelector('.pv-ver')!.textContent]).toEqual(['ent', 'v3']);
+    // The prompt's tag, as every page draws one: the name in the text face, the version in the code font.
+    expect([link.className, link.querySelector('.mono')!.textContent]).toEqual(['chip ol', 'v3']);
     expect(counted()).toBe('7 variables across 4 prompts');
     const sub = within(screen.getByRole('toolbar', { name: 'Variables' })).getByRole('group', { name: 'Prompts' });
     expect(within(sub).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['All prompts', 'false'], ['Variables', 'true']]);
@@ -334,7 +334,7 @@ describe('Prompts > Variables', () => {
     await user.click(within(screen.getByRole('toolbar', { name: 'Prompts' })).getByRole('button', { name: 'Variables' }));
     await screen.findByText('topic');
     expect(cellsOf('topic')[3]).toBe('support/survey v1');
-    expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3, support/survey v1');
+    expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3support/survey v1');
   });
 
   it('has one toolbar: the switch, the search, the filters, the columns menu and the row height', async () => {
@@ -399,7 +399,7 @@ describe('Prompts > Variables', () => {
     expect(within(table).getAllByRole('rowheader')[0].classList.contains('mono')).toBe(true);
   });
 
-  it('keeps Used by and Description on a phone, puts the Optional pill beside the name there, and leaves out a dash', async () => {
+  it('keeps Used by and Description on a phone, puts Optional beside the name there, and leaves out a dash', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     const header = (name: RegExp) => screen.getByRole('columnheader', { name });
@@ -411,8 +411,9 @@ describe('Prompts > Variables', () => {
     expect(product.querySelector('.pv-req')!.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     expect(within(product).queryByText('required')).toBeNull();
     const tone = screen.getByText('tone', { selector: 'th a' }).closest('tr') as HTMLElement;
+    // Plain text, as a kind is in every list: a pill would read as a state.
     const pill = within(tone).getByText('optional');
-    expect(pill.className).toBe('pill nt');
+    expect(pill.className).toBe('muted');
     expect(pill.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     expect(within(tone).getByText(NONE, { selector: '.pv-nodesc' })).toBeTruthy();
     const css = await cssOf('variables.css');

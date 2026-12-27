@@ -390,7 +390,8 @@ describe('dataset page', () => {
     const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(nav).getByRole('link', { name: 'Datasets' }).getAttribute('href')).toBe('#/datasets');
     expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('support-gold');
-    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('cases')).toBeTruthy();
+    // The kind is plain text in the secondary tone: the header's outlined chip is for an id or a version.
+    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('cases').className).toBe('muted');
     expect(screen.queryByRole('button', { name: /^Copy the id/ })).toBeNull();
     const operation = screen.getByText('Operation', { selector: 'dt' }).nextElementSibling as HTMLElement;
     expect(within(operation).getByRole('link').getAttribute('href')).toBe('#/operations/support.reply');
