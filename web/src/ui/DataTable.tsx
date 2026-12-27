@@ -3,15 +3,17 @@
 
 // DataTable is the shared list table, styled by styles/datatable.css. It sorts (or shows the server's order), selects and opens rows, draws
 // 200 rows at a time so 5,000 stay smooth, and turns each row into two lines on a phone. Callers filter and page; ui/ListBody.tsx draws a
-// list's loading, empty and error states and its footer around it.
+// list's loading, empty and error states and its footer around it, and a list it loads more of is drawn whole (PagedRows).
 import {
   type ChangeEvent,
+  createContext,
   type CSSProperties,
   Fragment,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -71,6 +73,11 @@ export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 // PAGE is how many rows the table draws at first, and how many more each "Show more" adds.
 const PAGE = 200;
+
+// PagedRows is true for a table whose caller pages its rows (ui/ListBody.tsx sets it for a list with "Load more"):
+// the rows given are the ones a person asked for, a page at a time, so the table draws every one of them. Its own
+// 200 at a time would leave the rows of a later page undrawn under a footer that counts them.
+export const PagedRows = createContext(false);
 
 // PHONE_COLUMNS is how many columns a phone row holds before the rest are left off.
 const PHONE_COLUMNS = 6;
@@ -205,6 +212,7 @@ export function DataTable<R>(p: {
   const [ownSort, setOwnSort] = useState<Sort | undefined>(p.sort);
   const sort = p.sort && p.onSort ? p.sort : ownSort;
   const [limit, setLimit] = useState(PAGE);
+  const paged = useContext(PagedRows);
   // anchor is the key of the last row whose checkbox was clicked: Shift+click selects from it.
   const anchor = useRef<string | undefined>(undefined);
   const last = p.range?.anchor ?? anchor;
@@ -219,7 +227,7 @@ export function DataTable<R>(p: {
     const sign = desc ? -1 : 1;
     return [...rows].sort((a, b) => sign * by(a, b));
   }, [rows, by, desc]);
-  const shown = useMemo(() => (sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit]);
+  const shown = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
   const keys = useMemo(() => shown.map(rowKey), [shown, rowKey]);
   // refused are the shown keys canSelect leaves out; pickable the others, the ones the header box ticks.
   const { canSelect } = p;

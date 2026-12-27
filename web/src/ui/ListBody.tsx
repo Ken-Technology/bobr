@@ -4,10 +4,10 @@
 // ListBody is the body of every list, styled by styles/listbody.css: the list itself (a DataTable, usually), or
 // what stands in its place while it loads, when it failed, or when it holds nothing, and a footer that counts the
 // rows and loads more. It is the box its list scrolls in.
-import { type ReactElement, type ReactNode, useEffect, useRef } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { count as n } from '../lib/format';
-import { lowerLabel } from './DataTable';
+import { lowerLabel, PagedRows } from './DataTable';
 import { Button, EmptyState, type IconName } from './kit';
 import '../styles/listbody.css';
 
@@ -129,7 +129,9 @@ const drawn = (v: ReactNode): boolean => !(v === undefined || v === null || type
 // When the page it asked for has come, the focus goes to the first new row (the row itself when it takes the
 // focus, else its link), unless the person moved it elsewhere meanwhile: the button may be gone by then, and
 // the focus would fall to the page's body. An error with rows loaded (a later page failed) keeps the rows and
-// says so in the footer, with "Try again".
+// says so in the footer, with "Try again". A list that was ever given onMore is one its page loads a page at a
+// time: its DataTable draws every row it is given, not its own 200 at a time, also after the last page came and
+// the button left.
 //
 // density matches the skeleton to a compact table. The list scrolls inside ListBody: on a wide screen the footer
 // stays at its foot, and a sticky table header at its top; on a phone the footer ends the list.
@@ -146,6 +148,10 @@ export function ListBody(p: {
   const things = p.label ? lowerLabel(p.label) : '';
   const failed = p.error !== undefined && p.error !== null && p.error !== false;
   const retry = p.onRetry && <Button size="sm" icon="sync" onClick={p.onRetry}>Try again</Button>;
+
+  // paged stays true once the list had a "Load more": the rows of the last page are drawn like the ones before.
+  const [paged, setPaged] = useState(!!p.onMore);
+  if (p.onMore && !paged) setPaged(true);
 
   // from is how many rows there were when "Load more" was pressed: the first new row is the one at that place.
   const box = useRef<HTMLDivElement>(null);
@@ -233,7 +239,7 @@ export function ListBody(p: {
   }
   return (
     <div ref={box} className={cx('lbody', p.className)}>
-      {p.children}
+      <PagedRows.Provider value={paged}>{p.children}</PagedRows.Provider>
       {p.count !== undefined && p.count > 0 && (
         <div className="lbody-foot">
           <span role="status">{said}</span>
