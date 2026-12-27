@@ -1,0 +1,55 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The charts of the kit: LineChart and BarList. A series has its color in --c, from its place (ch-s1 to ch-s8)
+   or its tone (ch-other, ch-ok, ch-fail). */
+.ch-s1{--c:var(--series-1)}
+.ch-s2{--c:var(--series-2)}
+.ch-s3{--c:var(--series-3)}
+.ch-s4{--c:var(--series-4)}
+.ch-s5{--c:var(--series-5)}
+.ch-s6{--c:var(--series-6)}
+.ch-s7{--c:var(--series-7)}
+.ch-s8{--c:var(--series-8)}
+.ch-other{--c:var(--series-other)}
+.ch-ok{--c:var(--series-ok)}
+.ch-fail{--c:var(--series-fail)}
+
+/* LineChart: the plot, measured and drawn at its true size */
+.ch{position:relative;min-width:0}
+.ch-plot svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+.ch-plot text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
+.ch-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
+.ch-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1;pointer-events:none}
+.ch-line{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;transition:opacity 150ms var(--ease)}
+.ch-line.ch-other{stroke-width:1.5;stroke-dasharray:3 4}
+.ch-line.ch-open{stroke-dasharray:4 5}
+.ch-line.ch-faded{opacity:.18}
+.ch-line.ch-selected{stroke-width:2.5}
+.ch-thr line{stroke:var(--red);stroke-width:1.5;stroke-dasharray:5 4}
+.ch-plot .ch-thr text{fill:var(--red);font-weight:500}
+.ch-hit{cursor:crosshair}
+.ch-hit.ch-click{cursor:pointer}
+
+/* the tooltip: one for every series at that time */
+.ch-tip{position:absolute;z-index:3;min-width:180px;padding:8px 10px;border-radius:10px;background:var(--raised);box-shadow:var(--sh-menu);font-size:12px;pointer-events:none;opacity:0;transition:opacity 150ms var(--ease)}
+.ch-tip.on{opacity:1}
+.ch-tip .d{margin-bottom:4px;font-weight:500}
+.ch-tip .r{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.ch-tip .r span{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip .r b{font-weight:500}
+.ch-tip i,.ch-legend i{display:inline-block;flex:none;width:10px;height:2px;border-radius:2px;background:var(--c,transparent)}
+.ch-tip i.ch-other,.ch-legend i.ch-other{height:0;background:none;border-top:2px dashed var(--series-other)}
+
+/* the legend, under the plot */
+.ch-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:6px 8px 4px 14px;list-style:none;font-size:12px;color:var(--muted)}
+.ch-legend li{display:inline-flex;align-items:center;gap:6px;transition:opacity 150ms var(--ease)}
+.ch-legend li.ch-faded{opacity:.45}
+
+/* BarList: ranked keys, each a name, a bar and its value */
+.hbars{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 10px;align-items:center;margin:0;padding:0;list-style:none;font-size:12.5px}
+.hbars li{display:contents}
+.hb-l{max-width:150px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a.hb-l:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.hb-t{height:8px;border-radius:2px 99px 99px 2px;background:var(--series-1)}
+.hb-v{text-align:right;color:var(--text)}
