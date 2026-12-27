@@ -1,28 +1,31 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// What the operations list knows of each operation's calls: the last 24 hours (how many, the share that failed and
-// the p95 of a call's time) from one analytics query, and the cost of the last 7 days from the spend report the
-// entity previews already ask. health reads the 24 hours as the row's one status.
+// What the app knows of an operation's calls in the last 24 hours: how many, the share that failed, the p95 of a
+// call's time and what they cost. All four come from one analytics query, so every number of a row and of the
+// operation's page is of the same calls. The spend report cannot give that cost: it sums whole UTC days. health
+// reads the numbers as the operation's one status, and callsOf is the call list behind them.
 import { howMany } from '../../lib/changeSets';
 import { percent } from '../../lib/format';
-import { OTHER, type QuerySpec, useQuery } from '../analytics/analytics';
-import { useUsage } from './usage';
+import { filterHref, termOf } from '../../ui/filter';
+import { OTHER, type QueryResult, type QuerySpec, useQuery } from '../analytics/analytics';
 
 const HOUR = 3_600_000;
 // The most keys one query answers (internal/analytics/limits.go); the rest fold into one row.
 const TOP = 50;
+// RANGE is the time the numbers are of, as a header names it: "Calls, 24 hours".
+export const RANGE = '24 hours';
 // An operation is failing from this share of failed calls up, and a call is slow from this p95 up.
 export const FAILING = 0.05;
 export const SLOW_MS = 5000;
 
-// OpUse is one operation's numbers. A number that is not known is left out: the read is on its way or failed, or
-// (folded) the operation is past the TOP with the most calls.
+// OpUse is one operation's numbers of the last 24 hours. A number that is not known is left out: the read is on its
+// way or failed, or (folded) the operation is past the TOP with the most calls.
 export interface OpUse {
-  calls?: number; // in the last 24 hours
+  calls?: number;
   errorRate?: number; // failed calls over calls; none with no call
   p95?: number; // of a call, in ms; none with no call
-  cost?: number; // USD, in the last 7 days
+  cost?: number; // USD
   folded?: boolean;
 }
 
@@ -31,33 +34,52 @@ export interface OpsUse {
   unread: boolean; // the 24 hours could not be read
 }
 
-// daySpec is the query of the 24 hours. It starts at the top of an hour, so a redraw within the hour asks the same
-// question and useQuery sends nothing.
-export function daySpec(now: number = Date.now()): QuerySpec {
+const operationIs = (name: string) => termOf({ key: 'operation', op: 'eq', values: [name] });
+
+// dayStart is where the 24 hours start: the top of an hour, so a redraw within the hour asks the same question and
+// useQuery sends nothing.
+const dayStart = (now: number) => new Date(Math.floor(now / HOUR) * HOUR - 24 * HOUR).toISOString();
+
+// daySpec is the query of the 24 hours, of every operation or of the one named.
+export function daySpec(now: number = Date.now(), operation?: string): QuerySpec {
   return {
-    grain: 'calls', measures: ['calls', 'error_rate', 'call_latency_p95_ms'], by: ['operation'],
-    since: new Date(Math.floor(now / HOUR) * HOUR - 24 * HOUR).toISOString(), limit: TOP, order: '-calls',
+    grain: 'calls', measures: ['calls', 'error_rate', 'call_latency_p95_ms', 'cost_usd'], by: ['operation'],
+    ...(operation === undefined ? {} : { where: operationIs(operation) }),
+    since: dayStart(now), limit: TOP, order: '-calls',
   };
 }
 
+// useIn reads one operation's numbers out of an answer.
+function useIn(data: QueryResult | undefined, name: string): OpUse {
+  if (!data) return {};
+  const row = data.rows.find((r) => r.keys[0] === name);
+  // No row is no call, unless the answer folded the rest: then it is not known.
+  if (!row) return data.rows.some((r) => r.keys[0] === OTHER) ? { folded: true } : { calls: 0, cost: 0 };
+  const [calls, rate, p95, cost] = row.values;
+  const n = calls ?? 0;
+  return { calls: n, errorRate: n > 0 ? rate ?? undefined : undefined, p95: n > 0 ? p95 ?? undefined : undefined, cost: cost ?? undefined };
+}
+
+// useOpsUse is the numbers of every operation, for the list.
 export function useOpsUse(): OpsUse {
   const day = useQuery(daySpec());
-  const week = useUsage('operation');
-  const rows = day.data?.rows ?? [];
-  const folded = rows.some((r) => r.keys[0] === OTHER);
-  return {
-    unread: day.error !== undefined,
-    of: (name) => {
-      const cost = week.of(name)?.cost;
-      if (!day.data) return { cost };
-      const row = rows.find((r) => r.keys[0] === name);
-      // No row is no call, unless the answer folded the rest: then it is not known.
-      if (!row) return folded ? { cost, folded } : { calls: 0, cost };
-      const [calls, rate, p95] = row.values;
-      const n = calls ?? 0;
-      return { calls: n, errorRate: n > 0 ? rate ?? undefined : undefined, p95: n > 0 ? p95 ?? undefined : undefined, cost };
-    },
-  };
+  return { unread: day.error !== undefined, of: (name) => useIn(day.data, name) };
+}
+
+// useOpUse is one operation's numbers, for its page. It asks for that operation alone, so one past the TOP of the
+// list has its numbers too. With no name it asks nothing.
+export function useOpUse(name: string | undefined): { use: OpUse; unread: boolean } {
+  const day = useQuery(name === undefined ? null : daySpec(Date.now(), name));
+  return { use: name === undefined ? {} : useIn(day.data, name), unread: day.error !== undefined };
+}
+
+// callsOf is the call list behind an operation's numbers: its calls of the same 24 hours, the ones that did not end
+// ok alone (failed, as every error rate of the app opens its calls), or the highest of a column first (sort, as the
+// call list writes it).
+export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' | 'cost' } = {}, now: number = Date.now()): string {
+  return filterHref('calls', {
+    q: [operationIs(name), o.failed && '-status:ok'].filter(Boolean).join(' '), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '',
+  });
 }
 
 // health is an operation's last 24 hours as the status mark reads them: value is a status ui/status.ts knows (ok,
@@ -72,4 +94,13 @@ export function health(u: OpUse, unread: boolean): { value: string | undefined; 
     return { value: 'error', label: `Failing: ${percent(u.errorRate ?? 0)} of ${howMany(u.calls, 'call')} failed in the last 24 hours` };
   }
   return { value: 'ok', label: `Serving: ${howMany(u.calls, 'call')} in the last 24 hours` };
+}
+
+// healthWord is that status in a word or two, for the header of the operation's page, where the tiles say the
+// numbers: none while they load.
+export function healthWord(u: OpUse, unread: boolean): string | undefined {
+  if (unread) return 'Calls not read';
+  if (u.calls === undefined) return undefined;
+  if (u.calls === 0) return 'No calls';
+  return (u.errorRate ?? 0) >= FAILING ? 'Failing' : 'Serving';
 }

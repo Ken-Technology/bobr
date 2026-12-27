@@ -172,10 +172,10 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
     await showColumns(user, 'Thinking', 'Type');
-    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // A row heads each group, then its operations by name.
     expect(table.querySelector('tr.dtbl-band .rg-band-n')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
