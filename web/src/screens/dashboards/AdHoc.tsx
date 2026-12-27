@@ -86,6 +86,7 @@ export function useAdHoc({ address: a, query, list }: {
           }}
           onDelete={async (name, shared) => {
             await api.send('DELETE', viewPath(name, shared));
+            if (saved.current === name) saved.current = undefined;
             list.reload();
             // A name in both groups is open as the person's own.
             if (name === named.view && shared === !views.some((v) => v.name === name && v.owner === me)) go({ ...named, view: undefined });
