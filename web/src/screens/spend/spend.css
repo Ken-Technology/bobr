@@ -3,12 +3,14 @@
 
 /* The spend screen. Every rule sits under .spend, the screen's root, so nothing reaches another screen. */
 .spend{display:flex;flex-direction:column;flex:1;min-height:0}
-.spend .hdr .acts{gap:4px}
-.spend .spend-back svg{transform:scaleX(-1)}
-
-/* filters */
-.spend .spend-filter{margin-bottom:20px}
-.spend .spend-hint{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+/* the page: one toolbar under the header (the month and the filter), then the kit's wide column (content wide), which
+   starts at the toolbar's left edge at every width. Only its top is the screen's: 8px under the toolbar. */
+.spend .sp-col{padding-top:8px}
+/* one state in the page's place (loading, failed, nothing spent): it fills the page, so it sits in the middle */
+.spend .sp-state{display:flex;flex-direction:column;min-height:100%;box-sizing:border-box}
+/* the month: previous, the menu of months, next, where a list has its range chip */
+.spend .sp-month{display:inline-flex;align-items:center;gap:2px;flex:none}
+.spend .sp-back svg{transform:scaleX(-1)}
 
 /* stats */
 .spend .spend-stats{display:flex;align-items:flex-start;gap:40px;margin-bottom:20px;flex-wrap:wrap}
@@ -59,30 +61,31 @@
 .spend .spend-tip .d{font-weight:500;margin-bottom:4px}
 .spend .spend-gap{height:16px}
 
-/* breakdown */
-.spend .spend-bd{width:100%}
-.spend .spend-bd .tr{display:grid;grid-template-columns:minmax(0,1fr) 72px 92px 92px 58px;gap:12px;align-items:center;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
-.spend .spend-bd .th{min-height:34px;font-size:12px;color:var(--muted);border-top:0;border-bottom:0}
-.spend .spend-bd .tr > :nth-child(n+2){text-align:right}
-.spend .spend-bd .tr:not(.th):hover{background:var(--hover)}
-.spend .spend-bd .tr.on,.spend .spend-bd .tr.on:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.spend .spend-bd .tr:last-child{border-radius:0 0 10px 10px}
-/* a name opens its calls (a link) or is plain mono, with the button that shows it on the chart beside it */
-.spend .spend-bd .nm{display:flex;align-items:center;gap:4px;min-width:0}
-.spend .spend-key{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spend .spend-pick{flex:none;width:26px;height:26px}
-.spend .spend-pick[aria-pressed="true"]{color:var(--violet)}
-.spend .share{display:flex;align-items:center;gap:8px;justify-content:flex-end}
-.spend .share .bar{width:44px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
-.spend .share .bar i{display:block;height:100%;background:var(--text-2);border-radius:4px}
-.spend .spend-empty{min-height:120px}
+/* breakdown: the kit's table in the card. The columns menu and the row height close the card's header 2px apart, as
+   at the end of a toolbar. A name is plain text, a link to its record's page or words for a caller and a variant,
+   with the button that shows it on the chart beside it. The table cuts a title only when its cell is text alone, so
+   the name cuts itself the same way: one line, an ellipsis, 320px at most. The row of the key on the chart (sp-on,
+   through the table's rowClass) is a selection: the violet tint and the violet edge, as the kit's open row has. */
+.spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
+.spend .sp-nm{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;vertical-align:middle}
+.spend .sp-key{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spend .sp-pick{flex:none;width:26px;height:26px}
+.spend .sp-pick[aria-pressed="true"]{color:var(--violet)}
+.spend .sp-bd .sp-on{background:var(--violet-row)}
+.spend .sp-bd .sp-on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
+.spend .sp-share{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}
+.spend .sp-bar{width:44px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.spend .sp-bar i{display:block;height:100%;background:var(--text-2);border-radius:4px}
 
 @media (max-width:767px){
   .spend .spend-stats{gap:20px 28px}
   .spend .stat .big{font-size:28px}
-  .spend .spend-bd .tr{grid-template-columns:minmax(0,1fr) 84px 52px;padding:0 14px}
-  .spend .spend-bd .tr > :nth-child(2),.spend .spend-bd .tr > :nth-child(5){display:none}
-  .spend .share .bar{display:none}
+  /* a phone row is two lines: the name has the first line's room, the edge is the row's own, and the share is its
+     number */
+  .spend .sp-key{max-width:100%}
+  .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
+  .spend .sp-bd .sp-on > :first-child{box-shadow:none}
+  .spend .sp-bar{display:none}
   .spend .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .spend .sp-near-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:10px 14px}
   .spend .sp-near-used{grid-column:1 / -1}
