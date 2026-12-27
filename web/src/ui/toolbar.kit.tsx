@@ -1,26 +1,37 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "toolbar": a list's toolbar and the search field.
+// The kit page's group "toolbar": a list's toolbar and the search field, alone and with the filter builder in
+// one row. A screenshot cannot click, so the address names the builder to open: #/kit/toolbar?open=toolbar.
 import { type ReactNode, useState } from 'react';
-import { Button, IconButton, Segmented } from './kit';
+import { FilterBuilder, type FilterField } from './FilterBuilder';
+import { Auto } from './filter.kit';
+import { IconButton, Segmented } from './kit';
 import { SearchField } from './SearchField';
 import { Toolbar } from './Toolbar';
 
 const SEARCH_IN = [{ value: 'name', label: 'Name' }, { value: 'input', label: 'Input' }, { value: 'output', label: 'Output' }];
 const SCOPES = [{ value: 'all', label: 'All' }, { value: 'sessions', label: 'Sessions' }, { value: 'users', label: 'Users' }];
+const FIELDS: FilterField[] = [
+  { key: 'status', label: 'status', values: ['ok', 'error', 'running'], words: { ok: 'OK', error: 'Failed', running: 'Running' }, negatable: true },
+  { key: 'cost', label: 'cost', number: true },
+  { key: 'operation', label: 'operation', ops: ['eq', 'prefix'], negatable: true },
+  { key: 'tenant', label: 'tenant' },
+];
 
-function Bar({ start = '', error }: { start?: string; error?: string }) {
+// Bar is the row as a list page builds it, every part the real one. The frame clips by default; the builder's
+// panel has to hang out of it.
+function Bar({ start = '', error, filters = '' }: { start?: string; error?: string; filters?: string }) {
   const [scope, setScope] = useState('all');
   const [q, setQ] = useState(start);
   const [searchIn, setSearchIn] = useState('name');
+  const [filter, setFilter] = useState(filters);
   return (
-    <div className="kit-frame">
+    <div className="kit-frame" style={{ overflow: 'visible' }}>
       <Toolbar label="Traces" end={<><IconButton icon="table" label="Columns" /><IconButton icon="layers" label="Row height" /></>}>
         <Segmented label="Scope" value={scope} options={SCOPES} onChange={setScope} />
         <SearchField value={q} onChange={setQ} placeholder="Search traces" error={error} fields={SEARCH_IN} field={searchIn} onField={setSearchIn} />
-        {/* A plain button stands in for the filter builder, which another change ships. */}
-        <Button variant="ghost" icon="plus">Add filter</Button>
+        <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
       </Toolbar>
     </div>
   );
@@ -50,6 +61,16 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </div>
         </div>
       </>
+    ),
+  },
+  {
+    title: 'Toolbar with search and filters',
+    render: () => (
+      <div className="kit-row">
+        <Auto id="toolbar" note="The toolbar, the search field and the filter builder in one row; the chips take the next line">
+          <Bar start="refund" filters={'status:error cost:>0.01 operation:support.* tenant:"north team"'} />
+        </Auto>
+      </div>
     ),
   },
   {

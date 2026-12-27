@@ -228,12 +228,30 @@ export function parseTerm(token: string): Filter | undefined {
   return made(prefixes ? 'prefix' : 'eq', items.map((it) => it.text));
 }
 
+// closed is a term with the quote it left open closed. A backslash at its end would take the closing quote
+// with it, so it is written as the backslash it is.
+function closed(term: string): string {
+  let quoted = false;
+  let escaped = false;
+  for (const ch of term) {
+    if (escaped) escaped = false;
+    else if (quoted && ch === '\\') escaped = true;
+    else if (ch === '"') quoted = !quoted;
+  }
+  return quoted ? term + (escaped ? '\\"' : '"') : term;
+}
+
 // withTerm writes f into text: in place of the term at index at, else at the end. The other terms stay as
-// typed, one space apart.
+// typed, one space apart, but for a last term with a quote left open: it is closed before f goes after it,
+// or f would be read as part of its value.
 export function withTerm(text: string, f: Filter, at?: number): string {
   const terms = splitTerms(text);
-  if (at !== undefined && at >= 0 && at < terms.length) terms[at] = termOf(f);
-  else terms.push(termOf(f));
+  if (at !== undefined && at >= 0 && at < terms.length) {
+    terms[at] = termOf(f);
+  } else {
+    if (terms.length) terms[terms.length - 1] = closed(terms[terms.length - 1]);
+    terms.push(termOf(f));
+  }
   return terms.join(' ');
 }
 
