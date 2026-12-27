@@ -1,142 +1,224 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The alerts screen, Monitoring > Alerts: #/alerts lists the project's alerts, #/alerts/<name> opens one in the side
-// panel. The rows are the shared table, filtered by state; a person who may change alerts ticks rows to
-// edit, rename or delete them together. An admin or the change role creates an alert with New alert, in
-// the alert form's drawer; a saved alert opens in its panel.
-import { useState } from 'react';
+// The alerts screen, Monitoring > Alerts: #/alerts lists the project's alerts and #/alerts/<name> opens one
+// beside the list. It is built the way a list page is built (screens/traces/TraceList.tsx), from the kit's parts:
+//   PeekLayout     holds the toolbar, the list and the open alert.
+//   Toolbar        the search, Add filter, then the columns and the row height.
+//   useListTools   filters the rows in the browser, as the page loads every alert, and keeps the filter in the
+//                  address: #/alerts?state=firing&q=cost.
+//   ListBody       the skeleton, the error, the empty and filtered-empty states and the count.
+//   DataTable      the rows: the status mark first, the name, then the rule, the scope, the value and the channels.
+// A person who may change alerts ticks rows to edit, rename or delete them together, and creates one with
+// New alert, in the alert form's sheet; a saved alert opens beside the list.
+import { type ReactNode, useMemo, useState } from 'react';
 import type { ApiObject } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { EntityLink } from '../../ui/EntityLink';
+import { filterHref, filtersFrom } from '../../ui/filter';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { useListTools } from '../../ui/listTools';
+import { PeekLayout } from '../../ui/Peek';
+import { SearchField } from '../../ui/SearchField';
+import { StatusMark } from '../../ui/StatusIcon';
+import { Toolbar } from '../../ui/Toolbar';
 import { AlertEditor } from './AlertForm';
-import { AlertPanel, State } from './AlertPanel';
-import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, stateOf, valueText, worstSeries } from './alerts';
+import { AlertPanel } from './AlertPanel';
+import {
+  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, ruleText, scopeOne, sortAlerts, stateOf, stateTally, valueText,
+  worstSeries,
+} from './alerts';
 import { alertActions } from './AlertsBulk';
 import './alerts.css';
 
-// cells are what a line shows past the state: the worst series' value, "<n> series" when there
-// are more, and the last change. A null states is no series.
-function cells(a: AlertStatus, now: Date) {
-  const states = a.states ?? [];
-  const worst = worstSeries(states);
-  const last = lastChange(states);
-  return {
-    value: worst ? valueText(worst.value, a.spec) : '-',
-    series: states.length > 1 ? `${states.length} series` : '',
-    last: last ? ago(last, now) : '-',
-  };
+// Where the empty list sends a person to read how alerts work.
+const DOCS = 'https://github.com/Ken-Technology/bobr/blob/main/docs/observability.md#alerts';
+
+// pathOf is the list's address without "#/", and with name the alert open beside it.
+const pathOf = (name?: string) => (name ? `alerts/${encodeURIComponent(name)}` : 'alerts');
+
+// scopeCell is what the alert watches: the whole project, the one record its filter names, or the filter as written.
+function scopeCell(a: AlertStatus): ReactNode {
+  const where = a.spec.where?.trim();
+  if (!where) return 'Whole project';
+  const one = scopeOne(where);
+  if (one) return <EntityLink kind={one.kind} name={one.name} variant="tag" />;
+  return <Chip mono title={where}><span className="al-where">{where}</span></Chip>;
 }
 
-type Filter = 'all' | 'firing' | 'muted' | 'off';
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' }, { value: 'firing', label: 'Firing' }, { value: 'muted', label: 'Muted' }, { value: 'off', label: 'Off' },
-];
+// valueCell is the worst series' value, red while the alert fires, with "<n> series" after it when there are
+// more. An alert with no series has none: the table draws its dash. A null states is no series.
+function valueCell(a: AlertStatus, now: Date): ReactNode {
+  const states = a.states ?? [];
+  const worst = worstSeries(states);
+  if (!worst) return null;
+  const text = valueText(worst.value, a.spec);
+  return (
+    <>
+      {stateOf(a, now).text === 'Firing' ? <span className="dtbl-bad">{text}</span> : text}
+      {states.length > 1 && <small className="al-sub">{count(states.length)} series</small>}
+    </>
+  );
+}
 
-// inFilter says whether an alert shows under a filter: firing and not muted; muted and on; off.
-function inFilter(a: AlertStatus, f: Filter, now: Date): boolean {
-  const s = stateOf(a, now);
-  if (f === 'firing') return s.text === 'Firing' && !s.muted;
-  if (f === 'muted') return s.muted && !a.spec.disabled;
-  if (f === 'off') return !!a.spec.disabled;
-  return true;
+// channelsCell is who hears of the alert: Muted first while it is muted, then each channel as a link to
+// Settings > Notifications (a channel has no page of its own), or the Inbox alone.
+function channelsCell(a: AlertStatus, now: Date): ReactNode {
+  const channels = a.spec.notify ?? [];
+  return (
+    <span className="chips">
+      {isMuted(a.spec, now) && <Chip tone="warn">Muted</Chip>}
+      {channels.length
+        ? channels.map((c) => <Chip key={c} href={href('channels')} title="Open Notifications">{c}</Chip>)
+        : <Chip icon="inbox">Inbox only</Chip>}
+    </span>
+  );
 }
 
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
   const [creating, setCreating] = useState(false);
-  const newButton = may && <Button size="sm" onClick={() => setCreating(true)}>New alert</Button>;
+  const newButton = may && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New alert</Button>;
   const now = new Date();
-  const alerts = sortAlerts(list.data?.alerts ?? [], now);
-  // The filter is the screen's own state: the address already holds the open alert. A new filter starts
-  // the selection from nothing.
-  const [filter, setFilter] = useState<Filter>('all');
-  const shown = alerts.filter((a) => inFilter(a, filter, now));
-  const sel = useSelection(filter, shown.map((a) => a.name));
+  const alerts = useMemo(() => sortAlerts(list.data?.alerts ?? [], new Date()), [list.data]);
+  const [density, setDensity] = useDensity('alerts');
+
+  // The filter is the address's. Its path follows the open alert, so a new filter keeps the peek open.
+  const fields = useMemo(() => alertFields(list.data?.alerts ?? []), [list.data]);
+  const tools = useListTools<AlertStatus>({
+    path: pathOf(openName), rows: list.data ? alerts : undefined, fields, text: alertText, noun: ['alert', 'alerts'],
+  });
+  const shown = tools.rows;
+  // hrefOf is the list's address under the filter the address holds when it is asked, and with name that alert
+  // open beside it. It reads the address itself, not the last draw's: the press that opens a row also settles a
+  // search still being typed.
+  const hrefOf = (name?: string) => {
+    const query = parseHash(window.location.hash).query;
+    return filterHref(pathOf(name), { ...filtersFrom(query, fields), q: query.get('q') ?? '' });
+  };
+
+  // A new filter starts the selection from nothing.
+  const sel = useSelection(tools.scope, shown.map((a) => a.name));
   const picked = shown.filter((a) => sel.selected.has(a.name));
   // Rename takes one ticked alert. The bar keeps the actions made at the click, so picked here is that
-  // alert: when it is the open one, the panel follows it to its new name.
-  const actions = alertActions({ onRenamed: (to) => picked[0]?.name === openName && navigate(href('alerts', to)) });
+  // alert: when it is the open one, the peek follows it to its new name.
+  const actions = alertActions({ onRenamed: (to) => picked[0]?.name === openName && navigate(hrefOf(to)) });
   const bulk = useBulk({ noun: 'alerts', actions, picked, onClear: sel.clear, reload: list.reload });
+
+  // No column sorts: the order is sortAlerts', and the peek's Previous and Next follow the rows as drawn.
   const columns: Column<AlertStatus>[] = [
-    { key: 'name', header: 'Name', cell: (a) => <a className="ent mono" href={href('alerts', a.name)}>{a.name}</a> },
-    { key: 'state', header: 'State', phoneAside: true, cell: (a) => <State a={a} now={now} /> },
-    { key: 'rule', header: 'Rule', cell: (a) => <span className="al-rule">{ruleText(a.spec)}</span> },
     {
-      key: 'value', header: 'Value', align: 'right', cell: (a) => {
-        const c = cells(a, now);
-        return c.series ? <>{c.value}<small className="al-sub">{c.series}</small></> : c.value;
+      // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+      key: 'status', header: <span className="al-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+      cell: (a) => {
+        const s = stateOf(a, now);
+        return <StatusMark value={s.status} label={s.muted ? `${s.text}, muted` : s.text} />;
       },
     },
+    { key: 'name', header: 'Name', keep: true, hideable: false, cell: (a) => a.name },
+    { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cell: (a) => <span className="al-rule">{ruleText(a.spec)}</span> },
+    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: scopeCell },
+    { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => valueCell(a, now) },
+    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now) },
     {
-      key: 'last', header: 'Last change', align: 'right', cell: (a) => {
-        const last = cells(a, now).last;
-        return last === '-' ? last : <span className="al-when">{last}</span>;
+      key: 'last', header: 'Last change', align: 'right', keep: true, phone: 'end', phoneLabel: false,
+      cell: (a) => {
+        const last = lastChange(a.states ?? []);
+        return last ? <span className="al-when">{ago(last, now)}</span> : null;
       },
     },
   ];
+  const cols = useColumns('alerts', columns);
 
-  let body;
-  if (list.error && !list.data) {
-    body = <ErrorState error={list.error} onRetry={list.reload} />;
-  } else if (!list.data) {
-    body = null;
-  } else if (!alerts.length) {
-    body = (
-      <EmptyState title="No alerts yet" action={newButton}>
-        An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.
-        {!may && ' A person with the change role adds one with New alert.'}
-      </EmptyState>
-    );
-  } else {
-    body = (
-      <div className="scroll al-scroll">
-        <div className="al-tools">
-          <Segmented<Filter> className="al-filter" label="Filter by state" value={filter} onChange={setFilter}
-            options={FILTERS.map((f) => ({
-              value: f.value,
-              label: <>{f.label} <span className="al-n">{count(alerts.filter((a) => inFilter(a, f.value, now)).length)}</span></>,
-            }))} />
-        </div>
-        {bulk.banner}
-        {may && bulk.bar}
-        <DataTable rows={shown} columns={columns} rowKey={(a) => a.name} label="Alerts" activeKey={openName}
-          onRowClick={(a) => navigate(href('alerts', a.name))} empty="No alerts in this state."
-          {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
-      </div>
-    );
-  }
+  // A project with no alert has no toolbar and no button in its header: the empty state holds the one button.
+  // Until the list has answered the page cannot tell which, so the header waits: a button drawn there and then
+  // moved into the empty state would leave under the press.
+  const none = list.data !== undefined && alerts.length === 0;
+  const headerButton = (list.data !== undefined || list.error !== undefined) && !none && newButton;
+  const toolbar = none ? undefined : (
+    <>
+      <Toolbar label="Alerts"
+        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+        summary={tools.counts} onSummary={() => navigate(hrefOf())}>
+        <SearchField {...tools.search} placeholder="Search alerts" help />
+        <FilterBuilder {...tools.builder} />
+      </Toolbar>
+      {may && bulk.bar}
+    </>
+  );
+
+  // The footer counts what the state switch used to: "7 alerts, 1 firing, 1 muted, 1 off". Under a filter it is
+  // the count alone, "2 of 7 alerts". ListBody's footer says the count and the noun, so the states ride in the noun.
+  const tally = stateTally(alerts, now);
+  const noun: string | [string, string] = tally && !tools.filtered ? [`alert, ${tally}`, `alerts, ${tally}`] : tools.body.noun;
+
+  // The open alert's place among the shown rows gives the peek its position and its neighbours. An alert the
+  // filter leaves out still opens, with neither. Opening is a step of the history; Previous and Next replace
+  // the address, so one Back leaves the peek.
+  const at = openName ? shown.findIndex((a) => a.name === openName) : -1;
+  const peek = openName && !creating ? (
+    <AlertPanel
+      key={openName}
+      name={openName}
+      alert={alerts.find((a) => a.name === openName)}
+      loaded={list.data !== undefined && !list.loading}
+      position={at < 0 ? undefined : `${count(at + 1)} of ${count(shown.length)}`}
+      onPrev={at > 0 ? () => replaceHash(hrefOf(shown[at - 1].name)) : undefined}
+      onNext={at >= 0 && at < shown.length - 1 ? () => replaceHash(hrefOf(shown[at + 1].name)) : undefined}
+      onClose={() => navigate(hrefOf())}
+      onChanged={list.reload}
+    />
+  ) : undefined;
 
   return (
     <div className="al">
-      <SectionHeader tab="alerts" actions={newButton} />
-      {body}
+      {/* One filled button on the page, last in the header: the empty state's when the project has no alert. */}
+      <SectionHeader tab="alerts" actions={headerButton} />
+      <PeekLayout toolbar={toolbar} peek={peek}>
+        <ListBody label="Alerts" density={density} loading={!list.data && !list.error} error={list.error} onRetry={list.reload}
+          {...tools.body} noun={noun}
+          // With no alert at all the first-alert state shows, whatever filter the address holds.
+          filtered={tools.filtered && !none}
+          empty={{
+            icon: 'bell', title: 'Create your first alert',
+            body: (
+              <>
+                Hear about an error spike, a slow vendor or a budget near its limit before your users do.
+                {!may && ' A person with the change role adds one with New alert.'}
+              </>
+            ),
+            action: newButton || undefined,
+            link: { label: 'How alerts work', href: DOCS },
+          }}>
+          <DataTable rows={shown} columns={cols.columns} rowKey={(a) => a.name} label="Alerts" stickyHeader density={density}
+            activeKey={openName} rowHref={(a) => hrefOf(a.name)} onRowClick={(a) => navigate(hrefOf(a.name))}
+            {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+        </ListBody>
+      </PeekLayout>
       {creating && (
         <AlertEditor onClose={() => setCreating(false)}
           onSaved={(saved: ApiObject) => {
             list.reload();
+            // Without the filter: the new alert may not match it.
             navigate(href('alerts', saved.name));
           }} />
       )}
-      {openName && !creating && (
-        <AlertPanel
-          key={openName}
-          name={openName}
-          alert={alerts.find((a) => a.name === openName)}
-          loaded={list.data !== undefined && !list.loading}
-          onClose={() => navigate('#/alerts')}
-          onChanged={list.reload}
-        />
-      )}
+      {/* The banner draws nothing here: it is the toast that says what a bulk action did. */}
+      {bulk.banner}
       {bulk.drawer}
     </div>
   );
