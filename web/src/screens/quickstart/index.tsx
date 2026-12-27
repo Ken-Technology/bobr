@@ -62,7 +62,8 @@ export const screens: ScreenDef[] = [
     // The tab the sidebar lights is the page behind the sheet, asked at each draw of the shell.
     nav: behind,
     // And the shell keeps that page as it is under the sheet: a Home the sheet was opened from is not drawn anew
-    // and reads nothing again. The page comes first here, as its own screen draws it.
+    // and reads nothing again while the sheet is open. Home reads again itself when the sheet closes (home/Home.tsx).
+    // The page comes first here, as its own screen draws it.
     over: behind,
     render: (_rest, query) => (
       <>

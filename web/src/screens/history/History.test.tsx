@@ -227,6 +227,20 @@ describe('Settings > History', () => {
     expect(location.hash).toBe('#/history');
   });
 
+  it('keeps Made by bobr when the filters are cleared: the switch is no filter', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/history?actor=upstream' });
+    await user.type(screen.getByPlaceholderText('Search changes'), 'nowhere');
+    expect(location.hash).toBe('#/history?actor=upstream&q=nowhere');
+    expect(screen.getByText('No changes match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(location.hash).toBe('#/history?actor=upstream');
+    expect(screen.getByRole('button', { name: 'Made by bobr' }).getAttribute('aria-pressed')).toBe('true');
+    // Only what bobr changed is listed, as before the search.
+    expect(screen.getByText('Edit 2 models')).toBeTruthy();
+    expect(screen.queryByText('Move 2 operations to search')).toBeNull();
+    expect((screen.getByPlaceholderText('Search changes') as HTMLInputElement).value).toBe('');
+  });
+
   it('narrows the loaded changes as words are typed, keeps them in the address, and says when none match', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/history' });
     await user.type(screen.getByPlaceholderText('Search changes'), 'new price');
@@ -634,5 +648,12 @@ describe('Settings > History: the rest of what it says', () => {
     expect(button.textContent).toBe('Load more');
     expect(box.querySelector('a.qlink')?.textContent).toBe('Clear filters');
     expect(box.querySelector('a.qlink')?.getAttribute('href')).toBe('#/history');
+  });
+
+  it('keeps Made by bobr in that way to clear a search', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'upstream', actor_kind: 'system' }));
+    await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] })], hash: '#/history?actor=upstream&q=nothing-like-it' });
+    const { box } = emptyState('None of the newest 50 changes match');
+    expect(box.querySelector('a.qlink')?.getAttribute('href')).toBe('#/history?actor=upstream');
   });
 });
