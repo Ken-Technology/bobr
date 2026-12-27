@@ -519,6 +519,25 @@ describe('Sheet', () => {
       expect(dialog.hasAttribute('data-bar')).toBe(false);
     });
 
+    it('shortens the buttons for a title cut by less than a pixel, which the whole-number widths do not show', () => {
+      onPhone();
+      // "New operation" beside Cancel and "Review and create" at 390px: the text is 109.94px in a box of 109.59px,
+      // so it is drawn "New operati…", while scrollWidth and clientWidth both say 110.
+      sizes(110, { full: 110, short: 180 });
+      const exact = (el: Element) => (el.closest('.panel')?.getAttribute('data-bar') === 'short' ? 180 : 109.59375);
+      const rect = (width: number) => ({ width, height: 21, top: 0, left: 0, right: width, bottom: 21, x: 0, y: 0, toJSON: nothing }) as DOMRect;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return rect(this.classList.contains('sht-t') ? exact(this) : 0);
+      });
+      Range.prototype.getBoundingClientRect ??= () => rect(0);
+      vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(function (this: Range) {
+        return rect((this.commonAncestorContainer as Element).classList?.contains('sht-t') ? 109.9375 : 0);
+      });
+      const dialog = draw('New operation');
+      expect(dialog.getAttribute('data-bar')).toBe('short');
+      expect(dialog.hasAttribute('data-title')).toBe(false);
+    });
+
     it('shortens the buttons when the title does not fit beside them whole, and keeps the title on its line', () => {
       onPhone();
       sizes(140, { full: 60, short: 180 });

@@ -108,7 +108,14 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
     if (!again && now === measured.current) return;
     measured.current = now;
     const was = { title: panel.getAttribute('data-title'), bar: panel.getAttribute('data-bar') };
-    const cut = () => t.scrollWidth > t.clientWidth + 1;
+    // The whole-number widths say a title is cut, but not one cut by a part of a pixel: a text of 109.94px in a
+    // box of 109.59px ends in an ellipsis while both read 110. So the text itself is measured too.
+    const cut = () => {
+      if (t.scrollWidth > t.clientWidth + 1) return true;
+      const text = document.createRange();
+      text.selectNodeContents(t);
+      return typeof text.getBoundingClientRect === 'function' && text.getBoundingClientRect().width > t.getBoundingClientRect().width + 0.01;
+    };
     panel.removeAttribute('data-title');
     panel.removeAttribute('data-bar');
     let next: Bar = 'full';
