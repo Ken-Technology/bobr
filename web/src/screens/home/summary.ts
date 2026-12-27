@@ -8,7 +8,7 @@ import { count, delta, duration, money, NONE, percent } from '../../lib/format';
 import { type KeyStateName, stateOf } from '../agents/columns';
 import { OTHER, type QueryResult, type QuerySpec, windowFor } from '../analytics/analytics';
 import { blockedCallers, type BudgetList, type BudgetStatus } from '../budgets/budgets';
-import { byCaller, kindOf, weekStart } from '../keys/spenders';
+import { agentKeys, byCaller, weekStart } from '../keys/spenders';
 import { DASHBOARDS } from './links';
 
 export const ROWS = 5;
@@ -87,13 +87,8 @@ export function agentStatus(k: APIKey, blocked: boolean, now: Date, calls?: numb
   return { status: s.state, label: s.label, why: WHY[s.state] };
 }
 
-// agentKeys is the keys the Agents tab lists: the live ones of kind agent (keys/spenders kindOf, the rule the tab's
-// own rows follow). Home's table, its count and the get-started fact all count these, so they agree with the tab.
-export function agentKeys(keys: APIKey[] | undefined): APIKey[] {
-  return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent');
-}
-
-// agentRows is every agent of the tab with its week and its status, highest spend first, then by name.
+// agentRows is every agent the Agents tab lists (keys/spenders agentKeys, the tab's own rule) with its week and
+// its status, highest spend first, then by name.
 export function agentRows(keys: APIKey[] | undefined, week: SpendReport | undefined, budgets: BudgetList | undefined, now: Date): AgentRow[] {
   const cost = byCaller(week, 'cost_usd');
   const calls = byCaller(week, 'calls');
