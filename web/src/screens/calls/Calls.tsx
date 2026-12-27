@@ -39,6 +39,7 @@ import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, RANGES, readText, terms, textOf, viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
 import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, withSearch } from './filterKeys';
+import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
 const PAGE = 100;
@@ -325,10 +326,14 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   } else {
     empty = {
       icon: 'calls', title: 'No calls yet', body: 'Calls made through the gateway are listed here, newest first.',
-      action: <Button variant="primary" href="#/agents?connect=">Connect an agent</Button>,
+      ...FIRST_CALL,
     };
   }
   const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);
+  // first is the page before any call: no row, nothing that narrows the list and nothing more to load. Its
+  // empty state offers "Send a call" itself, so the header does not offer it a second time; and while the first
+  // page loads, or when it failed, the header waits too. The button comes with the rows.
+  const first = !groups.length && !list.next && !onlyFailed && !filtered;
 
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
@@ -375,7 +380,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
 
   return (
     <div className="calls-page">
-      <SectionHeader tab="calls" />
+      <SectionHeader tab="calls" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
         <ListBody label="Calls" noun={['call', 'calls']} density={density}
           // The skeleton stands in while a page loads and no call shows: the first page, or a new filter over
