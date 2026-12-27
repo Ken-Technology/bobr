@@ -32,12 +32,23 @@ const EMPTY = 'Nothing matches. Try a page, an operation or a model name.';
 
 // paletteMatches is the groups and rows drawn for a text: a row stays when every word typed is in its
 // label or its group's label, whatever the case, and a group with no row left goes unless it is loading.
+// With nothing typed the groups and their rows keep the caller's order (the pages first). With a text, a row
+// whose name starts with a typed word comes before the rows that only hold it: first in its group, and its
+// group before the groups that have no such row. So "de" lights the operation demo.hello, not the page Models.
+// Otherwise the caller's order holds.
 export function paletteMatches(groups: PaletteGroup[], query: string): PaletteGroup[] {
   const words = wordsOf(query);
   const holds = (text: string) => words.every((w) => text.includes(w));
-  return groups
+  const kept = groups
     .map((g) => ({ ...g, items: g.items.filter((it) => holds(`${it.label} ${g.label}`.toLowerCase())) }))
     .filter((g) => g.items.length > 0 || g.loading);
+  if (!words.length) return kept;
+  const starts = (it: PaletteItem) => words.some((w) => it.label.toLowerCase().startsWith(w));
+  const ranked = kept.map((g) => {
+    const first = g.items.filter(starts);
+    return { lead: first.length > 0, group: first.length ? { ...g, items: [...first, ...g.items.filter((it) => !starts(it))] } : g };
+  });
+  return [...ranked.filter((r) => r.lead), ...ranked.filter((r) => !r.lead)].map((r) => r.group);
 }
 
 // wordsOf is the words of a typed text, in lower case.

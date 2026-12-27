@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -142,7 +143,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
   async function runAll() {
     const keys = entries.map((e) => e.key);
     // Only the values of the variables the form lists are sent.
-    const sent = Object.fromEntries(variables.flatMap((v) => (values[v.name] === undefined ? [] : [[v.name, values[v.name]]])));
+    const sent = Object.fromEntries(variables.flatMap((v) => (lookup(values, v.name) === undefined ? [] : [[v.name, values[v.name]]])));
     const body = runBody(entries.map((e, i) => (e.col.source === 'draft' ? { ...e.col, draft: specs[i] } : e.col)), sent, messages);
     setBusy(true);
     setRunError(undefined);

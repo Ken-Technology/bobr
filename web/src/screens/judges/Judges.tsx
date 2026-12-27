@@ -11,6 +11,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, NONE, percent, utcTime } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useSelection } from '../../lib/selection';
 import { usePhone } from '../../lib/usePhone';
 import { useApi } from '../../lib/useApi';
@@ -365,8 +366,8 @@ function Confusion({ m, rubric }: { m: CriterionMetrics; rubric?: RubricSpec }) 
           : count(n);
       },
     })),
-    { key: 'precision', header: 'Precision', align: 'right', phone: 'line', phoneLabel: true, cell: (row) => pct(m.precision?.[row.key]) },
-    { key: 'recall', header: 'Recall', align: 'right', phone: 'line', phoneLabel: true, cell: (row) => pct(m.recall?.[row.key]) },
+    { key: 'precision', header: 'Precision', align: 'right', phone: 'line', phoneLabel: true, cell: (row) => pct(lookup(m.precision, row.key)) },
+    { key: 'recall', header: 'Recall', align: 'right', phone: 'line', phoneLabel: true, cell: (row) => pct(lookup(m.recall, row.key)) },
   ];
   return (
     <Card>

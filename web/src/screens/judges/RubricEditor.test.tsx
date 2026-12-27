@@ -107,7 +107,7 @@ describe('new rubric', () => {
       expected_version: 0,
       spec: { criteria: [{ name: 'helpful', question: 'Does the reply say when the refund arrives?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] },
     });
-    expect(await screen.findByText('Nothing left to label in refund-check.')).toBeTruthy();
+    expect(await screen.findByText('Nothing left to label in refund-check')).toBeTruthy();
     expect(rubricObjects.some((r) => r.name === 'refund-check')).toBe(true);
   });
 
@@ -118,10 +118,10 @@ describe('new rubric', () => {
     expect(within(none).getByRole('button', { name: 'New rubric' })).toBeTruthy();
   });
 
-  it('is on the queue page too, which #/labels opens when one queue is open', async () => {
+  it('is on the Labels list only: a queue page edits its own rubric and creates none', async () => {
     renderWithApp({ hash: '#/labels/tone', routes: labelsAt() });
-    expect(await screen.findByRole('button', { name: 'New rubric' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Edit rubric' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Edit rubric' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
   });
 
   it('is not drawn for the read role, on Labels, a queue or a judge page', async () => {

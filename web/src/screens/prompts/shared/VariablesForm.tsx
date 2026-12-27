@@ -3,6 +3,7 @@
 
 // One input per variable of a prompt: a required one is marked, its description is the hint and
 // its default the placeholder.
+import { lookup } from '../../../lib/lookup';
 import { Field } from '../../../ui/kit';
 import type { PromptVariable } from './types';
 
@@ -18,7 +19,7 @@ export function VariablesForm({ variables, values, onChange }: {
           <input
             className="input mono"
             aria-label={v.name}
-            value={values[v.name] ?? ''}
+            value={lookup(values, v.name) ?? ''}
             placeholder={v.default}
             autoComplete="off"
             spellCheck={false}
