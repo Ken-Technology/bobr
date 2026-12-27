@@ -1,0 +1,31 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A list's toolbar (ui/Toolbar.tsx) and its search field (ui/SearchField.tsx). The row wraps: a search error
+   and the filter chips (ui/FilterBuilder.tsx, which styles its own parts) take a line of their own under
+   the controls. Beside a peek the parts with the class pk-hide are hidden by the peek's own sheet. */
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 14px 10px 20px;min-width:0}
+.tb .seg button{height:26px}
+.tb-r{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
+.peek-layout[data-peek] .peek-list .tb{padding-right:10px}
+
+.sf{display:flex;align-items:center;gap:2px;height:30px;flex:none;min-width:140px;max-width:440px;padding:0 4px 0 9px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:text}
+.sf:focus-within{box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
+.sf > svg{flex:none;color:var(--muted)}
+.sf > input{flex:1;min-width:0;height:100%;border:0;padding:0 6px;background:transparent;outline:none;font-size:13px}
+.sf > input::placeholder{color:var(--faint)}
+.sf.err{box-shadow:inset 0 0 0 1.5px var(--red)}
+.tb > .sf{flex:1 1 140px}
+.tb > .sf-err{flex:1 1 100%;order:8}
+.sf-field{position:relative;display:inline-flex;align-items:center;height:22px;margin-left:4px;border-radius:6px;flex:none}
+.sf-field:hover{background:var(--hover)}
+.sf-field select{appearance:none;height:100%;border:0;border-radius:6px;padding:0 18px 0 6px;background:transparent;color:var(--text-2);font-size:12.5px;font-weight:500;cursor:pointer}
+.sf-field svg{position:absolute;right:4px;color:var(--faint);pointer-events:none}
+
+@media (max-width:767px){
+  .tb{padding:10px 12px 10px 16px}
+  .tb > .seg{order:1;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tb > .sf{order:2;flex:1 1 100%;max-width:none}
+  .tb > .sf-err{order:2}
+  .tb > .btn.gh,.tb-r{order:3}
+}
