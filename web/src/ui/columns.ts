@@ -6,6 +6,10 @@
 // shows and hides the same columns at once. It returns the columns to draw and the props of the list's ColumnsMenu.
 // The menu names a column by its label, else its text header, else its key. A column with no name at all (an empty
 // header and no label: a row's actions) cannot be hidden, as a box without a name would hide it.
+// A column marked hidden: true starts off: it is left out until a person ticks it in the menu, and "Reset columns"
+// brings every column back to how the list starts. What is stored is still a list of keys: a key a person hid as
+// it is, and a column that starts off and was turned on with a plus before it ("+tokens"), so a choice stored
+// before a list had such columns reads as it always did.
 // useDensity is the list's row height, kept the same way: comfortable until a person picks compact in the
 // LayoutMenu beside the columns menu.
 import { useMemo } from 'react';
@@ -14,15 +18,17 @@ import type { ColumnsMenuProps } from './ColumnsMenu';
 import type { Column } from './DataTable';
 
 // What DataTable's Column gains with the refreshed table (its own task): read through a wider type until both are in.
-type Wide<R> = Column<R> & { label?: string; hideable?: boolean; icon?: boolean };
+type Wide<R> = Column<R> & { label?: string; hideable?: boolean; icon?: boolean; hidden?: boolean };
 
 // Density is a list's row height: DataTable's density prop takes the same two words.
 export type Density = 'comfortable' | 'compact';
 
 const NONE: string[] = [];
 
-// keysOf reads a stored value as the hidden keys; anything else in storage is nothing hidden.
+// keysOf reads a stored value as its keys; anything else in storage is no choice made.
 const keysOf = (saved: unknown): string[] => (Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : NONE);
+// ON marks, in the stored keys, a column that starts hidden and a person turned on.
+const ON = '+';
 // textOf is a string with something to read in it, else nothing.
 const textOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
 // blank is a header that draws nothing.
@@ -37,17 +43,27 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
     // name always show.
     const title = Math.max(0, wide.findIndex((c) => !c.icon));
     const fixed = new Set(wide.filter((c, i) => i === title || c.hideable === false || (blank(c.header) && !textOf(c.label))).map((c) => c.key));
-    const hidden = new Set(keysOf(saved));
+    // off are the columns that start hidden; a fixed one never does.
+    const off = new Set(wide.filter((c) => c.hidden && !fixed.has(c.key)).map((c) => c.key));
+    const chosen = keysOf(saved);
+    // What is hidden: every key a person hid, and each column that starts hidden and was not turned on.
+    const hidden = new Set(chosen.filter((k) => !k.startsWith(ON)));
+    for (const k of off) if (!chosen.includes(ON + k)) hidden.add(k);
     return {
       columns: columns.filter((c) => fixed.has(c.key) || !hidden.has(c.key)),
       menu: {
         columns: wide.map((c) => ({ key: c.key, label: textOf(c.label) ?? textOf(c.header) ?? c.key, fixed: fixed.has(c.key) })),
         hidden,
+        // A choice is a stored key that changes one of this table's columns from how it starts.
+        changed: wide.some((c) => !fixed.has(c.key) && chosen.includes(off.has(c.key) ? ON + c.key : c.key)),
         onToggle(k: string) {
           if (fixed.has(k)) return;
           // From what is stored now, not what was drawn last: a second call in the same update counts the first.
           const next = new Set(keysOf(stored<string[]>(key, NONE).get()));
-          if (!next.delete(k)) next.add(k);
+          // The stored key is the one that says the column differs from how it starts: taking it out puts the
+          // column back, adding it changes it.
+          const mark = off.has(k) ? ON + k : k;
+          if (!next.delete(mark)) next.add(mark);
           save([...next]);
         },
         onReset: () => save([]),
