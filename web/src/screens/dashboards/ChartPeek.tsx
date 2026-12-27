@@ -16,10 +16,10 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { Icon, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { Peek } from '../../ui/Peek';
-import { formatValue, OTHER } from '../analytics/analytics';
+import { FAILED_CALLS, formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
-import { DashChart } from './DashChart';
+import { DashChart, opensFailed } from './DashChart';
 import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
@@ -62,11 +62,15 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   // What is behind the whole chart, and behind what is listed now: the chosen line's, else the chart's.
   const whole = shape && !none ? behind(c, shape, scope) : undefined;
   const list = shape && !none && row ? behind(c, shape, scope, { key: row.key, value: row.value }) : whole;
+  // A chart of several measures has a line per measure, which is then the line's key.
+  const several = (c.query.measures?.length ?? 0) > 1;
+  // A list of failures says so on its link: it holds every call with an attempt that failed, more than an error rate counts.
+  const failing = opensFailed(c, several && row ? row.key : undefined) !== undefined;
   const calls = useApi<CallList>(list?.query ? '/admin/v1/calls' : null, list?.query && { ...list.query, limit: LISTED });
   const found = groupCalls(calls.data?.calls ?? []);
   const format = (v: number | null) => (shape ? formatValue(v, shape.unit) : '');
   // A split chart, and a chart of several measures, is named by the table under it: each line beside its swatch.
-  const split = shape !== undefined && (shape.by !== undefined || (c.query.measures?.length ?? 0) > 1);
+  const split = shape !== undefined && (shape.by !== undefined || several);
   // swatch is the color class of a line of the table: its series' in the plot, by its place there.
   const swatch = (key: string): string | undefined => {
     const i = shape && split ? shape.lines.findIndex((l) => l.key === key) : -1;
@@ -83,7 +87,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
           <span className="dash-pk-name">
             {sw && <i className={`ch-sw ${sw}`} aria-hidden="true" />}
             {r.all ? <b className="dash-pk-all">{r.label}</b>
-              : shape ? <a className="ent" href={behind(c, shape, scope, { key: r.key, value: r.value }).href}>{r.label}</a>
+              : shape ? <a className="ent" href={behind(c, shape, scope, { key: r.key, value: r.value }).href} title={opensFailed(c, several ? r.key : undefined)}>{r.label}</a>
                 : r.label}
           </span>
         );
@@ -105,7 +109,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
           empty={none ? emptyOf(c, scope) : undefined}
-          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined} totalHref={whole?.href}>
+          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit, opensFailed(c)) : undefined} totalHref={whole?.href}>
           {shape && (
             <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}
               words={open.compare === 'week' ? [words?.[0] ?? 'This window', 'A week earlier'] : words}
@@ -138,7 +142,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
             <div className="dash-pk-h">
               <h2>{list.traces ? 'Traces' : 'Calls'} behind {row ? row.label : 'this chart'}</h2>
               <span className="dash-pk-sub">{calls.data?.next_cursor ? `The first ${count(found.length)}` : ''}</span>
-              <a className="qlink" href={list.href}>{list.traces ? 'See the traces' : 'See all calls'}<Icon name="chevr" size={14} /></a>
+              <a className="qlink" href={list.href}>{list.traces ? 'See the traces' : failing ? `See all ${FAILED_CALLS}` : 'See all calls'}<Icon name="chevr" size={14} /></a>
             </div>
             {!list.traces && (
               // The call list's cells take their look from rules under the table itself (screens/calls/calls.css).

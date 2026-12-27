@@ -13,7 +13,7 @@ import { BarList } from '../../ui/charts/BarList';
 import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
 import { DataTable } from '../../ui/DataTable';
 import { type Filter, parseTerm, splitTerms } from '../../ui/filter';
-import { drillQuery, formatValue, type Interval, lastOpen, OTHER } from '../analytics/analytics';
+import { drillQuery, FAILED_CALLS, formatValue, type Interval, lastOpen, listsFailed, OTHER } from '../analytics/analytics';
 import { traceDrillHref, traceMeasure } from '../traces/list';
 import { callsHref } from './address';
 import { type Scope, type Shape, whereOf } from './plan';
@@ -43,6 +43,12 @@ export function drillFor(c: ChartDef, shape: Shape, scope: Scope, at: { key?: st
   if (traceMeasure(measure)) return traceDrillHref({ ...o, filters: splitTerms(where).map(parseTerm).filter((f): f is Filter => f !== undefined) });
   const named = [...shape.lines, ...shape.rows].map((x) => x.key).filter((k) => k !== OTHER);
   return callsHref(drillQuery({ ...o, where, others: [...new Set(named)] }));
+}
+
+// opensFailed is what the list behind a chart holds when that is not what the chart counts: the calls with a failed
+// attempt, behind an error rate or a count of errors. measure is a line's own, in a chart of several.
+export function opensFailed(c: ChartDef, measure: string = c.query.measures?.[0] ?? 'calls'): string | undefined {
+  return listsFailed(measure) ? `Opens the ${FAILED_CALLS}` : undefined;
 }
 
 // day is a UTC day bucket as "Nov 23": dateShort reads local time, so it gets the local midnight of that UTC date.
@@ -96,7 +102,7 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
         tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)}
         legend={legend ?? (shape.by !== undefined || series.length > 1)} selected={selected} links={links}
         tooltipHref={(p) => drillFor(c, shape, scope, { bucket: p.bucket })}
-        tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : 'View calls')}
+        tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : listsFailed(measures[0] ?? '') ? `View ${FAILED_CALLS}` : 'View calls')}
         onPoint={links ? (key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket })) : undefined} />
     );
   }
@@ -109,7 +115,7 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: by === 'model' && r.key !== OTHER }))} />;
   return (
     <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
-      { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href}>{r.label}</a> : r.label) },
+      { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href} title={opensFailed(c)}>{r.label}</a> : r.label) },
       // A period total: a plain number at the right, and at the end of the name's line on a phone. A key with no
       // value has an empty cell, which the table draws as its dash.
       { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => (r.value === null ? null : format(r.value)) },
