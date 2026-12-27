@@ -47,16 +47,9 @@
 /* The four steps of the sheet are numbered sections of the kit (Section number). */
 .qs-steps{min-width:0}
 
-/* how you call: the kit's radio cards as a row of 32px picks that wraps, then the way to the agent flow, in the
-   same row: the kit's outline button as a link, as tall as a pick. The cards are reached by their role and their
-   elements, since their classes belong to a newer kit sheet. The group takes no box of its own
-   (display:contents), so its cards and the link wrap as one row. */
-.qs-picks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
-.qs-picks [role="radiogroup"]{display:contents}
-.qs-picks [role="radiogroup"] > div{flex:none;border-radius:8px}
-.qs-picks [role="radiogroup"] label{align-items:center;gap:7px;min-height:32px;padding:0 11px 0 8px}
-.qs-picks [role="radiogroup"] input,.qs-picks [role="radiogroup"] svg{margin:0}
-.qs-picks [role="radiogroup"] b{font-size:13px;white-space:nowrap}
+/* how you call: the kit's pills (RadioCards pill), then the way to the agent flow under them: the kit's outline
+   button as a link, as tall as a pill. */
+.qs-picks{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .qs-picks .qs-agent{height:32px}
 .qs-picks .qs-agent svg{color:var(--muted)}
 
