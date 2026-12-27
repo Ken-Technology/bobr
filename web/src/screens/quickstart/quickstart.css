@@ -47,3 +47,27 @@
 @media (max-width:767px){
   .qs-call-m{padding-left:14px}
 }
+
+/* The four steps of the sheet: each section's title carries its number. Section's title is text, so the number
+   is a counter drawn before it. fsec and fsec-h are form.css's, one of the kit's first sheets. */
+.qs-steps{counter-reset:qs-step;min-width:0}
+.qs-steps > .fsec > .fsec-h h3::before{counter-increment:qs-step;content:counter(qs-step);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:8px;border-radius:99px;background:var(--hover);font-size:11.5px;font-weight:600;color:var(--text-2);vertical-align:1px}
+
+/* how you call: the kit's radio cards as a row of 32px picks that wraps, then the way to the agent flow, in the
+   same row. The cards are reached by their role and their elements, since their classes belong to a newer kit
+   sheet. The group takes no box of its own (display:contents), so its cards and the link wrap as one row. */
+.qs-picks{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;min-width:0}
+.qs-picks [role="radiogroup"]{display:contents}
+.qs-picks [role="radiogroup"] > div{flex:none;border-radius:8px}
+.qs-picks [role="radiogroup"] label{align-items:center;gap:7px;min-height:32px;padding:0 12px 0 9px}
+.qs-picks [role="radiogroup"] input{margin:0}
+.qs-picks [role="radiogroup"] b{font-size:13px;white-space:nowrap}
+.qs-agent{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;font-weight:500;color:var(--text-2);white-space:nowrap;transition:background-color 150ms var(--ease)}
+.qs-agent:hover{background:var(--hover)}
+.qs-agent svg{color:var(--muted)}
+
+/* the line under the snippet. Its link is a link in a sentence, drawn as the kit draws one in a section's hint
+   (form.css): the color of the text, underlined, never violet. */
+.qs-hint{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.qs-hint a{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
+.qs-hint a:hover{color:var(--text);text-decoration-color:currentColor}
