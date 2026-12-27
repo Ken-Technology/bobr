@@ -13,7 +13,7 @@ import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, feedbackFixtures, f
 import type { TraceDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}`;
-const [S1, S2, S3, , S5] = AGENT_SPANS;
+const [, S2, S3, , S5] = AGENT_SPANS;
 const NOW = new Date().toISOString();
 
 // me answers /admin/v1/me with a person, or a key, of role.
@@ -39,13 +39,15 @@ function show(routes: FixtureRoute[] = [], key = false) {
   return out;
 }
 
-// open presses the i-th row of the tree and waits for its span panel.
+// open presses the i-th row of the tree and waits for its step, at the right of the split.
 async function open(user: ReturnType<typeof renderWithApp>['user'], i: number) {
   const list = await screen.findByRole('list', { name: 'Steps' });
   await user.click(within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!);
-  // The panel is named as the step's row is: a model step carries its model.
+  // The step is named as its row is: a model step carries its model.
   const s = AGENT_SPANS[i];
-  return screen.findByRole('complementary', { name: s.model ? `${s.name} ${s.model}` : s.name });
+  const step = await screen.findByRole('region', { name: 'Step' });
+  await within(step).findByRole('heading', { name: s.model ? `${s.name} ${s.model}` : s.name, level: 2 });
+  return step;
 }
 const region = (panel: HTMLElement, name: 'Scores' | 'Comments') => within(panel).findByRole('region', { name });
 const itemOf = (el: HTMLElement) => el.closest<HTMLElement>('.tv-fb-item')!;
@@ -386,13 +388,14 @@ describe('span panel: Add to dataset on a call node', () => {
   const s6 = async (user: ReturnType<typeof renderWithApp>['user']) => {
     const list = await screen.findByRole('list', { name: 'Steps' });
     await user.click(within(list).getAllByRole('listitem')[5].querySelector<HTMLButtonElement>('button.tv-main')!);
-    await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
+    const step = await screen.findByRole('region', { name: 'Step' });
+    await within(step).findByRole('heading', { name: 'chat large-1', level: 2 });
+    return step;
   };
 
   it('the call node has Add to dataset', async () => {
     const { user } = show([me('ci', 'change', 'key'), ...callRoutes, ...datasetFixtures]);
-    await s6(user); // S6, merged with its call node: the calls screen's panel
-    expect(screen.queryByRole('complementary', { name: S1.name })).toBeNull();
+    await s6(user); // S6, merged with its call node: the call's own reader, in the step's place
     await screen.findByRole('button', { name: 'Add to dataset' });
     expect(screen.getAllByRole('button', { name: 'Add to dataset' })).toHaveLength(1); // one control, evals 27's
     await user.click(screen.getByRole('button', { name: 'Add to dataset' }));
