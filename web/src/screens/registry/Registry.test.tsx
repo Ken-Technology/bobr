@@ -418,9 +418,11 @@ describe('registry: screens', () => {
     expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin', 'bo@example.comRead']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
     expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
-    // A role is a neutral chip, outlined for one that only reads: never a violet pill. It reads as the account menu
-    // and the members form name it: "Read", "Admin".
-    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['Read', 'chip ol'], ['Admin', 'chip'], ['Read', 'chip ol']]);
+    // Every role is the same outlined chip: its word says its weight, never a fill or a color. It reads as the
+    // account menu and the members form name it: "Read", "Admin".
+    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['Read', 'chip ol'], ['Admin', 'chip ol'], ['Read', 'chip ol']]);
+    // An email and a domain are in the text face, as everywhere else: mono is for ids and code.
+    expect(document.querySelector('.rg-member .mono')).toBeNull();
     expect(document.querySelector('.rg-member .pill')).toBeNull();
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
@@ -434,6 +436,7 @@ describe('registry: screens', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
     expect([...drawer.querySelectorAll('.fsec h3')].map((h) => h.textContent)).toEqual(['Members', 'Only admins may change']);
+    expect(within(drawer).getByRole('textbox', { name: 'Email or domain 1' }).className).toBe('input');
   });
 
   it('shows no Edit on Settings > Access below admin', async () => {

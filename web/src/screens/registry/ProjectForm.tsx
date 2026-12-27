@@ -133,7 +133,7 @@ function Members({ draft, set, ctx }: { draft: SettingsSpec; set(next: SettingsS
           const err = ctx.errorFor(memberField(rows, i));
           return (
             <div className="pf-member" data-field={memberField(rows, i)}>
-              <input className="input mono" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
+              <input className="input" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
                 aria-describedby={err ? `${id}-e${i} ${id}-who` : `${id}-who`} placeholder="ana@example.com" autoComplete="off"
                 autoCapitalize="none" spellCheck={false} inputMode="email" onChange={(e) => setRow({ ...r, who: lowered(e.target) })} />
               <Select<Role> className="pf-role" aria-label={`Role ${i + 1}`} aria-describedby={`${id}-r${i}`} value={r.role} options={ROLES}

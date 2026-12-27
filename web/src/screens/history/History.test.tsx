@@ -108,11 +108,11 @@ describe('Settings > History', () => {
     expect(within(bar).getByPlaceholderText('Search changes')).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Changes' });
-    expect([...table.querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['State', 'Change', 'Object', 'Made by', 'Note', 'Time (UTC)', '']);
+    expect([...table.querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['Action', 'Change', 'Object', 'Made by', 'Note', 'Time (UTC)', '']);
     expect([...table.querySelectorAll('tr.dtbl-band')].map((b) => b.textContent)).toEqual(['Dec 15']);
     expect(table.querySelectorAll('tr.dtbl-row')).toHaveLength(3);
-    // Each row starts with its state, and says its time under the day.
-    expect(within(entry(REVERT_LINE)).getByRole('img', { name: 'Applied' })).toBeTruthy();
+    // Each row starts with what kind of change it is, and says its time under the day.
+    expect(within(entry(REVERT_LINE)).getByRole('img', { name: 'Changed' })).toBeTruthy();
     expect(within(entry(REVERT_LINE)).getByText('10:00')).toBeTruthy();
     expect(within(table.closest('.lbody') as HTMLElement).getByText('3 changes')).toBeTruthy();
     // The old page's cards are gone, and so is its line of words over them.
@@ -136,7 +136,7 @@ describe('Settings > History', () => {
     expect(screen.queryByRole('complementary', { name: 'Move 2 operations to search' })).toBeNull();
   });
 
-  it('opens a change beside the list, with what it changed, its before and after, and its neighbours', async () => {
+  it('opens a change beside the list, with what it changed, its diff, and its neighbours', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/history' });
     await user.click(entry(REVERT_LINE).querySelector('a.dtbl-link') as HTMLElement);
     expect(location.hash).toBe('#/history?change=150');
@@ -144,10 +144,10 @@ describe('Settings > History', () => {
     expect(within(panel).getByLabelText('About this change').textContent)
       .toBe('Objectmodel small-1Made byBObo@example.comWhenDec 15, 10:00:00 UTCVersion5Notenew price');
     expect(within(within(panel).getByRole('list', { name: 'What changed' })).getByText(REVERT_LINE)).toBeTruthy();
-    const part = (title: string) => within(panel).getByRole('heading', { name: title }).closest('section') as HTMLElement;
-    // Only the field the change changed, as rows and never as JSON.
-    expect(part('Before').querySelector('.vrows')!.textContent).toBe('priceinput0.2');
-    expect(part('After').querySelector('.vrows')!.textContent).toBe('priceinput0.25');
+    // One diff of the fields the change changed, a line for each side, and no Before and After apart.
+    const fields = within(panel).getByRole('heading', { name: 'Changed fields' }).closest('section') as HTMLElement;
+    expect(fields.querySelector('.hs-diff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
+    expect(within(panel).queryByRole('heading', { name: /^(Before|After)$/ })).toBeNull();
     expect(within(panel).getByText('3 of 3')).toBeTruthy();
     expect((within(panel).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
     // Previous replaces the address: one Back leaves the peek.
@@ -164,6 +164,56 @@ describe('Settings > History', () => {
     cleanup();
     await renderSettled({ routes: [pageOf({ changes: [cut, made], next_cursor: '', change_sets: [] })], hash: '#/history?change=171' });
     expect(within(await peek('model old-1')).getByText('It is gone: this change deleted it.')).toBeTruthy();
+    // What it held is still there to read, as rows.
+    expect((await peek('model old-1')).querySelector('.vrows')!.textContent).toBe('priceinput0.1');
+  });
+
+  it("starts a row with the kind of change it is, in words for a screen reader, and draws the open one's in the peek", async () => {
+    const PUT_BACK: ChangeSet = { ...MOVE, id: 15, title: 'Undo: Move 2 operations to search', note: '', revert_of: 12 };
+    const page = {
+      changes: [
+        change(180, 'model', 'made-1', null, { price: { input: 0.1 } }),
+        change(179, 'model', 'cut-1', { price: { input: 0.1 } }, null),
+        change(178, 'model', 'back-1', null, { price: { input: 0.1 } }, { revert_of: 170 }),
+        change(177, 'model', 'edited-1', { price: { input: 0.1 } }, { price: { input: 0.2 } }),
+        // A revert of the change that created it deletes it.
+        change(176, 'model', 'cut-2', { price: { input: 0.1 } }, null, { revert_of: 171 }),
+        change(175, 'trace_deletion', 'support', null, { traces: 3 }),
+        // A purge only writes a change row: it creates nothing.
+        change(174, 'cache', 'support.reply', null, { entries: 12 }),
+      ],
+      next_cursor: '', change_sets: [],
+    };
+    await renderSettled({ routes: [pageOf(page)], hash: '#/history?change=179' });
+    const mark = (name: string) => within(rowOf(name)).getByRole('img');
+    expect(['made-1', 'cut-1', 'back-1', 'edited-1', 'cut-2', 'support', 'support.reply'].map((n) => mark(n).getAttribute('aria-label')))
+      .toEqual(['Created', 'Deleted', 'Restored', 'Changed', 'Deleted', 'Deleted', 'Changed']);
+    expect(rowOf('made-1').querySelector('td')!.contains(mark('made-1'))).toBe(true);
+    expect(within(await peek('model cut-1')).getByRole('img', { name: 'Deleted' })).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: [pageOf({ changes: [change(302, 'operation', 'agents.plan', { group: 'search' }, { group: 'agents' }, { change_set: 15 }), MOVED[0]], next_cursor: '', change_sets: [PUT_BACK, MOVE] })], hash: '#/history' });
+    expect(within(entry(PUT_BACK.title)).getByRole('img').getAttribute('aria-label')).toBe('Restored');
+    expect(within(entry(MOVE.title)).getByRole('img').getAttribute('aria-label')).toBe('Change set');
+  });
+
+  it("does not say a purge created what it names: it lists what the purge recorded", async () => {
+    const purge = change(174, 'cache', 'support.reply', null, { entries: 12 });
+    await renderSettled({ routes: [pageOf({ changes: [purge], next_cursor: '', change_sets: [] })], hash: '#/history?change=174' });
+    const panel = await peek('cache support.reply');
+    expect(within(panel).queryByText(/this change created it/)).toBeNull();
+    expect(panel.querySelector('.vrows')!.textContent).toBe('entries12');
+  });
+
+  it('names the object and who made the change in each row while one is open beside the list', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/history' });
+    const line = (row: HTMLElement) => row.querySelector('.hs-line2')?.textContent;
+    expect(line(entry(REVERT_LINE))).toBeUndefined(); // the columns say it while nothing is open
+    await user.click(entry(REVERT_LINE).querySelector('a.dtbl-link') as HTMLElement);
+    await peek('model small-1');
+    expect(line(entry(REVERT_LINE))).toBe('model small-1 · bo@example.com');
+    expect(line(entry('Move 2 operations to search'))).toBe('2 changes · ana@example.com');
+    // It is text of the row's own link: no link inside it.
+    expect(entry(REVERT_LINE).querySelector('a.dtbl-link a')).toBeNull();
   });
 
   it('undoes a set after reading what the undo puts back, says so, reads the list again and opens the undo', async () => {
@@ -332,9 +382,11 @@ describe('Settings > History', () => {
     };
     await renderSettled({ routes: [page, ...routes()], hash: '#/history?change=150' });
     const by = entry(REVERT_LINE).querySelector('.hs-by') as HTMLElement;
-    expect(by.textContent).toBe('BObo@example.com on behalf of TASK-7');
+    expect(by.textContent).toBe('BObo@example.com for TASK-7');
     expect(by.title).toBe('bo@example.com on behalf of TASK-7');
-    expect(within(await peek('model small-1')).getByLabelText('About this change').textContent).toContain('Version5');
+    const facts = within(await peek('model small-1')).getByLabelText('About this change').textContent;
+    expect(facts).toContain('Version5');
+    expect(facts).toContain('bo@example.com on behalf of TASK-7');
     expect(document.querySelector('.hs .pill')).toBeNull();
   });
 
@@ -472,7 +524,7 @@ describe('Settings > History: badges, names and rows', () => {
     expect(document.querySelectorAll('tr.dtbl-row')).toHaveLength(6);
     for (const n of ['small-1', 'large-1', 'embed-1', 'mid-1', 'tiny-1']) {
       expect(within(rowOf(n)).getByRole('button', { name: 'Revert' })).toBeTruthy();
-      expect(rowOf(n).querySelector('.hs-by')!.textContent).toContain('ops-agent on behalf of TASK-');
+      expect(rowOf(n).querySelector('.hs-by')!.textContent).toContain('ops-agent for TASK-');
     }
     expect(within(rowOf('small-1')).getByText('weekly review')).toBeTruthy();
     expect(within(rowOf('mid-1')).getByText('other note')).toBeTruthy();
