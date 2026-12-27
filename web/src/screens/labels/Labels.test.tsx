@@ -89,7 +89,7 @@ describe('labels', () => {
 
     await user.keyboard('{Enter}');
     const judge = await within(group('helpful')).findByText('Judge: yes');
-    expect(judge.classList.contains('ok')).toBe(true);
+    expect(judge.getAttribute('data-tone')).toBe('ok');
     expect(posts(calls, '/admin/v1/eval/labels/li-1/submit')).toHaveLength(1);
     expect(body(posts(calls, '/admin/v1/eval/labels/li-1/submit')[0])).toEqual({ choices: { helpful: 'yes' } });
     expect(pill().textContent).toBe('100%');
@@ -172,7 +172,7 @@ describe('labels', () => {
     await user.keyboard('1');
     await user.keyboard('{Enter}');
     const judge = await within(group('helpful')).findByText('Judge: no');
-    expect(judge.classList.contains('fail')).toBe(true);
+    expect(judge.getAttribute('data-tone')).toBe('fail');
     expect(pill().textContent).toBe('50%');
     expect(pill().getAttribute('title')).toBe('1 of 2 marks so far');
   });
@@ -314,7 +314,7 @@ describe('labels', () => {
     await user.keyboard('{Enter}');
     expect(await within(group('warmth')).findByText('Judge: warm')).toBeTruthy();
     expect(body(posts(calls, '/admin/v1/eval/labels/lt-1/submit')[0])).toEqual({ choices: { warmth: 'cold', clarity: 'unclear' } });
-    expect(within(group('warmth')).getByText('Judge: warm').classList.contains('fail')).toBe(true);
+    expect(within(group('warmth')).getByText('Judge: warm').getAttribute('data-tone')).toBe('fail');
     expect(within(group('clarity')).getByText('Judge: no answer')).toBeTruthy();
     expect(pill().textContent).toBe('0%');
     expect(pill().getAttribute('title')).toBe('0 of 1 marks so far');
@@ -418,29 +418,93 @@ describe('labels', () => {
     const sent = posts(calls, '/admin/v1/eval/labels/li-1/submit');
     expect(sent).toHaveLength(2);
     expect(body(sent[1])).toEqual({ choices: { helpful: 'no' } });
-    expect(within(group('helpful')).getByText('Judge: yes').classList.contains('fail')).toBe(true);
+    expect(within(group('helpful')).getByText('Judge: yes').getAttribute('data-tone')).toBe('fail');
   });
 
-  it('lists the queues', async () => {
+  // queueRow is a queue's row in the table, by its rubric's link.
+  const queueRow = async (rubric: string) => (await within(await screen.findByRole('table', { name: 'Label queues' })).findByRole('link', { name: rubric })).closest('tr') as HTMLElement;
+  const cellOf = (r: HTMLElement, label: string) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === label)!;
+
+  it('lists the queues in a table: a plain name first, what is left and what is done as plain numbers, no status mark', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
-    const helpful = await screen.findByRole('link', { name: 'helpful' });
-    expect(helpful.getAttribute('href')).toBe('#/labels/helpful');
-    expect(within(helpful.closest('li')!).getByText('34 to label')).toBeTruthy();
-    expect(within(helpful.closest('li')!).getByText('0 done')).toBeTruthy();
-    const tone = screen.getByRole('link', { name: 'tone' });
-    expect(tone.getAttribute('href')).toBe('#/labels/tone');
-    expect(within(tone.closest('li')!).getByText('18 to label')).toBeTruthy();
+    const helpful = await queueRow('helpful');
+    const link = within(helpful).getByRole('link', { name: 'helpful' });
+    expect(link.getAttribute('href')).toBe('#/labels/helpful');
+    expect(link.className).toBe('ent lb-qname');
+    // The name's cell is the row's first: a queue has no status to draw, so no mark and no icon column.
+    expect(helpful.firstElementChild).toBe(link.closest('th'));
+    expect(link.closest('th')!.className).toContain('dtbl-title');
+    expect(within(helpful).queryByRole('img')).toBeNull();
+    expect(helpful.querySelector('.dtbl-ic,[data-tone]')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
+    expect(cellOf(helpful, 'To label').querySelector('.dtbl-v')!.textContent).toBe('34');
+    expect(cellOf(helpful, 'To label').classList.contains('r')).toBe(true);
+    // On a phone the two counts keep their words before them.
+    expect(cellOf(helpful, 'To label').classList.contains('dtbl-named')).toBe(true);
+    expect(cellOf(helpful, 'Done').classList.contains('dtbl-named')).toBe(true);
+    expect(cellOf(helpful, 'Done').querySelector('.dtbl-v')!.textContent).toBe('0');
+    const tone = await queueRow('tone');
+    expect(within(tone).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/labels/tone');
+    expect(cellOf(tone, 'To label').querySelector('.dtbl-v')!.textContent).toBe('18');
+    expect(screen.getByRole('table', { name: 'Label queues' }).closest('.card')).toBeNull();
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 queues');
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('says under each queue how many more held-out labels each judge of its rubric needs', async () => {
+  it('says in each row how many more held-out labels each judge of its rubric needs', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
-    const tone = await screen.findByRole('link', { name: 'tone' });
-    expect(tone.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
-    const helpful = screen.getByRole('link', { name: 'helpful' });
-    expect(helpful.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+    expect((await queueRow('tone')).querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
+    expect((await queueRow('helpful')).querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
+  it('shows a queue with nothing left as a plain 0 to label, with no mark', async () => {
+    renderWithApp({ routes: [queueList([{ rubric: 'helpful', pending: 4 }, { rubric: 'tone', pending: 2 }, { rubric: 'old', done: 9 }]), ...labelRoutes()], hash: '#/labels' });
+    const old = await queueRow('old');
+    expect(cellOf(old, 'To label').querySelector('.dtbl-v')!.textContent).toBe('0');
+    expect(cellOf(old, 'Done').querySelector('.dtbl-v')!.textContent).toBe('9');
+    expect(within(old).queryByRole('img')).toBeNull();
+    // No judge needs labels there: the cell is the table's dash.
+    expect(cellOf(old, 'Judges that need labels').querySelector('.dtbl-v')!.textContent).toBe('–');
+  });
+
+  it('has one toolbar, searches the queues and filters them by what is left', async () => {
+    const { user } = renderWithApp({ routes: [queueList([{ rubric: 'helpful', pending: 4 }, { rubric: 'tone', pending: 2 }, { rubric: 'old', done: 9 }]), ...labelRoutes()], hash: '#/labels' });
+    await queueRow('old');
+    const bar = screen.getByRole('toolbar', { name: 'Label queues' });
+    expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Columns' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    const names = () => [...document.querySelectorAll('tbody a.lb-qname')].map((a) => a.textContent);
+    await user.type(within(bar).getByLabelText('Search label queues'), 'ton');
+    await waitFor(() => expect(names()).toEqual(['tone']));
+    await user.clear(within(bar).getByLabelText('Search label queues'));
+    await user.type(within(bar).getByLabelText('Search label queues'), 'pending:>0{Enter}');
+    await waitFor(() => expect(names()).toEqual(['helpful', 'tone']));
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 of 3 queues');
+    await user.clear(within(bar).getByLabelText('Search label queues'));
+    await user.type(within(bar).getByLabelText('Search label queues'), 'nothing-like-it');
+    expect(await screen.findByText('No label queues match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(names()).toEqual(['helpful', 'tone', 'old']));
+  });
+
+  it('hides a column from the columns menu and keeps it hidden', async () => {
+    const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    await queueRow('helpful');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Done' }));
+    expect(screen.queryByRole('columnheader', { name: 'Done' })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('bobr-cols:labels') ?? '[]')).toEqual(['done']);
+  });
+
+  it('draws New rubric as the one filled button, which opens the rubric editor', async () => {
+    const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    await queueRow('helpful');
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New rubric']);
+    await user.click(screen.getByRole('button', { name: 'New rubric' }));
+    expect(await screen.findByRole('dialog', { name: /^New rubric/ })).toBeTruthy();
   });
 
   it("says a judge's need above the item, one label in the singular", async () => {
@@ -468,14 +532,83 @@ describe('labels', () => {
     expect(await screen.findByText(FIRST)).toBeTruthy();
   });
 
-  it('lists the queues: says when nothing is left to label anywhere', async () => {
+  it('lists the queues: says when nothing is left to label anywhere, with the way to eval runs', async () => {
     renderWithApp({ routes: [queueList([{ rubric: 'helpful', done: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
-    expect(await screen.findByText('Nothing to label')).toBeTruthy();
-    const empty = screen.getByText('Nothing to label').closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain('Outputs reach a queue from an eval run: tick its cases, then Ask people to label. A trace can be sent too, with Send to labels.');
-    expect(within(empty).getByRole('link', { name: 'eval run' }).getAttribute('href')).toBe('#/evals');
+    const empty = (await screen.findByText('Nothing to label')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.textContent).toContain('Answers reach a queue from an eval run: tick its cases, then Ask people to label, or send a trace with Send to labels.');
+    const go = within(empty).getByRole('link', { name: 'Open eval runs' });
+    expect(go.getAttribute('href')).toBe('#/evals');
+    expect(go.className).toBe('btn out');
+    // The queues say rubrics exist: the way on is the eval runs, and New rubric stays the header's filled button.
+    expect(within(empty).queryByRole('button', { name: 'New rubric' })).toBeNull();
+    expect(within(empty).getAllByRole('link')).toHaveLength(1);
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New rubric']);
+    expect(document.querySelector('.btn.pri')!.closest('.empty')).toBeNull();
     expect(empty.textContent).not.toContain('bobr label');
+    expect(screen.queryByRole('table', { name: 'Label queues' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Label queues' })).toBeNull();
     expect(window.location.hash).toBe('#/labels');
+  });
+
+  it('with no queue at all, puts New rubric in the empty list and not in the header', async () => {
+    renderWithApp({ routes: [queueList([]), ...labelRoutes()], hash: '#/labels' });
+    const empty = (await screen.findByText('No label queues yet')).closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('A rubric says what people and judges mark, and its queue shows here once answers are sent to it to label.');
+    expect(within(empty).getByRole('button', { name: 'New rubric' }).className).toContain('pri');
+    expect(screen.getAllByRole('button', { name: 'New rubric' })).toHaveLength(1);
+    // An empty list says nothing about rubrics, so the one action is New rubric, with no link to the eval runs.
+    expect(within(empty).queryByRole('link', { name: 'Open eval runs' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Label queues' })).toBeNull();
+  });
+
+  it('tells a reader who may create a rubric', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    renderWithApp({ routes: [reader, queueList([]), ...labelRoutes()], hash: '#/labels' });
+    const empty = (await screen.findByText('No label queues yet')).closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('Someone with the change role creates a rubric here.');
+    expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
+  });
+
+  it('says a failed read of the queues, with a retry', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: LIST,
+      reply: (req, m) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : labelRoutes().find((r) => r.method === 'GET' && r.path === LIST)!.reply(req, m)),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...labelRoutes()], hash: '#/labels' });
+    expect(await screen.findByText('Label queues did not load')).toBeTruthy();
+    expect(screen.getByText('the store is down')).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('table', { name: 'Label queues' })).toBeTruthy();
+  });
+
+  it('draws the agreement as a neutral chip and the judge\'s answer as a status mark with its words', async () => {
+    const { user } = await open();
+    expect(pill().className).not.toContain('vi');
+    expect(pill().className).not.toContain('pill');
+    expect(pill().className).toContain('chip');
+    await user.keyboard('1{Enter}');
+    const judge = await within(group('helpful')).findByText(/^Judge: /);
+    expect(judge.className).toContain('lb-judge');
+    expect(['ok', 'fail']).toContain(judge.getAttribute('data-tone'));
+  });
+
+  it('gives the states of a queue an icon, and a way back from one only people label', async () => {
+    await renderSettled({ routes: [refuse('POST', NEXT, 403, 'forbidden'), ...labelRoutes()], hash: '#/labels/helpful' });
+    const empty = (await screen.findByText('Only people label.')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(within(empty).getByRole('link', { name: 'All label queues' }).getAttribute('href')).toBe('#/labels');
+  });
+
+  it('keeps violet for selection only in its stylesheet', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/labels.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const violet = [...css.matchAll(/([^{}]+)\{[^}]*--violet[^}]*\}/g)].map((m) => m[1].trim());
+    expect(violet).toEqual(['.lb-row.lb-current', '.lb-choice.lb-mid,.lb-code.on']);
+    expect(css).toMatch(/\.lb-bar i\{[^}]*background:var\(--text\)/);
   });
 
   it('lights Evals in the sidebar', async () => {
