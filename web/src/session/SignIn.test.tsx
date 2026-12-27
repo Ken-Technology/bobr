@@ -107,6 +107,14 @@ describe('sign-in', () => {
     expect(calls.map((c) => c.path)).toEqual(['/healthz', '/admin/v1/me']);
   });
 
+  it("shows the server's own message at ?fixture=no-me", async () => {
+    const { calls } = renderWithApp({ search: '?fixture=no-me' });
+    expect((await screen.findByRole('alert')).textContent).toBe('The store is not reachable.');
+    expect(screen.getByRole('link', { name: 'Continue with single sign-on' }).getAttribute('href')).toBe('/auth/login');
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    expect(calls.map((c) => c.path)).toEqual(['/healthz', '/admin/v1/me']);
+  });
+
   it('explains a sign-in that did not finish, keeping the hash', async () => {
     renderWithApp({ search: '?fixture=signed-out&error=unauthorized', hash: '#/calls?status=error' });
     expect(await screen.findByText('Sign-in did not finish. Try again.')).toBeTruthy();
