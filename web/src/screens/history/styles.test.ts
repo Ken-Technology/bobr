@@ -23,22 +23,33 @@ describe('history stylesheet', () => {
 
   it('sets no color of its own: no violet, red, amber or green, only the text tokens', () => {
     expect(css).not.toMatch(/violet|--red|--amber|--green|#[0-9a-f]{3,8}\b/i);
-    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--muted']);
+    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--mono', '--muted', '--text', '--well']);
   });
 
   it("draws the actor's badge as a ring, never the kit's filled disc, which is the color of a selection", () => {
     expect(css).toMatch(/\.hs \.hs-by \.avatar\{width:20px;height:20px;font-size:9px;background:transparent;box-shadow:inset 0 0 0 1px var\(--line\);color:var\(--muted\)\}/);
   });
 
-  it("cuts a change's sentence, its object and who made it to one line in a row, and lets them wrap in the peek", () => {
-    expect(css).toMatch(/\.hs \.hs-line\{display:block;max-width:290px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
-    expect(css).toMatch(/\.hs \.hs-obj\{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+  it("gives a change's sentence the room its row has: each cell is cut at its column, never at a width of its own", () => {
+    expect(css).toMatch(/\.hs \.hs-line\{display:-webkit-box;[^}]*-webkit-line-clamp:2;/);
+    expect(css).toMatch(/\.hs \.hs-obj\{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+    // The table is laid out by its columns' widths, and the sentence's column is the one with none: it gets the rest.
+    expect(css).toMatch(/@media \(min-width:768px\)\{[\s\S]*\.hs \.peek-layout:not\(\[data-peek\]\) \.dtbl\{table-layout:fixed;min-width:940px\}/);
+    expect(css.replace(/@media[\s\S]*/, '')).not.toMatch(/\.hs-(line|obj|by)[^{}]*\{[^}]*max-width:\d/);
+  });
+
+  it('draws a changed line by its mark and a tint, and never as struck-out text', () => {
+    expect(css).toMatch(/\.hs \.hs-diff del,\.hs \.hs-diff ins\{[^}]*text-decoration:none/);
+    expect(css).toMatch(/\.hs \.hs-diff del\{background:var\(--well\);color:var\(--muted\)\}/);
+  });
+
+  it('lets the object and who made the change wrap in the peek', () => {
     expect(css).toMatch(/\.hs \.hs-by > span:last-child\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
     expect(css).toMatch(/\.hs \.hs-peek \.hs-obj,\.hs \.hs-peek \.hs-by > span:last-child\{overflow:visible;white-space:normal;overflow-wrap:anywhere\}/);
   });
 
   it("keeps a phone row to two lines: the object and who made the change share the second, at the shell's 767px", () => {
-    expect([...css.matchAll(/@media \(([^)]*)\)/g)].map((m) => m[1])).toEqual(['max-width:767px']);
+    expect([...new Set([...css.matchAll(/@media \(([^)]*)\)/g)].map((m) => m[1]))]).toEqual(['min-width:768px', 'max-width:767px']);
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.hs \.dtbl-row > td:has\(\.hs-obj\)\{flex:0 1 auto;max-width:60%\}/);
     expect(phone).toMatch(/\.hs \.dtbl-row > td:has\(\.hs-by\)\{flex:1 1 0\}/);

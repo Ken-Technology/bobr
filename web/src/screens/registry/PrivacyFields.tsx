@@ -15,7 +15,7 @@ import { NOT_SET, NumberField, RowList, Select, Switch } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { ModelPicker } from '../../ui/pickers';
 import { needWords, type PickPolicy, type PrivacyNeed, privacyText, specOf, type VendorPrivacy } from './registry';
-import { describedBy, type FieldsProps, FromName, SettingLine, sourceText } from './SettingLine';
+import { describedBy, type FieldsProps, FromName, SettingLine, sourceText, notSetWords, usePageForm } from './SettingLine';
 
 type PickModel = PickPolicy['models'][number];
 type Flex = NonNullable<Settings['flex']>;
@@ -35,9 +35,7 @@ const NEED_HINT = {
 
 // USE_WORDS names each tenant_keys choice as the form's list does; the operation page says them the same way.
 export const USE_WORDS: Record<Use, string> = { use: 'Use', required: 'Required', off: 'Off' };
-const USES: { value: 'inherit' | Use; label: string }[] = [
-  { value: 'inherit', label: NOT_SET }, ...(Object.keys(USE_WORDS) as Use[]).map((value) => ({ value, label: USE_WORDS[value] })),
-];
+const USES: { value: Use; label: string }[] = (Object.keys(USE_WORDS) as Use[]).map((value) => ({ value, label: USE_WORDS[value] }));
 const useWord = (v: unknown) => USE_WORDS[v as Use] ?? String(v);
 // USE_LINE says what each tenant_keys choice does.
 const USE_LINE: Record<Use, string> = {
@@ -45,6 +43,11 @@ const USE_LINE: Record<Use, string> = {
   required: "Calls need the tenant's own key.",
   off: 'Tenant keys are ignored.',
 };
+
+// UNSET_RUNS is what a call does when no level sets the field.
+const UNSET_RUNS = {
+  picks: "no picks, so calls run the operation's model", tenant_keys: "use a tenant's own key first", flex: 'calls do not try the flex lane first',
+} as const;
 
 const same = (a: unknown, b: unknown) => specKey(a) === specKey(b);
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -132,6 +135,7 @@ function PickRows({ value, onChange, disabled, id, field, describedBy: by }: {
 // PrivacyFields is the block: the requirements, the allow-list, tenant keys and the flex lane.
 export function PrivacyFields({ value, onChange, level, inherited, admin, disabled, path, errorFor, saved }: FieldsProps): ReactElement {
   const uid = useId();
+  const page = usePageForm();
   const own = value ?? {};
   const privacy: PrivacyNeed = own.privacy ?? {};
   // The stored requirement: below admin, a requirement it holds cannot be turned off.
@@ -178,7 +182,7 @@ export function PrivacyFields({ value, onChange, level, inherited, admin, disabl
     </div>
   );
 
-  let picksSource: ReactNode = sourceText(picks, inherited.picks, (v) => picksText(v as PickPolicy), "no picks, so calls run the operation's model");
+  let picksSource: ReactNode = sourceText(picks, inherited.picks, (v) => picksText(v as PickPolicy), UNSET_RUNS.picks);
   if (picks && !(picks.models ?? []).length) picksSource = 'Set here: none, so picks are off';
 
   return (
@@ -200,7 +204,7 @@ export function PrivacyFields({ value, onChange, level, inherited, admin, disabl
       <SettingLine field={field('picks')} id={id('picks')} label="Models callers may pick" source={picksSource} error={err('picks')}
         what="A caller may pick one of these per call, or store one as a tenant's pick. An empty list turns picks off here.">
         <Select<'inherit' | 'list'> id={id('picks')} aria-describedby={describedBy(id('picks'), true, true, errId('picks', 'picks'))}
-          value={picks ? 'list' : 'inherit'} disabled={disabled} options={[{ value: 'inherit', label: NOT_SET }, { value: 'list', label: 'This list' }]}
+          value={picks ? 'list' : 'inherit'} disabled={disabled} options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS.picks) }, { value: 'list', label: 'This list' }]}
           onChange={(v) => write({ picks: v === 'list' ? { models: copy(abovePicks?.models ?? []) } : undefined })} />
         {picks && (
           <PickRows id={id('rows')} field={field('picks')} describedBy={errId('picks', 'picks') || undefined} value={picks.models ?? []} disabled={disabled}
@@ -208,15 +212,16 @@ export function PrivacyFields({ value, onChange, level, inherited, admin, disabl
         )}
       </SettingLine>
       <SettingLine field={field('tenant_keys')} id={id('keys')} label="Tenant keys" what="How calls use a tenant's own vendor key."
-        source={sourceText(use, inherited.tenant_keys, useWord, "use a tenant's own key first")} notes={<div className="sf-note" id={id('keys-line')}>{USE_LINE[inForce]}</div>}>
-        <Select<'inherit' | Use> id={id('keys')} aria-describedby={describedBy(id('keys'), true, true, id('keys-line'))} value={use ?? 'inherit'} options={USES}
+        source={sourceText(use, inherited.tenant_keys, useWord, UNSET_RUNS.tenant_keys)} notes={<div className="sf-note" id={id('keys-line')}>{USE_LINE[inForce]}</div>}>
+        <Select<'inherit' | Use> id={id('keys')} aria-describedby={describedBy(id('keys'), true, true, id('keys-line'))} value={use ?? 'inherit'}
+          options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS.tenant_keys) }, ...USES]}
           disabled={disabled} onChange={(v) => write({ tenant_keys: v === 'inherit' ? undefined : v })} />
       </SettingLine>
       <SettingLine field={field('flex')} id={id('flex')} label="Flex lane first" error={err('flex')}
-        source={sourceText(flex, inherited.flex, flexText, 'calls do not try the flex lane first')}
+        source={sourceText(flex, inherited.flex, flexText, UNSET_RUNS.flex)}
         what="Flex is a vendor's slower, cheaper tier. A call that can wait at least this long tries it first.">
         <Select<'inherit' | 'set'> id={id('flex')} aria-describedby={describedBy(id('flex'), true, true)} value={flexSet ? 'set' : 'inherit'} disabled={disabled}
-          options={[{ value: 'inherit', label: NOT_SET }, { value: 'set', label: 'Set here' }]}
+          options={[{ value: 'inherit', label: notSetWords(page, UNSET_RUNS.flex) }, { value: 'set', label: 'Set here' }]}
           onChange={(v) => {
             setFlexOn(v === 'set');
             if (v === 'inherit') write({ flex: undefined });

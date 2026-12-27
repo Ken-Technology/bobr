@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeAll, describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
@@ -255,7 +255,7 @@ describe('project settings blocks', () => {
     const { user } = renderWithApp({ routes, hash: GENERAL });
     const form = await openForm();
     const prompts = section(form, 'Prompt rules');
-    expect(within(prompts).getByText('Only an admin, or a key whose prompts grant covers them, may save these. End a name with / to lock a folder, like support/.')).toBeTruthy();
+    expect(within(prompts).getByText('Only an admin, or a key granted them, may save these.')).toBeTruthy();
     const labels = within(prompts).getByRole('combobox', { name: 'Protected labels' });
     await user.type(labels, 'latest{Enter}');
     await user.click(saveChanges());
@@ -435,27 +435,32 @@ describe('project settings blocks', () => {
 });
 
 describe('Set by', () => {
-  const more = () => screen.getByRole('link', { name: /more$/ });
-
-  it('links its more to the Operations list, which draws every group, and names the groups it hides in the title', () => {
+  const show = (setters: Parameters<typeof SetBy>[0]['setters']) => {
     setTransport(fixtureTransport(baseFixtures()));
-    render(<SetBy setters={[
-      { kind: 'group', name: 'ads' }, { kind: 'group', name: 'billing' },
-      { kind: 'group', name: 'search' }, { kind: 'group', name: 'support' },
-    ]} />);
-    expect(more().textContent).toBe('2 more');
-    expect(more().getAttribute('href')).toBe(href('operations'));
-    expect(more().getAttribute('title')).toBe('group search, group support');
+    render(<SetBy setters={setters} />);
+    return screen.getByRole('link', { name: /their own|its own/ });
+  };
+
+  it('says how many set the field themselves, names each for a screen reader, and links to the Operations list', () => {
+    const by = show([
+      { kind: 'group', name: 'search' }, { kind: 'group', name: 'support' }, { kind: 'operation', name: 'lead.fit' },
+    ]);
+    expect(by.textContent).toBe('3 set their own');
+    expect(by.getAttribute('aria-label')).toBe('3 set their own: group search, group support, lead.fit');
+    expect(by.getAttribute('href')).toBe(href('operations'));
   });
 
-  it('links its more to the Operations list when it hides groups and operations, and names each in the title', () => {
-    setTransport(fixtureTransport(baseFixtures()));
-    render(<SetBy setters={[
-      { kind: 'group', name: 'search' }, { kind: 'group', name: 'support' },
-      { kind: 'group', name: 'billing' }, { kind: 'operation', name: 'lead.fit' }, { kind: 'operation', name: 'lead.score' },
-    ]} />);
-    expect(more().textContent).toBe('3 more');
-    expect(more().getAttribute('href')).toBe(href('operations'));
-    expect(more().getAttribute('title')).toBe('group billing, lead.fit, lead.score');
+  it('says one of them in the singular', () => {
+    expect(show([{ kind: 'operation', name: 'lead.fit' }]).textContent).toBe('1 sets its own');
+  });
+
+  it('names every group and operation on its card, each a link', async () => {
+    const by = show([
+      { kind: 'group', name: 'search' }, { kind: 'group', name: 'support' }, { kind: 'operation', name: 'lead.fit' },
+    ]);
+    fireEvent.mouseEnter(by.parentElement!);
+    const card = await screen.findByRole('dialog', { name: /3 set their own/ });
+    const names = [...card.querySelectorAll('a')].map((a) => a.textContent);
+    expect(names).toEqual(expect.arrayContaining(['search', 'support', 'lead.fit']));
   });
 });
