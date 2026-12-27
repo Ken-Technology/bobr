@@ -128,7 +128,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       // The adapter as a tag, where it runs, and the host of its base URL, on one line. A long host is cut, and
       // under 1440px, where the row has no room for it, it is left to the cell's tooltip and the vendor's page
       // (vendors-bulk.css), and the header then says Adapter alone.
-      key: 'adapter', header: <>Adapter<span className="vb-hosth"> and host</span></>, label: 'Adapter and host', width: TIGHT, phone: 'line', phoneLabel: false,
+      key: 'adapter', header: <>Adapter <span className="vb-hosth">and host</span></>, label: 'Adapter and host', width: TIGHT, phone: 'line', phoneLabel: false,
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
         const where = whereOf(v);

@@ -20,13 +20,19 @@ export function orderOf(s: Sort, first: Sort): string | undefined {
   return s.dir === 'desc' ? `-${s.key}` : s.key;
 }
 
-// orderHref is hash with its order set to order, or taken away for undefined; every other parameter stays.
-export function orderHref(hash: string, order: string | undefined): string {
+// paramHref is hash with its parameter key set to value, or taken away for undefined; every other parameter
+// stays. A switch a person sets on a page (a card's Show) is written with it, as the order is.
+export function paramHref(hash: string, key: string, value: string | undefined): string {
   const at = hash.indexOf('?');
   const path = at < 0 ? hash : hash.slice(0, at);
   const query = new URLSearchParams(at < 0 ? '' : hash.slice(at + 1));
-  if (order === undefined) query.delete('order');
-  else query.set('order', order);
+  if (value === undefined) query.delete(key);
+  else query.set(key, value);
   const q = query.toString();
   return (path || '#/') + (q ? `?${q}` : '');
+}
+
+// orderHref is hash with its order set to order, or taken away for undefined; every other parameter stays.
+export function orderHref(hash: string, order: string | undefined): string {
+  return paramHref(hash, 'order', order);
 }

@@ -290,17 +290,18 @@ describe('registry: screens', () => {
   it('lists the vendors with the secret that holds each key, the count of extra headers and the host, and opens a row', async () => {
     const { user } = renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
-    expect(vendorRow('fake-a').textContent).toContain('secret fake-a-key');
+    // A row is one line: under Key and headers the secret's name, then how many headers go with it. The cell's
+    // tooltip says both in words, and a screen reader hears the count as "1 extra header".
+    expect(vendorRow('fake-a').textContent).toContain('fake-a-key+1');
     expect(vendorRow('fake-a').textContent).not.toContain('Key from secret');
-    // The cells cut long text, so each keeps its full value in its title.
-    expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
+    expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key. 1 extra header.');
     expect(within(vendorRow('fake-a')).getByText('fake-a.example.com').getAttribute('title')).toBe('https://fake-a.example.com/v1');
     expect(screen.queryByRole('columnheader', { name: 'Base URL' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Adapter and host' })).toBeTruthy();
-    expect(vendorRow('fake-a').textContent).toContain('1 extra header');
+    expect(within(vendorRow('fake-a')).getByLabelText('1 extra header').textContent).toBe('+1');
     expect(vendorRow('fake-b').textContent).toContain('No key');
-    expect(vendorRow('fake-b').textContent).toContain('No extra headers');
-    expect(vendorRow('fake-c').textContent).toContain('2 extra headers');
+    expect(within(vendorRow('fake-b')).getByText('No key').parentElement?.getAttribute('title')).toBe('No key. No extra headers.');
+    expect(within(vendorRow('fake-c')).getByLabelText('2 extra headers').textContent).toBe('+2');
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
     await user.click(within(vendorRow('fake-b')).getByText('No key'));
     await waitFor(() => expect(location.hash).toBe('#/vendors/fake-b'));

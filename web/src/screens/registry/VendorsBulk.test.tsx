@@ -259,6 +259,10 @@ describe('Rotate key', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Rotate key' }));
     const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
     expect(within(dialog).getByText(/cannot be undone/).textContent).toContain('keeps no copy of the old one');
+    // The warning is the kit's amber note with its icon, not a box of the drawer's own.
+    const warning = within(dialog).getByText(/cannot be undone/).closest('p') as HTMLElement;
+    expect(warning.className).toBe('note warn');
+    expect(warning.querySelector('svg')).toBeTruthy();
     const review = within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
     expect(review.disabled).toBe(true);
     const field = within(dialog).getByLabelText('New key') as HTMLInputElement;

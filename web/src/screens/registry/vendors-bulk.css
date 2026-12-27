@@ -43,13 +43,17 @@
 .rg .vb-pproblem{margin-top:16px}
 
 /* A vendor's page (VendorPage.tsx): its More menu is wrapped, so it opens from the button's right edge on a phone
-   too, where Edit vendor sits beside it. */
+   too, where Edit sits beside it. */
 .rg .vb-more{display:inline-flex}
 
-/* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
+/* The line over a vendor's list card when its checks fail (VendorListFailing.tsx) is the kit's amber note; the
+   page gives it the cards' gap. A Prices card that starts with the price rule draws no rule over it. */
+.rg .vb-listfail{margin-top:16px}
+.rg .cb > .rg-rule:first-child{margin-top:0;padding-top:0;border-top:0}
+
+/* The drawers: the Now block of Price setting, and Rotate key's hint. Its warning is the kit's amber note. */
 .rg .vb-block{display:flex;flex-direction:column;gap:6px}
 .rg .vb-l{margin:0;font-size:12.5px;font-weight:500;color:var(--text-2)}
 .rg .vb-now{list-style:none;margin:0;padding:8px 12px;display:flex;flex-direction:column;gap:4px;border-radius:8px;background:var(--well);font-size:13px}
 .rg .vb-now li{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
-.rg .vb-warn{margin:0;padding:10px 12px;border-radius:6px;background:var(--amber-bg);font-size:13px}
 .rg .vb-hint{margin:-6px 0 0;font-size:12.5px;color:var(--muted)}
