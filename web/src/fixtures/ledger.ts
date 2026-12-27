@@ -8,8 +8,8 @@
 // The ledger has two parts. The history is made from the table for any slot of any day, three slots a minute:
 // about 70 calls an hour through the gateway, more by day than by night and fewer on a weekend, each by a caller
 // the table names for its operation while that caller's key lives, and a few rows ingested from the spans of apps
-// that call their vendor themselves. The same slot always holds the same calls. The fixed rows are the ones a screen's fixtures wrote by
-// hand and registered here: the newest two hours of calls (src/screens/calls/fixtures.ts), the model calls of the
+// that call their vendor themselves. The same slot always holds the same calls. The fixed rows are the ones a
+// screen's fixtures wrote by hand and registered here: the newest two hours of calls (src/screens/calls/fixtures.ts), the model calls of the
 // demo's traces, the calls of its batch jobs. Where fixed rows replace a stretch of time, the history leaves it out.
 //
 // The ledger stops at ledgerNow(): the moment the page loaded, so two pages opened minutes apart count the same

@@ -29,9 +29,9 @@ export interface DemoKey {
 
 // DEMO_KEYS: the first seven are oldest first, and a key's id is its place here. The first two were made over a year
 // ago, so a list shows their dates with the year. ci-deploy was never used, and triage-agent called until it was
-// revoked. The four after them are agents connected since, each from another client and ops-agent with a plain
-// key: the key list places each by its date, as the server lists keys, oldest first. A key made for a client, or
-// whose role is not call, is an agent's.
+// revoked. The four after them are more agents, each from another client and ops-agent with a plain key; the two
+// coding agents are older than a month, so the month before compares. The key list places each key by its date,
+// as the server lists keys, oldest first. A key made for a client, or whose role is not call, is an agent's.
 export const DEMO_KEYS: DemoKey[] = [
   { name: 'admin', role: 'admin', prefix: 'bobr_4hT9wQe', made: 420, by: 'bootstrap', used: 0.05 },
   { name: 'old-ingest', role: 'call', prefix: 'bobr_q2Lx7Vb', made: 400, by: 'admin', revoked: { days: 9, by: 'ana@example.com' } },
@@ -81,7 +81,8 @@ const MID: RouteEntry[] = [['fake-a', 'fake-a/mid-1', 0], ['fake-b', 'mid-1-b', 
 // The eight operations of the registry that take calls. The first five are the ones the newest calls cycle through
 // (src/screens/calls/fixtures.ts), and the first caller of each makes those. The shop's checkout sends the support
 // calls and shop-search most of the searches. The two coding agents plan with their whole working context, so
-// their agents.plan calls cost the most by far, and search the code they work on.
+// their agents.plan calls cost the most by far, and search the code they work on. The two people who plan a change
+// themselves send as much, so the person's small quota blocks her within two days of a month's start.
 export const DEMO_OPS: DemoOp[] = [
   { op: 'support.reply', group: 'support', type: 'chat', model: 'large-1', ms: 1500, route: LARGE, stream: true, weight: 0.18,
     callers: [['checkout-web', 1]] },
@@ -93,7 +94,7 @@ export const DEMO_OPS: DemoOp[] = [
     weight: 0.14, callers: [['support-bot', 0.2], ['shop-search', 0.5], ['ide-assist', 0.15], ['pr-reviewer', 0.15]] },
   { op: 'agents.plan', group: 'agents', type: 'chat', model: 'large-1', ms: 4800, route: [['fake-c', 'c-large-1', 0], ['fake-a', 'fake-a/large-1', 1]],
     sensitive: true, stream: true, weight: 0.16,
-    callers: [['support-bot', 0.2], ['pr-reviewer', 0.4, 12], ['ide-assist', 0.3, 7], [PERSON, 0.06], ['dee@example.com', 0.04, 12]] },
+    callers: [['support-bot', 0.2], ['pr-reviewer', 0.4, 12], ['ide-assist', 0.3, 7], [PERSON, 0.06, 12], ['dee@example.com', 0.04, 12]] },
   { op: 'support.draft', group: 'support', type: 'chat', model: 'small-1', ms: 1100, route: SMALL, weight: 0.09,
     callers: [['support-bot', 0.7], ['triage-agent', 0.25], ['bo@example.com', 0.05]] },
   { op: 'billing.note', group: 'support', type: 'chat', model: 'mid-1', ms: 900, route: MID, weight: 0.07, callers: [['ops-agent', 1]] },

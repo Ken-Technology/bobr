@@ -14,6 +14,7 @@ import type { BudgetStatus } from '../screens/budgets/budgets';
 import { tileSpec as homeTiles } from '../screens/home/summary';
 import { kindOf, monthStart, OWN_CALLERS, weekStart } from '../screens/keys/spenders';
 import { type SessionDetail, type SessionSummary, summaryStatus, type TraceSummary, type UserSummary } from '../screens/traces/list';
+import { PERSON } from './demo';
 import { demoParts, demoRoutes } from './install';
 
 const HOUR = 3_600_000;
@@ -190,8 +191,11 @@ describe('the demo is one project on every page', () => {
     expect(own.filter((b) => b.state === 'ok').map((b) => b.name)).toContain('fc');
     expect(inState('alert', false)).toContain('fake-a-monthly');
     expect(inState('over', false)).toEqual(expect.arrayContaining(['metered-op', 'quota.caller.ide-assist']));
-    expect(inState('exhausted', true)).toHaveLength(1);
-    expect(inState('exhausted', true)[0]).toMatch(/^quota\.caller\.ana-example-com\./);
+    // The one blocked budget is the person's hard quota, once she has spent it: from a month's third day on at the
+    // latest (ledger.test.ts).
+    const hers = (await spend({ by: 'caller', since: monthStart(now) })).rows.find((r) => r.key === PERSON)?.cost_usd ?? 0;
+    expect(inState('exhausted', true)).toHaveLength(hers >= 5 ? 1 : 0);
+    for (const name of inState('exhausted', true)) expect(name).toMatch(/^quota\.caller\.ana-example-com\./);
     const MEASURES: Record<string, string[]> = { usd: ['cost_usd'], calls: ['calls'], tokens: ['input_tokens', 'output_tokens'] };
     for (const b of own) {
       // A budget counts the calls bobr made itself, not the rows ingest took in.

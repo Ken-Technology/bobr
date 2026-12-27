@@ -113,7 +113,7 @@ describe("the demo's ledger", () => {
     expect(total).toBeGreaterThan(500);
     const plan = DEMO_OPS.find((o) => o.op === 'agents.plan')!;
     const coding = plan.callers.filter(([, , context]) => context).map(([name]) => name);
-    expect(coding).toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com']);
+    expect(coding).toEqual(['pr-reviewer', 'ide-assist', PERSON, 'dee@example.com']);
     expect(cost((e) => e.row.operation === 'agents.plan' && coding.includes(e.row.caller ?? '')) / total).toBeGreaterThan(0.8);
     // A call of pr-reviewer's carries twelve times the tokens a call of support-bot's does.
     const input = (caller: string) => entries.filter((e) => e.row.operation === 'agents.plan' && e.row.caller === caller && e.row.status === 'ok')
@@ -138,6 +138,13 @@ describe("the demo's ledger", () => {
     expect(lastCallOf(PERSON, NOW)).toBe(hers.at(-1)!.row.started_at);
     // The month before she called to its end, and was past $5 then too.
     expect(read(month - 3 * DAY, month).some((e) => e.row.caller === PERSON)).toBe(false);
+    // She plans with her whole context, so she is past it within two days of any month's start: the demo has a
+    // blocked quota from a month's third day on.
+    for (const first of ['2026-11-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-08-01']) {
+      const from = Date.parse(`${first}T00:00:00Z`);
+      const early = read(from, from + 2 * DAY, from + 2 * DAY).filter((e) => e.row.caller === PERSON);
+      expect(early.reduce((a, e) => a + (e.row.cost_usd ?? 0), 0), first).toBeGreaterThanOrEqual(5);
+    }
   });
 
   it('pages newest first, and a cursor goes on where the page before ended', () => {
