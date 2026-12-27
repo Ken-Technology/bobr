@@ -38,20 +38,24 @@ export const CALL_FIELDS: FilterField[] = [
 // SEARCH_FIELDS are what the search field searches, each by the start of its value.
 export const SEARCH_FIELDS = [{ value: 'operation', label: 'Operation' }, { value: 'model', label: 'Model' }, { value: 'caller', label: 'Caller' }];
 
-// isSearchTerm says f is the search's own term on field: one prefix value on the field's key, not left out.
-// The search field shows it, so the filter chips do not.
+// isSearchTerm says f has the shape of the search's own term on field: one prefix value on the field's key, not
+// left out. The search field shows the first such term of the filter (searchPlace), so the filter chips do not.
 export function isSearchTerm(f: Filter | undefined, field: string): boolean {
   return !!f && !f.negate && f.key === field && f.op === 'prefix' && f.values.length === 1;
 }
 
-const placeOf = (q: string, field: string) => splitTerms(q).findIndex((t) => isSearchTerm(parseTerm(t), field));
+// searchPlace is the place in q of the one term the search field shows for a field: the first of the search's
+// shape, -1 when q has none. A second term of that shape is a filter like any other, with a chip of its own.
+export function searchPlace(q: string, field: string): number {
+  return splitTerms(q).findIndex((t) => isSearchTerm(parseTerm(t), field));
+}
 // A word that is itself a term: key:value, with an optional leading -. An address (http://shop.example) is not.
 const TERM = /^-?[A-Za-z][\w.]*:(?!\/\/)./;
 export const isTerm = (word: string): boolean => TERM.test(word) && parseTerm(word) !== undefined;
 
 // searchOf is the text the search field shows for a field: the value of the term it wrote into q.
 export function searchOf(q: string, field: string): string {
-  const i = placeOf(q, field);
+  const i = searchPlace(q, field);
   return i < 0 ? '' : parseTerm(splitTerms(q)[i])!.values[0];
 }
 
@@ -67,7 +71,7 @@ export function searchFieldOf(q: string, picked: string): string {
 // typed by hand: they join q as they are. The other words are the search: the field's term is set to them, or
 // removed when there are none.
 export function withSearch(q: string, field: string, typed: string): string {
-  const i = placeOf(q, field);
+  const i = searchPlace(q, field);
   const rest = i < 0 ? splitTerms(q).join(' ') : withoutTerm(q, i);
   const words = splitTerms(typed.trim());
   const terms = words.filter(isTerm);

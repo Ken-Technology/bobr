@@ -165,12 +165,12 @@ describe('the refreshed rows, by their stylesheets', () => {
     expect(rules).not.toMatch(/\.ibtn\{[^}]*(width|height)/);
   });
 
-  it('shows the box of a failing, a warning and a passing chip in dark, with text that reads on it', async () => {
+  it('shows the box of a failing, a warning, a passing and a running chip in dark, with text that reads on it', async () => {
     const [css, tokens] = [await sheet('chip.css'), await dark()];
     const surface = color('var(--surface)', tokens);
     // The failing chip has its own pair of reds (tokens.css), raised in the dark theme; the others take the theme's.
     expect(css).toContain('.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}');
-    for (const [tone, text] of [['fail', '--red-chip'], ['warn', '--amber'], ['ok', '--green']]) {
+    for (const [tone, text] of [['fail', '--red-chip'], ['warn', '--amber'], ['ok', '--green'], ['run', '--green']]) {
       const own = new RegExp(`\\.dark \\.chip\\.${tone}\\{background:([^;}]*)\\}`).exec(css);
       const box = color((own ?? new RegExp(`\\.chip\\.${tone}\\{background:([^;}]*);`).exec(css)!)[1], tokens);
       // The neutral chip's box stands 1.16:1 off the surface; the failing one stood 1.03:1, bare red text.
@@ -311,12 +311,18 @@ describe('kit.css: the page column, the sentence link and hidden text', () => {
     expect(bad).toEqual([]);
   });
 
-  it('has one class for text only a screen reader gets, which leaves a dialog whose own class is sr alone', async () => {
+  it('has one class for text only a screen reader gets, with no exception: nothing else is rooted at sr', async () => {
     const css = await sheet('kit.css');
-    // Every list carried its own copy of this rule (tl-sr, of-sr, chip-sr). The two eval dialogs that are rooted
-    // at .sr (screens/evals/start-run.css) are dialogs, which this rule passes over.
-    expect(css).toContain('.sr:not([role="dialog"]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
-    expect(css).not.toMatch(/\.sr\{/);
+    // Every list carried its own copy of this rule (tl-sr, of-sr, chip-sr). It passed over a dialog while two eval
+    // dialogs were rooted at .sr; their root is ev-run now, so the rule is the plain class.
+    expect(css).toContain('.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
+    expect(css).not.toContain('.sr:not(');
+    // No screen sheet styles .sr as something else.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string, options: { recursive: true }): string[] };
+    const src = `${(import.meta as ImportMeta & { dirname: string }).dirname}/..`;
+    const others = fs.readdirSync(src, { recursive: true }).map((x) => x.replace(/\\/g, '/')).filter((x) => x.endsWith('.css') && x !== 'styles/kit.css');
+    expect(others.filter((x) => /(^|[^\w-])\.sr(?![\w-])/.test(fs.readFileSync(`${src}/${x}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')))).toEqual([]);
   });
 
   it('starts a side panel under the page header, 10px under its line, and leaves a drawer, a sheet and a peek where they are', async () => {

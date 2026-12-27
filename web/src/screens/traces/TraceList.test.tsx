@@ -83,7 +83,8 @@ const days = () => [...table().querySelectorAll('tbody > tr.dtbl-band')].map((r)
 const names = () => rows().map((r) => r.querySelector('a.ent')!.textContent);
 const bar = () => screen.getByRole('toolbar', { name: 'Traces' });
 // search is the toolbar's search field; what is typed in it applies 300 ms after the last keystroke, in place
-// of the address, and Enter or leaving the field adds the one step to the history.
+// of the address, and Enter or leaving the field adds the one step to the history. Text that holds a term
+// (status:error) applies only then.
 const search = () => screen.getByRole('textbox', { name: 'Search traces' }) as HTMLInputElement;
 // cells are a row's values after its name: a cell also holds its column's name, for the phone's card.
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
@@ -465,17 +466,73 @@ describe('trace list', () => {
     expect(location.hash).toBe('#/traces?q=tag%3Abeta%20name%3Ainvoke*');
   });
 
-  it('a term typed in the search field is the same filter text a built one is', async () => {
+  it('a term typed in the search field is the same filter text a built one is, once it is committed', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent shop-search');
-    await user.type(search(), 'status:error');
-    await waitFor(() => expect(hashQuery().get('q')).toBe('status:error'));
+    await user.type(search(), 'status:error{Enter}');
+    expect(location.hash).toBe('#/traces?q=status%3Aerror');
     await waitFor(() => expect(screen.queryByText('invoke_agent shop-search')).toBeNull());
     await waitFor(() => expect(search().value).toBe('')); // the term is a filter now, not a search
-    expect(location.hash).toBe('#/traces?q=status%3Aerror');
     // Each typed term joins the filter that is there.
     await user.type(search(), '-tag:beta meta.plan:pro{Enter}');
     expect(hashQuery().get('q')).toBe('status:error -tag:beta meta.plan:pro');
+  });
+
+  it('a term half typed waits for Enter: a pause neither filters by it nor takes it out of the field', async () => {
+    atEnd();
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    const before = history.length;
+    const sent = asked(calls).length;
+    // A pause on the key and its colon, then on the first letter of the value: longer than the pause that
+    // applies a plain search.
+    for (const [part, typed] of [['status:', 'status:'], ['e', 'status:e']]) {
+      await user.type(search(), part);
+      await new Promise((r) => setTimeout(r, 450));
+      expect(location.hash, typed).toBe('#/traces');
+      expect(search().value).toBe(typed);
+    }
+    expect(history.length).toBe(before);
+    expect(asked(calls)).toHaveLength(sent);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // The rest of the word finishes the one term.
+    await user.type(search(), 'rror');
+    await new Promise((r) => setTimeout(r, 450));
+    expect(location.hash).toBe('#/traces');
+    expect(search().value).toBe('status:error');
+    await user.keyboard('{Enter}');
+    expect(location.hash).toBe('#/traces?q=status%3Aerror');
+    expect(history.length).toBe(before + 1);
+    await waitFor(() => expect(search().value).toBe(''));
+    await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot']));
+  });
+
+  it('a term typed after a search waits too, and leaving the field commits both', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    await user.type(search(), 'invoke');
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke*'));
+    await user.type(search(), ' status:err');
+    await new Promise((r) => setTimeout(r, 450));
+    expect(hashQuery().get('q')).toBe('name:invoke*');
+    expect(search().value).toBe('invoke status:err');
+    await user.type(search(), 'or');
+    await user.tab();
+    await waitFor(() => expect(hashQuery().get('q')).toBe('status:error name:invoke*'));
+    await waitFor(() => expect(search().value).toBe('invoke'));
+  });
+
+  it('a name with a colon in it is searched as a name: its first word is no key of the filter', async () => {
+    const chat = summary(4, { name: 'chat:completion', started_at: '2026-11-24T09:50:00Z' });
+    const { user, calls } = renderWithApp({ routes: [traces([chat, T2]), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    await user.type(search(), 'chat:comp');
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:chat:comp*'));
+    await waitFor(() => expect(asked(calls).at(-1)!.get('q')).toBe('name:chat:comp*'));
+    await waitFor(() => expect(names()).toEqual(['chat:completion']));
+    expect(search().value).toBe('chat:comp'); // it stays in the field
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
   });
 
   it('Add filter writes the same text', async () => {
@@ -522,6 +579,28 @@ describe('trace list', () => {
     await user.click(within(chips).getByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke*'));
     expect(search().value).toBe('invoke');
+  });
+
+  it('a second term of the search\'s shape is a chip: the field shows one term, and every other one can be seen and removed', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=name%3Ainvoke*%20name%3Azzz*%20tag%3Abeta' });
+    expect(await screen.findByText('No traces match')).toBeTruthy();
+    expect(search().value).toBe('invoke');
+    const chips = screen.getByRole('group', { name: 'Filters' });
+    expect(within(chips).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Remove filter: Name starts with zzz', 'Remove filter: Tag is beta']);
+    // Clear all takes it out with the other chips, and leaves the field's own term.
+    await user.click(within(chips).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke*'));
+    expect(search().value).toBe('invoke');
+    await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']));
+  });
+
+  it('removing the chip of a second search-shaped term leaves the field\'s term', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=name%3Ainvoke*%20name%3Azzz*' });
+    expect(await screen.findByText('No traces match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Name starts with zzz' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke*'));
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
   });
 
   it('explains the typed filters, and names the keys that are only typed', async () => {
@@ -685,14 +764,15 @@ describe('trace list', () => {
     const { calls, user } = renderWithApp({ routes: [traces([T1, T2, T3]), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
-    await user.type(search(), 'colour:red');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^unknown key "colour": the keys are name, user, session/);
+    // A key the page knows and this server does not read: the term is sent, and refused.
+    await user.type(search(), 'type:tool{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^unknown key "type": the keys are name, user, session/);
     expect(search().getAttribute('aria-invalid')).toBe('true');
     expect(names()).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']); // the rows stay
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(asked(calls).some((q) => q.get('cursor'))).toBe(false);
     // The refused term is a chip: removing it is the way back.
-    await user.click(screen.getByRole('button', { name: 'Remove filter: colour:red' }));
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Step type is tool' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(location.hash).toBe('#/traces');
     expect(await screen.findByRole('button', { name: 'Load more' })).toBeTruthy();
@@ -722,7 +802,7 @@ describe('trace list', () => {
   it('a text term typed while full-text search is off says where to turn it on, and shows no rows of the filter before', async () => {
     const { user } = renderWithApp({ routes: [settings(false), off, viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    await user.type(search(), 'text:refund');
+    await user.type(search(), 'text:refund{Enter}'); // a typed term is a filter once it is committed
     await waitFor(() => expect(hashQuery().get('q')).toBe('text:refund'));
     expect((await screen.findByRole('alert')).textContent).toBe(TEXT_OFF);
     expect(screen.queryByText(/observability\.traces/)).toBeNull(); // not the setting's path
@@ -810,6 +890,55 @@ describe('trace list', () => {
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
+  });
+
+  it('a new filter whose first page fails takes the rows of the filter before away: the error stands in the list\'s place', async () => {
+    let fail = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'The trace store is not reachable.' } } } : { body: { traces: [T1, T2] } }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, viewsRoute()], hash: `#/traces?peek=${T1.trace_id}` });
+    await screen.findByText('invoke_agent support-bot');
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
+    fail = true;
+    // Another range: the rows on screen answered the last 24 hours, not this.
+    window.location.hash = `#/traces?range=1h&peek=${T1.trace_id}`;
+    const alert = (await screen.findByText('Traces did not load')).closest<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toContain('The trace store is not reachable.');
+    expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+    expect(screen.queryByText('invoke_agent shop-search')).toBeNull();
+    // No footer that counts rows as if a later page had failed, and the open trace has no neighbours to walk.
+    expect(document.querySelector('.lbody-foot')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('invoke_agent shop-search')).toBeTruthy();
+  });
+
+  it('a later page that fails keeps the rows, and says so in the footer with Try again', async () => {
+    let fail = true;
+    const paged: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: (req) => {
+        if (req.query.get('cursor') !== '2') return { body: { traces: [T1, T2], next_cursor: '2' } };
+        return fail ? { status: 500, body: { error: { code: 'internal', message: 'The trace store is not reachable.' } } } : { body: { traces: [T3] } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [paged, viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    const foot = await waitFor(() => {
+      const f = document.querySelector<HTMLElement>('.lbody-foot [role="alert"]');
+      expect(f).toBeTruthy();
+      return f!;
+    });
+    expect(foot.textContent).toBe('The trace store is not reachable.');
+    expect(names()).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('invoke_agent older-run')).toBeTruthy();
+    expect(names()).toHaveLength(3);
   });
 
   it('a trace a later page repeats shows twice, with no key clash', async () => {

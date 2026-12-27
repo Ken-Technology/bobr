@@ -82,7 +82,9 @@ const startOf = (f: FilterField | undefined): string => (f && !f.values ? f.firs
 // Beside a peek both are hidden. label names the button and the panel, and the chips too when it is not the
 // default, so two builders on a page read apart. A chip reads as the field's label, the operator's word or
 // sign and the value as the field writes it: "Duration ≥ 3.0 s". inSearch says which terms the page's search
-// field already shows: they draw no chip, and Clear all leaves them in the text.
+// field already shows: they draw no chip, and Clear all leaves them in the text. It gets the term and its place
+// among the text's terms (splitTerms), so a page whose field shows one term says that place: a second term of
+// the same shape keeps its chip.
 //
 // By keyboard: Escape closes the panel wherever the focus is and gives the focus back to the button, and the
 // panel closes when the focus leaves it and the button. After a chip is removed the focus is on the next
@@ -92,7 +94,7 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
   value: string;
   onChange(text: string): void;
   label?: string;
-  inSearch?(term: Filter): boolean;
+  inSearch?(term: Filter, index: number): boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Where the panel hangs when the button's left edge would push it out of its room: from the button's right
@@ -215,9 +217,9 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
 
   const terms = splitTerms(value);
   // The chips to draw, each with its place in the text: a term the search field shows has none.
-  const drawn = terms.map((t, i) => ({ t, i })).filter(({ t }) => {
+  const drawn = terms.map((t, i) => ({ t, i })).filter(({ t, i }) => {
     const f = inSearch ? parseTerm(t) : undefined;
-    return !(f && inSearch?.(f));
+    return !(f && inSearch?.(f, i));
   });
   return (
     <>
