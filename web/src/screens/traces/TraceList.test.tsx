@@ -6,7 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { NONE, utcTime } from '../../lib/format';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { SavedView } from '../analytics/analytics';
 import { matcher, summary } from './fixtures_list';
@@ -19,7 +19,7 @@ const ME = 'ana@example.com';
 const T1 = summary(1, {
   name: 'invoke_agent support-bot', started_at: '2026-11-24T09:40:00Z', duration_ms: 2400, spans: 6, calls: 3, cost_usd: 0.0123,
   input_tokens: 1000, cache_read_tokens: 200, cache_write_tokens: 0, reasoning_tokens: 0, output_tokens: 300, status: 'error', errors: 2,
-  tags: ['beta', 'refunds'], environment: '',
+  failed_steps: ['execute_tool refund'], tags: ['beta', 'refunds'], environment: '',
 });
 const T2 = summary(2, {
   name: 'invoke_agent shop-search', started_at: '2026-11-24T09:10:00Z', duration_ms: 640, spans: 3, calls: 1, cost_usd: 0.5,
@@ -54,21 +54,37 @@ const VIEWS: SavedView[] = [
 function viewsRoute(views: SavedView[] = VIEWS): FixtureRoute {
   return { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
 }
+// settings answers the project's settings: its trace text search on or off. Off is what a new project has.
+function settings(searchText: boolean): FixtureRoute {
+  return {
+    method: 'GET', path: '/admin/v1/objects/settings/project',
+    reply: () => ({ body: { project: 'demo', kind: 'settings', name: 'project', version: 1, spec: { observability: { traces: { search_text: searchText } } } } }),
+  };
+}
+const TEXT_OFF = 'Full-text search is off for this project. An admin can turn it on in Settings.';
 
 // asked is every trace list request's query.
 function asked(calls: ApiRequest[]): URLSearchParams[] {
   return calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/traces').map((c) => c.query);
 }
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+// atEnd makes the entry the tab is on the last of its history, as it is after a link. A test that went Back
+// leaves entries ahead of it, and a new step then takes their place without the history growing: a test that
+// counts steps by history.length starts here.
+const atEnd = () => history.pushState(null, '', location.href);
 const table = () => screen.getByRole('table', { name: 'Traces' });
-const names = () => within(table()).getAllByRole('row').slice(1).map((r) => r.querySelector('a.ent')!.textContent);
+// rows are the traces' rows: not the header, and not the day rows between them.
+const rows = () => [...table().querySelectorAll<HTMLElement>('tbody > tr.dtbl-row')];
+const days = () => [...table().querySelectorAll('tbody > tr.dtbl-band')].map((r) => r.textContent);
+const names = () => rows().map((r) => r.querySelector('a.ent')!.textContent);
 const bar = () => screen.getByRole('toolbar', { name: 'Traces' });
-// search is the toolbar's search field; what is typed in it applies 300 ms after the last keystroke.
+// search is the toolbar's search field; what is typed in it applies 300 ms after the last keystroke, in place
+// of the address, and Enter or leaving the field adds the one step to the history.
 const search = () => screen.getByRole('textbox', { name: 'Search traces' }) as HTMLInputElement;
 // cells are a row's values after its name: a cell also holds its column's name, for the phone's card.
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
 // openViews opens the saved views and answers their dialog.
-async function openViews(user: UserEvent, name: string | RegExp = 'Views'): Promise<HTMLElement> {
+async function openViews(user: UserEvent, name: string | RegExp = 'View: All traces'): Promise<HTMLElement> {
   await user.click(within(bar()).getByRole('button', { name }));
   return screen.findByRole('dialog', { name: 'Saved views' });
 }
@@ -85,12 +101,13 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     const order = [
-      within(bar()).getByRole('button', { name: 'Views' }),
+      within(bar()).getByRole('button', { name: 'View: All traces' }),
       within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar()).getByRole('group', { name: 'Scope' }),
       search(),
       within(bar()).getByRole('button', { name: 'Add filter' }),
       within(bar()).getByRole('button', { name: 'Columns' }),
+      within(bar()).getByRole('button', { name: 'Row height: Comfortable' }),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
@@ -98,41 +115,100 @@ describe('trace list', () => {
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull(); // the sub-tabs row is the Sessions and Users pages' only
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Order' })).toBeNull(); // the order is the table's headers
+    // The toolbar is the layout's own, above the list, so it folds when a trace opens beside the list.
+    expect(bar().closest('.peek-tb')?.parentElement?.classList.contains('peek-side')).toBe(true);
+    expect(table().closest('.peek-list')?.parentElement?.classList.contains('peek-side')).toBe(true);
+    expect(table().classList.contains('sticky')).toBe(true); // the header stays while the list scrolls
   });
 
   it('lists traces with a status icon, a plain name and chips', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
-      ['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Steps', 'Calls', 'Errors', 'User', 'Session', 'Tags', 'Environment']);
-    const [, r1, r2] = within(table()).getAllByRole('row');
+      ['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Steps', 'Calls', 'User', 'Session', 'Tags', 'Environment']);
+    const [r1, r2] = rows();
+    // The one status mark of the app, with the word ui/status.ts gives.
     expect(within(r1).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
     expect(within(r2).getByRole('img', { name: 'Success' }).getAttribute('data-tone')).toBe('ok');
+    expect(within(r1).getByRole('img', { name: 'Error' }).classList.contains('si')).toBe(true);
     // The name is the row's header: a plain link, not in the code font.
     const name = within(within(r1).getByRole('rowheader')).getByRole('link', { name: 'invoke_agent support-bot' });
     expect(name.getAttribute('href')).toBe(`#/traces?peek=${T1.trace_id}`);
     expect(name.classList.contains('ent')).toBe(true);
     expect(name.classList.contains('mono')).toBe(false);
     // Duration, tokens and cost are chips with the text format.ts writes; the counts are plain.
-    expect(cells(r1)).toEqual(['', utcTime(T1.started_at), '2.4 s', '1.5k tokens', '$0.01', '6', '3', '2', 'user-7', 'sess-42', 'betarefunds', 'default']);
-    expect(cells(r2)).toEqual(['', utcTime(T2.started_at), '640 ms', '1.3k tokens', '$0.50', '3', '1', '0', 'user-8', 'sess-50', NONE, 'staging']);
+    expect(cells(r1)).toEqual(['', '09:40', '2.4 s', '1.5k tokens', '$0.01', '6', '3', 'user-7', 'sess-42', 'betarefunds', 'default']);
+    expect(cells(r2)).toEqual(['', '09:10', '640 ms', '1.3k tokens', '$0.50', '3', '1', 'user-8', 'sess-50', NONE, 'staging']);
     for (const text of ['2.4 s', '$0.01', 'beta', 'refunds']) expect(within(r1).getByText(text).classList.contains('chip'), text).toBe(true);
     expect(within(r1).getByText('2.4 s').classList.contains('fail')).toBe(false); // under five seconds
-    // Only a trace with errors has its count in red.
-    expect(within(r1).getByText('2').className).toBe('chip fail');
-    expect(within(r2).getByText('0').className).not.toContain('chip');
+    // A tag is an outlined chip.
+    expect(within(r1).getByText('beta').className).toBe('chip sm ol');
+    // A failed trace names its failing step in a red chip after its name; the status icon says the rest, so no
+    // column counts the errors.
+    const why = within(within(r1).getByRole('rowheader')).getByText('execute_tool refund');
+    expect(why.className).toBe('chip fail sm tl-why');
+    expect(within(r2).getByRole('rowheader').querySelector('.chip')).toBeNull();
     expect(within(r2).getByRole('link', { name: 'user-8' }).getAttribute('href')).toBe('#/traces/users/user-8');
     expect(within(r2).getByRole('link', { name: 'sess-50' }).getAttribute('href')).toBe('#/traces/sessions/sess-50');
     expect(screen.queryByRole('list', { name: 'Trace cards' })).toBeNull(); // the table draws the phone's cards itself
   });
 
+  it('writes Started as a time under a row that names the day', async () => {
+    const old = summary(3, { name: 'invoke_agent older-run', started_at: '2026-11-23T23:56:10Z' });
+    const older = summary(4, { name: 'invoke_agent oldest-run', started_at: '2026-11-20T08:00:00Z' });
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [T1, T2, old, older] } }) }, viewsRoute()], hash: '#/traces?range=7d' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(days()).toEqual(['Today, Nov 24', 'Yesterday, Nov 23', 'Nov 20']);
+    // One format in the column: the time of day, with the whole stamp in its tooltip.
+    expect(rows().map((r) => cells(r)[1])).toEqual(['09:40', '09:10', '23:56', '08:00']);
+    expect(within(rows()[2]).getByText('23:56').getAttribute('title')).toBe('Nov 23, 23:56:10 UTC');
+    expect(within(rows()[2]).getByText('23:56').classList.contains('tl-muted')).toBe(true);
+  });
+
+  it('in another order has no day rows, and Started is the date and the time on every row', async () => {
+    const old = summary(3, { name: 'invoke_agent older-run', started_at: '2026-11-23T23:56:10Z' });
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [T2, old, T1] } }) }, viewsRoute()], hash: '#/traces?order=-cost_usd' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(days()).toEqual([]);
+    expect(rows().map((r) => cells(r)[1])).toEqual(['Nov 24, 09:10', 'Nov 23, 23:56', 'Nov 24, 09:40']);
+  });
+
+  it('a phone row is two lines: the name with Started, then the measures and the steps', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const cellOf = (header: string) => within(rows()[0]).getAllByRole('cell').find((c) => c.querySelector('.dtbl-lbl')?.textContent === header)!;
+    expect(cellOf('Started (UTC)').classList.contains('dtbl-aside')).toBe(true); // at the end of the first line
+    for (const h of ['Duration', 'Tokens', 'Cost', 'Steps']) expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
+    expect(cellOf('Steps').classList.contains('dtbl-named')).toBe(true); // "Steps 6"
+    for (const h of ['Calls', 'User', 'Session', 'Tags', 'Environment']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
+  });
+
+  it('keeps the status, the name and Started beside an open trace', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const kept = within(table()).getAllByRole('columnheader').filter((h) => h.hasAttribute('data-keep')).map((h) => h.textContent);
+    expect(kept).toEqual(['Status', 'Name', 'Started (UTC)']);
+  });
+
+  it('the row height is the person\'s pick, kept for the next visit', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(table().classList.contains('compact')).toBe(false);
+    await user.click(within(bar()).getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
+    await waitFor(() => expect(table().classList.contains('compact')).toBe(true));
+    expect(within(bar()).getByRole('button', { name: 'Row height: Compact' })).toBeTruthy();
+    expect(localStorage.getItem('bobr-density:traces')).toContain('compact');
+  });
+
   it('a trace with no name shows its id, a slow one its duration in red, and one with no user a dash', async () => {
     const slow = summary(7, { name: '', duration_ms: 5000, user_id: undefined, session_id: undefined });
     renderWithApp({ routes: [traces([slow]), viewsRoute()], hash: '#/traces' });
-    const [, row] = within(await screen.findByRole('table', { name: 'Traces' })).getAllByRole('row');
+    await screen.findByRole('table', { name: 'Traces' });
+    const [row] = rows();
     expect(within(row).getByRole('link', { name: slow.trace_id }).getAttribute('href')).toBe(`#/traces?peek=${slow.trace_id}`);
     expect(within(row).getByText('5.0 s').className).toBe('chip fail');
-    expect(cells(row).slice(8, 10)).toEqual([NONE, NONE]);
+    expect(cells(row).slice(7, 9)).toEqual([NONE, NONE]);
   });
 
   it('a row opens its trace', async () => {
@@ -155,16 +231,103 @@ describe('trace list', () => {
     await waitFor(() => expect(asked(calls).at(-1)!.get('q')).toBe('name:"invoke_agent shop"*'));
     await waitFor(() => expect(names()).toEqual(['invoke_agent shop-search']));
     expect(search().value).toBe('invoke_agent shop');
-    // The search is a term of the filter, so it is a chip too, and removing the chip clears the field.
-    const chips = screen.getByRole('group', { name: 'Filters' });
-    expect(within(chips).getByText('invoke_agent shop')).toBeTruthy();
-    await user.click(within(chips).getByRole('button', { name: 'Remove filter: name starts with invoke_agent shop' }));
+    // The field shows the search, so no chip says it a second time.
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+    await user.clear(search());
     await waitFor(() => expect(hashQuery().get('q')).toBeNull());
-    await waitFor(() => expect(search().value).toBe(''));
     await user.type(search(), 'older');
     await waitFor(() => expect(hashQuery().get('q')).toBe('name:older*'));
     await user.clear(search());
     await waitFor(() => expect(hashQuery().get('q')).toBeNull());
+  });
+
+  it('typing replaces the address and the commit adds one step, so one Back undoes one search', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?range=7d' });
+    await screen.findByText('invoke_agent support-bot');
+    const before = history.length;
+    // Three pauses while typing: each shows its result, none is a step of the history.
+    for (const [part, q] of [['invoke', 'name:invoke*'], ['_agent ', 'name:invoke_agent*'], ['shop', 'name:"invoke_agent shop"*']]) {
+      await user.type(search(), part);
+      await waitFor(() => expect(hashQuery().get('q')).toBe(q));
+      expect(history.length, part).toBe(before);
+    }
+    await user.keyboard('{Enter}');
+    expect(history.length).toBe(before + 1);
+    expect(location.hash).toBe('#/traces?q=name%3A%22invoke_agent%20shop%22*&range=7d');
+    // Enter again says nothing new.
+    await user.keyboard('{Enter}');
+    expect(history.length).toBe(before + 1);
+    // One Back is the list before the search, not the search half typed.
+    history.back();
+    await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
+    await waitFor(() => expect(search().value).toBe(''));
+    await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']));
+  });
+
+  it('leaving the search field commits what was typed, once', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const before = history.length;
+    await user.type(search(), 'shop');
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:shop*'));
+    expect(history.length).toBe(before);
+    await user.tab();
+    await waitFor(() => expect(history.length).toBe(before + 1));
+    expect(location.hash).toBe('#/traces?q=name%3Ashop*');
+    history.back();
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+  });
+
+  it('opening a trace adds a step, and moving through the rows does not: one Back leaves the peek', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces([T1, T2, T3].map((t) => ({ ...t }))), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(names()).toHaveLength(3));
+    const before = history.length;
+    await user.click(within(table()).getByText('2.4 s'));
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T1.trace_id));
+    expect(history.length).toBe(before + 1);
+    await screen.findByRole('button', { name: 'Next' });
+    await user.keyboard('j');
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T2.trace_id));
+    await user.keyboard('j');
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T3.trace_id));
+    await user.keyboard('k');
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T2.trace_id));
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T1.trace_id));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(T2.trace_id));
+    expect(history.length).toBe(before + 1);
+    history.back();
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+  });
+
+  it('beside an open trace the toolbar folds to the search and one line that closes the trace', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
+    await screen.findByText('invoke_agent support-bot');
+    // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
+    expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
+    const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
+    expect(line.classList.contains('tb-sum')).toBe(true);
+    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns' }).closest('.tb-r')!]) {
+      expect(hidden.classList.contains('pk-hide')).toBe(true);
+    }
+    expect(search().closest('.pk-hide')).toBeNull(); // the search stays
+    await user.click(line);
+    await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
+  });
+
+  it('the line beside an open trace names the open view and the dates', async () => {
+    renderWithApp({
+      routes: [traces(), viewsRoute()],
+      hash: `#/traces?q=status%3Aerror&order=-errors&since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z&view=my-errors&peek=${T1.trace_id}`,
+    });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(bar()).getByRole('button', { name: 'My errors · Nov 24, 10:00 to 11:00' })).toBeTruthy();
   });
 
   it('Enter applies the search at once', async () => {
@@ -193,11 +356,14 @@ describe('trace list', () => {
     await user.click(screen.getByRole('button', { name: 'Add filter' }));
     const pop = await screen.findByRole('dialog', { name: 'Add filter' });
     expect((within(pop).getByRole('combobox', { name: 'Field' }) as HTMLSelectElement).value).toBe('status'); // the first field
-    await user.selectOptions(within(pop).getByRole('combobox', { name: 'Value' }), 'error');
+    // The fields read as words, and the panel starts on the failed traces: one press adds that filter.
+    expect(within(within(pop).getByRole('combobox', { name: 'Field' })).getAllByRole('option').slice(0, 4).map((o) => o.textContent)).toEqual(['Status', 'Cost', 'Duration', 'Tokens']);
+    expect((within(pop).getByRole('combobox', { name: 'Value' }) as HTMLSelectElement).value).toBe('error');
+    expect(within(within(pop).getByRole('combobox', { name: 'Value' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Success', 'Error']);
     await user.click(within(pop).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror'));
     await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot']));
-    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: status is error' })).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
 
     // A number key, in the demo's words: the fixture reads what the builder offers.
     await user.click(screen.getByRole('button', { name: 'Add filter' }));
@@ -206,13 +372,45 @@ describe('trace list', () => {
     await user.type(within(again).getByRole('textbox', { name: 'Value' }), '0.1');
     await user.click(within(again).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(hashQuery().get('q')).toBe('status:error cost:>0.1'));
-    expect(await screen.findByText('No traces match this filter.')).toBeTruthy();
+    // The chip writes the value as the Cost column does.
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Cost > $0.10' })).toBeTruthy();
+    expect(await screen.findByText('No traces match')).toBeTruthy();
+  });
+
+  it('a chip writes a duration as the column does, and one typed with no number as typed', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=duration%3A%3E%3D3000%20failed%3Arefund' });
+    const chips = await screen.findByRole('group', { name: 'Filters' });
+    expect(within(chips).getByRole('button', { name: 'Remove filter: Duration ≥ 3.0 s' })).toBeTruthy();
+    expect(within(chips).getByRole('button', { name: 'Remove filter: Failed step is refund' })).toBeTruthy();
+  });
+
+  it('the search term is in the field and not among the chips, and Clear all leaves it', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror%20name%3Ainvoke*%20tag%3Abeta' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(search().value).toBe('invoke');
+    const chips = screen.getByRole('group', { name: 'Filters' });
+    expect(within(chips).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Remove filter: Status is Error', 'Remove filter: Tag is beta']);
+    await user.click(within(chips).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke*'));
+    expect(search().value).toBe('invoke');
+  });
+
+  it('explains the typed filters, and names the keys that are only typed', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(within(bar()).getByRole('button', { name: 'Search help' }));
+    const help = await screen.findByRole('dialog', { name: 'Search help' });
+    expect(help.querySelector('.srch-gram')).toBeTruthy(); // key:value, -key:value, key:val*
+    const more = help.querySelector('.srch-more')!;
+    expect([...more.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['type:tool', 'meta.plan:pro']);
   });
 
   it('picking what the text searches moves the search term', async () => {
-    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror%20name%3Ainvoke*' });
+    const { user } = renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror%20name%3Ainvoke*' });
     await screen.findByText('invoke_agent support-bot');
     expect(search().value).toBe('invoke');
+    await within(screen.getByRole('combobox', { name: 'Search in' })).findByRole('option', { name: 'Input' });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'input');
     expect(hashQuery().get('q')).toBe('status:error input:invoke');
     expect(search().value).toBe('invoke');
@@ -231,9 +429,22 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     const q = asked(calls)[0];
     expect([q.get('q'), q.get('since'), q.get('until'), q.get('limit')]).toEqual(['status:error', '2026-11-24T10:00:00Z', '2026-11-24T11:00:00Z', '50']);
-    expect(screen.getByRole('button', { name: 'Time range: Nov 24, 10:00 - Nov 24, 11:00 UTC' })).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: status is error' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Remove the dates' })).toBeNull(); // picking a range removes them
+    // The closed chip has the dates whole, in their short form; its name and its tooltip have the long one.
+    const chip = screen.getByRole('button', { name: 'Time range: Nov 24, 10:00 - Nov 24, 11:00 UTC' });
+    expect(chip.querySelector('.pick-v.whole')?.textContent).toBe('Nov 24, 10:00 to 11:00');
+    expect(chip.getAttribute('title')).toBe('Nov 24, 10:00 - Nov 24, 11:00 UTC');
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
+  });
+
+  it('a range pick keeps the order and the filter', async () => {
+    const { user } = renderWithApp({
+      routes: [traces(), viewsRoute()], hash: '#/traces?q=tag%3Abeta&since=2026-11-24T10%3A00%3A00Z&order=-cost_usd',
+    });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(screen.getByRole('button', { name: 'Time range: Since Nov 24, 10:00 UTC' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=tag%3Abeta&order=-cost_usd&range=30d'));
+    expect(within(table()).getByRole('columnheader', { name: /Cost/ }).getAttribute('aria-sort')).toBe('descending');
   });
 
   it('picking a range drops the dates, and a header press changes the order', async () => {
@@ -241,7 +452,7 @@ describe('trace list', () => {
       routes: [traces(), viewsRoute()], hash: '#/traces?since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z',
     });
     await screen.findByText('invoke_agent support-bot');
-    await user.click(screen.getByRole('button', { name: /Nov 24, 10:00/ }));
+    await user.click(screen.getByRole('button', { name: 'Time range: Nov 24, 10:00 - Nov 24, 11:00 UTC' }));
     // The dates are one more option, the picked one.
     expect((await screen.findByRole('menuitemradio', { name: 'Nov 24, 10:00 - Nov 24, 11:00 UTC' })).getAttribute('aria-checked')).toBe('true');
     expect(screen.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual(
@@ -264,13 +475,15 @@ describe('trace list', () => {
     expect(asked(calls)).toHaveLength(before);
     await user.click(within(table()).getByRole('button', { name: /Duration/ }));
     await waitFor(() => expect(hashQuery().get('order')).toBe('-duration_ms'));
-    await user.click(within(table()).getByRole('button', { name: /Errors/ }));
-    await waitFor(() => expect(hashQuery().get('order')).toBe('-errors'));
+    // One press on Started from another order is newest first, the default; the next is oldest first.
+    await user.click(within(table()).getByRole('button', { name: /Started/ }));
+    await waitFor(() => expect(hashQuery().get('order')).toBeNull());
+    expect(within(table()).getByRole('columnheader', { name: /Started/ }).getAttribute('aria-sort')).toBe('descending');
     await user.click(within(table()).getByRole('button', { name: /Started/ }));
     await waitFor(() => expect(hashQuery().get('order')).toBe('started_at'));
     expect(within(table()).getByRole('columnheader', { name: /Started/ }).getAttribute('aria-sort')).toBe('ascending');
     await user.click(within(table()).getByRole('button', { name: /Started/ }));
-    await waitFor(() => expect(hashQuery().get('order')).toBeNull()); // newest first is the default
+    await waitFor(() => expect(hashQuery().get('order')).toBeNull());
     expect(hashQuery().get('range')).toBe('7d');
     expect(asked(calls).at(-1)!.get('limit')).toBe('50');
   });
@@ -310,7 +523,7 @@ describe('trace list', () => {
     expect((screen.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'Name' }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('checkbox', { name: 'Started' })).toBeTruthy(); // its menu name, without the unit
-    expect(screen.getAllByRole('checkbox')).toHaveLength(13);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(12);
     await user.click(tokens);
     await waitFor(() => expect(within(table()).queryByRole('columnheader', { name: 'Tokens' })).toBeNull());
     // The choice is in the browser's storage, where a reload finds it.
@@ -342,21 +555,53 @@ describe('trace list', () => {
     expect(await screen.findByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
-  it('a text search while search is off shows the server\'s message', async () => {
-    const message = 'full-text search is off for project demo: turn on observability.traces.search_text';
-    const off: FixtureRoute = {
-      method: 'GET', path: '/admin/v1/traces',
-      reply: (req) => ((req.query.get('q') ?? '').startsWith('text:')
-        ? { status: 400, body: { error: { code: 'invalid', message } } }
-        : { body: { traces: [T1, T2] } }),
-    };
-    const { user } = renderWithApp({ routes: [off, viewsRoute()], hash: '#/traces' });
+  // off answers a text term as a project with full-text search off does.
+  const message = 'full-text search is off for project demo: turn on observability.traces.search_text';
+  const off: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/traces',
+    reply: (req) => (/(^| )(text|input|output):/.test(req.query.get('q') ?? '')
+      ? { status: 400, body: { error: { code: 'invalid', message } } }
+      : { body: { traces: [T1, T2] } }),
+  };
+
+  it('offers the text searches only where the project keeps full-text search', async () => {
+    const picker = () => within(screen.getByRole('combobox', { name: 'Search in' })).getAllByRole('option').map((o) => o.textContent);
+    renderWithApp({ routes: [settings(false), off, viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'text');
-    await user.type(search(), 'refund');
+    expect(picker()).toEqual(['Name']);
+    cleanup();
+
+    renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await waitFor(() => expect(picker()).toEqual(['Name', 'Text', 'Input', 'Output']));
+  });
+
+  it('a text term typed while full-text search is off says where to turn it on, and shows no rows of the filter before', async () => {
+    const { user } = renderWithApp({ routes: [settings(false), off, viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.type(search(), 'text:refund');
     await waitFor(() => expect(hashQuery().get('q')).toBe('text:refund'));
-    expect((await screen.findByRole('alert')).textContent).toBe(message);
-    expect(search().value).toBe('refund');
+    expect((await screen.findByRole('alert')).textContent).toBe(TEXT_OFF);
+    expect(screen.queryByText(/observability\.traces/)).toBeNull(); // not the setting's path
+    // The rows on screen were the answer to another filter: they go.
+    expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+    expect(screen.queryByText('invoke_agent support-bot')).toBeNull();
+    // The field shows the term it was given, on its own key, with the way back.
+    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('text');
+    await waitFor(() => expect(search().value).toBe('refund'));
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+    expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says the same when the settings could not be read and the server refuses the text term', async () => {
+    const denied: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/settings/project', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'no' } } }) };
+    renderWithApp({ routes: [denied, off, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
+    expect((await screen.findByRole('alert')).textContent).toBe(TEXT_OFF);
+    // Not known to be off, so the picker still offers what the address asks for.
+    expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('output');
   });
 
   it('load more pages with the cursor', async () => {
@@ -369,6 +614,56 @@ describe('trace list', () => {
     expect([more.get('cursor'), more.get('limit')]).toEqual(['2', '50']);
     expect(asked(calls)[0].get('cursor')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('counts the rows it has loaded, as the API gives no total', async () => {
+    const { user } = renderWithApp({ routes: [traces([T1, T2, T3]), viewsRoute()], hash: '#/traces' });
+    await screen.findByRole('table', { name: 'Traces' });
+    const said = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+    expect(said()).toBe('2 loaded');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(said()).toBe('3 loaded'));
+  });
+
+  it('after the last page, loaded by keyboard, the focus is on the first new row and not lost', async () => {
+    const { user } = renderWithApp({ routes: [traces([T1, T2, T3]), viewsRoute()], hash: '#/traces' });
+    await screen.findByRole('table', { name: 'Traces' });
+    screen.getByRole('button', { name: 'Load more' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(names()).toHaveLength(3));
+    await waitFor(() => expect(document.activeElement).toBe(rows()[2]));
+  });
+
+  it('draws skeleton rows while the first page loads', async () => {
+    let answer: (() => void) | undefined;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: () => new Promise((resolve) => {
+        answer = () => resolve({ body: { traces: [T1, T2] } });
+      }),
+    };
+    renderWithApp({ routes: [slow, viewsRoute()], hash: '#/traces' });
+    const loading = await screen.findByRole('status', { name: 'Loading traces' });
+    expect(loading.querySelectorAll('.lbody-skr').length).toBeGreaterThan(3);
+    expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+    answer!();
+    expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading traces' })).toBeNull();
+  });
+
+  it('says what went wrong when the list does not load, and tries again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: () => (fail ? { status: 503, body: { error: { code: 'unavailable', message: 'The trace store is not reachable.' } } } : { body: { traces: [T1, T2] } }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, viewsRoute()], hash: '#/traces' });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Traces did not load');
+    expect(alert.textContent).toContain('The trace store is not reachable.');
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
   });
 
   it('a trace a later page repeats shows twice, with no key clash', async () => {
@@ -395,38 +690,51 @@ describe('trace list', () => {
     await screen.findByRole('table', { name: 'Traces' });
     const first = asked(calls)[0];
     expect([first.get('since'), first.get('until')]).toEqual([null, '2026-11-24T11:00:00Z']);
-    expect(screen.getByText('Until Nov 24, 11:00 UTC')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Time range: Until Nov 24, 11:00 UTC' }).querySelector('.pick-v')?.textContent).toBe('Until Nov 24, 11:00');
     expect(screen.queryByText(/NaN|undefined/)).toBeNull();
     cleanup();
 
     const none = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?since=foo' });
     await screen.findByRole('table', { name: 'Traces' });
     expect(Date.parse(asked(none.calls)[0].get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
-    expect(screen.queryByRole('button', { name: 'Remove the dates' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Time range: Last 24 hours' })).toBeTruthy();
+    // With no date it can read, the range chip has no dates to offer: only the four ranges.
+    await none.user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
+    expect((await screen.findAllByRole('menuitemradio')).map((o) => o.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days']);
   });
 
-  it('says when the range has no traces', async () => {
+  it('says when there are no traces yet, with the way to the first one', async () => {
     renderWithApp({ routes: [traces([]), viewsRoute()], hash: '#/traces' });
-    expect(await screen.findByText('No traces in this range')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Clear filter' })).toBeNull();
+    const title = await screen.findByText('No traces yet');
+    const empty = title.closest('.empty')!;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy(); // an icon
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('Traces from the last 24 hours show here once a call goes through the gateway.');
+    // One action: the quickstart.
+    const actions = [...empty.querySelectorAll('.empty-a > *')];
+    expect(actions).toHaveLength(1);
+    expect(actions[0].textContent).toBe('Read the quickstart');
+    expect(actions[0].getAttribute('href')).toMatch(/^https:\/\/.+\/docs\/quickstart\.md$/);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
   });
 
-  it('says when the filter matches nothing, with a link that clears it and keeps the range', async () => {
-    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=user%3Anobody&range=7d' });
-    expect(await screen.findByText('No traces match this filter.')).toBeTruthy();
-    expect(screen.queryByText('No traces in this range')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Clear filter' }).getAttribute('href')).toBe('#/traces?range=7d');
+  it('says when the filter matches nothing, with a button that clears it and keeps the range', async () => {
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=user%3Anobody&range=7d' });
+    expect(await screen.findByText('No traces match')).toBeTruthy();
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
+    expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
   });
 
-  it('opens a saved view with its filter, order and range, and any change closes it', async () => {
+  it('opens a saved view with its filter, order and range, and a later change keeps it open, marked as changed', async () => {
     const withRange = [...VIEWS, sv('week-errors', ME, 'traces', { measures: ['traces'], where: 'status:error', order: '-errors', window: '7d' })];
     const { calls, user } = renderWithApp({ routes: [traces(), viewsRoute(withRange)], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
     const menu = await openViews(user);
-    // An analytics view is not offered here.
+    // The default view first, ticked while no view is open. An analytics view is not offered here.
     expect(within(menu).getAllByRole('button').filter((b) => !b.getAttribute('aria-label')).map((b) => b.textContent))
-      .toEqual(['Slow runs', 'My errors', 'Week errors', 'Save current as a view']);
+      .toEqual(['All traces', 'Slow runs', 'My errors', 'Week errors', 'Save current as a view']);
+    expect(within(menu).getByRole('button', { name: 'All traces' }).getAttribute('aria-current')).toBe('true');
     await user.click(within(menu).getByRole('button', { name: 'Week errors' }));
     await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror&order=-errors&range=7d&view=week-errors'));
     await waitFor(() => expect(asked(calls).at(-1)!.get('order')).toBe('-errors'));
@@ -434,57 +742,94 @@ describe('trace list', () => {
     expect(Date.parse(asked(calls).at(-1)!.get('since')!)).toBe(NOW.getTime() - 168 * HOUR);
     expect(within(bar()).getByRole('button', { name: 'View: Week errors' })).toBeTruthy();
 
-    // A view saved before the range was kept opens the last 24 hours.
+    // A view saved with no range has none to open: the page keeps the one it has, and is not "changed" for it.
     await user.click(within(await openViews(user, 'View: Week errors')).getByRole('button', { name: 'Slow runs' }));
-    await waitFor(() => expect(location.hash).toBe('#/traces?q=env%3Astaging&order=-duration_ms&view=slow-runs'));
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=env%3Astaging&order=-duration_ms&range=7d&view=slow-runs'));
+    expect(within(bar()).getByRole('button', { name: 'View: Slow runs' })).toBeTruthy();
 
-    // Any later change closes the view: the order, the range, the filter.
+    // Any later change keeps the view in the address and says it was changed: the order, the filter, the range.
     await user.click(within(table()).getByRole('button', { name: /Cost/ }));
-    await waitFor(() => expect(location.hash).toBe('#/traces?q=env%3Astaging&order=-cost_usd'));
-    for (const change of [
-      async () => {
-        await user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
-        await user.click(await screen.findByRole('menuitemradio', { name: 'Last hour' }));
-      },
-      () => user.type(search(), 'x{Enter}'),
-      () => user.click(screen.getByRole('button', { name: /^Remove filter/ })),
-    ]) {
-      window.location.hash = '#/traces?q=env%3Astaging&view=slow-runs';
-      await screen.findByRole('button', { name: 'View: Slow runs' });
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=env%3Astaging&order=-cost_usd&range=7d&view=slow-runs'));
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow runs, changed' })).toBeTruthy();
+    const pickLastHour = async (from: string) => {
+      await user.click(screen.getByRole('button', { name: `Time range: ${from}` }));
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Last hour' }));
+    };
+    for (const [start, view, change] of [
+      ['#/traces?q=env%3Astaging&order=-duration_ms&view=slow-runs', 'Slow runs', () => user.type(search(), 'x{Enter}')],
+      ['#/traces?q=env%3Astaging&order=-duration_ms&view=slow-runs', 'Slow runs', () => user.click(screen.getByRole('button', { name: /^Remove filter/ }))],
+      ['#/traces?q=status%3Aerror&order=-errors&range=7d&view=week-errors', 'Week errors', () => pickLastHour('Last 7 days')],
+    ] as const) {
+      window.location.hash = start;
+      await screen.findByRole('button', { name: `View: ${view}` });
       await change();
-      await waitFor(() => expect(hashQuery().get('view')).toBeNull());
+      await waitFor(() => expect(location.hash).not.toBe(start));
+      expect(hashQuery().get('view')).not.toBeNull();
+      expect(await within(bar()).findByRole('button', { name: `View: ${view}, changed` })).toBeTruthy();
     }
+    // The range is no part of a view saved without one: another range does not change it.
+    window.location.hash = '#/traces?q=env%3Astaging&order=-duration_ms&view=slow-runs';
+    await screen.findByRole('button', { name: 'View: Slow runs' });
+    await pickLastHour('Last 24 hours');
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=env%3Astaging&order=-duration_ms&range=1h&view=slow-runs'));
+    expect(within(bar()).getByRole('button', { name: 'View: Slow runs' })).toBeTruthy();
+    // Changed, its row in the menu says so too, and the default view is the way back to every trace.
+    await user.click(within(table()).getByRole('button', { name: /Cost/ }));
+    const changed = await openViews(user, 'View: Slow runs, changed');
+    expect(within(changed).getByRole('button', { name: 'Slow runs, changed' }).getAttribute('aria-current')).toBe('true');
+    await user.click(within(changed).getByRole('button', { name: 'All traces' }));
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+    expect(within(bar()).getByRole('button', { name: 'View: All traces' })).toBeTruthy();
   });
 
-  it('saves the list as a view with its range, and says so', async () => {
-    let views = VIEWS;
+  it('with no view open, a filter marks the default view as changed', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(bar()).getByRole('button', { name: 'View: All traces, changed' })).toBeTruthy();
+    cleanup();
+    // The defaults written out are no change.
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?range=24h&order=-started_at' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(bar()).getByRole('button', { name: 'View: All traces' })).toBeTruthy();
+  });
+
+  // putRoute keeps the views a PUT wrote, as the server does: one per name and owner.
+  function saving(start: SavedView[]): { routes: FixtureRoute[] } {
+    let views = start;
     const put: FixtureRoute = {
       method: 'PUT', path: /^\/admin\/v1\/views\/([^/?]+)(\?shared=true)?$/,
       reply: (req, m) => {
         const body = JSON.parse(req.body!) as { page: SavedView['page']; query: SavedView['query'] };
-        views = [...views, sv(m![1], m![2] ? '' : ME, body.page, body.query)];
+        const made = sv(m![1], m![2] ? '' : ME, body.page, body.query);
+        views = [...views.filter((v) => !(v.name === made.name && v.owner === made.owner)), made];
         return { body: {} };
       },
     };
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ body: { views } }) };
-    const { calls, user } = renderWithApp({ routes: [put, traces(), list], hash: '#/traces?q=status%3Aerror&range=7d' });
+    return { routes: [put, list] };
+  }
+
+  it('saves the list as a view under a plain name, with its range, and says so', async () => {
+    const { calls, user } = renderWithApp({ routes: [...saving(VIEWS).routes, traces()], hash: '#/traces?q=status%3Aerror&range=7d' });
     await screen.findByText('invoke_agent support-bot');
     const sent = () => calls.filter((c) => c.method === 'PUT');
-    await user.click(within(await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
+    await user.click(within(await openViews(user, 'View: All traces, changed')).getByRole('button', { name: 'Save current as a view' }));
     const form = await screen.findByRole('form', { name: 'Save view' });
-    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'week-errors');
+    // A person types words; the store keeps them as a name.
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Week errors');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0].path).toBe('/admin/v1/views/week-errors');
     expect(JSON.parse(sent()[0].body!)).toEqual({ page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-started_at', window: '7d' } });
-    expect(await screen.findByText('View saved')).toBeTruthy();
+    // A toast is a sentence, verb first, with a period.
+    expect(await screen.findByText('Saved the view week-errors.')).toBeTruthy();
     await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror&range=7d&view=week-errors'));
     expect(await within(bar()).findByRole('button', { name: 'View: Week errors' })).toBeTruthy();
 
     // A shared one, from fixed dates: they are kept in place of the range.
     window.location.hash = '#/traces?since=2026-11-24T10%3A00%3A00Z&order=-cost_usd';
     await screen.findByRole('button', { name: 'Time range: Since Nov 24, 10:00 UTC' });
-    await user.click(within(await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
+    await user.click(within(await openViews(user, 'View: All traces, changed')).getByRole('button', { name: 'Save current as a view' }));
     const shared = await screen.findByRole('form', { name: 'Save view' });
     await user.type(within(shared).getByRole('textbox', { name: 'Name' }), 'dear');
     await user.click(within(shared).getByRole('checkbox', { name: 'Shared' }));
@@ -493,6 +838,27 @@ describe('trace list', () => {
     expect(sent()[1].path).toBe('/admin/v1/views/dear?shared=true');
     expect(JSON.parse(sent()[1].body!).query).toEqual({ measures: ['traces'], order: '-cost_usd', since: '2026-11-24T10:00:00Z' });
     await waitFor(() => expect(hashQuery().get('view')).toBe('dear'));
+  });
+
+  it('Save changes writes the changed page over its open view, without asking the name again', async () => {
+    const { calls, user } = renderWithApp({ routes: [...saving(VIEWS).routes, traces()], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    const sent = () => calls.filter((c) => c.method === 'PUT');
+    // Unchanged, the menu has nothing to save over.
+    const clean = await openViews(user, 'View: My errors');
+    expect(within(clean).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(table()).getByRole('button', { name: /Cost/ }));
+    const menu = await openViews(user, 'View: My errors, changed');
+    expect(within(menu).getByRole('button', { name: 'Save as new' })).toBeTruthy();
+    await user.click(within(menu).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].path).toBe('/admin/v1/views/my-errors');
+    expect(JSON.parse(sent()[0].body!).query).toEqual({ measures: ['traces'], where: 'status:error', order: '-cost_usd', window: '24h' });
+    expect(await screen.findByText('Saved the view my-errors.')).toBeTruthy();
+    // The view is as the page is again.
+    expect(await within(bar()).findByRole('button', { name: 'View: My errors' })).toBeTruthy();
+    expect(location.hash).toBe('#/traces?q=status%3Aerror&order=-cost_usd&view=my-errors');
   });
 
   it('a view the server refuses says why in the form, and no toast', async () => {
@@ -507,19 +873,25 @@ describe('trace list', () => {
     await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'mine');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('query.window takes a duration like 1h or 7d');
-    expect(screen.queryByText('View saved')).toBeNull();
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
     expect(location.hash).toBe('#/traces');
   });
 
-  it('a name another page\'s view has is refused, so that view is not replaced unasked', async () => {
+  it('a name another page\'s view has is refused before it is sent, so that view is not hidden or replaced unasked', async () => {
     const all = [...VIEWS, sv('my-costs', ME, 'analytics', { measures: ['cost_usd'], by: ['model'] })];
     const { calls, user } = renderWithApp({ routes: [traces(), viewsRoute(all)], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
     await user.click(within(await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
     const form = await screen.findByRole('form', { name: 'Save view' });
-    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'my-costs');
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    await user.type(name, 'My costs');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect((await within(form).findByRole('alert')).textContent).toBe('my-costs is a view of the analytics page. Pick another name.');
+    expect(form.textContent).toContain('My costs is a view of the analytics page. Pick another name.');
+    // A view of the person's own named like another page's shared one would open in its place there.
+    await user.clear(name);
+    await user.type(name, 'cost-by-operation');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(form.textContent).toContain('Cost by operation is a view of the analytics page. Pick another name.');
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
@@ -540,7 +912,7 @@ describe('trace list', () => {
     await user.click(within(menu).getByRole('button', { name: 'Delete my-errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' })); // the picker asks first
     await waitFor(() => expect(gone()).toEqual(['/admin/v1/views/my-errors']));
-    expect(await screen.findByText('View deleted')).toBeTruthy();
+    expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
     await waitFor(() => expect(hashQuery().get('view')).toBeNull());
     expect([hashQuery().get('q'), hashQuery().get('order')]).toEqual(['status:error', '-errors']); // the list stays as it was
     await waitFor(() => expect(screen.queryByRole('button', { name: 'My errors' })).toBeNull());
@@ -551,19 +923,20 @@ describe('trace list', () => {
     await user.click(await within(menu).findByRole('button', { name: 'Delete slow-runs' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(gone()).toEqual(['/admin/v1/views/my-errors', '/admin/v1/views/slow-runs?shared=true']));
+    expect(await screen.findByText('Deleted the view slow-runs.')).toBeTruthy();
     expect(location.hash).toBe('#/traces?range=7d');
   });
 
   it('deleting the shared view of a name leaves the person\'s own view of that name open', async () => {
     const both = [...VIEWS, sv('my-errors', '', 'traces', { measures: ['traces'], where: 'status:error' })];
     const del: FixtureRoute = { method: 'DELETE', path: /^\/admin\/v1\/views\//, reply: () => ({ body: { deleted: true } }) };
-    const { calls, user } = renderWithApp({ routes: [del, traces(), viewsRoute(both)], hash: '#/traces?q=status%3Aerror&view=my-errors' });
+    const { calls, user } = renderWithApp({ routes: [del, traces(), viewsRoute(both)], hash: '#/traces?q=status%3Aerror&order=-errors&view=my-errors' });
     await screen.findByText('invoke_agent support-bot');
     const menu = await openViews(user, 'View: My errors');
     await user.click(within(within(menu).getByRole('group', { name: 'Presets and shared' })).getByRole('button', { name: 'Delete my-errors' }));
     await user.click(within(menu).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/views/my-errors?shared=true']));
-    expect(await screen.findByText('View deleted')).toBeTruthy();
+    expect(await screen.findByText('Deleted the view my-errors.')).toBeTruthy();
     expect(hashQuery().get('view')).toBe('my-errors');
   });
 
@@ -593,9 +966,9 @@ describe('trace list', () => {
     });
     const many = summary(5, { name: 'invoke_agent loop-bot', matches: [1, 2, 3, 4, 5, 6, 7].map(step) });
     const searched: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [hit, many] } }) };
-    renderWithApp({ routes: [searched, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
+    renderWithApp({ routes: [settings(true), searched, viewsRoute()], hash: '#/traces?q=output%3Ashipped' });
     await screen.findByRole('table', { name: 'Traces' });
-    const [first, second] = within(table()).getAllByRole('row').slice(1);
+    const [first, second] = rows();
     const chip = within(first).getByRole('link', { name: 'open execute_tool lookup_order, output matched' });
     expect(chip.textContent).toBe('execute_tool lookup_order · output');
     expect(chip.getAttribute('href')).toBe(`#/traces/t/${trace}?span=00f067aa0ba90202`);
@@ -605,8 +978,30 @@ describe('trace list', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['step 1 · input', 'step 2 · input', 'step 3 · input', 'step 4 · input', 'step 5 · input']);
     expect(within(second).getByText('+2')).toBeTruthy();
     expect(chip.querySelector('.chip')).toBeTruthy();
+    // A long step name is cut inside its chip, and the side that matched stays whole.
+    expect([...chip.querySelector('.chip')!.children].map((c) => [c.className, c.textContent])).toEqual([['tl-m-n', 'execute_tool lookup_order'], ['tl-m-s', ' · output']]);
     // The search opens in the field its term names.
     expect((screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value).toBe('output');
     expect(search().value).toBe('shipped');
+  });
+
+  it('the search field follows the address: a view or Back that brings a text term opens the field on it', async () => {
+    renderWithApp({ routes: [settings(true), traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const field = () => (screen.getByRole('combobox', { name: 'Search in' }) as HTMLSelectElement).value;
+    expect(field()).toBe('name');
+    window.location.hash = '#/traces?q=status%3Aerror%20text%3Arefund';
+    await waitFor(() => expect(search().value).toBe('refund'));
+    expect(field()).toBe('text');
+    // Not a raw chip beside an empty field.
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Remove filter: Status is Error']);
+    // A second text term has the field's words on its chip, not the grammar's.
+    window.location.hash = '#/traces?q=text%3Arefund%20output%3Ashipped%20type%3Atool';
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove filter: Output is shipped' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Remove filter: Step type is tool' })).toBeTruthy();
+    expect(field()).toBe('text');
+    window.location.hash = '#/traces';
+    await waitFor(() => expect(search().value).toBe(''));
   });
 });

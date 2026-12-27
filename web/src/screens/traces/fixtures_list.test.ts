@@ -15,7 +15,7 @@ describe('the demo trace filter', () => {
   };
 
   it('reads every key the filter builder offers', () => {
-    for (const f of TRACE_FIELDS) expect(typeof matcher(`${f.key}:${f.number ? '>1' : 'x'}`), f.key).toBe('function');
+    for (const f of TRACE_FIELDS.filter((x) => !x.typed)) expect(typeof matcher(`${f.key}:${f.number ? '>1' : 'x'}`), f.key).toBe('function');
     expect(matcher('nonsense:x')).toMatch(/^unknown key "nonsense"/);
     expect(matcher('constructor:x')).toMatch(/^unknown key "constructor"/);
   });

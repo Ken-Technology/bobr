@@ -97,10 +97,24 @@ export function sortOf(order: string | undefined): Sort {
   return order !== undefined && Object.hasOwn(SORTS, order) ? SORTS[order] : SORTS[NEWEST];
 }
 
-// orderOf is the order a header press asks for; undefined is newest first, the address's default.
-export function orderOf(s: Sort): string | undefined {
-  if (s.key === 'started') return s.dir === 'asc' ? 'started_at' : undefined;
+// orderOf is the order a header press asks for; undefined is newest first, the address's default. from is
+// the order the list has, when the caller knows it: the table starts a column it was not sorted by at
+// ascending, so without from a first press on Started from Cost would ask the oldest first.
+export function orderOf(s: Sort, from?: string): string | undefined {
+  if (s.key === 'started') return s.dir === 'asc' && sortOf(from).key === 'started' ? 'started_at' : undefined;
   return Object.hasOwn(ORDER_OF, s.key) ? ORDER_OF[s.key] : undefined;
+}
+
+// listKey is what the list shows of an address, as one text: its filter, its order and its dates or range,
+// each default (newest first, 24 hours, a range the address cannot name) as nothing. The open view and the
+// trace open beside the list are not part of it. Two addresses with one key show the same list, which is how
+// a page knows it was changed since its view was opened.
+export function listKey(p: ListParams): string {
+  const dated = !!(p.since || p.until);
+  return listHref({
+    q: p.q, since: p.since, until: p.until, order: p.order === NEWEST ? undefined : p.order,
+    range: !dated && p.range !== '24h' && RANGES.some((r) => r.value === p.range) ? p.range : undefined,
+  });
 }
 
 // viewQuery is what a saved view keeps of the address. measures holds traces because the view check needs
@@ -111,13 +125,15 @@ export function viewQuery(p: ListParams): QuerySpec {
 }
 
 // viewParams is the address a saved view opens. The defaults (newest first, 24 hours) are written as
-// nothing; a window that is not one of the ranges opens the default range.
-export function viewParams(v: { name: string; query: QuerySpec }): ListParams {
+// nothing; a window that is not one of the ranges opens the default range. A view saved with no range and
+// no dates has none to open: it keeps those of now, the address the page is on, when the caller gives it.
+export function viewParams(v: { name: string; query: QuerySpec }, now?: ListParams): ListParams {
   const q = v.query;
+  const ranged = !!(q.window || q.since || q.until);
   return {
     q: q.where || undefined, order: q.order && q.order !== NEWEST ? q.order : undefined,
-    range: q.window && q.window !== '24h' && RANGES.some((r) => r.value === q.window) ? q.window : undefined,
-    since: q.since || undefined, until: q.until || undefined, view: v.name,
+    range: ranged ? (q.window && q.window !== '24h' && RANGES.some((r) => r.value === q.window) ? q.window : undefined) : now?.range,
+    since: ranged ? q.since || undefined : now?.since, until: ranged ? q.until || undefined : now?.until, view: v.name,
   };
 }
 
@@ -135,6 +151,18 @@ export function matchHref(traceId: string, m: TraceTextMatch): string {
 // a list's time in UTC under a head that says so: the time of day today, else "Nov 20, 14:03".
 export const at = (t: string) => `${utcStamp(t)} UTC`;
 export const when = (t: string, now: Date) => utcWhen(t, now);
+
+const DAY = 24 * HOUR;
+const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+// dayOf is the UTC day a time falls on, as the list's group rows name it: "Today, Nov 24", "Yesterday,
+// Nov 23", then the date alone, "Nov 22".
+export function dayOf(t: string, now: Date): string {
+  const date = utcStamp(t).split(', ')[0];
+  const day = utcDay(Date.parse(t));
+  if (day === utcDay(now.getTime())) return `Today, ${date}`;
+  return day === utcDay(now.getTime() - DAY) ? `Yesterday, ${date}` : date;
+}
 
 // usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
 // answers, and stay when it is refused, with no next page: theirs belongs to the old query), the next
