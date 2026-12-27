@@ -16569,6 +16569,23 @@ export interface components {
             tools: string[];
             agents: string[];
             failed_steps: string[];
+            /**
+             * @description Whether a step at the top of the trace's tree failed itself: a span
+             *     with no parent (when every span has one, the root), or, in a trace
+             *     with no span, a call. A top span around one call to bobr and nothing
+             *     else fails with that call. A trace whose `status` is `error` and
+             *     whose `root_status` is `ok` went on after the steps that failed.
+             *     Left out of a summary stored before bobr kept it.
+             * @enum {string}
+             */
+            root_status?: "ok" | "error";
+            /**
+             * @description The name of the step the trace failed in: of its failed steps the
+             *     deepest, then the one that started first, as `failing` of the trace
+             *     orders them. Left out when no step failed, and of a summary stored
+             *     before bobr kept it.
+             */
+            first_failed_step?: string;
             /** @description The trace reached `max_spans_per_trace`, so later spans were dropped. */
             truncated: boolean;
             /** @description A span or ledger row of the trace is sensitive. */

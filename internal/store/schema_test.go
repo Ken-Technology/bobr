@@ -429,6 +429,7 @@ var wantSchema = map[string][]string{
 		"operations ARRAY NO", "models ARRAY NO", "names ARRAY NO", "tools ARRAY NO", "agents ARRAY NO",
 		"failed_steps ARRAY NO", "truncated boolean NO", "sensitive boolean NO",
 		"updated_at timestamp with time zone NO",
+		"root_status text NO", "first_failed_step text NO", // 1210
 	},
 	"traces_dirty": {
 		"project text NO", "trace_id text NO", "marked_at timestamp with time zone NO",
