@@ -2,17 +2,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The trace list, sessions and users pages. Every rule sits under .tl, the pages' root, so nothing reaches
-   another screen. Each list draws a table and cards; on a phone the cards show instead of the table. */
+   another screen. The trace list draws the kit's toolbar and table; the sessions and users lists still draw
+   a table and cards of their own, the cards in place of the table on a phone. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
 /* the tabs of the header and the row under it keep the kit's colours, and a linked name its look */
 .tl a:not(.tab):not(.ent){color:inherit;text-decoration:none}
 .tl td a:not(.ent):hover,.tl .tl-card-m a:not(.ent):hover,.tl .tl-head a:not(.ent):hover{text-decoration:underline}
 .tl .tl-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
-.tl .tl-filter{flex:1 1 320px;min-width:0;max-width:520px}
-.tl .tl-filter .input{width:100%;height:30px;font-size:12.5px}
-.tl .tl-err{margin:6px 2px 0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
-.tl .tl-switches{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:2px}
-.tl .tl-dates button{display:inline-flex;margin-right:-4px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
 .tl .tl-wait{min-height:120px}
 .tl > .empty{padding-bottom:64px}
 .tl .empty .link{color:var(--violet)}
@@ -27,8 +23,19 @@
 .tl .tl-table tbody tr{cursor:pointer;transition:background-color 150ms var(--ease)}
 .tl .tl-table tbody tr:hover{background:var(--hover)}
 .tl .tl-muted{color:var(--muted)}
-.tl .tl-tags .pill + .pill{margin-left:4px}
-.tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.tl .tl-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
+/* a trace's text matches: a line of chips under its name, wrapping within the name's column */
+.tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;max-width:440px;margin-top:4px}
+.tl .tl-matches a{display:inline-flex}
+/* the trace list's cells stay on one line, as the sessions' and users' do; a table wider than the page scrolls sideways */
+@media (min-width:768px){
+  .tl .dtbl :is(th,td){white-space:nowrap}
+  /* thirteen columns: 8px between them, not the table's 10px, so all of them fit a 1280px window */
+  .tl .dtbl :is(th,td):not(:first-child){padding-left:8px}
+  .tl .dtbl :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
+}
+/* the status column's header: read, not drawn, so the column is as narrow as its icon */
+.tl .tl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tl .tl-more{display:flex;justify-content:center;padding:12px 20px}
 .tl .tl-cards{display:none;margin:0;padding:0;list-style:none}
 .tl .tl-cards li{display:flex;flex-direction:column;gap:4px;padding:10px 16px;border-bottom:1px solid var(--line)}
@@ -37,9 +44,6 @@
 .tl .tl-card-h > :first-child{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tl .tl-card-m{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted)}
 .tl .tl-card-m:empty{display:none}
-
-/* the trace list's Views button sits at the right of the header, so its menu opens there too; a phone's is a bottom sheet */
-@media (min-width:768px){.tl.an .an-sheet{left:auto;right:12px}}
 
 /* a session's or a user's page: the totals, a session's traces with their text, a table under its title */
 /* the totals: two columns on a phone, four on a narrow window, and from 1100 px all in one row (seven on a session, six on a user) */
@@ -58,12 +62,7 @@
 
 @media (max-width:767px){
   .tl .tl-bar{padding:10px 16px}
-  .tl .tl-filter,.tl .tl-switches{flex:1 1 100%;max-width:none}
-  .tl .tl-filter .input{height:36px;font-size:14px}
-  .tl .tl-switches{flex-direction:column;align-items:stretch}
-  .tl .tl-switches .seg{display:flex}
-  .tl .tl-switches .seg button{flex:1;height:30px}
-  .tl .tl-dates{align-self:flex-start}
+  .tl .tl-matches{max-width:none}
   .tl .tl-wrap{display:none}
   .tl .tl-cards{display:block}
   .tl .tl-section{margin:0 -16px 8px}
