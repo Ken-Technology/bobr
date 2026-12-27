@@ -23,6 +23,7 @@ describe('a metric in its unit', () => {
     expect([change('latency_ms', 0, undefined), value('latency_ms', 0, undefined)]).toEqual([NONE, NONE]);
   });
   it("gives the server's words the minus sign before a number, and leaves a name's hyphen", () => {
+    expect(minusSigns('-2.7% and -$3')).toBe('\u22122.7% and \u2212$3');
     expect(minusSigns(' on latency_ms is -2.7% (95% interval -8.1% to +2.7%); low-thinking and large-1 stay, so does -$0.01 as [-$0.01, -.5]'))
       .toBe(' on latency_ms is \u22122.7% (95% interval \u22128.1% to +2.7%); low-thinking and large-1 stay, so does \u2212$0.01 as [\u2212$0.01, \u2212.5]');
   });

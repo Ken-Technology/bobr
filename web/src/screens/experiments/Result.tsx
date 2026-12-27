@@ -179,7 +179,8 @@ function ArmBlock({ arm, control }: { arm: Arm; control: boolean }) {
   if (arm.calls === 0) {
     body = <p className="muted xr-none">No calls yet</p>;
   } else if (!sent.length) {
-    body = <p className="muted xr-none" title="This report was stored before what each call sent was recorded.">Not recorded</p>;
+    // The reason is text, not a tooltip: a phone and a keyboard read it too.
+    body = <p className="muted xr-none">Not recorded. This report was stored before what each call sent was recorded.</p>;
   } else {
     const columns: Column<Sent>[] = [
       { key: 'model', header: 'Model', cell: (x) => <EntityLink kind="model" name={x.model} variant="tag" /> },

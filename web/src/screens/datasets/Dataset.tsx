@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A dataset's page at #/datasets/<name>: its counts, its cases with the held-out ones marked (the open ones
-// in the address, ?case=<id>), a sheet that adds cases from a .jsonl file and the drawer that edits its description. CallEval puts a call's scores and "Add to dataset" in the call
-// viewer. Case text, captured text and score comments come from outside callers: they are only ever
-// React text, never markup, a link or an image source, and never logged.
+// in the address, ?case=<id>), a sheet that adds cases from a .jsonl file and the drawer that edits its
+// description. CallEval puts a call's scores and "Add to dataset" in the call viewer. Case text, captured
+// text and score comments come from outside callers: they are only ever React text, never markup, a link
+// or an image source, and never logged.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components, operations } from '../../api/schema';
@@ -19,7 +20,7 @@ import { useColumns } from '../../ui/columns';
 import { ColumnsMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { Section } from '../../ui/form';
+import { Section, Select } from '../../ui/form';
 import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
@@ -162,8 +163,8 @@ const CASE_NOUN: [string, string] = ['case', 'cases'];
 
 // Cases is the table of a dataset's cases, a page at a time. A click on a row, or on its id, opens the case in
 // full under it; a click on its call link only follows the link. The open cases are the address's ?case=<id>,
-// one for each, so a link to the page opens them again and a reload keeps them; opening one adds no history entry. reloads counts the writes the page made, and
-// onAdd opens the sheet that adds cases, for who may.
+// one for each, so a link to the page opens them again and a reload keeps them; opening one adds no history
+// entry. reloads counts the writes the page made, and onAdd opens the sheet that adds cases, for who may.
 function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolean; reloads: number; onAdd?(): void }) {
   const name = d.name;
   const [side, setSide] = useState<Side>('all');
@@ -554,9 +555,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
     >
       <div className="ds-fields">
         <Field label="Dataset">
-          <select className="input" value={name} onChange={(e) => setPicked(e.target.value)}>
-            {options.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
-          </select>
+          <Select value={name} options={options.map((d) => ({ value: d.name, label: d.name }))} onChange={setPicked} />
         </Field>
         <NoteField value={reason} onChange={setReason} error={problem} />
       </div>

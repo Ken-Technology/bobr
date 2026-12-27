@@ -45,6 +45,7 @@ export const change = (metric: string, dp: number, v?: number) =>
 // sig4Change is lib/format's sig4 of a change, its sign the minus sign: "−0.0038", "+144", "0".
 export const sig4Change = (v: number) => sig4(v, true).replace(/^-/, MINUS);
 // minusSigns writes the minus sign for a hyphen that stands before a number in words bobr's server wrote ("is
-// -2.7% (95% interval -8.1% to +2.7%)"): one after a space or an opening bracket and followed by a digit, a
-// dollar sign or a decimal point. A hyphen inside a name (low-thinking, large-1) follows a letter and stays.
-export const minusSigns = (words: string) => words.replace(/([\s([])-(?=[\d$.])/g, `$1${MINUS}`);
+// -2.7% (95% interval -8.1% to +2.7%)"): one that starts the words or follows a space or an opening bracket, and
+// is followed by a digit, a dollar sign or a decimal point. A hyphen inside a name (low-thinking, large-1) follows
+// a letter and stays.
+export const minusSigns = (words: string) => words.replace(/(^|[\s([])-(?=[\d$.])/g, `$1${MINUS}`);

@@ -3,7 +3,8 @@
 
 // The History tab of one experiment: how the primary metric's change against the control and its interval moved
 // hour by hour in the shown phase, as the kit's line chart in a chart card and as the kit's table under it, and a
-// timeline of everything that happened to the experiment. The address names the phase (?phase=N); without one the server answers the current phase.
+// timeline of everything that happened to the experiment. The address names the phase (?phase=N); without one the
+// server answers the current phase.
 import { useMemo } from 'react';
 import type { components } from '../../api/schema';
 import { dateShort, timeOfDay } from '../../lib/format';

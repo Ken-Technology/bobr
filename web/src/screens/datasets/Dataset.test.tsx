@@ -528,6 +528,8 @@ describe('call viewer: scores and Add to dataset', () => {
     const form = await screen.findByRole('form', { name: 'Add to dataset' });
     const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(['support-gold', 'from-prod']);
+    // The kit's select, as every other form's.
+    expect(select.classList.contains('sel-in')).toBe(true);
 
     const captureReads = () => calls.filter((c) => c.path === `/admin/v1/calls/${CALL}/capture`).length;
     const before = captureReads();

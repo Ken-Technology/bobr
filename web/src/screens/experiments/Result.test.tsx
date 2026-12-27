@@ -224,8 +224,12 @@ describe('experiment result', () => {
     const sent = screen.getByRole('heading', { name: 'What each variant ran' });
     expect(b.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/^Phase 2, /).textContent).toContain('Verdict: untrustworthy');
-    expect(within(arm('default')).getByText('Not recorded')).toBeTruthy();
-    expect(within(arm('concise')).getByText('Not recorded')).toBeTruthy();
+    // Why nothing is recorded is text a person reads, on a phone too, not a tooltip.
+    const why = 'Not recorded. This report was stored before what each call sent was recorded.';
+    for (const name of ['default', 'concise']) {
+      const line = within(arm(name)).getByText(why);
+      expect(line.getAttribute('title')).toBeNull();
+    }
   });
 });
 
