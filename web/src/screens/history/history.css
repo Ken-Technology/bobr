@@ -34,15 +34,6 @@
 .hs .hs-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;overflow-wrap:anywhere}
 .hs .hs-peek .bulk-rv{margin-top:8px}
 .hs .hs-side:not(:last-child){margin-bottom:10px}
-/* the diff: a field's place, then its old line on a tint and its new one in the text color, each after its mark */
-.hs .hs-diff{display:flex;flex-direction:column;gap:12px;margin:0}
-.hs .hs-d > dt{margin-bottom:4px;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-.hs .hs-d > dd{margin:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.hs .hs-diff del,.hs .hs-diff ins{display:grid;grid-template-columns:14px minmax(0,1fr);gap:0 6px;padding:5px 10px;font-size:13px;line-height:1.5;color:var(--text);text-decoration:none}
-.hs .hs-diff del{background:var(--well);color:var(--muted)}
-.hs .hs-diff del + ins{border-top:1px solid var(--line)}
-.hs .hs-diff .hs-sign{font-family:var(--mono);color:var(--muted);user-select:none}
-.hs .hs-diff .hs-v{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (min-width:768px){
   /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. Under
      940px the columns would be too narrow to read: the list's box scrolls sideways, as the kit's lists do. Beside

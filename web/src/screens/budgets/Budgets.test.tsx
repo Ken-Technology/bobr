@@ -346,10 +346,8 @@ describe('budgets screen', () => {
     // The one line and its ellipsis are the table's (a title cell that is text): the sheet has no rule for the name.
     expect(css).not.toContain('bud-link');
     // The meter is the kit's (ui/Meter.tsx, styles/meter.css): 6px, fully rounded, grey. The sheet draws no bar and
-    // names no color or class of the kit's: it lays the grey part over the tinted one, with no track of its own.
-    expect(css).not.toMatch(/bud-fill|bud-tick|mtr|var\(--(track|amber-dot|red-dot)\)/);
-    expect(css).toMatch(/\.bud \.bud-bar-o\{position:absolute;inset:0\}/);
-    expect(css).toMatch(/\.bud \.bud-bar-m\{background:none\}/);
+    // names no color or class of the kit's: the kit's meter tints the part past the mark itself.
+    expect(css).not.toMatch(/bud-fill|bud-tick|bud-bar-[om]|mtr|var\(--(track|amber-dot|red-dot)\)/);
     const kit = await cssOf('../../styles/meter.css');
     expect(kit).toMatch(/\.mtr\{[^}]*height:6px;border-radius:99px;background:var\(--track\)\}/);
     expect(kit).toMatch(/\.mtr-fill\{[^}]*background:var\(--text-2\)\}/);

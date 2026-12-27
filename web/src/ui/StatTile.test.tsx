@@ -76,4 +76,23 @@ describe('StatTile', () => {
     expect(tile.querySelector('.tile-load')).toBeTruthy();
     expect(screen.queryByText('-4.0%')).toBeNull();
   });
+
+  it('colors the value itself when told its tone, and leaves it the text\'s color with none', async () => {
+    const { rerender } = render(<StatTile label="Savings" value="-$12.40" tone="fail" hint="Batch cost more than live calls" />);
+    const value = () => screen.getByRole('group', { name: /^Savings/ }).querySelector('.tile-v')!;
+    expect(value().className).toBe('tile-v fail');
+    rerender(<StatTile label="Savings" value="$48.10" tone="ok" />);
+    expect(value().className).toBe('tile-v ok');
+    rerender(<StatTile label="Savings" value="$0.00" tone="warn" />);
+    expect(value().className).toBe('tile-v warn');
+    rerender(<StatTile label="Savings" value="$48.10" />);
+    expect(value().className).toBe('tile-v');
+    // Red is failing, amber a warning and green passing, from the tokens.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8');
+    expect(css).toContain('.tile-v.fail{color:var(--red)}');
+    expect(css).toContain('.tile-v.warn{color:var(--amber)}');
+    expect(css).toContain('.tile-v.ok{color:var(--green)}');
+  });
 });

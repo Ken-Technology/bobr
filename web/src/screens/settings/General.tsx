@@ -205,7 +205,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
     if (!at) return;
     at.scrollIntoView?.({ block: 'center' });
     // A row's control side: a help mark beside the label takes the focus too, and is not the field.
-    const box = at.querySelector<HTMLElement>('.stg-c') ?? at;
+    const box = at.querySelector<HTMLElement>('.field-c') ?? at;
     (at.querySelector<HTMLElement>(PENDING) ?? (at.matches(FOCUSABLE) ? at : box.querySelector<HTMLElement>(FOCUSABLE)))?.focus({ preventScroll: true });
   }, [fieldErrors]);
 

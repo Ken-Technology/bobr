@@ -318,6 +318,19 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .field > .seg{align-self:flex-start;max-width:100%}
 .field-hint{font-size:12.5px;color:var(--muted)}
 .field-err{font-size:12.5px;color:var(--red)}
+/* a label's line when something stands beside the label (a help mark, a count): the label, then that */
+.field-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
+.field-l :is(label,.field-n){font-size:13px;font-weight:500;color:var(--text-2)}
+/* a field as a row of a settings page (Field, layout left): the label and its line of help at the left, the control
+   at the right, 480px wide at most, so every control of a page starts at one line. Narrower, the two stack. */
+.field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}
+.field-row > .field-t{min-width:0}
+.field-row > .field-t > .field-hint{margin-top:2px;line-height:1.45;font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+.field-row > .field-c{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:560px}
+@media (min-width:1024px){
+  .field-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%))}
+  .field-row > .field-c{max-width:none}
+}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;user-select:none}
 .check input{width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 

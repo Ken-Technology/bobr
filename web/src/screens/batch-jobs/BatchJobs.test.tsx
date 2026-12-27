@@ -247,8 +247,8 @@ describe('batch jobs', () => {
     for (const [label, usd] of [['Cost', money(0.95)], ['Sync equivalent', money(0.84)], ['Savings', '−$0.11'], ['Hedge tax', money(0.11)]] as const) {
       expect(within(line).getByText(label).parentElement!.textContent).toContain(usd);
     }
-    // The loss is in the failing tone, and only it: the sheet colours what holds the Savings tile.
-    expect([...line.querySelectorAll('.tile')].map((t) => !!t.closest('.bj-loss'))).toEqual([false, false, true, false]);
+    // The loss is in the failing tone, and only it: the Savings tile's number takes the kit tile's tone.
+    expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-v')!.className)).toEqual(['tile-v', 'tile-v', 'tile-v fail', 'tile-v']);
     // The four tiles are even: each says under its number what the number is.
     expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-d')?.textContent)).toEqual([
       'What the rows cost on the lanes they ran', 'What every row would have cost on sync', 'Sync equivalent minus cost', 'Paid for late answers that lost to a faster lane',

@@ -146,7 +146,7 @@ describe('Settings > History', () => {
     expect(within(within(panel).getByRole('list', { name: 'What changed' })).getByText(REVERT_LINE)).toBeTruthy();
     // One diff of the fields the change changed, a line for each side, and no Before and After apart.
     const fields = within(panel).getByRole('heading', { name: 'Changed fields' }).closest('section') as HTMLElement;
-    expect(fields.querySelector('.hs-diff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
+    expect(fields.querySelector('.cdiff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
     expect(within(panel).queryByRole('heading', { name: /^(Before|After)$/ })).toBeNull();
     expect(within(panel).getByText('3 of 3')).toBeTruthy();
     expect((within(panel).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);

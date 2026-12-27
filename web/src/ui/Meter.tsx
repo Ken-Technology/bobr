@@ -11,6 +11,9 @@
 // max is for a caller that holds a count and its limit, not their share (412 of 1,000): value is then counted
 // against max, and a max of nothing is an empty bar. tone is one of the kit's status tones (ui/status.ts), so a
 // bar can be a row's status: ok and run are green (cases passed, a run under way), and off and none are the grey.
+// markTone tints only the part of the fill past mark, a share as value is (0.8 of the limit): a budget's bar is
+// grey up to its first alert and amber from there, so the bar says where the spend crossed the line and not only
+// that it did. The part up to the mark keeps tone, or the grey. A fill that has not reached the mark is not tinted.
 import type { ReactElement } from 'react';
 import { percent } from '../lib/format';
 import type { StatusTone } from './status';
@@ -21,23 +24,30 @@ const FILL: Partial<Record<StatusTone, string>> = { warn: 'warn', fail: 'fail', 
 
 export interface MeterTick { at: number; title?: string }
 
-export function Meter({ value, max = 1, label, text, tone, ticks, size = 'md', className }: {
+export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks, size = 'md', className }: {
   value: number;
   max?: number;
   label: string;
   text?: string;
   tone?: StatusTone;
+  mark?: number;
+  markTone?: StatusTone;
   ticks?: readonly MeterTick[];
   size?: 'md' | 'sm';
   className?: string;
 }): ReactElement {
   const share = Number.isFinite(value) && max > 0 ? value / max : 0;
   const fill = tone && FILL[tone];
-  const width = `${Math.min(1, Math.max(0, share)) * 100}%`;
+  const shown = Math.min(1, Math.max(0, share));
+  const width = `${shown * 100}%`;
+  // The tinted end: the whole fill in the mark's tone, and over it the part up to the mark in the fill's own.
+  const past = markTone && FILL[markTone] && mark !== undefined && Number.isFinite(mark) && shown > mark ? FILL[markTone] : undefined;
+  const upTo = `${Math.max(0, mark ?? 0) * 100}%`;
   return (
     <span className={['mtr', size === 'sm' && 'sm', className].filter(Boolean).join(' ')} role="meter" aria-label={label}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-valuetext={text ?? percent(share)}>
-      <i className={fill ? `mtr-fill ${fill}` : 'mtr-fill'} style={{ width }} />
+      {past && <i className={`mtr-fill ${past}`} style={{ width }} />}
+      {(!past || (mark ?? 0) > 0) && <i className={fill ? `mtr-fill ${fill}` : 'mtr-fill'} style={{ width: past ? upTo : width }} />}
       {ticks?.filter((t) => t.at >= 0 && t.at <= 1).map((t) => <b key={t.at} className="mtr-tick" title={t.title} style={{ left: `${t.at * 100}%` }} />)}
     </span>
   );

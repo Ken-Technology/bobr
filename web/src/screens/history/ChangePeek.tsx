@@ -16,6 +16,7 @@ import { ago, count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { ReviewList } from '../../ui/BulkDrawer';
+import { ChangeDiff } from '../../ui/ChangeDiff';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
@@ -25,7 +26,6 @@ import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
-import { ChangeDiff } from './ChangeDiff';
 
 // kindWords is a kind as a person reads it: "prompt labels".
 export const kindWords = (kind: string) => kind.replace(/_/g, ' ');
@@ -44,7 +44,7 @@ const LOGGED = new Set<string>(['cache', 'origin', 'capacity', 'hold', 'bills', 
 const DELETIONS = new Set<string>(['trace_deletion', 'tenant_deletion']);
 
 type Action = 'Created' | 'Changed' | 'Deleted' | 'Restored' | 'Change set';
-const ACTION_ICON: Record<Action, IconName> = { Created: 'plus', Changed: 'settings', Deleted: 'trash', Restored: 'undo', 'Change set': 'layers' };
+const ACTION_ICON: Record<Action, IconName> = { Created: 'plus', Changed: 'pencil', Deleted: 'trash', Restored: 'undo', 'Change set': 'layers' };
 
 function actionOf(c: Change, set?: ChangeSet): Action {
   if (set) return set.revert_of ? 'Restored' : 'Change set';

@@ -9,6 +9,7 @@ import { duration } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
 import { FIELDS } from './filter.kit';
 import { FilterBuilder } from './FilterBuilder';
+import { ChangeDiff } from './ChangeDiff';
 import { NumberField, Section, Select, TextArea } from './form';
 import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
@@ -530,4 +531,50 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Sheet of a last step: numbered sections, radio cards in a row, a snippet shown once, and one filled Done', render: () => <SheetDemo kind="steps" /> },
   { title: 'Sheet with a preview and a filter in its form: the open panel draws over the preview, not cut at the form\'s edge', render: () => <SheetDemo kind="layer" /> },
   { title: 'Form parts: numbered sections, a fold that says what it holds, a fold in a read-only form, a prefix, read-only fields', render: () => <FormParts /> },
+  {
+    title: 'ChangeDiff: the fields a change changed, each at its place with its old line and its new one, and a fold of what it left alone',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <div className="kit-frame pad">
+            <ChangeDiff
+              before={{ type: 'chat', price: { input: 0.4, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 3 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'eu'] }}
+              after={{ type: 'chat', price: { input: 0.5, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 1 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'us'], limits: { rpm: 60 } }} />
+          </div>
+          <small>a number, a part of a named list, words of a list that left and came, a field the change added</small>
+        </div>
+        <div className="kit-it" style={{ width: 300 }}>
+          <div className="kit-frame pad"><ChangeDiff before={{ enabled: true }} after={{ enabled: true }} /></div>
+          <small>a save that changed no field</small>
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'Field: a help mark beside its label, and a row of a settings page with the label at the left',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it" style={{ width: 300 }}>
+          <div className="kit-frame pad">
+            <Field label="Reason" hint="Stored with the change." help="The note is shown in the history, beside who made the change and when.">
+              <input className="input" defaultValue="Raise the cap for the launch" />
+            </Field>
+          </div>
+          <small>help: a mark after the label says it on hover, on focus and on a press</small>
+        </div>
+        <div className="kit-it grow">
+          <div className="kit-frame pad" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <Field layout="left" label="Keep calls for" hint="How long a stored call is kept." help="0 keeps them for good. A shorter time drops older calls at the next sweep.">
+              <NumberField value={30} unit="days" min={0} integer onChange={() => undefined} />
+            </Field>
+            <Field layout="left" label="Default model" hint="What an operation runs when it sets none." beside={<a className="qlink" href="#/kit/panels">3 set their own</a>}
+              error="Pick a model the project has.">
+              <Select value="" options={[{ value: 'large-1', label: 'large-1' }]} onChange={() => undefined} />
+            </Field>
+          </div>
+          <small>layout left: label and help at the left, the control and its error at the right from 1024px; stacked when narrower</small>
+        </div>
+      </div>
+    ),
+  },
 ];

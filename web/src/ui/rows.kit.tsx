@@ -7,9 +7,11 @@
 import type { ReactNode } from 'react';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
+import { ChangeLine } from './ChangeLine';
 import { EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
+import { RouteTags } from './RouteView';
 import { STATUS_TONES, statusOf } from './status';
 import { StatusIcon, StatusMark } from './StatusIcon';
 
@@ -18,6 +20,8 @@ const ADDED: IconName[] = ['home', 'clock', 'coin', 'columns', 'filter', 'expand
 const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace', 'ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
 // The icons the planners of the page tasks named.
 const PAGES: IconName[] = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
+// The icons the screens of the design wave asked for.
+const ASKED: IconName[] = ['pencil'];
 // Every status string a screen gets from the API, grouped as status.ts reads them.
 const STATUSES: [string, string[]][] = [
   ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
@@ -262,6 +266,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <StatusMark tone="fail" word="Blocked: quota used up" /><StatusMark tone="off" word="Revoked Dec 9" />
             </span>
           </It>
+          <It note="muted: a mark of its own, grey, for an alert that tells nobody whatever its state is; 16, 14 and 20">
+            <span className="chips" style={{ gap: 8 }}>
+              <StatusMark tone="muted" word="Firing, muted" /><StatusIcon tone="muted" /><StatusIcon tone="muted" size={14} /><StatusIcon tone="muted" size={20} />
+            </span>
+          </It>
           <It note="read where it belongs (of): an alert's and a budget's ok, a review item bobr closed">
             <span className="chips" style={{ gap: 14 }}>
               <StatusMark value="ok" of="alert" word /><StatusMark value="none" of="alert" word /><StatusMark value="closed" of="review" word />
@@ -325,19 +334,42 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <It note="a name is plain and underlines on hover and focus">
+          <It note="a name is in the text face and underlines on hover and focus: an operation, a vendor, a prompt, a model">
             <span className="chips" style={{ gap: 14 }}>
               <EntityLink kind="operation" name="support.reply" preview={false} />
               <EntityLink kind="vendor" name="fake-a" preview={false} />
               <EntityLink kind="prompt" name="support.reply" preview={false} />
+              <EntityLink kind="model" name="large-1" preview={false} />
             </span>
           </It>
-          <It note="an id keeps the code font: a model, a run, a trace, a batch">
+          <It note="a raw id keeps the code font: a run, a trace, a batch, a catalog identity">
             <span className="chips" style={{ gap: 14 }}>
-              <EntityLink kind="model" name="large-1" preview={false} />
               <EntityLink kind="run" name="run_8f3a61c2" preview={false} />
               <EntityLink kind="trace" name="tr_41c09d77" preview={false} />
+              <EntityLink kind="catalog" name="fake/large-1" preview={false} />
             </span>
+          </It>
+          <It note="a prompt's version after its name, grey and in the code font: one link, to that version; version 0 is a draft">
+            <span className="chips" style={{ gap: 14 }}>
+              <EntityLink kind="prompt" name="support/reply-system" version={3} preview={false} />
+              <EntityLink kind="prompt" name="support/reply-system" version={3} variant="tag" preview={false} />
+              <EntityLink kind="prompt" name="support/triage" version={0} variant="tag" preview={false} />
+            </span>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="a route as tags (RouteTags): each vendor its tag, tier by tier, an arrow before each tier after the first; a route with no vendor says so">
+            <span className="chips" style={{ gap: 18 }}>
+              <RouteTags tiers={[{ vendors: [{ vendor: 'fake-a' }, { vendor: 'fake-b' }] }, { vendors: [{ vendor: 'fake-c' }] }]} />
+              <RouteTags tiers={[{ vendors: [{ vendor: 'fake-a' }] }]} />
+              <RouteTags tiers={[]} />
+            </span>
+          </It>
+          <It grow note="a sentence with names (ChangeLine): a name the line is told of is a link in the text face, or the name alone where the line links nothing; an id stays in the code font">
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '64ch' }}>
+              <ChangeLine text="Added `fake-b` to the second tier, as `b-large`." names={new Map([['fake-b', 'vendor' as const]])} />{' '}
+              <ChangeLine links={false} text="Calls go to `fake-a`. If it fails or is at its limit, they go to `fake-b`." names={new Map([['fake-a', 'vendor' as const], ['fake-b', 'vendor' as const]])} />
+            </p>
           </It>
         </div>
         <div className="kit-row">
@@ -362,10 +394,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="experiment" name="reply-model" variant="tag" />
             </span>
           </It>
-          <It note="a key by its name, a caller with no key (its calls), a channel (its sheet), a dashboard by its words">
+          <It note="a key by its name, a caller with no key (a person, bobr's own work: its calls), a channel (its sheet), a dashboard by its words">
             <span className="chips" style={{ gap: 6 }}>
               <EntityLink kind="key" name="support-bot" variant="tag" />
-              <EntityLink kind="caller" name="ci-bot" variant="tag" />
+              <EntityLink kind="caller" name="ana@example.com" variant="tag" />
+              <EntityLink kind="caller" name="evals" />
               <EntityLink kind="channel" name="ops-slack" variant="tag" />
               <EntityLink kind="dashboard" name="cost-by-operation" variant="tag" />
               <EntityLink kind="dashboard" name="cost-by-operation" />
@@ -456,7 +489,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {[...ADDED, ...WISHED, ...PAGES].map((name) => (
+        {[...ADDED, ...WISHED, ...PAGES, ...ASKED].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

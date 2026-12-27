@@ -489,6 +489,59 @@ describe('kit', () => {
     expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Say why.');
   });
 
+  it('draws a help mark beside a field\'s label: what one line cannot hold, said on hover, focus and a press', () => {
+    render(<Field label="Reason" hint="Why this change." help="The note is stored with the change and shown in the history."><input className="input" /></Field>);
+    const input = screen.getByLabelText('Reason');
+    const mark = screen.getByText('About Reason').closest('.flag') as HTMLElement;
+    // The mark stands in the label's line, after the label, and is no part of the label's name.
+    expect(mark.closest('.field-l')!.querySelector('label')!.textContent).toBe('Reason');
+    expect(mark.previousElementSibling!.tagName).toBe('LABEL');
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Why this change.');
+    // A field with no help keeps its label straight in the field, as before.
+    cleanup();
+    render(<Field label="Reason"><input className="input" /></Field>);
+    expect(screen.getByLabelText('Reason').closest('.field')!.querySelector(':scope > label')).toBeTruthy();
+    expect(document.querySelector('.field-l')).toBeNull();
+  });
+
+  it('lays a field out with its label and its help at the left and its control at the right when asked', async () => {
+    render(
+      <Field layout="left" label="Keep for" hint="How long a stored call is kept." help="0 keeps it for good." beside={<a href="#/x">3 set</a>} error="Give a whole number.">
+        <input className="input" />
+      </Field>,
+    );
+    const input = screen.getByLabelText('Keep for');
+    const field = input.closest('.field') as HTMLElement;
+    expect(field.className).toBe('field field-row');
+    // Left: the label's line (label, help mark, what stands beside it), then the line of help. Right: the control, then its error.
+    expect([...field.children].map((c) => c.className)).toEqual(['field-t', 'field-c']);
+    expect([...field.querySelector('.field-l')!.children].map((c) => c.tagName)).toEqual(['LABEL', 'SPAN', 'A']);
+    expect(field.querySelector('.field-t > .field-hint')!.textContent).toBe('How long a stored call is kept.');
+    expect([...field.querySelector('.field-c')!.children].map((c) => c.className)).toEqual(['input', 'field-err']);
+    // Both lines are on the page at once, so the control is described by both, and is marked wrong.
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent)).toEqual(['How long a stored call is kept.', 'Give a whole number.']);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    // From 1024px the two stand side by side, the control 480px wide at most; narrower they stack.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8');
+    expect(css).toContain('.field-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}');
+    expect(css).toMatch(/@media \(min-width:1024px\)\{[^@]*\.field-row\{grid-template-columns:minmax\(0,1fr\) minmax\(0,min\(480px,60%\)\)\}/);
+  });
+
+  it('names a group of controls by a field\'s label, and takes the id a page gives its control', () => {
+    render(
+      <Field layout="left" control="cap" group label="Limits" hint="Per minute.">
+        <div role="group" aria-labelledby="cap-l" aria-describedby="cap-what"><input aria-label="Calls" /><input aria-label="Tokens" /></div>
+      </Field>,
+    );
+    const group = screen.getByRole('group', { name: 'Limits' });
+    // A group has no one control for a label to point at: the label is text with an id, and so is the line of help.
+    expect([document.getElementById('cap-l')!.tagName, document.getElementById('cap-what')!.textContent]).toEqual(['SPAN', 'Per minute.']);
+    // The page wired the ids itself, so the field leaves its child as it is.
+    expect([group.id, group.getAttribute('aria-describedby')]).toEqual(['', 'cap-what']);
+  });
+
   it('marks the chosen segment', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();

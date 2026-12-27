@@ -26,6 +26,7 @@ import { ApiError } from '../api/client';
 import { count as n } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import { copyByField } from './copyByField';
+import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
 import { MoreMenu } from './MoreMenu';
 import { useSideScroll } from './sideScroll';
@@ -803,17 +804,60 @@ type Labelled = ReactElement<{ id?: string; 'aria-describedby'?: string; 'aria-i
 
 // Field is a label over its input (children), with a hint or an error under it. The class "input"
 // styles inputs, selects and textareas.
-export function Field({ label, hint, error, children, className, ...rest }:
-  { label: string; hint?: string; error?: string; children: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+// help is what one line of hint cannot hold: a small mark after the label says it on hover, on keyboard focus and
+// on a press (the kit's Flag), and is no part of the label's name. beside is drawn after the label and the mark (a
+// count, a link).
+// layout "left" is a row of a settings page: the label, with its mark, and the hint under it at the left, the
+// control and its error at the right, 480px wide at most, from 1024px; narrower the two stack. There the hint and
+// the error are both on the page, so the control is described by both.
+// control and group are for a page that wires its controls itself. control is the id of the field's control:
+// the label is "<control>-l" and the hint "<control>-what", and children are left as they are. group says the
+// children are a group of controls, which no one label can point at: the label is text, and the group names itself
+// by aria-labelledby.
+export function Field({ label, hint, error, help, beside, layout = 'stack', control, group, children, className, ...rest }: {
+  label: string; hint?: ReactNode; error?: string; help?: string; beside?: ReactNode; layout?: 'stack' | 'left'; control?: string; group?: boolean;
+  children: ReactNode;
+} & HTMLAttributes<HTMLDivElement>) {
   const auto = useId();
-  const input = isValidElement(children) ? (children as Labelled) : undefined;
-  const id = input?.props.id ?? auto;
-  const note = error || hint ? `${id}-note` : undefined;
+  const input = control === undefined && isValidElement(children) ? (children as Labelled) : undefined;
+  const id = control ?? input?.props.id ?? auto;
+  const left = layout === 'left';
+  const said = hint !== undefined && hint !== null && hint !== false && hint !== '';
+  // Stacked, one line stands under the control: the error, else the hint. In a row both are drawn.
+  const hintId = said && (left || !error) ? (left || control !== undefined ? `${id}-what` : `${id}-note`) : undefined;
+  const errId = error ? (left ? `${id}-err` : `${id}-note`) : undefined;
+  const name = group ? <span className="field-n" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={control !== undefined ? `${id}-l` : undefined}>{label}</label>;
+  const line = help || beside || left ? (
+    <div className="field-l">
+      {name}
+      {help && <Flag compact icon="info" label={`About ${label}`} help={help} />}
+      {beside}
+    </div>
+  ) : name;
+  const body = input
+    ? cloneElement(input, { id, 'aria-describedby': [hintId, errId].filter(Boolean).join(' ') || undefined, 'aria-invalid': error ? true : undefined })
+    : children;
+  const hintLine = hintId && <div id={hintId} className="field-hint">{hint}</div>;
+  const errLine = errId && <div id={errId} className="field-err">{error}</div>;
+  if (left) {
+    return (
+      <div {...rest} className={cx('field', 'field-row', className)}>
+        <div className="field-t">
+          {line}
+          {hintLine}
+        </div>
+        <div className="field-c">
+          {body}
+          {errLine}
+        </div>
+      </div>
+    );
+  }
   return (
     <div {...rest} className={cx('field', className)}>
-      <label htmlFor={id}>{label}</label>
-      {input ? cloneElement(input, { id, 'aria-describedby': note, 'aria-invalid': error ? true : undefined }) : children}
-      {error ? <div id={note} className="field-err">{error}</div> : hint && <div id={note} className="field-hint">{hint}</div>}
+      {line}
+      {body}
+      {errLine || hintLine}
     </div>
   );
 }

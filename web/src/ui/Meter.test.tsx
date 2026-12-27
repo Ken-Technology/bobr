@@ -75,4 +75,29 @@ describe('Meter', () => {
     expect(css).toContain('.mtr-fill.fail{background:var(--red-dot)}');
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
   });
+
+  it('tints only the part past a mark: the fill is grey up to it and in the mark\'s tone from there', () => {
+    const { rerender } = render(<Meter value={0.82} label="Budget used" mark={0.8} markTone="warn" ticks={[{ at: 0.8 }]} />);
+    const m = screen.getByRole('meter', { name: 'Budget used' });
+    const fills = () => [...m.querySelectorAll<HTMLElement>('.mtr-fill')].map((f) => [f.className, f.style.width]);
+    // The whole share in amber, and over it the share up to the mark in the grey: one bar, one track.
+    expect(fills()).toEqual([['mtr-fill warn', '82%'], ['mtr-fill', '80%']]);
+    expect([m.getAttribute('aria-valuenow'), m.querySelectorAll('.mtr-tick').length]).toEqual(['82', 1]);
+    // A fill that has not reached the mark is not tinted at all.
+    rerender(<Meter value={0.5} label="Budget used" mark={0.8} markTone="warn" />);
+    expect(fills()).toEqual([['mtr-fill', '50%']]);
+    // Past its limit the bar is full, red from the mark on.
+    rerender(<Meter value={1.3} label="Budget used" mark={0.8} markTone="fail" />);
+    expect(fills()).toEqual([['mtr-fill fail', '100%'], ['mtr-fill', '80%']]);
+    // A mark at nothing tints the whole fill, and the part before a mark keeps the bar's own tone.
+    rerender(<Meter value={0.4} label="Budget used" mark={0} markTone="fail" />);
+    expect(fills()).toEqual([['mtr-fill fail', '40%']]);
+    rerender(<Meter value={0.9} label="Budget used" tone="ok" mark={0.5} markTone="warn" />);
+    expect(fills()).toEqual([['mtr-fill warn', '90%'], ['mtr-fill ok', '50%']]);
+    // A tone with no color of its own, or a mark with no tone, changes nothing.
+    rerender(<Meter value={0.9} label="Budget used" mark={0.5} markTone="none" />);
+    expect(fills()).toEqual([['mtr-fill', '90%']]);
+    rerender(<Meter value={0.9} label="Budget used" mark={0.5} />);
+    expect(fills()).toEqual([['mtr-fill', '90%']]);
+  });
 });
