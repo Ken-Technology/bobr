@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -64,16 +64,32 @@ describe('a new alert from a template', () => {
   afterEach(() => vi.useRealTimers());
 
   // New alert is a step of the history, and so is a pick: Back goes from the sheet to the templates and from them
-  // to the list. Cancel is none: the list's address takes the entry it leaves, so Back never opens the sheet, or
-  // the templates, a second time over.
-  it('cancels the template page and the sheet in place of their entry of the history', async () => {
-    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=firing' });
+  // to the list. Cancel on the templates undoes its step: the app goes back to the list New alert was pressed on, so
+  // one Back then leaves the list. Cancel on the sheet puts the list in the place of the sheet's entry, so Back goes
+  // to the templates and never opens the sheet a second time.
+  it('cancels the template page by going back to the list, and the sheet in place of its entry of the history', async () => {
+    const back = () => act(async () => {
+      const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+      history.back();
+      await landed;
+    });
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    await screen.findAllByRole('button', { name: 'New alert' });
+    act(() => {
+      window.location.hash = '#/alerts?state=firing';
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=firing'));
     await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
     expect(window.location.hash).toBe('#/alerts?state=firing&new');
     let steps = history.length;
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=firing'));
     expect(history.length).toBe(steps);
+    // The filtered list is in the history once: one Back leaves it for the list before the filter.
+    await back();
+    expect([window.location.hash, history.length]).toEqual(['#/alerts', steps]);
+    act(() => history.forward());
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=firing'));
 
     await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
     await user.click(await screen.findByRole('button', { name: 'Cost per hour over an amount' }));

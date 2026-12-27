@@ -323,9 +323,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // step; its place among the loaded rows gives the peek its position and its neighbours. Opening adds a
   // step to the history; previous, next, a step pick and a tab replace the address, so Back leaves the peek
   // and replays neither the rows nor the steps.
-  // How the open trace draws its steps (layout) stays through the rows, as a person set it, and leaves the
-  // address with the trace.
-  const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined, tab: undefined });
+  // How the open trace draws its steps (layout) and the tab its step shows stay through the rows, as a person
+  // set them, and leave the address with the trace.
+  const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined });
   const layoutOf = (v: TraceLayout) => (v === 'tree' ? undefined : v);
   const place = p.peek ? rows.findIndex((t) => t.trace_id === p.peek) : -1;
   const peek = p.peek && (

@@ -27,7 +27,7 @@ const RULE: [string, string[]][] = [
   ['Inbox', []],
   ['Agents', ['Agents', 'API keys', 'People']],
   ['Operations', ['Operations', 'Prompts', 'Experiments']],
-  ['Models', ['Models', 'Vendors', 'Catalog', 'Families']],
+  ['Models', ['Models', 'Vendors', 'Catalog', 'Families', 'Review']],
   ['Calls', []],
   ['Monitoring', ['Alerts']],
   ['Evals', ['Suites', 'Judges', 'Labels', 'Datasets']],
@@ -121,6 +121,36 @@ describe('the count on a tab', () => {
     await waitFor(() => expect(paths(calls, '/admin/v1/budgets')).toBeGreaterThan(budgets));
     await act(async () => {});
     expect(row('Spend')).toEqual(before);
+  }, SLOW);
+
+  // Review counts what waits for a decision, as the Inbox's badge counts its own. The number is the queue's own
+  // Open list, GET /admin/v1/catalog/review?status=open, which the server bounds (it lists at most 500 items), so
+  // it is one request on the other tabs of Models, through the cache the screens share. On Review itself the page
+  // tells the number its Show switch has, and the shell reads nothing. The inbox's read, which the shell makes
+  // anyway, would not do: it leaves out the ids no route sends and counts a held source's items as one.
+  // Evals > Runs stays without a number: its list is a stream of runs, not things a person set up.
+  it("counts the review queue's open items on every tab of Models, and says what the page's own switch says", async () => {
+    expect(TAB_COUNTS.evals).toBe(STREAM);
+    const reads = (calls: { path: string; query: URLSearchParams }[]) => calls.filter((c) => c.path === '/admin/v1/catalog/review');
+    const on = () => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { pressed: true }).textContent ?? '';
+    const models = renderWithApp({ routes: demo(), hash: '#/models' });
+    await waitFor(() => expect(row('Models').at(-1)![1]).toBeDefined(), { timeout: WAIT });
+    const [, onModels] = row('Models').at(-1)!;
+    expect(reads(models.calls).map((c) => c.query.toString())).toEqual(['status=open']);
+    cleanup();
+    const review = renderWithApp({ routes: demo(), hash: '#/review' });
+    await screen.findByRole('group', { name: 'Show' }, { timeout: WAIT });
+    await waitFor(() => expect(on()).toMatch(/^Open \d+$/), { timeout: WAIT });
+    const open = on().replace('Open ', '');
+    await waitFor(() => expect(row('Models').at(-1)).toEqual(['Review', open]));
+    expect(onModels).toBe(open);
+    // The page read its list once, and the shell did not read it again for the tab.
+    await act(async () => {});
+    expect(reads(review.calls)).toHaveLength(1);
+    // Every item is listed under All; the tab still counts the open ones.
+    act(() => navigate('#/review?status=all'));
+    await waitFor(() => expect(on()).toMatch(/^All \d+$/), { timeout: WAIT });
+    expect(row('Models').at(-1)).toEqual(['Review', open]);
   }, SLOW);
 
   // Why Tenants says no number. Its list is every tenant with spend in the last 30 days, a live key, a pick or a

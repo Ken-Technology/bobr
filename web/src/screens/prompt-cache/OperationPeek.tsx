@@ -205,7 +205,7 @@ const fitCell = (of: (c: NonNullable<PcFit['fit']>) => ReactNode) => (f: PcFit) 
 const FIT_COLUMNS: Column<PcFit>[] = [
   {
     key: 'vendor', header: 'Vendor',
-    cell: (f) => <><EntityLink kind="vendor" name={f.vendor} variant="tag" preview={false} /><span className="pc-sub mono">{f.vendor_model}</span></>,
+    cell: (f) => <><EntityLink kind="vendor" name={f.vendor} preview={false} /><span className="pc-sub mono">{f.vendor_model}</span></>,
   },
   { key: 'replicas', header: 'Replicas', align: 'right', cell: fitCell((c) => <span className="pc-replicas">{count(c.replicas)}</span>) },
   { key: 'stickiness', header: 'Stickiness', align: 'right', cell: fitCell((c) => percent(c.stickiness)) },

@@ -9,7 +9,7 @@
 import { type ReactElement, type ReactNode, useContext, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
-import { count, duration, money, tokens, utcStamp, utcWhen } from '../../lib/format';
+import { count, duration, money, utcStamp, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -17,14 +17,14 @@ import { EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
 import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Status } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
-import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
+import { CallerLink } from './CallerLink';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
 import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
-import { StaleChip } from './columns';
+import { SLOW_MS, StaleChip } from './columns';
 import { parseRequest, parseResponse } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
@@ -68,8 +68,9 @@ function whyNot(a: CallRow): string {
 // Attempts is the call's own ledger, the section that leads the step where no trace leads it with its own
 // (traces/StepDetail.tsx draws the same section from the trace's rows, and its styles are that section's):
 // one row per vendor attempt, with its status, its vendor and that vendor's model, its tier (counted from 0,
-// as the list counts them), how long it took, why it did not answer and what it cost, then the lines only
-// the call knows. It folds, and starts open: a call is opened for its attempts as often as for its text.
+// as the list counts them), how long it took (red when it was slow, as in the list, and not because it failed:
+// its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds,
+// and starts open: a call is opened for its attempts as often as for its text.
 function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement {
   const n = attempts.length;
   const rows: [string, ReactNode][] = attempts.map((a, i) => {
@@ -81,7 +82,9 @@ function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf
         {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
         <span className="mono muted">{a.vendor_model}</span>
         <span className="chips">
-          <DurationChip ms={a.latency_ms ?? 0} fail={a.status === 'error'} />
+          {/* The attempt's mark says that it failed: its time is plain beside it, and red only when it was slow, by
+              the list's rule. */}
+          <DurationChip ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
           {why && <Chip tone={a.status === 'refused' ? 'warn' : 'fail'} title={a.error_kind || undefined}>{why}</Chip>}
           {(a.cost_usd ?? 0) > 0 && <CostChip usd={a.cost_usd ?? 0} />}
         </span>
@@ -112,28 +115,26 @@ function AttemptNotes({ attempts, modelOf }: { attempts: CallRow[]; modelOf: Mod
   );
 }
 
-// tokenBoxes are the tokens an attempt used, a box a kind: cache writes only when it wrote any.
-function tokenBoxes(a: CallRow): [string, number][] {
+// tokenRows are the tokens an attempt used, a row a kind: cache writes only when it wrote any.
+function tokenRows(a: CallRow): [string, string][] {
   const u = a.usage ?? {};
   const writes = (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0);
-  const boxes: [string, number][] = [
+  const rows: [string, number][] = [
     ['Input', u.input_tokens ?? 0],
     ['Cached', u.cache_read_tokens ?? 0],
     ['Output', u.output_tokens ?? 0],
     ['Thinking', u.reasoning_tokens ?? 0],
   ];
-  if (writes > 0) boxes.push(['Cache writes', writes]);
-  return boxes;
+  if (writes > 0) rows.push(['Cache writes', writes]);
+  return rows.map(([label, n]) => [label, count(n)]);
 }
 
-// Tokens are the kit's tiles, a tile a kind, and under them what the vendor itself reported, folded away.
+// Tokens are rows, a row a kind, and under them what the vendor itself reported, folded away.
 function Tokens({ a }: { a: CallRow }) {
   const raw = a.usage?.raw;
   return (
     <Section title="Tokens">
-      <div className="tiles ptoks">
-        {tokenBoxes(a).map(([label, n]) => <StatTile key={label} label={label} value={tokens(n)} />)}
-      </div>
+      <KeyValues plain className="ptoks" rows={tokenRows(a)} />
       {raw && (
         <Section fold defaultOpen={false} className="vusage" title="Vendor's usage">
           <ValueRows value={raw} />
@@ -170,16 +171,15 @@ function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
   return <span className="mono">{key ? `key ${id}, hint ...${key.hint}` : `key ${id}`}</span>;
 }
 
-// TraceLine is the call's trace: its id, which a press copies (the kit's IdChip), then "Open trace", which is
+// TraceValue is the call's trace: its id, which a press copies (the kit's IdChip), then "Open trace", which is
 // always bobr's own trace view, for a trace id of 32 lowercase hex. When the project's trace_url makes a link
 // of the id (see traceLink), "Open in <tool>" sits beside it and opens that tool in a new tab: the way to
 // bobr's trace stays.
-function TraceLine({ id, template }: { id: string; template?: string }) {
+function TraceValue({ id, template }: { id: string; template?: string }) {
   const external = traceLink(template, id);
   const own = /^[0-9a-f]{32}$/.test(id) ? href('traces', 't', id) : undefined;
   return (
     <div className="ptrace">
-      <span>Trace</span>
       <IdChip value={id} label="trace id" maxWidth={168} />
       {own && <a className="link" href={own}>Open trace</a>}
       {external && (
@@ -200,9 +200,8 @@ function noText(last: CallRow): string {
 }
 
 // useCaptured asks for the text only when no attempt is sensitive and one kept text. note says why there
-// is no text to show, once, where it leads the step; empty is the one word each section then says in place
-// of "No input text.", which is left for text that was kept and holds none; wait is true while the text
-// loads; sent is the text itself, for the JSON side.
+// is no text to show, in the text's place; wait is true while the text loads; sent is the text itself, for the
+// JSON side.
 function useCaptured(id: string, attempts: CallRow[]) {
   const sensitive = attempts.find((a) => a.sensitive);
   const kept = attempts.some((a) => a.has_capture);
@@ -213,7 +212,6 @@ function useCaptured(id: string, attempts: CallRow[]) {
   const request = useMemo(() => parseRequest(capture.data?.request ?? ''), [capture.data]);
   const response = useMemo(() => parseResponse(capture.data?.response ?? ''), [capture.data]);
   let note: ReactNode;
-  let empty: string | undefined;
   if (sensitive) {
     note = (
       <Note icon="lock" title="Not stored">
@@ -222,20 +220,17 @@ function useCaptured(id: string, attempts: CallRow[]) {
           : `${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
       </Note>
     );
-    empty = 'Not stored.';
   } else if (!kept) {
     note = <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
-    empty = 'Not kept.';
   } else if (capture.error) {
     const gone = is404(capture.error);
     note = gone
       ? <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>
       : <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
-    empty = gone ? 'Expired.' : 'Not loaded.';
   }
   const data = capture.data;
   return {
-    note, empty, wait: !note && !data,
+    note, wait: !note && !data,
     request: data ? request : undefined, response: data ? response : undefined,
     // The text itself, for the JSON side: what was sent and what came back, whole.
     sent: data ? { request: data.request || undefined, response: data.response || undefined } : undefined,
@@ -243,60 +238,51 @@ function useCaptured(id: string, attempts: CallRow[]) {
   };
 }
 
-// whoFacts are the facts on the first lines of a call's attributes: when it started, its id, who it ran for,
-// who paid, the privacy it asked for and whether it was met, and the model a pick chose.
-function whoFacts(id: string, first: CallRow, last: CallRow): ReactElement[] {
+// factRows are a call's facts, a label and a value each, as a span's step has them: when it started, its id and its
+// trace, how long it took and what it cost, its variant and its prompt, who it ran for and who called it, who paid,
+// the privacy it asked for and whether it was met, and the model a pick chose.
+function factRows(id: string, attempts: CallRow[], traceUrl?: string): [string, ReactNode][] {
+  const first = attempts[0];
+  const last = attempts[attempts.length - 1];
   const pick = pickOf(last);
-  const facts: (ReactElement | false | undefined | '')[] = [
-    first.started_at && <span key="at">{`${utcStamp(first.started_at, true)} UTC`}</span>,
-    <span key="id" className="mono">{first.call_id || id}</span>,
-    last.tenant && <span key="tenant">Tenant <span className="mono">{last.tenant}</span></span>,
-    last.entity && <span key="entity">Entity <span className="mono">{last.entity}</span></span>,
-    last.payer === 'tenant'
-      ? <span key="payer">Paid by tenant <KeyHint tenant={last.tenant} id={last.tenant_key_id} /></span>
-      : <span key="payer">Paid by operator</span>,
-    last.privacy && (
-      <span key="privacy">
-        Privacy <span className="mono">{last.privacy}</span> <Status tone={last.privacy_met ? 'ok' : 'fail'}>{last.privacy_met ? 'met' : 'not met'}</Status>
-      </span>
-    ),
-    pick && (
-      <span key="pick">
-        Picked <span className="mono">{pick.picked}</span>
-        {pick.stale && <> <StaleChip row={last} /> {`${last.model} ran: the pick is no longer allowed`}</>}
-      </span>
-    ),
-  ];
-  return facts.filter((f): f is ReactElement => Boolean(f));
-}
-
-// factCount is how many facts a call's attributes hold, for the section's link, as a span's step counts its own:
-// the first lines (whoFacts), the trace, the three stats, "Left out" and a box a kind of tokens. The route, the
-// media facts and the verdicts have reads and sections of their own and are not counted.
-function factCount(id: string, attempts: CallRow[]): number {
-  const first = attempts[0];
-  const last = attempts[attempts.length - 1];
-  return whoFacts(id, first, last).length + (last.trace_id || first.trace_id ? 1 : 0) + 3 + (last.left_out ? 1 : 0) + tokenBoxes(last).length;
-}
-
-// Detail is a call's attributes: when and who, the trace, the stats, the route, the tokens, the media facts
-// and, for an evaluation call, its verdicts. notes are the attempts' own lines, given where a trace's section
-// leads the step and they would otherwise be lost.
-function Detail({ id, attempts, traceUrl, notes }: { id: string; attempts: CallRow[]; traceUrl?: string; notes?: ReactNode }) {
-  const first = attempts[0];
-  const last = attempts[attempts.length - 1];
-  const traceId = last.trace_id || first.trace_id;
+  const trace = last.trace_id || first.trace_id;
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
+  const rows: ([string, ReactNode] | false | undefined | '')[] = [
+    first.started_at && ['Started', `${utcStamp(first.started_at, true)} UTC`],
+    ['Call id', <span className="mono">{first.call_id || id}</span>],
+    trace && ['Trace', <TraceValue id={trace} template={traceUrl} />],
+    ['Duration', duration(span(first, last))],
+    ['Cost', money(cost)],
+    ['Variant', last.variant || 'default'],
+    last.prompt_name && ['Prompt', <><EntityLink kind="prompt" name={last.prompt_name} />{last.prompt_version ? ` v${last.prompt_version}` : ''}</>],
+    last.tenant && ['Tenant', <EntityLink kind="tenant" name={last.tenant} />],
+    last.entity && ['Entity', last.entity],
+    last.caller && ['Caller', <CallerLink name={last.caller} />],
+    last.session_id && ['Session', <EntityLink kind="session" name={last.session_id} />],
+    ['Paid by', last.payer === 'tenant' ? <>Tenant <KeyHint tenant={last.tenant} id={last.tenant_key_id} /></> : 'Operator'],
+    // What was asked, then whether it was met: a mark and one word, not a colored word beside the mark.
+    last.privacy && ['Privacy', <><span className="mono">{last.privacy}</span> <Status tone={last.privacy_met ? 'ok' : 'fail'}>{last.privacy_met ? 'met' : 'not met'}</Status></>],
+    pick && ['Picked', <><EntityLink kind="model" name={pick.picked} variant="tag" />{pick.stale && <> <StaleChip row={last} /> {`${last.model} ran: the pick is no longer allowed`}</>}</>],
+  ];
+  return rows.filter((f): f is [string, ReactNode] => Boolean(f));
+}
+
+// factCount is how many facts a call's attributes hold, for their tab, as a span's step counts its own: the
+// rows, "Left out" and a row a kind of tokens. The route, the media facts and the verdicts have reads and sections
+// of their own and are not counted.
+function factCount(id: string, attempts: CallRow[]): number {
+  const last = attempts[attempts.length - 1];
+  return factRows(id, attempts).length + (last.left_out ? 1 : 0) + tokenRows(last).length;
+}
+
+// Detail is a call's attributes: its facts as rows, the route, the tokens, the media facts and, for an evaluation
+// call, its verdicts. notes are the attempts' own lines, given where a trace's section leads the step and they would
+// otherwise be lost.
+function Detail({ id, attempts, traceUrl, notes }: { id: string; attempts: CallRow[]; traceUrl?: string; notes?: ReactNode }) {
+  const last = attempts[attempts.length - 1];
   return (
     <>
-      <div className="pmeta">{whoFacts(id, first, last)}</div>
-      {traceId && <TraceLine id={traceId} template={traceUrl} />}
-      {/* The kit's tiles. Duration is the list's word for how long a call took, so it is this tile's too. */}
-      <div className="tiles pstats">
-        <StatTile label="Cost" value={money(cost)} />
-        <StatTile label="Duration" value={duration(span(first, last))} />
-        <StatTile label="Variant" value={last.variant || 'default'} hint={last.prompt_name ? `prompt ${last.prompt_name} v${last.prompt_version}` : undefined} />
-      </div>
+      <KeyValues plain className="pfacts" rows={factRows(id, attempts, traceUrl)} />
       <CallRoute attempts={attempts} />
       {notes}
       {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
@@ -313,8 +299,6 @@ function Detail({ id, attempts, traceUrl, notes }: { id: string; attempts: CallR
   );
 }
 
-const ALL: StepTab[] = ['input', 'output', 'attributes', 'feedback'];
-
 // useCall reads one call: its attempts in order, the last one, and whether no call has the id.
 export function useCall(id: string): { attempts: CallRow[]; last: CallRow | undefined; missing: boolean; error?: unknown; reload(): void } {
   const detail = useApi<CallDetail>(`/admin/v1/calls/${encodeURIComponent(id)}`);
@@ -326,7 +310,8 @@ export function useCall(id: string): { attempts: CallRow[]; last: CallRow | unde
 }
 export type Call = ReturnType<typeof useCall>;
 
-type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
+// open and switching are not read: the frame (CallParts.tsx) always shows one panel under its tabs, and none folds.
+type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[]; switching?: boolean };
 
 // NoCall is what stands in for a call the ledger does not have: the kit's empty state, with the way back to the
 // list. onBack closes the peek that holds it and keeps the list's filter; without it the button is a link to
@@ -341,7 +326,7 @@ function NoCall({ onBack }: { onBack?(): void }): ReactElement {
   );
 }
 
-function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: { id: string; attempts: CallRow[] } & StepProps) {
+function CallBody({ id, attempts, traceUrl, tab, onTab, header = true }: { id: string; attempts: CallRow[] } & StepProps) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
@@ -363,8 +348,8 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: {
     // The call's own rules sit under .sd-call, on any screen that draws a call; it is display: contents.
     <div className="sd-call">
       <StepFrame icon="calls" title={last.operation || first.call_id || id} idChip={first.call_id || id} idLabel="call id" header={header}
-        tab={tab} onTab={onTab} open={open}
-        lead={<>{text.note}{!led && <Attempts attempts={attempts} modelOf={modelOf} />}</>}
+        tab={tab} onTab={onTab}
+        lead={!led && <Attempts attempts={attempts} modelOf={modelOf} />}
         meta={<>
           {header && <StatusMark className="sd-st" value={last.status} word />}
           <DurationChip ms={span(first, last)} />
@@ -375,11 +360,13 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: {
           {last.operation && <EntityLink kind="operation" name={last.operation} variant="tag" />}
           {last.model && <EntityLink kind="model" name={last.model} variant="tag" />}
           {last.vendor && <EntityLink kind="vendor" name={last.vendor} variant="tag" />}
+          {last.caller && <CallerLink name={last.caller} variant="tag" />}
         </>}>
-        <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={text.empty} />
-        <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={text.empty}
+        {/* Why there is no text is said where a person looks for it: in the text's place under its tab. */}
+        <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={text.note} />
+        <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={text.note}
           note={text.truncated && 'Cut to the capture size limit: the start was kept.'} />
-        {/* Each tab says how much its section holds, as on a span's step: the facts here, the scores there. */}
+        {/* Each tab says how much its panel holds, as on a span's step: the facts here, the scores there. */}
         <StepSection tab="attributes" title="Attributes" count={factCount(id, attempts)}>
           <Detail id={id} attempts={attempts} traceUrl={traceUrl} notes={led ? <AttemptNotes attempts={attempts} modelOf={modelOf} /> : undefined} />
         </StepSection>
@@ -396,7 +383,7 @@ export function CallView({ id, call, onBack, ...step }: { id: string; call: Call
   if (call.missing) return <NoCall onBack={onBack} />;
   if (call.error) return <ErrorState error={call.error} onRetry={call.reload} />;
   if (!call.last) return null;
-  // A new call starts a new detail (its key), so no tab, fold or format of the last one shows under it.
+  // A new call starts a new detail (its key), so no fold or format of the last one shows under it.
   return <CallBody key={id} id={id} attempts={call.attempts} {...step} />;
 }
 
@@ -406,10 +393,10 @@ export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElem
   return <CallView id={id} call={call} {...step} />;
 }
 
-// CallPanel is the call in a peek, with every section open: a call is opened for its attempts and route as
-// often as for its text. Its bar is the trace peek's: the status mark, the name as the row that opened it
-// says it (a step's name under a StepHolder, else the operation, else the call id), the id to copy, the
-// start time and Copy link. onPrev, onNext and position come from a list that knows the call's place;
+// CallPanel is the call in a peek: its attempts, which a call is opened for as often as for its text, then tabs that
+// show its input, its output, its attributes or its feedback: the picked tab stays while J and K move through the
+// calls. Its bar is the trace peek's: the status mark, the name as the row that opened it says it (a step's name under
+// a StepHolder, else the operation, else the call id), the id to copy, the start time and Copy link. onPrev, onNext and position come from a list that knows the call's place;
 // without them the bar has no moves. name is what that list's row calls the call: the bar says it until the
 // call is read, so a move to the next call (J, K) never shows the word "Call" in between.
 export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, name }: {
@@ -417,6 +404,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
 }): ReactElement {
   const call = useCall(id);
   const held = useContext(StepHolder);
+  const [tab, setTab] = useState<StepTab>('input');
   const first = call.attempts[0];
   const callId = first?.call_id || id;
   return (
@@ -426,7 +414,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
       idChip={<IdChip className="calls-id" value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
       link>
-      <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} onBack={onClose} />
+      <CallView id={id} call={call} traceUrl={traceUrl} header={false} tab={tab} onTab={setTab} onBack={onClose} />
     </Peek>
   );
 }

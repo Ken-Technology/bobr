@@ -6,8 +6,9 @@
 .pc .pc-empty{flex:1;min-height:240px}
 .pc .pc-side{flex:none;margin:12px 20px 0;padding:12px}
 
-/* the variant, when the operation runs several, then the vendor's tag */
-.pc .pc-who{display:inline-flex;align-items:center;gap:6px}
+/* the variant, when the operation runs several, then the vendor, whose name stays on one line: a plain name would
+   otherwise break at its hyphen beside the chip */
+.pc .pc-who{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 /* a plan's levers, in a row of the list and in the peek's history */
 .pc .pc-chips{display:flex;flex-wrap:wrap;gap:4px 6px}
 

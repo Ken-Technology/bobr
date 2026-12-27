@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The call list's columns: one row per call (a CallGroup), drawn as the trace list draws a trace. The status mark
-// first, the operation as a plain link, one call's measures as the kit's chips, the model as a tag, and a call's
-// attempts for the row under it. Another page that lists calls (a chart's peek) draws the same cells from here.
-import type { ReactElement } from 'react';
+// first, the operation as a plain link, one call's measures as the kit's chips, the model as a tag, the vendor and the
+// caller as plain links, and a call's attempts for the row under it. A call that fell back or tried again says so in
+// a small chip beside its vendor, so the tier and the attempt start hidden: on most rows they say 0 and 1. Another
+// page that lists calls (a chart's peek) draws the same cells from here.
+import { type ReactElement, useLayoutEffect, useRef } from 'react';
 import type { CallRow } from '../../api/types';
 import { duration, utcStamp, utcTime } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -16,6 +18,7 @@ import { IconButton } from '../../ui/kit';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { dayOf } from '../traces/list';
+import { CallerLink } from './CallerLink';
 import { type CallGroup, compareCalls, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
 
 // A call slower than this draws its duration as slow.
@@ -59,6 +62,22 @@ export function whyOf(r: CallRow): { tone: 'fail' | 'warn'; text: string } | und
   return { tone: st.tone === 'warn' ? 'warn' : 'fail', text: r.error_kind ? errorWords(r.error_kind) : st.word };
 }
 
+// nth is a count in figures: 2nd, 3rd, 11th.
+function nth(n: number): string {
+  const tens = n % 100;
+  const end = tens > 10 && tens < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+  return `${n}${end}`;
+}
+
+// triesOf is what beside its vendor says that a call did not end where it started: Fallback when a later tier of the
+// route answered, else which attempt it was. Undefined for a call whose first attempt was its last.
+export function triesOf(r: CallRow): { text: string; title: string } | undefined {
+  const tries = r.attempt ?? 1;
+  const tier = tierOf(r);
+  if (tier > 0) return { text: 'Fallback', title: `Fell back to tier ${tier}${tries > 1 ? ` on its ${nth(tries)} attempt` : ''}` };
+  return tries > 1 ? { text: `${nth(tries)} attempt`, title: `Tried ${tries} times in the first tier` } : undefined;
+}
+
 // callDay is the day a call sits under in the list, for DataTable's groupBy: "Today, Nov 23".
 export const callDay = (g: CallGroup, now: Date): string => (g.latest.started_at ? dayOf(g.latest.started_at, now) : '');
 
@@ -68,7 +87,7 @@ export interface CallColumnsOptions {
   days?: boolean;                  // the rows sit under their day (groupBy={callDay}): Started is the time alone. Without it, the date and the time
   sortable?: boolean;              // Started, Duration and Cost have a header that sorts, highest or newest on the first press
   open?: ReadonlySet<string>;      // the calls whose attempts show, by callId
-  onToggle?(id: string): void;     // with it a call with more than one loaded row has the Show attempts button, and Attempt cannot be hidden
+  onToggle?(id: string): void;     // with it a call with more than one loaded row has the Show attempts button beside its vendor, and Vendor cannot be hidden
   nowrap?: boolean;                // every column keeps its cells on one line (the kit's Column.nowrap): the call list, which scrolls sideways. Without it a cell's chips wrap, for a table in a narrow card
 }
 
@@ -100,7 +119,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
     { key: 'tokens', header: 'Tokens', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null) },
     // A call that did not answer and cost nothing has no cost to show; one that answered for free shows its zero.
     { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
-    { key: 'model', header: 'Model', phone: 'hide', phoneLabel: false,
+    { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
       cell: (g) => (g.latest.model ? (
         <span className="calls-cell">
           <EntityLink kind="model" name={g.latest.model} variant="tag" />
@@ -108,41 +127,35 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
         </span>
       ) : null) },
     // The vendor is a plain link, not a tag: the cell holds up to three chips beside it. On a phone its label
-    // shows ("Vendor fake-b"), as a name alone does not say what it is.
-    { key: 'vendor', header: 'Vendor', phone: 'line',
+    // shows ("Vendor fake-b"), as a name alone does not say what it is. The button that shows a call's attempts is
+    // here, after the chip that says there were some, and not in the title, which holds a link: so with it the
+    // column cannot be hidden.
+    { key: 'vendor', header: 'Vendor', phone: 'line', ...(onToggle ? { hideable: false } : {}),
       cell: (g) => {
         const r = g.latest;
         const why = whyOf(r);
-        const tries = r.attempt ?? 1;
-        if (!r.vendor && !why && tries < 2 && r.payer !== 'tenant') return null;
+        const tries = triesOf(r);
+        const id = callId(g);
+        const shown = !!open?.has(id);
+        const more = !!onToggle && g.rows.length > 1;
+        if (!r.vendor && !why && !tries && !more && r.payer !== 'tenant') return null;
         return (
           <span className="calls-cell">
             {r.vendor && <EntityLink kind="vendor" name={r.vendor} mono={false} />}
             {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
-            {tries > 1 && <Chip size="sm" outline icon="fallback" title={`Fell back after ${tries} attempts`}>fallback</Chip>}
-            {r.payer === 'tenant' && <Chip size="sm" outline title="Paid by the tenant's own key">tenant key</Chip>}
-          </span>
-        );
-      } },
-    // A caller can be a person's address: it is cut at 160px, with all of it in its tooltip.
-    { key: 'caller', header: 'Caller', phone: 'hide', maxWidth: '160px', cell: (g) => g.latest.caller || null },
-    { key: 'tier', header: <Term help={TIER_NOTE}>Tier</Term>, label: 'Tier', align: 'right', phone: 'hide', cell: (g) => tierOf(g.latest) },
-    // The button that shows a call's attempts sits here and not in the title, which holds a link: so with it the
-    // column cannot be hidden.
-    { key: 'attempt', header: <Term help={ATTEMPT_NOTE}>Attempt</Term>, label: 'Attempt', align: 'right', phone: 'hide', ...(onToggle ? { hideable: false } : {}),
-      cell: (g) => {
-        const id = callId(g);
-        const shown = !!open?.has(id);
-        return (
-          <span className="calls-tries">
-            {/* The button comes first, so the counts stay in one line down the column's right edge. */}
-            {onToggle && g.rows.length > 1 && (
-              <IconButton icon={shown ? 'chev' : 'chevr'} label={shown ? 'Hide attempts' : 'Show attempts'} aria-expanded={shown} onClick={() => onToggle(id)} />
+            {tries && <Chip size="sm" outline icon="fallback" title={tries.title}>{tries.text}</Chip>}
+            {r.payer === 'tenant' && <Chip size="sm" outline title="Paid by the tenant's own key">Tenant key</Chip>}
+            {more && (
+              <IconButton className="calls-tg" icon={shown ? 'chev' : 'chevr'} label={shown ? 'Hide attempts' : 'Show attempts'} aria-expanded={shown} onClick={() => onToggle(id)} />
             )}
-            {g.latest.attempt ?? 1}
           </span>
         );
       } },
+    // A caller can be a person's address: a long one is cut at 200px, with all of it in its tooltip.
+    { key: 'caller', header: 'Caller', phone: 'hide', cell: (g) => (g.latest.caller ? <span className="calls-who"><CallerLink name={g.latest.caller} /></span> : null) },
+    // Tier and Attempt start hidden: the chip beside the vendor says them on the rows where they are not 0 and 1.
+    { key: 'tier', header: <Term help={TIER_NOTE}>Tier</Term>, label: 'Tier', align: 'right', phone: 'hide', hidden: true, cell: (g) => tierOf(g.latest) },
+    { key: 'attempt', header: <Term help={ATTEMPT_NOTE}>Attempt</Term>, label: 'Attempt', align: 'right', phone: 'hide', hidden: true, cell: (g) => g.latest.attempt ?? 1 },
     // Cache and TTFT start hidden (the columns menu turns them on): only a project with the response cache on has
     // the first and only a streamed call the second, and without them the list fits a 1280px window.
     { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
@@ -152,9 +165,31 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
 }
 
 // CallAttempts are a call's loaded attempts, in attempt order, for the row under the call: each line opens the call.
+// A line starts where the call's row starts, its mark under the row's status icon and its words under the row's
+// name. The kit puts those two in one place on a page, in another beside an open call and in a third on a phone,
+// and has no variable that says where: so the list reads them from the row above it, by the kit's own classes, and
+// hands them to its sheet (calls.css) as --row-icon and --row-name, again whenever its own width changes.
 export function CallAttempts({ g, href }: { g: CallGroup; href: string }): ReactElement {
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const ul = list.current;
+    const row = ul?.closest('tr')?.previousElementSibling;
+    if (!ul || !row) return;
+    const place = () => {
+      const edge = ul.getBoundingClientRect().left;
+      for (const [name, cell] of [['--row-icon', '.dtbl-ic > *'], ['--row-name', '.dtbl-title > *']]) {
+        const el = row.querySelector(cell);
+        if (el) ul.style.setProperty(name, `${Math.round(el.getBoundingClientRect().left - edge)}px`);
+      }
+    };
+    place();
+    // jsdom has no ResizeObserver.
+    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
+    sized?.observe(ul);
+    return () => sized?.disconnect();
+  }, []);
   return (
-    <ul className="calls-atts" aria-label="Attempts">
+    <ul ref={list} className="calls-atts" aria-label="Attempts">
       {g.rows.map((a, i) => {
         const why = whyOf(a);
         return (

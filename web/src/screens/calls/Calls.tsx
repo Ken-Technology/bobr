@@ -8,7 +8,8 @@
 //
 // It is built as the trace list is (screens/traces/TraceList.tsx), from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar and the list. The toolbar goes in its toolbar slot.
-//   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
+//   Toolbar        the scope, the saved view, the range, the search, Add filter, then columns and row height: the
+//                  kit's one order, in which the parts are written here too.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, the operation, then chips for one call's measures.
 //   CallPanel      the open call, the layout's peek: beside the list, and over it on a phone.
@@ -390,6 +391,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
+      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
+        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
         current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -420,8 +423,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
-      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
-        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <Search q={place.q} error={refusedRange ? undefined : refusedLine(list.refused)} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}
@@ -434,10 +435,9 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     </Toolbar>
   );
 
-  // The footer is one sentence with the range: "46 calls in the last 24 hours". The API counts no total, so
-  // while older calls can be loaded ListBody says how many are loaded, and the range follows it.
-  const noun = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
-  const nouns: [string, string] = [[noun[0], where].filter(Boolean).join(' '), [noun[1], where].filter(Boolean).join(' ')];
+  // The footer is the count, then the range, as every list's is: "46 calls · In the last 24 hours". The API counts no
+  // total, so while older calls can be loaded ListBody says how many are loaded.
+  const nouns: [string, string] = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
   // The day row says the zone, at every width: a phone row has no column head to say it.
   const dayRow = (day: string) => (day ? { key: day, label: `${day} · UTC` } : '');
 
@@ -456,7 +456,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
           onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
-          footer={list.next && where ? where[0].toUpperCase() + where.slice(1) : undefined}>
+          footer={where ? where[0].toUpperCase() + where.slice(1) : undefined}>
           <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
             groupBy={byDay ? (g) => dayRow(callDay(g, now)) : undefined}
             // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.

@@ -2,17 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What Search and Cmd+K offer: the pages the person viewed last, the sections and tabs they see, and the
-// project's operations, models, vendors, agents, prompts and budgets by name. The lists are read only
-// while the palette is open. The word beside a row says what it is: an object's kind ("Operation",
-// "Agent"), or the section a page is in.
+// project's operations, models, vendors, agents, prompts, dashboards, alerts and budgets by name. The lists are
+// read only while the palette is open. The word beside a row says what its group's heading does not: under
+// Recently viewed an object's kind ("Operation", "Agent"), under Pages the section a page is in. Under a kind's
+// own heading (Operations, Dashboards) a row has no word: the heading says it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { components } from '../api/schema';
 import type { APIKey } from '../api/types';
 import { lookup } from '../lib/lookup';
 import { useObjects } from '../lib/objects';
 import { useApi } from '../lib/useApi';
+import type { SavedView, ViewList } from '../screens/analytics/analytics';
+import { DEFAULT_RANGE, dashHref } from '../screens/dashboards/address';
+import { PRESETS } from '../screens/dashboards/presets';
+import { storedOf } from '../screens/dashboards/store';
 import { kindOf } from '../screens/keys/spenders';
 import { can, type Session, useSession } from '../session/session';
 import { CommandPalette, type PaletteGroup, type PaletteItem } from '../ui/CommandPalette';
+import { viewWords } from '../ui/ViewPicker';
 import { entityHref } from '../ui/EntityLink';
 import type { IconName } from '../ui/icons';
 import { type Recent, remember, useRecent } from './recent';
@@ -35,8 +42,13 @@ export function pageItems(s: Session): PaletteItem[] {
   });
 }
 
-// KINDS are the lists read by name: the group's label, the word beside each of its rows, and their icon.
-// ORDER is where each group stands: the agents sit after the vendors.
+// A row of a kind's own group: kind is what it is in a word ("Operation"). The row does not draw it, as its heading
+// says it; a pick keeps it, so the row says it under Recently viewed.
+export interface KindItem extends PaletteItem { kind: string }
+
+// KINDS are the registry lists read by name: the group's label, what one of its rows is, and their icon.
+// ORDER is where each group stands: the agents sit after the vendors, and the dashboards and the alerts, which are
+// Monitoring's, before the budgets, which are Spend's, as the sidebar has them.
 const KINDS: { kind: 'operation' | 'model' | 'vendor' | 'prompt' | 'budget'; label: string; one: string; icon: IconName }[] = [
   { kind: 'operation', label: 'Operations', one: 'Operation', icon: 'ops' },
   { kind: 'model', label: 'Models', one: 'Model', icon: 'model' },
@@ -45,8 +57,10 @@ const KINDS: { kind: 'operation' | 'model' | 'vendor' | 'prompt' | 'budget'; lab
   { kind: 'budget', label: 'Budgets', one: 'Budget', icon: 'budget' },
 ];
 const AGENT: { one: string; icon: IconName } = { one: 'Agent', icon: 'bot' };
-const ORDER = ['operation', 'model', 'vendor', 'agent', 'prompt', 'budget'];
-const ICON_OF = new Map<string, IconName>([...KINDS, AGENT].map((k) => [k.one, k.icon]));
+const DASHBOARD: { one: string; icon: IconName } = { one: 'Dashboard', icon: 'chart' };
+const ALERT: { one: string; icon: IconName } = { one: 'Alert', icon: 'bell' };
+const ORDER = ['operation', 'model', 'vendor', 'agent', 'prompt', 'dashboard', 'alert', 'budget'];
+const ICON_OF = new Map<string, IconName>([...KINDS, AGENT, DASHBOARD, ALERT].map((k) => [k.one, k.icon]));
 
 // OBJECTS is what the page of one object is called and drawn with, by the first word of its address.
 const OBJECTS: Record<string, { one: string; icon: IconName }> = {
@@ -61,6 +75,7 @@ const OBJECTS: Record<string, { one: string; icon: IconName }> = {
   experiments: { one: 'Experiment', icon: 'flask' },
   judges: { one: 'Judge', icon: 'scale' },
   alerts: { one: 'Alert', icon: 'bell' },
+  dashboards: { one: 'Dashboard', icon: 'chart' },
   batch: { one: 'Batch job', icon: 'stack' },
   agents: { one: 'Agent', icon: 'bot' },
 };
@@ -116,7 +131,7 @@ function ObjectNames({ kind, label, one, icon, report }: (typeof KINDS)[number] 
       key: kind,
       label,
       loading: !!list.loading && !list.data,
-      items: (list.data ?? []).map((o) => ({ key: `${kind}:${o.name}`, label: o.name, href: entityHref(kind, o.name), hint: one, icon, mono: kind === 'model' })),
+      items: (list.data ?? []).map((o): KindItem => ({ key: `${kind}:${o.name}`, label: o.name, href: entityHref(kind, o.name), kind: one, icon, mono: kind === 'model' })),
     });
   }, [kind, label, one, icon, report, list.data, list.loading]);
   return null;
@@ -132,9 +147,42 @@ function AgentNames({ report }: { report: Report }) {
       label: 'Agents',
       loading: keys.loading && !keys.data,
       items: (keys.data ?? []).filter((k) => kindOf(k) === 'agent' && !k.revoked_at)
-        .map((k) => ({ key: `agent:${k.name}`, label: k.name, href: href('agents', k.name), hint: AGENT.one, icon: AGENT.icon })),
+        .map((k): KindItem => ({ key: `agent:${k.name}`, label: k.name, href: href('agents', k.name), kind: AGENT.one, icon: AGENT.icon })),
     });
   }, [report, keys.data, keys.loading]);
+  return null;
+}
+
+// dashboardItems are the dashboards as lines: bobr's own seven by their names, then the ones stored, the project's
+// and the person's own (me), named in words as their tabs are. views is every saved view, undefined while they are
+// not read: bobr's own are known without it. Each opens as it does from its tab.
+export function dashboardItems(views: SavedView[] | undefined, me: string): KindItem[] {
+  const line = (name: string, label: string): KindItem => ({
+    key: `dashboard:${name}`, label, href: dashHref({ name, range: DEFAULT_RANGE, where: '' }), kind: DASHBOARD.one, icon: DASHBOARD.icon,
+  });
+  return [...PRESETS.map((d) => line(d.name, d.label)), ...storedOf(views ?? [], me).map((d) => line(d.name, viewWords(d.name)))];
+}
+
+// DashboardNames is the same for the dashboards, from the saved views.
+function DashboardNames({ me, report }: { me: string; report: Report }) {
+  const views = useApi<ViewList>('/admin/v1/views');
+  useEffect(() => {
+    report('dashboard', { key: 'dashboard', label: 'Dashboards', items: dashboardItems(views.data?.views, me) });
+  }, [report, me, views.data]);
+  return null;
+}
+
+// AlertNames is the same for the alert rules. An alert's line opens it beside its list, #/alerts/<name>.
+function AlertNames({ report }: { report: Report }) {
+  const list = useApi<components['schemas']['AlertList']>('/admin/v1/alerts');
+  useEffect(() => {
+    report('alert', {
+      key: 'alert',
+      label: 'Alerts',
+      loading: list.loading && !list.data,
+      items: (list.data?.alerts ?? []).map((a): KindItem => ({ key: `alert:${a.name}`, label: a.name, href: entityHref('alert', a.name), kind: ALERT.one, icon: ALERT.icon })),
+    });
+  }, [report, list.data, list.loading]);
   return null;
 }
 
@@ -172,6 +220,8 @@ export function ShellPalette({ open, onClose, returnTo }: { open: boolean; onClo
     <>
       {open && KINDS.map((k) => <ObjectNames key={k.kind} {...k} report={report} />)}
       {open && admin && <AgentNames report={report} />}
+      {open && <DashboardNames me={who} report={report} />}
+      {open && <AlertNames report={report} />}
       <CommandPalette
         open={open}
         onClose={onClose}
@@ -179,7 +229,8 @@ export function ShellPalette({ open, onClose, returnTo }: { open: boolean; onClo
         groups={groups}
         placeholder={admin ? 'Search pages, operations, models, agents...' : 'Search pages, operations, models...'}
         onPick={(item) => {
-          const v = { href: item.href, label: item.label, kind: item.hint };
+          // What the row is: the kind of a row under a kind's own heading, else the word beside it.
+          const v = { href: item.href, label: item.label, kind: (item as Partial<KindItem>).kind ?? item.hint };
           onClose();
           // The page already shown is viewed, and its address will not change.
           if (same(location.hash, item.href)) return remember(project, v, undefined, who);

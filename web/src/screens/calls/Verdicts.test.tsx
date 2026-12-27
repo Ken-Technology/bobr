@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -40,6 +40,8 @@ function routes(attempts: unknown[], reply: FixtureRoute['reply'] = () => ({ bod
 const asked = (calls: { path: string }[]) => calls.filter((c) => c.path.endsWith('/verdicts')).length;
 // The verdicts' own table: the call list behind the panel is a table too.
 const VERDICTS = { name: 'Verdicts by item and question' };
+// attributes shows the open call's attributes, where its verdicts and its tokens are.
+const attributes = async () => fireEvent.click(await screen.findByRole('tab', { name: /^Attributes/ }));
 const cells = (table: HTMLElement) => [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
 
 describe('call panel verdicts', () => {
@@ -52,6 +54,7 @@ describe('call panel verdicts', () => {
       verdict('c2', 'size', { kind: 'choice', value_text: 'mid' }),
     ];
     const { calls } = renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: rows } })), hash: `#/calls/${E}` });
+    await attributes();
 
     const table = await screen.findByRole('table', { name: 'Verdicts by item and question' });
     expect(screen.getByRole('heading', { name: 'Verdicts' })).toBeTruthy();
@@ -78,6 +81,7 @@ describe('call panel verdicts', () => {
       verdict('a', 'tier', { kind: 'score', value_text: 'high' }),
     ];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: rows } })), hash: `#/calls/${E}` });
+    await attributes();
     const table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['no', 'no, 7.5%', '1.4', '2.35', 'high']]);
   });
@@ -88,6 +92,7 @@ describe('call panel verdicts', () => {
       verdict('c1', 'size', { kind: 'choice', value_text: 'small', confidence: 0.6, probability_source: 'stated' }),
     ];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: stated } })), hash: `#/calls/${E}` });
+    await attributes();
     let table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['yes, 90% *', 'small, 60% *']]);
     expect(screen.getByText(STATED)).toBeTruthy();
@@ -96,6 +101,7 @@ describe('call panel verdicts', () => {
     // A call that asks only choice questions marks the confidence the model stated, and says what * means.
     const choices = [verdict('c1', 'size', { kind: 'choice', value_text: 'small', confidence: 0.7, probability_source: 'stated' })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: choices } })), hash: `#/calls/${E}` });
+    await attributes();
     table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['small, 70% *']]);
     expect(screen.getByText(STATED)).toBeTruthy();
@@ -103,6 +109,7 @@ describe('call panel verdicts', () => {
 
     const vendor = [verdict('c1', 'b2b', { value_num: 1, probability: 0.9 })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: vendor } })), hash: `#/calls/${E}` });
+    await attributes();
     table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['yes, 90%']]);
     expect(table.textContent).not.toContain('*');
@@ -111,6 +118,7 @@ describe('call panel verdicts', () => {
 
   it('never asks for a sensitive call\'s verdicts', async () => {
     const { calls } = renderWithApp({ routes: routes([row({ sensitive: true })]), hash: `#/calls/${E}` });
+    await attributes();
     // Verdicts is a section of the call's attributes (the kit's Section), and what it says is the kit's note.
     const section = await screen.findByRole('region', { name: 'Verdicts' });
     expect(within(section).getByRole('heading', { name: 'Verdicts' })).toBeTruthy();
@@ -130,17 +138,20 @@ describe('call panel verdicts', () => {
       { method: 'GET', path: `/admin/v1/calls/${A2}`, reply: () => ({ body: { call_id: E, attempts: [first, second] } }) },
     ];
     const { calls } = renderWithApp({ routes: own, hash: `#/calls/${A2}` });
+    await attributes();
     expect(await screen.findByRole('table', VERDICTS)).toBeTruthy();
     expect(calls.filter((c) => c.path.endsWith('/verdicts')).map((c) => c.path)).toEqual([`/admin/v1/calls/${E}/verdicts`]);
   });
 
   it('says when no verdicts are kept, and offers a retry on an error', async () => {
     renderWithApp({ routes: routes([row({})]), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByText(NONE)).toBeTruthy();
     cleanup();
 
     const gone = () => ({ status: 404, body: { error: { code: 'not_found', message: 'No call with this id.' } } });
     renderWithApp({ routes: routes([row({})], gone), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByText(NONE)).toBeTruthy();
     cleanup();
 
@@ -149,6 +160,7 @@ describe('call panel verdicts', () => {
       ? { status: 500, body: { error: { code: 'internal', message: 'The ledger did not answer.' } } }
       : { body: { call_id: E, verdicts: [verdict('c1', 'b2b', { value_num: 1 })] } });
     const { calls, user } = renderWithApp({ routes: routes([row({})], flaky), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByText('The ledger did not answer.')).toBeTruthy();
     expect(screen.queryByText(NONE)).toBeNull();
     expect(asked(calls)).toBe(1);
@@ -160,6 +172,7 @@ describe('call panel verdicts', () => {
   it('leaves other calls alone', async () => {
     const chat = row({ type: 'chat', operation: 'support.reply', usage: { input_tokens: 1200, output_tokens: 210 } });
     const { calls } = renderWithApp({ routes: routes([chat]), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByRole('heading', { name: 'Tokens' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Verdicts' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Units' })).toBeNull();
@@ -167,6 +180,7 @@ describe('call panel verdicts', () => {
 
     const failed = row({ status: 'error', error_kind: 'timeout', cost_usd: 0 });
     const second = renderWithApp({ routes: routes([failed]), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByRole('heading', { name: 'Tokens' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Verdicts' })).toBeNull();
 
@@ -174,6 +188,7 @@ describe('call panel verdicts', () => {
     cleanup();
     const rerank = row({ type: 'rerank', operation: 'search.rank', usage: { input_tokens: 300, units: 1, unit_kind: 'request' } });
     const third = renderWithApp({ routes: routes([rerank]), hash: `#/calls/${E}` });
+    await attributes();
     expect(await screen.findByRole('heading', { name: 'Tokens' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Units' })).toBeNull();
 
@@ -185,6 +200,7 @@ describe('call panel verdicts', () => {
     const HTML = '<img src=x onerror=alert(1)>';
     const rows = [verdict(HTML, 'size', { kind: 'choice', value_text: '<b>big</b>' })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: rows } })), hash: `#/calls/${E}` });
+    await attributes();
     const table = await screen.findByRole('table', VERDICTS);
     expect(within(table).getByRole('rowheader').textContent).toBe(HTML);
     expect(within(table).getByText('<b>big</b>')).toBeTruthy();

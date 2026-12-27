@@ -7,6 +7,7 @@
 import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
+import { forgetBack } from '../shell/back';
 import { forgetRecent } from '../shell/recent';
 import { forgetFolds } from '../ui/folds';
 import { forgetKey, storedKey, storeKey } from './key';
@@ -157,6 +158,8 @@ export function SessionProvider(props: { children: ReactNode }) {
       forgetRecent(s.principal.project, s.principal.name);
       forgetFolds(s.principal.project, s.principal.name);
     }
+    // Nor the page "Back to app" opens (shell/back.ts): it is the tab's, and the tab stays open for the next person.
+    forgetBack();
     if (mode === 'oidc') {
       // POST /auth/logout ends the session's cookie; if it fails, the app signs out all the same.
       await api.send('POST', '/auth/logout').catch(() => undefined);

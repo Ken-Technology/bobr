@@ -20,7 +20,7 @@ import { dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
-import { href, navigate, parseHash, replaceHash } from '../../shell/route';
+import { closeSheet, href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
 import { useBulk } from '../../ui/BulkBar';
@@ -198,14 +198,15 @@ export function Budgets({ query }: { query: URLSearchParams }) {
       {/* A new budget, from the address. The template step and the form are one sheet at two addresses and one
           entry of the history: a pick puts the form's address in the place of the template step's. Cancel, Close and
           Escape leave ?new, back to the list as its filter has it; so does a save, after the list is read again.
-          Leaving is in place too: the list's address takes the sheet's entry, so Back never opens the sheet again. */}
+          Leaving is the router's closeSheet: back to the list when New budget opened the sheet from it, so one Back
+          then leaves the list, and in place of the sheet's entry when the address alone opened it. */}
       {fresh !== null && (
         <BudgetEditor
           key={`new ${fresh}`}
           start={fresh}
           onStart={(key) => replaceHash(listHref(key))}
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('new')) replaceHash(listHref());
+            if (parseHash(window.location.hash).query.has('new')) closeSheet(listHref());
           }}
           onSaved={() => list.reload()}
         />

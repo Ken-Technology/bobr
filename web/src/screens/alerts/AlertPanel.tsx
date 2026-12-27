@@ -109,7 +109,7 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
         link
         status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}
         // Edit is the peek's own action, in its bar: the body's buttons are the quick ones, mute and disable.
-        actions={changer && alert && <Button size="sm" onClick={() => setWanted(true)}>Edit</Button>}>
+        menu={changer && alert ? [{ key: 'edit', label: 'Edit', run: () => setWanted(true) }] : undefined}>
         {!alert ? (
           loaded && (
             <EmptyState gone icon="bell" title={`No alert named ${name}`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>

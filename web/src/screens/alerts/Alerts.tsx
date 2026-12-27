@@ -24,7 +24,7 @@ import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
-import { href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
+import { closeSheet, href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { useColumns, useDensity } from '../../ui/columns';
@@ -177,22 +177,23 @@ export function Alerts({ openName }: { openName?: string }) {
       onChanged={list.reload}
       channelTypes={types}
       editing={editing}
-      // Edit is a step of the history, as New alert is. Leaving the sheet is none, by Cancel, Close or Escape, by
-      // a save, or for an alert that could not be read: the alert's address takes the sheet's entry, so Back never
-      // opens the sheet again.
+      // Edit is a step of the history, as New alert is. Leaving the sheet, by Cancel, Close or Escape, by a save, or
+      // for an alert that could not be read, is the router's closeSheet: back to the alert when Edit opened the sheet
+      // from it, in place of the sheet's entry when the address alone did. Back never opens the sheet again.
       onEditing={(open) => {
         if (open) navigate(editHref(openName));
-        else if (parseHash(window.location.hash).query.has('edit')) replaceHash(hrefOf(openName));
+        else if (parseHash(window.location.hash).query.has('edit')) closeSheet(hrefOf(openName));
       }}
     />
   ) : undefined;
 
   // The template page stands in place of the list. A pick goes to the sheet's address, or where the card leaves for.
-  // Cancel puts the list's address in the place of the page's entry of the history: Back does not return to it.
+  // Cancel goes back to the list New alert opened the page from, or puts the list's address in the place of the
+  // page's entry when the address alone opened it: Back does not return to it.
   if (picking) {
     return (
       <div className="al">
-        <AlertTemplates unknown={unknown} onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => replaceHash(hrefOf())} />
+        <AlertTemplates unknown={unknown} onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => closeSheet(hrefOf())} />
       </div>
     );
   }
@@ -224,13 +225,14 @@ export function Alerts({ openName }: { openName?: string }) {
             {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         </ListBody>
       </PeekLayout>
-      {/* Cancel, Close and Escape leave new: back to the list as its filter has it, in the place of the sheet's entry
-          of the history, so Back goes to the templates and never to the sheet again. After a save the address is
+      {/* Cancel, Close and Escape leave new: back to the list as its filter has it (the router's closeSheet). Opened
+          from the templates, the list takes the place of the sheet's entry, so Back goes to the templates and never to
+          the sheet again; opened from the list itself, the close goes back to it. After a save the address is
           already the new alert's (the editor calls onSaved first), so onClose has nothing left to leave. */}
       {writing && (
         <AlertEditor key={fresh} template={template}
           onClose={() => {
-            if (parseHash(window.location.hash).query.has('new')) replaceHash(hrefOf());
+            if (parseHash(window.location.hash).query.has('new')) closeSheet(hrefOf());
           }}
           onSaved={(saved: ApiObject) => {
             list.reload();

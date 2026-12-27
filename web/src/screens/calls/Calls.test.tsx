@@ -82,6 +82,12 @@ const rows = () => [...table().querySelectorAll<HTMLElement>('tbody > tr.dtbl-ro
 const days = () => [...table().querySelectorAll('tbody > tr.dtbl-band')].map((r) => r.textContent);
 // rowOf is the table row of the first call whose operation matches name.
 const rowOf = async (name: RegExp) => (await screen.findAllByRole('link', { name }))[0].closest('tr')!;
+// strip is an open call's tabs; pick shows one of its four panels, and pane is a panel, shown or not.
+const strip = () => screen.getByRole('tablist', { name: 'Step sections' });
+const pick = (user: UserEvent, name: string) => user.click(within(strip()).getByRole('tab', { name: new RegExp(`^${name}`) }));
+const pane = (name: 'input' | 'output' | 'attributes' | 'feedback') => document.querySelector<HTMLElement>(`.cpanel [role="tabpanel"][data-step="${name}"]`)!;
+// fact is a row of an open call's attributes: the value beside its label.
+const fact = (label: string) => within(document.querySelector<HTMLElement>('.cpanel .pfacts')!).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
 // headWords are a column head's own words. A head with a note (Tier, Attempt, TTFT) also holds the note's tooltip,
 // hidden until the word is hovered or focused: that is not part of its name.
 const headWords = (h: HTMLElement) => {
@@ -136,8 +142,8 @@ describe('calls', () => {
   it('draws a call as the trace list draws a trace: under its day, the status first, a plain name, chips', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     const a = await rowOf(/support\.reply/);
-    // Cache and TTFT start hidden: the columns menu turns them on.
-    expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Model', 'Vendor', 'Caller', 'Tier', 'Attempt']);
+    // Tier, Attempt, Cache and TTFT start hidden: the columns menu turns them on.
+    expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Model', 'Vendor', 'Caller']);
     expect(table().classList.contains('sticky')).toBe(true);
     expect(table().closest('.peek-list')).toBeTruthy();                       // the list side of the layout
     expect(bar().closest('.peek-tb')).toBeTruthy();                           // the toolbar in its slot
@@ -157,10 +163,12 @@ describe('calls', () => {
     expect([model.getAttribute('href'), model.classList.contains('chip')]).toEqual(['#/models/large-1', true]);   // a tag
     const vendor = within(cell(a, 'Vendor')).getByRole('link', { name: 'fake-b' });
     expect([vendor.getAttribute('href'), vendor.classList.contains('mono')]).toEqual(['#/vendors/fake-b', false]);
-    expect(within(cell(a, 'Vendor')).getByText('fallback').getAttribute('title')).toBe('Fell back after 2 attempts');
+    // A call that did not end where it started says so beside its vendor; the others say nothing.
+    expect(within(cell(a, 'Vendor')).getByText('Fallback').getAttribute('title')).toBe('Fell back to tier 1 on its 2nd attempt');
+    expect(cell(await rowOf(/support\.classify/), 'Vendor').textContent).toBe('fake-b');
     expect(cell(a, 'Caller').textContent).toBe('–');                          // an empty cell is the table's dash
-    expect(said()).toBe('3 calls in the last 24 hours');                      // every call of the range is loaded
-    expect(more()).toBeUndefined();                                           // the sentence has the range: no second line
+    expect(said()).toBe('3 calls');                                           // every call of the range is loaded
+    expect(more()).toBe('In the last 24 hours');                              // the range, worded one way on every list
     // No mono column, no dot and word, no legend, no line about stale.
     expect(table().querySelector('th.dtbl-title .mono')).toBeNull();
     expect(document.querySelector('.calls-page .legend2, .calls-page .calls-note, .calls-page .c-dot')).toBeNull();
@@ -170,27 +178,27 @@ describe('calls', () => {
     expect(a.getAttribute('aria-current')).toBe('true');
   });
 
-  it('puts a call on two lines on a phone: the time at the end of the first, then duration, cost and the vendor', async () => {
+  it('puts a call on two lines on a phone: the time at the end of the first, then duration, cost, the model and the vendor', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
-    await showColumns(user, 'Cache', 'TTFT');
+    await showColumns(user, 'Tier', 'Attempt', 'Cache', 'TTFT');
     const a = await rowOf(/support\.reply/);
     expect(td(a, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
-    for (const h of ['Duration', 'Cost', 'Vendor']) expect(td(a, h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
+    for (const h of ['Duration', 'Cost', 'Model', 'Vendor']) expect(td(a, h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
     // A chip says what it is; the vendor's name does not, so its label shows: "Vendor fake-b".
     expect(td(a, 'Vendor').classList.contains('dtbl-named')).toBe(true);
-    for (const h of ['Duration', 'Cost']) expect(td(a, h).classList.contains('dtbl-named'), h).toBe(false);
-    for (const h of ['Tokens', 'Model', 'Caller', 'Tier', 'Attempt', 'Cache', 'TTFT']) expect(td(a, h).classList.contains('hide-phone'), h).toBe(true);
+    for (const h of ['Duration', 'Cost', 'Model']) expect(td(a, h).classList.contains('dtbl-named'), h).toBe(false);
+    for (const h of ['Tokens', 'Caller', 'Tier', 'Attempt', 'Cache', 'TTFT']) expect(td(a, h).classList.contains('hide-phone'), h).toBe(true);
     const kept = within(table()).getAllByRole('columnheader').filter((h) => h.hasAttribute('data-keep')).map((h) => h.textContent);
     expect(kept).toEqual(['Status', 'Operation', 'Started (UTC)']);            // what stays beside an open call
   });
 
-  it('shows tier, attempt, cache, TTFT and the caller, and says what the short heads mean', async () => {
+  it('shows tier, attempt, cache and TTFT when they are turned on, the caller always, and says what the short heads mean', async () => {
     const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', cache_status: 'hit', stream: true, ttft_ms: 420, caller: 'ci-bot' });
     const { user } = renderWithApp({ routes: [only([A2, A1, B2])], hash: '#/calls' });
     await rowOf(/support\.reply/);
-    await showColumns(user, 'Cache', 'TTFT');
-    expect(heads().slice(-2)).toEqual(['Cache', 'TTFT']);
+    await showColumns(user, 'Tier', 'Attempt', 'Cache', 'TTFT');
+    expect(heads().slice(-5)).toEqual(['Caller', 'Tier', 'Attempt', 'Cache', 'TTFT']);
     const a = await rowOf(/support\.reply/);
     const b = await rowOf(/support\.classify/);
     expect(cell(a, 'Tier').textContent).toBe('1');
@@ -199,10 +207,11 @@ describe('calls', () => {
     expect(cell(a, 'TTFT').textContent).toBe('–');    // not streamed
     expect(cell(b, 'Tier').textContent).toBe('0');
     expect(cell(b, 'Attempt').textContent).toBe('1');
-    expect(within(cell(b, 'Vendor')).queryByText('fallback')).toBeNull();
+    expect(within(cell(b, 'Vendor')).queryByText('Fallback')).toBeNull();
     expect(cell(b, 'Cache').textContent).toBe('hit');
     expect(cell(b, 'TTFT').textContent).toBe('420 ms');
-    expect(cell(b, 'Caller').textContent).toBe('ci-bot');
+    // A caller is a link: an API key's to its agent.
+    expect(within(cell(b, 'Caller')).getByRole('link', { name: 'ci-bot' }).getAttribute('href')).toBe('#/agents/ci-bot');
     const head = within(table().querySelector('thead')!);
     expect(noteOf(head.getByText('Tier'))).toBe('The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
     expect(noteOf(head.getByText('Attempt'))).toBe('How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.');
@@ -252,13 +261,13 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     const a = await rowOf(/support\.reply/);
     expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);   // only call A has two rows
-    const toggle = within(cell(a, 'Attempt')).getByRole('button', { name: 'Show attempts' });
+    const toggle = within(cell(a, 'Vendor')).getByRole('button', { name: 'Show attempts' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('list', { name: 'Attempts' })).toBeNull();
 
     await user.click(toggle);
     expect(window.location.hash).toBe('#/calls');   // the button opens the attempts, not the call
-    expect(within(cell(a, 'Attempt')).getByRole('button', { name: 'Hide attempts' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(cell(a, 'Vendor')).getByRole('button', { name: 'Hide attempts' }).getAttribute('aria-expanded')).toBe('true');
     const lines = within(screen.getByRole('list', { name: 'Attempts' })).getAllByRole('link');
     expect(lines).toHaveLength(2);
     expect(lines[0].textContent).toContain('Attempt 1');
@@ -295,8 +304,8 @@ describe('calls', () => {
 
     await user.click(screen.getByRole('button', { name: 'Load 100 more' }));
     await waitFor(() => expect(rows()).toHaveLength(4));   // A1 joins call A, D is new
-    expect(said()).toBe('4 calls in the last 24 hours');    // and that was the last page
-    expect(more()).toBeUndefined();
+    expect(said()).toBe('4 calls');                         // and that was the last page
+    expect(more()).toBe('In the last 24 hours');
     expect(cell(await rowOf(/support\.reply/), 'Cost').textContent).toBe('$0.02');
     expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
     expect(lastList(calls).query.get('cursor')).toBe('p2');
@@ -310,7 +319,7 @@ describe('calls', () => {
   it('opens a call from anywhere on its row, by a press or by Enter, and keeps the filter', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls?q=vendor%3Afake-a' });
     const b = await rowOf(/support\.classify/);
-    await user.click(cell(b, 'Tier'));
+    await user.click(cell(b, 'Tokens'));
     expect(window.location.hash).toBe(`#/calls/${B}?q=vendor%3Afake-a`);
     expect(b.getAttribute('aria-current')).toBe('true');
     const c = await rowOf(/agents\.plan/);
@@ -331,7 +340,8 @@ describe('calls', () => {
     expect(window.location.hash).toBe('#/calls?q=model%3Alarge-1&outcome=failed');   // the address keeps its key
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(within(await rowOf(/support\.failed/)).getByRole('img', { name: 'Error' })).toBeTruthy();
-    expect(said()).toBe('1 call with an error in the last 24 hours');
+    expect(said()).toBe('1 call with an error');
+    expect(more()).toBe('In the last 24 hours');
     expect(calls.filter((c) => c.path === '/admin/v1/calls').every((c) => !c.query.has('status') && !c.query.has('outcome'))).toBe(true);
 
     await user.click(scope.getByRole('button', { name: 'All' }));
@@ -586,20 +596,20 @@ describe('calls', () => {
   it('hides a column from the columns menu and keeps it hidden, and keeps the row height', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
-    // Cache and TTFT start hidden, so the list fits a 1280px window.
-    await user.click(within(bar()).getByRole('button', { name: 'Columns, 2 hidden' }));
+    // Tier, Attempt, Cache and TTFT start hidden, so the list fits a 1280px window.
+    await user.click(within(bar()).getByRole('button', { name: 'Columns, 4 hidden' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Tokens' }));
     expect(within(table()).queryByRole('columnheader', { name: 'Tokens' })).toBeNull();
     expect(JSON.parse(localStorage.getItem('bobr-cols:calls')!)).toEqual(['tokens']);
-    expect(screen.getByRole('button', { name: 'Columns, 3 hidden' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Columns, 5 hidden' })).toBeTruthy();
     // A column that starts hidden is turned on here, and that is kept too.
     expect((screen.getByRole('checkbox', { name: 'Cache' }) as HTMLInputElement).checked).toBe(false);
     await user.click(screen.getByRole('checkbox', { name: 'Cache' }));
     expect(within(table()).getByRole('columnheader', { name: 'Cache' })).toBeTruthy();
     expect(JSON.parse(localStorage.getItem('bobr-cols:calls')!)).toEqual(['tokens', '+cache']);
     expect(screen.getByRole('checkbox', { name: 'Started' })).toBeTruthy();   // its menu name, without the unit
-    // The status, the operation and the attempts cannot be hidden.
-    for (const name of ['Status', 'Operation', 'Attempt']) expect((screen.getByRole('checkbox', { name }) as HTMLInputElement).disabled).toBe(true);
+    // The status, the operation and the vendor, which holds the attempts' button, cannot be hidden.
+    for (const name of ['Status', 'Operation', 'Vendor']) expect((screen.getByRole('checkbox', { name }) as HTMLInputElement).disabled).toBe(true);
     await user.keyboard('{Escape}');
 
     expect(table().classList.contains('compact')).toBe(false);
@@ -620,7 +630,7 @@ describe('calls: the toolbar', () => {
   it('holds the scope, the view, the range, the search, Add filter, the columns and the row height, in that order', async () => {
     renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls' });
     await rowOf(/support\.reply/);
-    const order = ['All', 'Errors', 'View: All calls', 'Time range: Last 24 hours', 'Search help', 'Add filter', 'Columns, 2 hidden', 'Row height: Comfortable']
+    const order = ['All', 'Errors', 'View: All calls', 'Time range: Last 24 hours', 'Search help', 'Add filter', 'Columns, 4 hidden', 'Row height: Comfortable']
       .map((name) => within(bar()).getByRole('button', { name }));
     order.slice(1).forEach((b, i) => expect(order[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, b.textContent ?? '').toBeTruthy());
     expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the range
@@ -931,7 +941,7 @@ describe('calls: the toolbar', () => {
     await rowOf(/support\.reply/);
     await settle(user, C.toUpperCase());
     expect(window.location.hash).toBe(`#/calls/${C}?q=vendor%3Afake-a`);
-    expect(await screen.findByText('Not stored', { selector: '.cpanel .note b' })).toBeTruthy();   // call C's panel, not its row's lock
+    await waitFor(() => expect(within(pane('input')).getByText('Not stored')).toBeTruthy());   // call C's panel, not its row's lock
     expect(search().value).toBe('');   // the id does not stay in the field
     expect(calls.some((c) => c.path === '/admin/v1/calls' && (c.query.get('q') ?? '').toLowerCase().includes(C))).toBe(false);
     expect(lastList(calls).query.get('q')).toBe('vendor:fake-a');
@@ -997,7 +1007,7 @@ describe('calls: the toolbar', () => {
     expect(lastList(calls).query.get('since')).toBe('2026-11-22T12:00:00Z');
     expect(lastList(calls).query.has('until')).toBe(false);
     expect(within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' })).toBeTruthy();
-    expect(said()).toBe('3 calls in the last 24 hours');
+    expect([said(), more()]).toEqual(['3 calls', 'In the last 24 hours']);
     // Dates take the range's place, and a range picked after them takes theirs.
     window.location.hash = '#/calls?q=vendor%3Afake-a&since=2026-11-20';
     await waitFor(() => expect(lastList(calls).query.get('since')).toBe('2026-11-20T00:00:00Z'));
@@ -1005,14 +1015,14 @@ describe('calls: the toolbar', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 7 days' }));
     expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a&range=7d');
     await waitFor(() => expect(lastList(calls).query.get('since')).toBe('2026-11-16T12:00:00Z'));
-    expect(said()).toBe('3 calls in the last 7 days');
+    expect([said(), more()]).toEqual(['3 calls', 'In the last 7 days']);
     // All time is written in the address: a link with no range is not it.
     await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'All time' }));
     expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a&range=all');
     await waitFor(() => expect(lastList(calls).query.has('since')).toBe(false));
     expect(within(bar()).getByRole('button', { name: 'Time range: All time' })).toBeTruthy();
-    expect(said()).toBe('3 calls');
+    expect([said(), more()]).toEqual(['3 calls', undefined]);
     // The last 24 hours is the default: picking it writes no range.
     await user.click(within(bar()).getByRole('button', { name: 'Time range: All time' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 24 hours' }));
@@ -1250,16 +1260,22 @@ describe('call panel: trace', () => {
     { method: 'GET', path: `/admin/v1/calls/${C}`, reply: () => ({ body: { call_id: C, attempts: [C2] } }) },
   ];
   const line = () => document.querySelector('.ptrace') as HTMLElement;
+  // opened shows an open call's attributes, where the row Trace is.
+  const opened = async (user: UserEvent) => {
+    await screen.findByText('Where is my order 1042?');
+    await pick(user, 'Attributes');
+  };
   // The id is the kit's id chip: a button that copies it, named with the whole id however it is cut on screen.
   const idChip = (id: string) => within(line()).getByRole('button', { name: `Copy the trace id ${id}` });
   // links are the line's links in order: the words, the address, and where each opens.
   const links = () => [...line().querySelectorAll('a')].map((l) => [l.textContent, l.getAttribute('href'), l.getAttribute('target'), l.getAttribute('rel')]);
 
   it("shows the trace id, Open trace to bobr's own view, and the project's tool beside it", async () => {
-    const { calls } = renderWithApp({
+    const { calls, user } = renderWithApp({
       routes: traceRoutes(settings(200, { observability: { trace_url: 'http://localhost:16686/trace/{trace_id}' } })),
       hash: `#/calls/${A}`,
     });
+    await opened(user);
     // The tool's link comes with the settings: it opens the tool in a new tab, named by its host.
     const tool = await screen.findByRole('link', { name: 'Open in localhost:16686' });
     expect(tool.getAttribute('title')).toBe('Opens in a new tab');
@@ -1270,11 +1286,13 @@ describe('call panel: trace', () => {
     ]);
     expect(idChip(TRACE).classList.contains('idchip')).toBe(true);
     expect(idChip(TRACE).textContent).toBe(TRACE);
-    expect(within(line()).getByText('Trace')).toBeTruthy();
+    expect(fact('Trace').contains(line())).toBe(true);               // a row like any other: its label, then the id
 
     // The screen reads the settings once, not once per call.
     window.location.hash = `#/calls/${C}`;
-    await screen.findByText('Not stored', { selector: '.cpanel .note b' }); // call C's panel
+    // Call C's panel, on the tab that was open.
+    await waitFor(() => expect(within(strip()).getByRole('tab', { name: /^Attributes/ }).getAttribute('aria-selected')).toBe('true'));
+    await waitFor(() => expect(fact('Call id').textContent).toBe(C));
     expect(idChip(C2.trace_id)).toBeTruthy();
     expect(links()).toEqual([
       ['Open trace', `#/traces/t/${C2.trace_id}`, null, null],
@@ -1284,29 +1302,29 @@ describe('call panel: trace', () => {
   });
 
   it("Open trace opens bobr's view without a template, and is the line's one link", async () => {
-    renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
-    await screen.findByText('Where is my order 1042?');
+    const { user } = renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
+    await opened(user);
     expect(idChip(TRACE)).toBeTruthy();
     // The id itself copies: there is no Copy button beside it.
     expect(within(line()).getAllByRole('button')).toHaveLength(1);
     expect(links()).toEqual([['Open trace', `#/traces/t/${TRACE}`, null, null]]);
-    expect(line().textContent).toBe(`Trace${TRACE}Open trace`);
+    expect(line().textContent).toBe(`${TRACE}Open trace`);
   });
 
   it.each([['not-a-trace-id'], ['4BF92F3577B34DA6A3CE929D0E0E4736']])('only a trace id of 32 lowercase hex opens bobr\'s view: %s', async (odd) => {
-    renderWithApp({
+    const { user } = renderWithApp({
       routes: [{ method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: [A1, A2].map((r) => ({ ...r, trace_id: odd })) } }) },
         ...traceRoutes(settings(200, {}, 0))],
       hash: `#/calls/${A}`,
     });
-    await screen.findByText('Where is my order 1042?');
+    await opened(user);
     expect(idChip(odd).textContent).toBe(odd);
     expect(line().querySelector('a')).toBeNull();
   });
 
   it('copies the trace id from the id itself, and says so', async () => {
     const { user } = renderWithApp({ routes: traceRoutes(settings(200, {}, 0)), hash: `#/calls/${A}` });
-    await screen.findByText('Where is my order 1042?');
+    await opened(user);
     await user.click(idChip(TRACE));
     expect(await navigator.clipboard.readText()).toBe(TRACE);
     expect(await within(line()).findByRole('button', { name: `Copied ${TRACE}` })).toBeTruthy();
@@ -1314,16 +1332,16 @@ describe('call panel: trace', () => {
   });
 
   it("a template that is not http or https adds no link: Open trace opens bobr's view", async () => {
-    const { calls } = renderWithApp({ routes: traceRoutes(settings(200, { observability: { trace_url: 'javascript:alert(1)/{trace_id}' } })), hash: `#/calls/${A}` });
-    await screen.findByText('Where is my order 1042?');
+    const { calls, user } = renderWithApp({ routes: traceRoutes(settings(200, { observability: { trace_url: 'javascript:alert(1)/{trace_id}' } })), hash: `#/calls/${A}` });
+    await opened(user);
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/objects/settings/project')).toBe(true));
     expect(idChip(TRACE)).toBeTruthy();
     expect(links()).toEqual([['Open trace', `#/traces/t/${TRACE}`, null, null]]);
   });
 
   it('a failed settings read still shows the panel', async () => {
-    const { calls } = renderWithApp({ routes: traceRoutes(settings(500, {})), hash: `#/calls/${A}` });
-    expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
+    const { calls, user } = renderWithApp({ routes: traceRoutes(settings(500, {})), hash: `#/calls/${A}` });
+    await opened(user);
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/objects/settings/project')).toBe(true));
     expect(idChip(TRACE)).toBeTruthy();
     expect(links()).toEqual([['Open trace', `#/traces/t/${TRACE}`, null, null]]);
@@ -1346,7 +1364,8 @@ describe('call panel', () => {
     await user.click(rows[0]);
     expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();
     expect(screen.getByText('Answer in one short paragraph.')).toBeTruthy();
-    // The answer shows; the thinking is apart, in a section of its own that starts folded.
+    // The answer has a tab of its own; the thinking is apart, in a section that starts folded.
+    await pick(user, 'Output');
     expect(screen.getByText('Order 1042 left the warehouse today.').closest('.sd-think, [hidden]')).toBeNull();
     const thinking = screen.getByRole('region', { name: 'Thinking' });
     expect(within(thinking).getByRole('button', { name: 'Thinking' }).getAttribute('aria-expanded')).toBe('false');
@@ -1355,7 +1374,7 @@ describe('call panel', () => {
     const ledger = within(screen.getByRole('region', { name: 'Attempts' }));
     expect(within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement).getByText('Empty answer')).toBeTruthy();   // the failed first attempt
     expect(ledger.getByText('Attempt 2, tier 1')).toBeTruthy();      // the second attempt's tier, counted from 0 as the list counts it
-    expect(screen.getByText('Nov 23, 11:58:00 UTC')).toBeTruthy(); // the call's start
+    expect(fact('Started').textContent).toBe('Nov 23, 11:58:00 UTC');
     expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
     expect(screen.getByText('Cut to the capture size limit: the start was kept.')).toBeTruthy();
@@ -1377,7 +1396,8 @@ describe('call panel', () => {
 
   it('never asks for the text of a sensitive call', async () => {
     const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
-    expect(await screen.findByText('Not stored', { selector: '.cpanel .note b' })).toBeTruthy();   // the panel's note, not the row's lock
+    await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(pane('input')).getByText('Not stored')).toBeTruthy();   // the panel's note, not the row's lock
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
   });
 
@@ -1507,8 +1527,8 @@ describe('call panel details', () => {
     { method: 'GET', path: `/admin/v1/calls/${R1.id}`, reply: () => ({ body: { call_id: R1.id, attempts: [R1] } }) },
   ];
 
-  it('shows each attempt, the stats, the tokens, and tool calls as boxes', async () => {
-    renderWithApp({ routes: detail, hash: `#/calls/${D}` });
+  it('shows each attempt, the facts and the tokens as rows, and tool calls as boxes', async () => {
+    const { user } = renderWithApp({ routes: detail, hash: `#/calls/${D}` });
     expect(await screen.findByText('lookup_order')).toBeTruthy();
     const ledger = within(screen.getByRole('region', { name: 'Attempts' }));
     const first = within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement);
@@ -1516,16 +1536,21 @@ describe('call panel details', () => {
     expect(first.getByText('180 ms')).toBeTruthy();
     expect(screen.getByText('Slow down, please.')).toBeTruthy();
     expect(within(ledger.getByText('Attempt 2, tier 1').nextElementSibling as HTMLElement).getByText('1.1 s')).toBeTruthy();
-    // The stats are the kit's tiles, each a group named by its label and its value. Duration is the list's word.
-    const stats = document.querySelector<HTMLElement>('.cpanel .pstats')!;
-    expect(within(stats).getAllByRole('group').map((t) => t.getAttribute('aria-label'))).toEqual([
-      'Cost, $0.02', 'Duration, 1.5 s', 'Variant, b, prompt reply v8',   // 400 ms to the second attempt, then 1.1 s
+    // The attributes are rows, a label and a value each, as on a span's step: no tile and no run of small facts.
+    await pick(user, 'Attributes');
+    const rowsOf = (list: Element) => [...list.querySelectorAll(':scope > dt')].map((t) => [t.textContent, t.nextElementSibling!.textContent]);
+    expect(rowsOf(pane('attributes').querySelector('.pfacts')!)).toEqual([
+      ['Started', 'Nov 23, 11:58:00 UTC'], ['Call id', D], ['Duration', '1.5 s'],   // 400 ms to the second attempt, then 1.1 s
+      ['Cost', '$0.02'], ['Variant', 'b'], ['Prompt', 'reply v8'], ['Tenant', 'tenant-a'], ['Entity', 'ticket-7'], ['Paid by', 'Operator'],
     ]);
-    expect(screen.getByText('tenant-a')).toBeTruthy();
-    // The tokens are tiles too, a tile a kind.
+    // A record in a row is its link, as everywhere.
+    expect(within(fact('Prompt')).getByRole('link', { name: 'reply' }).getAttribute('href')).toBe('#/prompts/reply');
+    expect(within(fact('Tenant')).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('#/tenants/tenant-a');
+    expect(pane('attributes').querySelector('.tiles, .stat')).toBeNull();
+    // The tokens are rows too, a row a kind.
     const tokens = screen.getByRole('region', { name: 'Tokens' });
-    expect(within(tokens).getAllByRole('group').map((t) => t.getAttribute('aria-label'))).toEqual([
-      'Input, 900', 'Cached, 0', 'Output, 40', 'Thinking, 0', 'Cache writes, 1.5k',
+    expect(rowsOf(tokens.querySelector('.ptoks')!)).toEqual([
+      ['Input', '900'], ['Cached', '0'], ['Output', '40'], ['Thinking', '0'], ['Cache writes', '1,500'],
     ]);
     // What the vendor itself reported is a section under them, folded until it is asked for.
     const usage = within(tokens).getByRole('region', { name: "Vendor's usage" });
@@ -1543,15 +1568,9 @@ describe('call panel details', () => {
     const result = screen.getByText('Tool result').closest('article')!;
     expect(within(result).getByText('status', { selector: 'dt' }).nextElementSibling!.textContent).toBe('lost');
     expect(result.querySelector('pre')).toBeNull();
-    // The step's jump links and its four sections, all open in the call panel. A link says how much its section holds:
-    // three messages; an answer that is no messages has none to count; thirteen facts (when, the id, the tenant,
-    // the entity, who paid, the cost, the latency, the variant and five kinds of tokens); no score.
-    const panel = document.querySelector<HTMLElement>('.cpanel')!;
-    await waitFor(() => expect(within(within(panel).getByRole('navigation', { name: 'Step sections' })).getAllByRole('button').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes 13', 'Feedback 0']));
-    for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
-      // The section's own fold, not its jump link, which has the same name where it counts nothing.
-      expect(within(within(panel).getByRole('region', { name })).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
-    }
+    // The four tabs. A tab says how much its panel holds: three messages; an answer that is no messages has none to
+    // count; fourteen facts (the nine rows and five kinds of tokens); no score, which is no number.
+    expect(within(strip()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes 14', 'Feedback']);
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
     expect(screen.queryByText('Left out')).toBeNull();
@@ -1601,10 +1620,25 @@ describe('call panel details', () => {
     const row1 = within(await screen.findByRole('region', { name: 'Attempts' })).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement;
     expect(within(row1).getByText('Refused').getAttribute('data-tone')).toBe('warn');
     expect(within(row1).getByText("Over bobr's limit").classList.contains('warn')).toBe(true);
-    expect(screen.getByText('No text was kept')).toBeTruthy();
-    expect(screen.getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
+    expect(within(pane('input')).getByText('No text was kept')).toBeTruthy();
+    expect(within(pane('input')).getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
     expect(screen.queryByText('Capture was off for this call.')).toBeNull();
     expect(screen.getByText('left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)')).toBeTruthy();
+  });
+
+  it("keeps a failed attempt's time plain beside its mark, and red only when it was slow, as in the list", async () => {
+    const S = '0193a1b2-0000-7000-8000-0000000000e1';
+    const S1 = row({ id: S, call_id: S, status: 'error', error_kind: 'rate_limit', http_status: 429, finish_reason: '', latency_ms: 180, cost_usd: 0 });
+    const S2 = row({ id: '0193a1b2-0000-7000-8000-0000000000e2', call_id: S, attempt: 2, latency_ms: 12000 });
+    renderWithApp({ routes: [{ method: 'GET', path: `/admin/v1/calls/${S}`, reply: () => ({ body: { call_id: S, attempts: [S1, S2] } }) }, ...detail], hash: `#/calls/${S}` });
+    const ledger = within(await screen.findByRole('region', { name: 'Attempts' }));
+    const chip = (text: string) => ledger.getByText(text).closest('.chip')!;
+    // The attempt's mark says that it failed: its time is a plain chip beside it, and only its reason is red.
+    expect(within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(chip('180 ms').classList.contains('fail')).toBe(false);
+    expect(chip('Rate limit (429)').classList.contains('fail')).toBe(true);
+    // A slow attempt's time is red by the list's own rule (5 s and up), whether it answered or not.
+    expect(chip('12 s').classList.contains('fail')).toBe(true);
   });
 
   // The gateway keeps text only for an answer: a failed call's note says how it ended, not that capture was off.
@@ -1615,13 +1649,14 @@ describe('call panel details', () => {
       { method: 'GET', path: `/admin/v1/calls/${B}`, reply: () => ({ body: { call_id: B, attempts: [B1] } }) },
     ];
     const { calls } = renderWithApp({ routes: failed, hash: `#/calls/${F}` });
-    expect(await screen.findByText('The call failed: Timeout.')).toBeTruthy();
-    expect(screen.getByText('No text was kept')).toBeTruthy();
+    await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(pane('input')).getByText('The call failed: Timeout.')).toBeTruthy();
+    expect(within(pane('input')).getByText('No text was kept')).toBeTruthy();
     expect(screen.queryByText('Capture was off for this call.')).toBeNull();
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
 
     window.location.hash = `#/calls/${B}`;
-    expect(await screen.findByText('Capture was off for this call.')).toBeTruthy();
+    await waitFor(() => expect(within(pane('input')).getByText('Capture was off for this call.')).toBeTruthy());
     expect(screen.queryByText(/^The call failed/)).toBeNull();
   });
 
@@ -1681,7 +1716,8 @@ describe('call panel details', () => {
       reply: () => ({ status, body: { error: { code: status === 404 ? 'not_found' : 'internal', message } } }),
     };
     renderWithApp({ routes: [failing, ...detail], hash: `#/calls/${D}` });
-    expect(await screen.findByText(shown)).toBeTruthy();
+    await screen.findByRole('region', { name: 'Attempts' });
+    await waitFor(() => expect(within(pane('input')).getByText(shown)).toBeTruthy());
     expect(screen.queryByText('Request')).toBeNull();
   });
 });
@@ -1827,104 +1863,139 @@ describe('call peek', () => {
     expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(within(first).getByText('a-large')).toBeTruthy();
     expect(within(first).getByText('Empty answer').classList.contains('fail')).toBe(true);
-    expect(within(first).getByText('180 ms').classList.contains('fail')).toBe(true);
+    expect(within(first).getByText('180 ms').classList.contains('fail')).toBe(false);   // its mark says that it failed
     const second = within(ledger).getByText('Attempt 2, tier 1').nextElementSibling as HTMLElement;   // tiers count from 0, as the list counts them
     expect(within(second).getByText('Success')).toBeTruthy();
     expect(within(second).getByText('Cut off at the token limit.')).toBeTruthy();
     // The twin of the line "Tier 1, fallback" the panel had: that the call fell back is the visible chip beside
     // its vendor in the list's row, and the tier it ended on is the attempt's own row, "Attempt 2, tier 1".
     const a = await rowOf(/support\.reply/);
-    const fellBack = within(cell(a, 'Vendor')).getByText('fallback');
+    const fellBack = within(cell(a, 'Vendor')).getByText('Fallback');
     expect(fellBack.classList.contains('chip')).toBe(true);
-    expect(fellBack.getAttribute('title')).toBe('Fell back after 2 attempts');
-    expect(cell(a, 'Tier').textContent).toBe('1');
+    expect(fellBack.getAttribute('title')).toBe('Fell back to tier 1 on its 2nd attempt');
     expect(within(ledger).getAllByText(/^Attempt \d+, tier \d+$/).map((t) => t.textContent)).toEqual(['Attempt 1, tier 0', 'Attempt 2, tier 1']);
-    // It leads the step: before the jump links, not under Attributes.
-    const tabs = within(peek()).getByRole('navigation', { name: 'Step sections' });
-    expect(ledger.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const attributes = within(peek()).getByRole('region', { name: 'Attributes' });
-    expect(within(attributes).queryByRole('heading', { name: /^Attempt/ })).toBeNull();
+    // It leads the step: before the tabs, not under Attributes.
+    expect(ledger.compareDocumentPosition(strip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const attributes = pane('attributes');
+    expect(within(attributes).queryByRole('heading', { name: /^Attempt/, hidden: true })).toBeNull();
     expect(attributes.querySelector('.att, .at')).toBeNull();
   });
 
   it('links the records the call ran for, as tags under its measures', async () => {
-    renderWithApp({ routes, hash: `#/calls/${A}` });
+    const called = [A1, A2].map((r) => ({ ...r, caller: 'ci-bot' }));
+    renderWithApp({ routes: [{ method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => ({ body: { call_id: A, attempts: called } }) }, ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
     const tags = peek().querySelector<HTMLElement>('.sd-tags')!;
     expect([...tags.querySelectorAll('a')].map((t) => [t.textContent, t.getAttribute('href'), t.classList.contains('chip')])).toEqual([
-      ['support.reply', '#/operations/support.reply', true], ['large-1', '#/models/large-1', true], ['fake-b', '#/vendors/fake-b', true],
+      ['support.reply', '#/operations/support.reply', true], ['large-1', '#/models/large-1', true], ['fake-b', '#/vendors/fake-b', true], ['ci-bot', '#/agents/ci-bot', true],
     ]);
+    expect(within(fact('Caller')).getByRole('link', { name: 'ci-bot', hidden: true }).getAttribute('href')).toBe('#/agents/ci-bot');
   });
 
-  // feedbackLink is the Feedback jump link of the step's strip, which counts the call's scores.
-  const feedbackLink = () => within(within(peek()).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ });
+  it('switches what it shows by its tabs: one panel at a time, with no second title, kept while J moves on', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    const shown = () => within(peek()).getAllByRole('tabpanel').map((p) => p.getAttribute('data-step'));
+    const picked = () => within(strip()).getAllByRole('tab').filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.getAttribute('aria-controls'));
+    expect(shown()).toEqual(['input']);
+    for (const name of ['Output', 'Attributes', 'Feedback', 'Input']) {
+      await user.click(within(strip()).getByRole('tab', { name: new RegExp(`^${name}`) }));
+      expect(shown()).toEqual([name.toLowerCase()]);
+      expect(picked()).toEqual([pane(name.toLowerCase() as 'input').id]);
+      // The tab is the panel's title: no heading and no fold repeats it.
+      expect(within(peek()).queryByRole('heading', { name })).toBeNull();
+      expect(within(peek()).queryByRole('region', { name })).toBeNull();
+    }
+    expect(within(peek()).queryByRole('navigation', { name: 'Step sections' })).toBeNull();
+    // The arrow keys move the tabs, as any tab strip, and the next call opens on the same one.
+    await user.keyboard('{ArrowRight}');
+    expect(shown()).toEqual(['output']);
+    await rowOf(/support\.classify/);
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('j');
+    await user.keyboard('j');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${C}`));
+    await screen.findByRole('region', { name: 'Attempts' });
+    expect(shown()).toEqual(['output']);
+  });
+
+  // feedbackTab is the Feedback tab of the open call, which counts the call's scores.
+  const feedbackTab = () => within(strip()).getByRole('tab', { name: /^Feedback/ });
 
   it('counts what each of the four sections holds, in its tab', async () => {
     const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ body: { scores: [{ id: 's1', name: 'helpful', value: 0.9, source: 'api' }] } }) };
     renderWithApp({ routes: [scores, ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
-    const tabs = () => within(within(peek()).getByRole('navigation', { name: 'Step sections' })).getAllByRole('button').map((t) => t.textContent);
+    const tabs = () => within(strip()).getAllByRole('tab').map((t) => t.textContent);
     // Input: the system line and the question. Output: the answer (the thinking is folded away). Attributes: when,
     // the id, who paid, the cost, the latency, the variant and four kinds of tokens. Feedback: the one score.
     await waitFor(() => expect(tabs()).toEqual(['Input 2', 'Output 1', 'Attributes 10', 'Feedback 1']));
-    expect(within(within(peek()).getByRole('region', { name: 'Attributes' })).getByText('10').classList.contains('sd-n')).toBe(true);
+    // The tab says the count: the panel has no title line to say it again.
+    expect(pane('attributes').querySelector('.sd-n')).toBeNull();
   });
 
   it("reads a call's scores once: the Feedback tab counts what its section read", async () => {
     const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ body: { scores: [{ id: 's1', name: 'helpful', value: 0.9, source: 'api' }, { id: 's2', name: 'tone', choice: 'warm', source: 'api' }] } }) };
     const { calls } = renderWithApp({ routes: [scores, ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
-    await waitFor(() => expect(feedbackLink().textContent).toBe('Feedback 2'));
-    expect(within(within(peek()).getByRole('region', { name: 'Feedback' })).getByText('tone')).toBeTruthy();
+    await waitFor(() => expect(feedbackTab().textContent).toBe('Feedback 2'));
+    expect(within(pane('feedback')).getByText('tone')).toBeTruthy();
     expect(calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
   });
 
   it('counts no score on a call that has none, and nothing while its scores cannot be read', async () => {
-    // The base fixtures have no scores for this call: its Feedback says 0, read once.
+    // The base fixtures have no scores for this call: its tab has no number and its panel says so, read once.
     const none = renderWithApp({ routes, hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
-    await waitFor(() => expect(feedbackLink().textContent).toBe('Feedback 0'));
+    await waitFor(() => expect(within(pane('feedback')).getByText('No scores on this call.')).toBeTruthy());
+    expect(feedbackTab().textContent).toBe('Feedback');
     expect(none.calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
     cleanup();
     const down: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'boom' } } }) };
     renderWithApp({ routes: [down, ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
     expect(await within(peek()).findByText(/Scores could not be read\./)).toBeTruthy();
-    expect(feedbackLink().textContent).toBe('Feedback');   // the section says why
+    expect(feedbackTab().textContent).toBe('Feedback');   // the section says why
   });
 
   it('prints the request as it was sent on the JSON side', async () => {
     const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
-    const input = within(peek()).getByRole('region', { name: 'Input' });
+    const input = pane('input');
     await user.click(within(within(input).getByRole('group', { name: 'Input format' })).getByRole('button', { name: 'JSON' }));
     const cards = within(input).getAllByRole('article');
     expect(cards).toHaveLength(1);                                   // the request whole, not one card a turn
     expect(JSON.parse(cards[0].querySelector('pre.msg-code')!.textContent!)).toEqual(JSON.parse(CAPTURE.request));
   });
 
-  it('says once why a call kept no text, and one word in each section', async () => {
-    renderWithApp({ routes, hash: `#/calls/${C}` });
+  it('says why a call kept no text once, where the text would be', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/calls/${C}` });
     await screen.findByRole('region', { name: 'Attempts' });
-    expect(within(peek()).getByText('Not stored')).toBeTruthy();     // the note that leads the step
-    expect(within(peek()).getAllByText('Not stored.')).toHaveLength(2);   // Input and Output
+    // One panel shows, and its note is the only place that says it: nothing over the tabs, no word under it.
+    expect(within(pane('input')).getByText('Not stored').closest('.note')).toBeTruthy();
+    expect(peek().querySelector('.sd-top .note')).toBeNull();
+    expect(within(peek()).queryByText('Not stored.')).toBeNull();
+    await user.click(within(strip()).getByRole('tab', { name: 'Output' }));
+    expect(within(within(peek()).getByRole('tabpanel')).getByText('Not stored')).toBeTruthy();
     expect(screen.queryByText('No input text.')).toBeNull();
     expect(screen.queryByText('No output text.')).toBeNull();
   });
 
-  it('says "Not kept." in each section of a call that failed', async () => {
+  it('says how a call that failed ended in place of its text', async () => {
     const failed: FixtureRoute[] = [only([F2, F1]), { method: 'GET', path: `/admin/v1/calls/${F}`, reply: () => ({ body: { call_id: F, attempts: [F1, F2] } }) }];
     renderWithApp({ routes: failed, hash: `#/calls/${F}` });
-    expect(await screen.findByText('The call failed: Timeout.')).toBeTruthy();
-    expect(within(peek()).getAllByText('Not kept.')).toHaveLength(2);
+    await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(within(peek()).getByRole('tabpanel')).getByText('The call failed: Timeout.')).toBeTruthy();
+    expect(within(peek()).queryByText('Not kept.')).toBeNull();
     expect(screen.queryByText('No input text.')).toBeNull();
   });
 
-  it('says "Expired." in each section of a call whose text is past its days', async () => {
+  it('says a call\'s text has expired in place of the text', async () => {
     const gone: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/capture`, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'no capture' } } }) };
     renderWithApp({ routes: [gone, ...routes], hash: `#/calls/${A}` });
-    expect(await screen.findByText('The text has expired')).toBeTruthy();
-    expect(within(peek()).getAllByText('Expired.')).toHaveLength(2);
+    await screen.findByRole('region', { name: 'Attempts' });
+    await waitFor(() => expect(within(within(peek()).getByRole('tabpanel')).getByText('The text has expired')).toBeTruthy());
+    expect(within(peek()).queryByText('Expired.')).toBeNull();
     expect(screen.queryByText('No output text.')).toBeNull();
   });
 });
@@ -1943,8 +2014,9 @@ describe('call under a holder', () => {
 
   it("adds no second list of attempts, and keeps the attempts' own lines under Attributes", async () => {
     answer(D1, D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(screen.getByText("the trace's attempts")).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Attempts' })).toBeNull();
     expect(within(attributes).getByRole('heading', { name: 'Attempt notes' })).toBeTruthy();
@@ -1959,8 +2031,9 @@ describe('call under a holder', () => {
 
   it('draws no notes when no attempt has a line of its own', async () => {
     answer(D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(within(attributes).getByText('Tokens')).toBeTruthy();
     expect(within(attributes).queryByRole('heading', { name: /Attempt/ })).toBeNull();
   });
@@ -2000,7 +2073,7 @@ describe('call under a holder', () => {
     expect(panel.querySelector('.sd-call')).toBeTruthy();
     expect(document.querySelector('.calls-page')).toBeNull();
     expect(panel.querySelector('.cp-t')!.textContent).toBe('chat large-1');
-    await within(panel).findByRole('region', { name: 'Attributes' });
+    await within(panel).findByRole('tab', { name: /^Attributes/ });
     expect(within(panel).getByRole('img', { name: 'Success' })).toBeTruthy();      // the last attempt's status
     expect(within(panel).queryByRole('button', { name: 'Previous' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Next' })).toBeNull();

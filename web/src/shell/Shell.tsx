@@ -10,11 +10,12 @@ import {
 } from 'react';
 import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
-import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
+import { SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
 import { copyText } from '../ui/copyByField';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
+import { backHref, rememberBack } from './back';
 import { SectionCounts } from './counts';
 import { goneOf } from './gone';
 import { ShellPalette } from './palette';
@@ -268,12 +269,13 @@ function NavLink({ x, on }: { x: Section; on: boolean }) {
   );
 }
 
-// SheetLink is a section's row in the More sheet, with its number as the sidebar draws it.
-function SheetLink({ x, onClose }: { x: Section; onClose(): void }) {
+// SheetLink is a section's row in the More sheet, with its number as the sidebar draws it. on says the open page
+// is in this section: the row is marked as the sidebar marks its link.
+function SheetLink({ x, on, onClose }: { x: Section; on: boolean; onClose(): void }) {
   const s = useSession();
   const n = x.useCount?.();
   return (
-    <a href={first(x, s)} onClick={onClose}>
+    <a href={first(x, s)} className={on ? 'on' : undefined} aria-current={on ? 'page' : undefined} onClick={onClose}>
       <Icon name={x.icon} />
       {x.label}
       {n ? <b className="count">{count(n)}</b> : null}
@@ -287,11 +289,11 @@ function CountDot({ useCount }: { useCount: () => number | undefined }) {
   return useCount() ? <i className="tb-dot" aria-hidden="true" /> : null;
 }
 
-// MoreSheet is the phone's list: Search, then the sections off the bar. Only the list scrolls, fading at the
-// bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
-// it through onEscape, which puts the focus back on the button that opened it. Search closes the sheet
-// and opens the palette, which gives the focus to More when it closes.
-function MoreSheet({ sections, onClose, onEscape, onSearch }: { sections: Section[]; onClose(): void; onEscape(): void; onSearch(): void }) {
+// MoreSheet is the phone's list: Search, then the sections off the bar, the one the open page is in (active, a
+// section's key) marked. Only the list scrolls, fading at the bottom while more of it is below; the theme switch
+// and Sign out stay pinned under it. Escape closes it through onEscape, which puts the focus back on the button
+// that opened it. Search closes the sheet and opens the palette, which gives the focus to More when it closes.
+function MoreSheet({ sections, active, onClose, onEscape, onSearch }: { sections: Section[]; active?: string; onClose(): void; onEscape(): void; onSearch(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);
   const [below, setBelow] = useState(false);
@@ -324,7 +326,7 @@ function MoreSheet({ sections, onClose, onEscape, onSearch }: { sections: Sectio
             <Icon name="search" />
             Search
           </button>
-          {sections.map((x) => <SheetLink key={x.key} x={x} onClose={onClose} />)}
+          {sections.map((x) => <SheetLink key={x.key} x={x} on={x.key === active} onClose={onClose} />)}
         </div>
         <div className="sheet-foot">
           <ThemeSwitch />
@@ -551,6 +553,7 @@ export function Shell() {
       {!inSettings && more && (
         <MoreSheet
           sections={phoneMore}
+          active={active}
           onClose={() => setMore(false)}
           onEscape={() => {
             setMore(false);

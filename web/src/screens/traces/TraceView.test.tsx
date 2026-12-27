@@ -133,6 +133,9 @@ const stepNamed = async (name: string) => {
 };
 const view = () => screen.getByRole('group', { name: 'View' });
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+// pane is one of a step's four panels, shown or not; its tab is its title.
+const pane = (step: HTMLElement, tab: 'input' | 'output' | 'attributes' | 'feedback') => step.querySelector<HTMLElement>(`[role="tabpanel"][data-step="${tab}"]`)!;
+const stepTab = (step: HTMLElement, name: string) => within(within(step).getByRole('tablist', { name: 'Step sections' })).getByRole('tab', { name: new RegExp(`^${name}`) });
 
 describe('trace view: header and tree', () => {
   it('the header names the trace with its id and status, and the totals are chips', async () => {
@@ -386,8 +389,8 @@ describe('trace view: the picked step', () => {
     expect(within(s3).getByText('Tool', { selector: 'dt' }).nextElementSibling?.textContent).toBe('lookup_order'); // the tool, among the facts
     expect(within(s3).getByText('Started').nextElementSibling?.textContent).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d:\d\d UTC$/);
     // The tool's cards are titled in words, never by the attribute's key.
-    expect(within(within(s3).getByRole('region', { name: 'Input' })).getByText('Arguments')).toBeTruthy();
-    expect(within(within(s3).getByRole('region', { name: 'Output' })).getByText('Result')).toBeTruthy();
+    expect(within(pane(s3, 'input')).getByText('Arguments')).toBeTruthy();
+    expect(within(pane(s3, 'output')).getByText('Result')).toBeTruthy();
     expect(s3.textContent).not.toContain('gen_ai.tool.call');
 
     await user.click(pick(row(list, 1)));
@@ -395,7 +398,8 @@ describe('trace view: the picked step', () => {
     expect(await within(s2).findByText('Where is order 1234?')).toBeTruthy();
     expect(within(s2).getAllByText('User').length).toBeGreaterThan(0);
     expect(within(s2).getByText('lookup_order')).toBeTruthy(); // the tool call the answer made
-    expect(within(s2).getByRole('link', { name: S2.call_id }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
+    // Its call is a link among its attributes.
+    expect(within(pane(s2, 'attributes')).getByText(S2.call_id!, { selector: 'a' }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
   });
 
@@ -407,7 +411,7 @@ describe('trace view: the picked step', () => {
     const err = s5.querySelector('.tv-err')!;
     expect(err.textContent).toContain('PermissionDenied');
     expect(err.textContent).toContain('refund not allowed for order 1234');
-    expect(err.compareDocumentPosition(within(s5).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(err.compareDocumentPosition(within(s5).getByRole('tablist', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(s5).getByText('exception')).toBeTruthy(); // the event
   });
 
@@ -419,7 +423,9 @@ describe('trace view: the picked step', () => {
     });
     await user.click(pick(row(await tree(), 3)));
     const s4 = await panel('retrieval');
-    expect(await within(s4).findByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
+    // In the text's place, under Input and under Output.
+    expect(await within(pane(s4, 'input')).findByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
+    expect(within(pane(s4, 'output')).getByText('Sensitive: bobr keeps no text for this step')).toBeTruthy();
     expect(s4.querySelector('.tv-none svg')).toBeTruthy(); // the lock
     expect(s4.querySelector('pre')).toBeNull();
   });
@@ -446,6 +452,7 @@ describe('trace view: the picked step', () => {
     sessionStorage.setItem('bobr-key', 'bk_test_key'); // after the session load, which forgets a key in sign-in mode
     await user.click(pick(row(list, 0)));
     const s1 = await panel('invoke_agent support-bot');
+    await user.click(stepTab(s1, 'Attributes'));   // the media are among the step's attributes
     await within(s1).findByText('Expired');
     await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
 
@@ -514,7 +521,7 @@ describe('trace view: the picked step', () => {
     });
     await user.click(pick(row(await tree(), 3)));
     const s4 = await panel('retrieval');
-    expect(await within(s4).findByText('No text is stored for this step')).toBeTruthy();
+    expect(await within(pane(s4, 'input')).findByText('No text is stored for this step')).toBeTruthy();
     expect(s4.querySelector('.tv-none svg')).toBeNull(); // no lock: the span is not sensitive
     expect(within(s4).queryByText('Cut to fit 1 MiB')).toBeNull();
     expect([...s4.querySelectorAll('.tv-attrs dt')].map((dt) => dt.textContent)).toEqual(['a.first', 'm.middle', 'z.last']);
@@ -537,7 +544,7 @@ describe('trace view: the picked step', () => {
     });
     await again.user.click(pick(row(await tree(), 3)));
     const plain = await panel('retrieval');
-    expect(await within(plain).findByText('No text is stored for this step')).toBeTruthy();
+    expect(await within(pane(plain, 'input')).findByText('No text is stored for this step')).toBeTruthy();
     expect(plain.querySelector('.tv-dropped')).toBeNull();
   });
 
@@ -578,6 +585,7 @@ describe('trace view: the picked step', () => {
     expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
     await user.click(pick(row(list, 5)));
     const s6 = await panel('chat large-1');
+    await user.click(await within(s6).findByRole('tab', { name: /^Attributes/ }));
     // "Open trace" stays bobr's own trace; the project's tool is the link beside it, in a new tab.
     const link = await waitFor(() => {
       const a = s6.querySelector<HTMLAnchorElement>('.ptrace a[target]');
@@ -588,7 +596,7 @@ describe('trace view: the picked step', () => {
     expect(within(s6).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toMatch(/^#\/traces\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(within(s6).getByRole('region', { name: 'Attributes' }).contains(link)).toBe(true);
+    expect(pane(s6, 'attributes').contains(link)).toBe(true);
   });
 });
 
@@ -604,7 +612,7 @@ describe('trace view: the view, the step and its tab are the address', () => {
     await user.click(pick(row(list, 2)));
     await waitFor(() => expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`));
     const s3 = await stepNamed('execute_tool lookup_order');
-    await user.click(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
+    await user.click(stepTab(s3, 'Attributes'));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
 
     await user.click(within(view()).getByRole('button', { name: 'Timeline' }));
@@ -636,7 +644,8 @@ describe('trace view: the view, the step and its tab are the address', () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?view=timeline&span=${S3.span_id}&tab=feedback` });
     await screen.findByRole('list', { name: 'Timeline' });
     const s3 = await stepNamed('execute_tool lookup_order');
-    expect(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
+    expect(stepTab(s3, 'Feedback').getAttribute('aria-selected')).toBe('true');
+    expect(pane(s3, 'feedback').hidden).toBe(false);
   });
 
   it('an address from before the split still opens its view', async () => {
@@ -650,12 +659,13 @@ describe('trace view: the view, the step and its tab are the address', () => {
     expect(await screen.findByRole('group', { name: 'Agent graph' })).toBeTruthy();
   });
 
-  it('on the page every section of the step starts open', async () => {
+  it('on the page too the step shows one panel at a time, under its tab and no title of the same name', async () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?span=${S3.span_id}` });
     const s3 = await stepNamed('execute_tool lookup_order');
+    expect(within(s3).getAllByRole('tabpanel').map((p) => p.getAttribute('data-step'))).toEqual(['input']);
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
-      // The section's own fold: the strip's jump link is a button too, with the same name where it counts nothing.
-      expect(within(within(s3).getByRole('region', { name })).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
+      expect(within(s3).queryByRole('region', { name })).toBeNull();
+      expect(within(s3).queryByRole('heading', { name })).toBeNull();
     }
   });
 });
