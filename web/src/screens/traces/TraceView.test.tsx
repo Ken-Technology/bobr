@@ -38,12 +38,15 @@ describe('trace view', () => {
     expect(await screen.findByText('trace 1af7651916cd43dd8448eb211c80319c is not stored')).toBeTruthy();
   });
 
-  it('opens a trace from the list', async () => {
+  it('opens a trace from the list: beside it first, then as its full page', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/traces' });
     const table = await screen.findByRole('table', { name: 'Traces' });
     await user.click(within(table).getAllByRole('link', { name: 'invoke_agent support-bot' })[0]);
+    expect(location.hash).toBe(`#/traces?peek=${AGENT_TRACE}`);
+    await user.click(await screen.findByRole('link', { name: 'Open full page' }));
     expect(location.hash).toBe(`#/traces/t/${AGENT_TRACE}`);
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).toBeTruthy();
   });
 });
 

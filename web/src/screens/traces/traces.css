@@ -87,6 +87,7 @@
 .traces-page .tv-tm-row.failed .tv-tm-name{color:var(--red)}
 
 /* the steps table */
+.traces-page .tv-type{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:12px;color:var(--muted)}
 .traces-page .tv-st{overflow:auto;min-height:0}
 .traces-page .tv-st-table{width:100%;border-collapse:collapse;font-size:13.5px}
 .traces-page .tv-st-table th{position:sticky;top:0;height:34px;padding:0 10px;font-size:12px;font-weight:400;text-align:left;white-space:nowrap;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
@@ -118,6 +119,32 @@
 .sd .tv-fb-count{font-size:12px;color:var(--muted)}
 .sd .tv-fb-count.over{color:var(--red)}
 
+/* a trace beside its list (TraceBody in a peek): the steps in a column at the left, the picked step at the right.
+   The body carries .traces-page, so the rules above reach it here; it is a row, where the page is a column.
+   The class is trb, not tb: tb is the kit Toolbar's. */
+.traces-page.trb{flex-direction:row;min-width:0}
+.trb-steps{display:flex;flex-direction:column;flex:0 0 292px;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.trb.all .trb-steps{flex:1;border-right:0}
+.trb-head{display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 10px 0 16px;font-size:13px;font-weight:600}
+.trb-steps > :not(.trb-head){flex:1;min-height:0;overflow:auto}
+/* the step's tabs stay in view on the peek's own surface */
+.trb-detail{flex:1;min-width:0;min-height:0;overflow:auto;padding:0 20px;--sd-bg:var(--surface)}
+/* the timeline in the steps column is as narrow as on a phone, so it is laid out as there: a label above its bar */
+.trb-steps .tv-tm-axis,.trb-steps .tv-tm-row button{grid-template-columns:minmax(0,1fr);gap:4px;padding:0 14px}
+.trb-steps .tv-tm-pad{display:none}
+.trb-steps .tv-tm-row button{padding-top:6px;padding-bottom:8px}
+/* the peek while its trace loads, fails or has no step */
+.tp-state{flex:1;min-height:160px}
+/* beside the steps, a long id gives way in the step's header line before the step's name does: the name is cut
+   only past the room the kind's tile, a short id and one action leave it */
+@media (min-width:768px){
+  .trb-detail .sd-h h2{flex-shrink:0;max-width:calc(100% - 174px)}
+}
+/* a laptop: the steps give the picked step the width their title line can spare */
+@media (min-width:768px) and (max-width:1439px){
+  .trb-steps{flex-basis:272px}
+}
+
 /* the phone: the indent halves and stops at depth 8; the kit's Panel is full screen; timeline
    labels sit above their bars; the steps table drops Type, p95 and Cost and wraps */
 @media (max-width:767px){
@@ -131,6 +158,13 @@
   .sd .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page .tv-row{--step:9px;--cap:8}
   .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}
+  /* a trace opened from the list covers it: its steps sit above the picked step and the two scroll as one */
+  .traces-page.trb{flex-direction:column;overflow:auto}
+  .trb-steps{flex:none;border-right:0;border-bottom:1px solid var(--line)}
+  .trb-steps > :not(.trb-head){flex:none;overflow:visible}
+  .trb-detail{flex:none;overflow:visible;padding:0 16px}
+  /* the step's name keeps its line: an id or an action that does not fit beside it goes under it */
+  .trb-detail .sd-h h2{flex:0 1 auto;max-width:calc(100% - 38px)}
 }
 
 /* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words */

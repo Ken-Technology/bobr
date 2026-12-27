@@ -7,7 +7,7 @@
 // id, call node id or call id is <id> and opens the folds that hide it. On the page the picked step opens
 // a side panel over the view. Beside the list (mode "peek") the steps are a column and the picked step
 // is drawn next to it; there a trace always shows a step, its first row until one is picked.
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
 import { Kbd, Panel } from '../../ui/kit';
@@ -100,11 +100,23 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
     : sel?.kind === 'call' ? { kind: 'call', callId: sel.callId, traceUrl } : undefined;
   const close = () => setPicked(null);
   const isSel = (item: TreeItem) => !!sel && keyOf(selectionOf(item)) === keyOf(sel);
+  // A press of a row, a new object each time, so the same row pressed twice shows its step twice.
+  const [pressed, setPressed] = useState<object>();
   const pick = (item: TreeItem) => {
     const s = selectionOf(item);
     setPicked(s);
-    if (s) onStep?.(s.kind === 'call' ? s.callId : s.spanId);
+    if (!s) return;
+    setPressed({});
+    onStep?.(s.kind === 'call' ? s.callId : s.spanId);
   };
+  // On a phone the picked step is under the steps, in the same scroll: a pressed row brings it into view.
+  // Beside the steps it is at the body's top already, and this moves nothing.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = body.current;
+    const to = box?.querySelector('.trb-detail');
+    if (pressed && box && to) box.scrollTop += to.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, [pressed]);
 
   let steps: ReactNode;
   if (view === 'timeline') steps = <Timeline detail={detail} selected={isSel} onSelect={pick} />;
@@ -146,7 +158,7 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
   // Beside the list. The body carries the trace page's class, so the tree's, the timeline's and the
   // graph's rules reach it here; the graph takes the whole body.
   return (
-    <div className={`traces-page trb${view === 'graph' ? ' all' : ''}`}>
+    <div ref={body} className={`traces-page trb${view === 'graph' ? ' all' : ''}`}>
       <div className="trb-steps">{head}{steps}</div>
       {view !== 'graph' && step && (
         <section className="trb-detail" aria-label="Step">
