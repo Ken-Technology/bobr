@@ -8,7 +8,6 @@
 // markup, a link or an image source.
 import { type ReactElement, type ReactNode, useContext, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
-import type { components } from '../../api/schema';
 import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
 import { count, duration, money, tokens, utcStamp, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -337,15 +336,6 @@ export type Call = ReturnType<typeof useCall>;
 
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
 
-// useScoreCount is how many scores a call has, for the Feedback tab: 0 when the route has none for it, and
-// undefined while it loads and when it cannot be read (the section then says so itself). The section's own part
-// (CallEval) reads the same route to draw them.
-function useScoreCount(callId: string): number | undefined {
-  const scores = useApi<components['schemas']['ScoreList']>(`/admin/v1/calls/${encodeURIComponent(callId)}/scores`);
-  if (scores.data) return scores.data.scores?.length ?? 0;
-  return is404(scores.error) ? 0 : undefined;
-}
-
 function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: { id: string; attempts: CallRow[] } & StepProps) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
@@ -361,10 +351,12 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: {
   // each attempt's thinking line falls back to bobr's words.
   const levels = useApi<ThinkingLevels>('/admin/v1/thinking/levels');
   const modelOf: ModelOf = (a) => levels.data?.models.find((m) => m.name === a.model);
-  const scores = useScoreCount(first.call_id || id);
+  // How many scores the call has, for the Feedback tab: the section that reads and draws them says (CallEval), so
+  // an open call reads its scores once. Nothing while they load, and when they cannot be read.
+  const [scores, setScores] = useState<number>();
   return (
-    // The call's own rules sit under .calls-page; sd-call is display: contents.
-    <div className="calls-page sd-call">
+    // The call's own rules sit under .sd-call, on any screen that draws a call; it is display: contents.
+    <div className="sd-call">
       <StepFrame icon="calls" title={last.operation || first.call_id || id} idChip={first.call_id || id} idLabel="call id" header={header}
         tab={tab} onTab={onTab} open={open}
         lead={<>{text.note}{!led && <Attempts attempts={attempts} modelOf={modelOf} />}</>}
@@ -386,7 +378,7 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: {
         <StepSection tab="attributes" title="Attributes" count={factCount(id, attempts)}>
           <Detail id={id} attempts={attempts} traceUrl={traceUrl} notes={led ? <AttemptNotes attempts={attempts} modelOf={modelOf} /> : undefined} />
         </StepSection>
-        <StepSection tab="feedback" title="Feedback" count={scores}><CallEval key={id} id={id} attempts={attempts} /></StepSection>
+        <StepSection tab="feedback" title="Feedback" count={scores}><CallEval key={id} id={id} attempts={attempts} onCount={setScores} /></StepSection>
       </StepFrame>
     </div>
   );
@@ -421,9 +413,10 @@ function copyLink() {
 // often as for its text. Its bar is the trace peek's: the status mark, the name as the row that opened it
 // says it (a step's name under a StepHolder, else the operation, else the call id), the id to copy, the
 // start time and Copy link. onPrev, onNext and position come from a list that knows the call's place;
-// without them the bar has no moves.
-export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position }: {
-  id: string; traceUrl?: string; onClose(): void; onPrev?(): void; onNext?(): void; position?: string;
+// without them the bar has no moves. name is what that list's row calls the call: the bar says it until the
+// call is read, so a move to the next call (J, K) never shows the word "Call" in between.
+export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, name }: {
+  id: string; traceUrl?: string; onClose(): void; onPrev?(): void; onNext?(): void; position?: string; name?: string;
 }): ReactElement {
   const call = useCall(id);
   const held = useContext(StepHolder);
@@ -432,7 +425,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position }: {
   return (
     <Peek className="cpanel" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position}
       status={call.last && <StatusMark value={call.last.status} />}
-      title={<span className="cp-t">{held?.title ?? (call.last ? call.last.operation || callId : 'Call')}</span>}
+      title={<span className="cp-t">{held?.title ?? (call.last ? call.last.operation || callId : name || 'Call')}</span>}
       idChip={<IdChip className="calls-id" value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
       onCopyLink={copyLink}>
