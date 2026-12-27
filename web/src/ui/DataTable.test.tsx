@@ -896,7 +896,7 @@ describe('DataTable, the refreshed row', () => {
     expect(css).toContain('.dtbl .dtbl-cut{max-width:var(--cut,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
     expect(css).toContain('.dtbl .dtbl-title.dtbl-cut{max-width:var(--cut,320px)}');
     // On a phone a value has the row's width at most.
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut{max-width:100%}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}');
     cleanup();
     // A name that is a sentence can wrap too: cut false. Its tooltip stays, for the name a peek cuts short.
     const b = render(<DataTable rows={OPS.slice(0, 1)} columns={[{ ...COLUMNS[0], cell: () => long, cut: false }, COLUMNS[1]]} rowKey={key} label="Operations" />);
@@ -1136,6 +1136,91 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}');
     // a wide screen: the mock's Home tables, 44px rows with tighter gutters between the columns
     expect(css).toContain('.dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}');
+  });
+
+  it('leaves a cell with no value out of a phone row, with its label; the wide table keeps the dash', async () => {
+    // "Chunk –" said nothing: on a phone the row holds only what has a value.
+    const cols: Column<Op>[] = [
+      { ...COLUMNS[0], cell: (r) => (r.calls > 100 ? r.name : '') },
+      v('chunk', { cell: (r) => (r.calls > 100 ? 'chunk-1' : undefined) }),
+      v('note', { phoneLabel: false, cell: (r) => (r.calls > 100 ? 'kept' : '-') }),
+      { ...COLUMNS[1], phone: 'end', cell: (r) => (r.calls > 100 ? r.calls : null) },
+    ];
+    const { container } = render(<DataTable rows={OPS.slice(0, 2)} columns={cols} rowKey={key} label="Operations" />);
+    const [full, bare] = [...container.querySelectorAll('tbody tr')].map(classes);
+    expect(full).toEqual(['dtbl-title mono dtbl-cut', 'dtbl-named', '', 'r dtbl-aside']);
+    // Every cell with no value is marked, with or without a label, the end cell too. The row's name never is.
+    expect(bare).toEqual(['dtbl-title mono', 'dtbl-named dtbl-nil', 'dtbl-nil', 'r dtbl-aside dtbl-nil']);
+    // The dash is still drawn: a wide table shows it under the column's header.
+    expect([...container.querySelectorAll('tbody tr')[1].children].map((c) => c.querySelector('.none')?.textContent)).toEqual(['\u2013', '\u2013', '\u2013', '\u2013']);
+    const css = await sheet();
+    const at = css.indexOf('@media (max-width:767px)');
+    const phone = css.slice(at);
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-nil{display:none}');
+    // after the rule that lays every cell out, which it has to outrank
+    expect(phone.indexOf('.dtbl .dtbl-row > .dtbl-nil{display:none}')).toBeGreaterThan(phone.indexOf('.dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;'));
+    expect(css.slice(0, at)).not.toContain('dtbl-nil');
+  });
+
+  it('gives the row\'s link the title rowTitle answers, so a name the cell cuts can be read on hover', () => {
+    const drawn: Column<Op> = { ...COLUMNS[0], cell: (r) => <b>{r.name}</b> };
+    const a = render(<DataTable rows={OPS.slice(0, 2)} columns={[drawn, COLUMNS[1]]} rowKey={key} label="Operations"
+      rowHref={(r) => `#/operations/${r.name}`} rowTitle={(r) => (r.calls > 100 ? `${r.name} (support)` : undefined)} />);
+    const [first, second] = screen.getAllByRole('link');
+    expect(first.getAttribute('title')).toBe('support.reply (support)');
+    // No title for a row is none: a name that is not text has no tooltip of its own.
+    expect(second.hasAttribute('title')).toBe(false);
+    a.unmount();
+    // A text name is its own tooltip on the cell; a row title takes its place, on the link, so a pointer meets one.
+    const b = render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations"
+      rowHref={(r) => `#/operations/${r.name}`} rowTitle={(r) => (r.calls > 100 ? 'Reply to a support ticket' : undefined)} />);
+    const heads = screen.getAllByRole('rowheader');
+    expect(heads.map((h) => [h.getAttribute('title'), within(h).getByRole('link').getAttribute('title')])).toEqual([[null, 'Reply to a support ticket'], ['docs.summarize', null]]);
+    b.unmount();
+    // With something after the name the link is the name's box, and the title is on it as the name's own was.
+    const after: Column<Op> = { ...COLUMNS[0], after: () => <span className="chip">quiet</span> };
+    const c = render(<DataTable rows={OPS.slice(0, 2)} columns={[after, COLUMNS[1]]} rowKey={key} label="Operations"
+      rowHref={(r) => `#/operations/${r.name}`} rowTitle={(r) => (r.calls > 100 ? 'Reply to a support ticket' : undefined)} />);
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('title'))).toEqual(['Reply to a support ticket', 'docs.summarize']);
+    c.unmount();
+    // A row with no address has no link: the title is the name's.
+    render(<DataTable rows={OPS.slice(0, 1)} columns={[drawn, COLUMNS[1]]} rowKey={key} label="Operations" rowTitle={() => 'Reply to a support ticket'} />);
+    expect(screen.getByRole('rowheader').getAttribute('title')).toBe('Reply to a support ticket');
+  });
+
+  it('holds a cell that draws its own link to its column\'s maxWidth too, and the name\'s line with what follows it', async () => {
+    const own = (r: Op) => <a className="ent mono" href={`#/operations/${r.name}`}>{r.name}</a>;
+    const cols: Column<Op>[] = [
+      { ...COLUMNS[0], cell: own, maxWidth: '480px', after: (r) => (r.calls < 50 ? <span className="chip">quiet</span> : undefined) },
+      { key: 'model', header: 'Model', cell: own, maxWidth: '180px' },
+      { key: 'vendor', header: 'Vendor', cell: own },
+      { key: 'none', header: 'None', cell: () => undefined, maxWidth: '180px' },
+    ];
+    const { container } = render(<DataTable rows={OPS.slice(0, 2)} columns={cols} rowKey={key} label="Operations" />);
+    const [plain, withAfter] = [...container.querySelectorAll('tbody tr')].map((r) => [...r.children] as HTMLElement[]);
+    // The name and its chip share the line of 320px unless the column says how wide: the cell hands the width on.
+    expect(withAfter[0].className).toBe('dtbl-title mono dtbl-has-after');
+    expect(withAfter[0].style.getPropertyValue('--cut')).toBe('480px');
+    // With nothing after the name the cell itself is the box that is held; it is not cut as text is.
+    expect(plain[0].className).toBe('dtbl-title mono dtbl-held');
+    expect(plain[0].style.getPropertyValue('--cut')).toBe('480px');
+    // Another column's cell: its value is the box.
+    expect(plain[1].style.getPropertyValue('--cut')).toBe('180px');
+    expect(plain[1].querySelector('.dtbl-v')!.className).toBe('dtbl-v dtbl-held');
+    // No maxWidth, nothing held; and a cell with no value is not a box to hold.
+    expect(plain[2].querySelector('.dtbl-held')).toBeNull();
+    expect(plain[2].style.getPropertyValue('--cut')).toBe('');
+    expect(plain[3].querySelector('.dtbl-held')).toBeNull();
+    const css = await sheet();
+    expect(css).toContain('.dtbl .dtbl-held{max-width:var(--cut)}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.dtbl .dtbl-row .dtbl-cut,.dtbl .dtbl-row .dtbl-held{max-width:100%}');
+  });
+
+  it('draws an entity\'s link in a cell with the narrow hyphen: a name, not a number', async () => {
+    // .dtbl-v sets tabular figures for the numbers of a column (tokens.css), which also widen a hyphen: "fake-a",
+    // "support-gold". A record's link is a name wherever it stands in a row.
+    expect(await sheet()).toContain('.dtbl .ent{font-variant-numeric:normal}');
+    expect((await tokens()).replace(/\/\*[\s\S]*?\*\//g, '')).toContain('table .dtbl-title,table .pill{font-variant-numeric:normal}');
   });
 
   it('keeps its header in view inside the list beside a peek: nothing between the table and that list scrolls', async () => {

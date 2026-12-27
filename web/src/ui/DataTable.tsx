@@ -24,7 +24,8 @@ import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
 // cellOrNone is a cell as drawn: an empty cell (nothing, '', or a lone '-') is the faint en dash every list
-// shows for no value, so it never reads as a minus sign.
+// shows for no value, so it never reads as a minus sign. A wide table draws the dash under the column's header;
+// a phone row leaves such a cell out with its label (dtbl-nil), where "Chunk –" would say nothing.
 const cellOrNone = (v: ReactNode): ReactNode => (v === null || v === undefined || v === '' || v === '-' ? <span className="none">{NONE}</span> : v);
 
 export interface Column<R> {
@@ -48,7 +49,10 @@ export interface Column<R> {
   // A text cell cut to one line with an ellipsis, all of it in its tooltip. Unset, only the title is cut; another
   // column's text wraps unless the column sets maxWidth. false lets the title wrap too.
   cut?: boolean;
-  maxWidth?: string;             // the most a cut text cell takes: 320px for the title and 260px for another unless said; it cuts the cell
+  // The most a cell takes: 320px for a cut title and 260px for another cut text unless said; it cuts a text cell.
+  // A cell that is not text (it draws its own link, a tag) is held to it and never cut by the table, and so is the
+  // line a title shares with what follows it (after).
+  maxWidth?: string;
   group?: string;                // columns with the same group share a header above them
   label?: string;                // the column's name in a columns menu, for a header that is not text
   keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
@@ -184,7 +188,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // in a new tab, and a plain click on the row goes there; with onRowClick as well, a plain click on the row or on its
 // link opens it in place (a peek) and the link's address is for a new tab. A row rowHref gives no address ('' too)
 // has no link, and without onRowClick it does not open. The title is the first column that is not an icon column;
-// when its cell is text, the cell's tooltip holds it for where the styles cut it short. Beside an open peek (styles:
+// when its cell is text, the cell's tooltip holds it for where the styles cut it short. rowTitle gives the row's
+// link a tooltip of the page's own (the whole name where the cell draws a short one); on a row with no link it is
+// the name's. Beside an open peek (styles:
 // [data-peek]) a table with a kept column keeps only what it marks with data-keep: the kept columns, the title, the
 // icon, the checkbox, the header of a group with a kept column and the lines that span the table.
 export function DataTable<R>(p: {
@@ -197,6 +203,7 @@ export function DataTable<R>(p: {
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
   serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
+  rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
   rowClass?(row: R): string | undefined; brief?: boolean;
 }): ReactElement {
@@ -457,21 +464,26 @@ export function DataTable<R>(p: {
                     const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
                     const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
                     const shownCell = cellOrNone(cell);
-                    const text = typeof cell === 'string' && shownCell === cell ? cell : undefined;
+                    const nil = shownCell !== cell;
+                    const text = typeof cell === 'string' && !nil ? cell : undefined;
                     // The title's text is one line, and another column's when it says so; its tooltip holds all of it.
                     const isCut = text !== undefined && (c.cut ?? (j === titleAt || c.maxWidth !== undefined));
-                    const cut = isCut && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
+                    // What is not text is held to the column's maxWidth and drawn as the caller made it.
+                    const held = text === undefined && !nil && c.maxWidth !== undefined;
+                    const cut = (isCut || held) && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
                     if (j === titleAt) {
                       const name = shownCell;
                       const after = c.after?.(row);
+                      // The page's own tooltip for the row takes the place of the name's.
+                      const tip = p.rowTitle?.(row) || undefined;
                       if (!nothing(after)) {
                         // The name and what follows it share a line: the name is the box that is cut, and the
                         // row's link, and the checkbox is named by it alone.
                         return (
                           <th key={c.key} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, 'dtbl-has-after')} style={cut}>
                             <div className="dtbl-name">
-                              {to === undefined ? <span id={titleId} className="dtbl-n" title={text}>{name}</span> : (
-                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                              {to === undefined ? <span id={titleId} className="dtbl-n" title={tip ?? text}>{name}</span> : (
+                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={tip ?? text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                               )}
                               <span className="dtbl-after">{after}</span>
                             </div>
@@ -479,9 +491,9 @@ export function DataTable<R>(p: {
                         );
                       }
                       return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut')} style={cut} title={text}>
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
                           {to === undefined ? name : (
-                            <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                            <a className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                           )}
                         </th>
                       );
@@ -490,12 +502,12 @@ export function DataTable<R>(p: {
                     // A phone shows the header before a second-line value unless the column says no.
                     const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
                     return (
-                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named') || undefined} style={cut}>
+                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', nil && 'dtbl-nil') || undefined} style={cut}>
                         <span className="dtbl-lbl">
                           {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                           {c.header}
                         </span>
-                        <div className={cx('dtbl-v', isCut && 'dtbl-cut')} title={isCut ? text : undefined}>{shownCell}</div>
+                        <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held')} title={isCut ? text : undefined}>{shownCell}</div>
                       </td>
                     );
                   })}

@@ -137,15 +137,19 @@ const READ: Record<string, StatusRead> = {
 
 // StatusKind is what a status is the status of, where a word reads differently there than for a call. An
 // alert that is not firing and a budget inside its limit are "OK", not "Success", and an alert with no
-// series to judge has "No data". The review queue closes an item itself: "Closed by bobr". An experiment's
-// split check that passed is "Split as planned".
-export type StatusKind = 'alert' | 'budget' | 'review' | 'split';
+// series to judge has "No data". A budget that is over still lets its calls through, and says so: "Over, not
+// blocking" (one that blocks is "Blocking"). The review queue closes an item itself: "Closed by bobr". An
+// experiment's split check that passed is "Split as planned", and a comparison of its arms (verdict) that is
+// undecided is no warning, where an eval gate that could not decide is: most comparisons are undecided for most
+// of a run.
+export type StatusKind = 'alert' | 'budget' | 'review' | 'split' | 'verdict';
 
 const READ_OF: Record<StatusKind, Record<string, StatusRead>> = {
   alert: { ok: { tone: 'ok', word: 'OK' }, none: { tone: 'none', word: 'No data' } },
-  budget: { ok: { tone: 'ok', word: 'OK' } },
+  budget: { ok: { tone: 'ok', word: 'OK' }, over: { tone: 'warn', word: 'Over, not blocking' } },
   review: { closed: { tone: 'off', word: 'Closed by bobr' } },
   split: { ok: { tone: 'ok', word: 'Split as planned' } },
+  verdict: { undecided: { tone: 'none', word: 'Undecided' } },
 };
 
 // The values that say no status was set: a span's "unset", an empty string, nothing.

@@ -79,7 +79,9 @@ describe('statusOf', () => {
     };
     expect(['ok', 'pending', 'firing', 'resolved', 'none'].map((s) => of(s, 'alert'))).toEqual(['ok: OK', 'warn: Pending', 'fail: Firing', 'ok: Resolved', 'none: No data']);
     expect(of('OK', 'alert')).toBe('ok: OK');
-    expect(['ok', 'alert', 'over', 'blocking'].map((s) => of(s, 'budget'))).toEqual(['ok: OK', 'warn: Alert', 'warn: Over', 'fail: Blocking']);
+    // A budget that is over still lets its calls through: the words say so, where a screen passed them by hand.
+    expect(['ok', 'alert', 'over', 'blocking', 'counting'].map((s) => of(s, 'budget'))).toEqual(['ok: OK', 'warn: Alert', 'warn: Over, not blocking', 'fail: Blocking', 'run: Catching up']);
+    expect(read('over')).toBe('warn: Over');
     // A call's ok is still Success, and a status with nothing set is still read from whether it ended.
     expect(read('ok')).toBe('ok: Success');
     expect(read('none')).toBe('none: No status');
@@ -126,6 +128,11 @@ describe('statusOf', () => {
     // A split check that passed says so in its own words; a call's ok is still Success.
     expect(statusOf('ok', { of: 'split' })).toEqual({ tone: 'ok', word: 'Split as planned' });
     expect(statusOf('leak', { of: 'split' })).toEqual({ tone: 'fail', word: 'Units leaked' });
+    // A comparison that is not decided yet is no warning while an experiment runs: the empty ring. An eval gate
+    // that could not decide waits on a person, and stays amber.
+    expect(statusOf('undecided', { of: 'verdict' })).toEqual({ tone: 'none', word: 'Undecided' });
+    expect(['better', 'worse', 'equivalent', 'untrustworthy', 'guardrail'].map((s) => statusOf(s, { of: 'verdict' }).word)).toEqual(['Better', 'Worse', 'Equivalent', 'Untrustworthy', 'Guardrail broken']);
+    expect(read('undecided')).toBe('warn: Undecided');
     expect(read('ok')).toBe('ok: Success');
   });
 
