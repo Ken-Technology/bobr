@@ -13,16 +13,22 @@
 /* the list: what could not be read, one line each, between the tabs and the toolbar */
 .tn .tn-notes{display:flex;flex-direction:column;gap:2px;padding:10px 20px 0}
 .tn .tn-notes .tn-note{padding:0}
-/* a count and the quiet words before it that say how many of it have something wrong */
-.tn .tn-cnt{white-space:nowrap}
-.tn .tn-flag{font-size:12.5px;color:var(--muted)}
+/* why a tenant's mark is red or amber, beside its name: plain words in the color of the text, since the mark has
+   the color */
+.tn .tn-why{font-size:13px;color:var(--text-2);font-weight:400;white-space:nowrap}
 /* a key's mode: a kind, in plain words */
 .tn .tn-kind{color:var(--text-2)}
 
-/* a tenant's page: the kit's column (.content), its tiles and its quota card 16px apart, then the sections that
-   fold, which bring their own lines and space */
+/* a tenant's page: the kit's column (.content), its tiles, then the sections that fold, which bring their own
+   lines and space. The quota is the fifth tile, twice as wide as a figure's: room for its one line ("$17.88 of
+   $2,000.00 a month · Resets Jan 1") and no more. Its bar is as wide as the tile, and its line sits 2px under the
+   label's, where a figure starts */
 .tn .tn-page{display:flex;flex-direction:column;gap:16px}
-.tn .tn-qt{padding:8px 16px 16px}
+.tn .tn-page > .tiles{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr)}
+.tn .tn-q{gap:6px;margin-top:6px}
+.tn .tn-q .qt-bar{max-width:none}
+.tn .tn-q-when::before{content:"\00b7";margin:0 6px}
+.tn .tn-q-err{font-size:12.5px;color:var(--muted)}
 /* how many rows a section holds, after its title */
 .tn .tn-n{margin-right:auto;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .tn .tn-secs .fsec.fold > .fsec-h > h3{flex:0 1 auto}
@@ -33,7 +39,13 @@
 /* spend by payer and by model, side by side */
 .tn .tn-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 
+/* narrower, the four figures keep a row of their own and the quota takes half of the next */
+@media (max-width:1099px){
+  .tn .tn-page > .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tn .tn-quota{grid-column:span 2}
+}
 @media (max-width:767px){
+  .tn .tn-page > .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tn .tn-notes{padding:10px 16px 0}
   .tn .tn-two{grid-template-columns:minmax(0,1fr)}
   .tn .tn-acts{justify-content:flex-start}
