@@ -353,13 +353,26 @@ const RefreshLimit = 1000
 // refreshBudget bounds one round of the summary job. A test shortens it.
 var refreshBudget = 4 * time.Second
 
+// ScanBatch is the most summaries one ScanTraceSummaries call of the summary job reads: few enough that a trace
+// coming in waits behind them a second or two at most, where a summary takes 5 to 10 ms to rebuild.
+const ScanBatch = 200
+
 // RefreshRound is one round of the job observability.traces: RefreshTraces(ctx, 1000) until it answers
-// fewer than 1000, an error, or refreshBudget has passed since the round began.
+// fewer than 1000, an error, or refreshBudget has passed since the round began. While the round has time left and
+// no mark is waiting, it reads the next ScanBatch summaries stored before root_status existed (ScanTraceSummaries),
+// which marks those that have none, and rebuilds them the same way, batch after batch. So the earlier summaries
+// are rebuilt only in the time the traces coming in leave, and a round is never longer for them.
 func RefreshRound(ctx context.Context, st core.Store) error {
 	start := time.Now()
 	for {
 		n, err := st.RefreshTraces(ctx, RefreshLimit)
-		if err != nil || n < RefreshLimit || time.Since(start) >= refreshBudget {
+		if err != nil || time.Since(start) >= refreshBudget {
+			return err
+		}
+		if n == RefreshLimit {
+			continue // marks are waiting: the traces coming in go first
+		}
+		if done, err := st.ScanTraceSummaries(ctx, ScanBatch); err != nil || done {
 			return err
 		}
 	}

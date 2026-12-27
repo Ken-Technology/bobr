@@ -20,7 +20,13 @@ type ObservabilityStore interface {
 	// PutViewIfUnchanged is PutView for a writer that read the view first: it writes only while the stored view's
 	// UpdatedAt is readAt. A view written or deleted since is ErrConflict.
 	PutViewIfUnchanged(ctx context.Context, v View, readAt time.Time) error
+	// PutViewIfAbsent is PutView for a writer that makes a new view: it only creates. A view of v's project, owner
+	// and name that is stored is ErrConflict, and stays as it is.
+	PutViewIfAbsent(ctx context.Context, v View) error
 	DeleteView(ctx context.Context, project, owner, name string) error
+	// TakeView is DeleteView that answers the view as it was stored. With readAt it deletes only while the stored
+	// view's UpdatedAt is readAt: a view written since is ErrConflict. No such view is ErrNotFound.
+	TakeView(ctx context.Context, project, owner, name string, readAt *time.Time) (View, error)
 	AlertStates(ctx context.Context, project, alert string) ([]AlertState, error)       // alert "" means every alert
 	PutAlertStates(ctx context.Context, states []AlertState, events []AlertEvent) error // one transaction
 	ListAlertEvents(ctx context.Context, project, alert string, beforeID int64, limit int) ([]AlertEvent, error)
