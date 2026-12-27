@@ -3,7 +3,8 @@
 
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PHONE } from '../../lib/usePhone';
 import { DashBar } from './DashBar';
 
 const GROUPS = [
@@ -52,5 +53,58 @@ describe('the dashboard bar\'s Group by', () => {
       ['Nothing', 'false'], ['Operation', 'false'], ['Vendor', 'false'], ['cache status', 'true'],
     ]);
     expect(document.activeElement).toBe(rows[3]);
+  });
+});
+
+describe('the dashboard bar on a phone', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+  function phoneBar(where = '', onGroup = vi.fn(), onWhere = vi.fn()) {
+    onPhone();
+    render(<DashBar address={{ ...ADDRESS, where }} group="operation" groups={GROUPS} onRange={() => undefined} onGroup={onGroup} onWhere={onWhere} />);
+    return { onGroup, onWhere };
+  }
+
+  it('is one row, the range and Filters: Group by and Add filter are in the sheet the button opens', async () => {
+    const user = userEvent.setup();
+    const { onGroup } = phoneBar();
+    const row = within(screen.getByRole('toolbar', { name: 'Dashboard' }));
+    expect(row.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([expect.stringMatching(/^Time range/), 'Filters']);
+    expect(screen.queryByRole('button', { name: 'Group by: Operation' })).toBeNull();
+    const open = row.getByRole('button', { name: 'Filters' });
+    expect(open.getAttribute('aria-haspopup')).toBe('dialog');
+    await user.click(open);
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    expect(sheet.getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    // Nothing narrows the dashboard yet: there is nothing to clear.
+    expect(sheet.getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
+    // A grouping is applied as it is picked, as in the row of a wide screen.
+    await user.click(sheet.getByRole('button', { name: 'Group by: Operation' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Vendor' }));
+    expect(onGroup).toHaveBeenCalledWith('vendor');
+    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('counts the filter\'s terms on the button, and Clear filters takes them all off', async () => {
+    const user = userEvent.setup();
+    const { onWhere } = phoneBar('operation:support.reply status:error');
+    const open = screen.getByRole('button', { name: 'Filters, 2 set' });
+    expect(open.querySelector('.tb-fn')!.textContent).toBe('2');
+    // The chips are in the sheet, not on the page.
+    expect(document.querySelector('.fchip')).toBeNull();
+    await user.click(open);
+    const sheet = screen.getByRole('dialog', { name: 'Filters' });
+    expect(sheet.querySelectorAll('.fchip')).toHaveLength(2);
+    await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+    expect(onWhere).toHaveBeenCalledWith('');
+  });
+
+  it('keeps all three controls in the row on a wide screen', () => {
+    bar('operation');
+    const row = within(screen.getByRole('toolbar', { name: 'Dashboard' }));
+    expect(row.getByRole('button', { name: 'Group by: Operation' })).toBeTruthy();
+    expect(row.getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(row.queryByRole('button', { name: 'Filters' })).toBeNull();
   });
 });

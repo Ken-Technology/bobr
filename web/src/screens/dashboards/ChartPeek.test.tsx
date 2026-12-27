@@ -59,8 +59,8 @@ describe('a chart opened large', () => {
 
   it('draws the plot, the series against the window before, and the calls behind it', async () => {
     const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
-    // Two queries for the grid, two for the open chart: its plot and its table, the two that compare.
-    expect(queries(sent)).toHaveLength(4);
+    // Four queries for the grid, two for the open chart: its plot and its table, the two that compare.
+    expect(queries(sent)).toHaveLength(6);
     expect(queries(sent).filter((q) => q.compare).map((q) => [q.measures, q.by, q.interval, q.compare, q.order])).toEqual([
       [['cost_usd'], ['operation'], 'day', 'previous', '-cost_usd'], [['cost_usd'], ['operation'], undefined, 'previous', '-cost_usd'],
     ]);
@@ -76,7 +76,9 @@ describe('a chart opened large', () => {
     expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
     // Every operation has its line, in the table and in the plot, where the card names four and counts the rest.
     expect(lines()).toHaveLength(14);
-    expect(panel().querySelectorAll('path[data-series]')).toHaveLength(13);
+    // The chart is the card's, larger: the operations are the parts of each day's bar.
+    expect(panel().querySelector('.ch-b')).toBeTruthy();
+    expect(panel().querySelectorAll('[data-series]')).toHaveLength(13);
     expect(within(lines()[0]).getByRole('link', { name: 'agents.plan' }).getAttribute('href'))
       .toBe(`#/calls?q=${e('operation:agents.plan')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`);
     // The swatch is the kit's, in the color of the series' line: by its place, and a ring where a color comes again.
@@ -138,13 +140,13 @@ describe('a chart opened large', () => {
     await user.click(value(lines()[1]));
     expect(lines()[1].getAttribute('aria-current')).toBe('true');
     const key = within(lines()[1]).getAllByRole('link')[0].textContent!;
-    expect(panel().querySelector('path[data-series].ch-selected')!.getAttribute('data-series')).toBe(key);
+    expect(panel().querySelector('[data-series].ch-selected')!.getAttribute('data-series')).toBe(key);
     expect(await peek().findByRole('heading', { level: 2, name: `Calls behind ${key}` })).toBeTruthy();
     expect(listed(sent).at(-1)).toEqual({ q: `operation:${key}`, ...WINDOW, limit: '20' });
     // The same line again is every line.
     await user.click(value(lines()[1]));
     expect(await peek().findByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
-    expect(panel().querySelector('path.ch-selected')).toBeNull();
+    expect(panel().querySelector('[data-series].ch-selected')).toBeNull();
     await user.click(value(lines().at(-2)!));
     expect(await peek().findByRole('heading', { level: 2, name: 'Calls behind Others' })).toBeTruthy();
     expect(listed(sent).at(-1)!.q).toMatch(/^-operation:[a-z.,-]+$/);
@@ -193,8 +195,8 @@ describe('a chart opened large', () => {
     expect(peek().getByText('1 of 6')).toBeTruthy();
     expect(peek().getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);
     await user.click(peek().getByRole('button', { name: 'Next' }));
-    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor&chart=cost_per_call_usd');
-    expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor&chart=cost_by_model');
+    expect(await screen.findByRole('complementary', { name: 'Cost by model' })).toBeTruthy();
     await user.click(peek().getByRole('button', { name: 'Copy link' }));
     expect(await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Copied the link.')).toBeTruthy();
     expect(await navigator.clipboard.readText()).toBe(location.href);
@@ -207,8 +209,8 @@ describe('a chart opened large', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd&order=change' });
     const entries = history.length;
     await user.keyboard('j');
-    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_per_call_usd');
-    expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_by_model');
+    expect(await screen.findByRole('complementary', { name: 'Cost by model' })).toBeTruthy();
     expect(peek().getByText('2 of 6')).toBeTruthy();
     await user.keyboard('k');
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_usd');

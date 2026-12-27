@@ -81,9 +81,10 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
     // The measures of one chart that add up are the parts of its total: stacked bars, each part with its sum. So
     // are the keys of a chart that asks for bars (stacked), each key a part of the bucket's bar.
     const parts = measures.length > 1 && shape.additive;
-    const stacked = parts || (c.stacked === true && shape.additive);
     // One line with the window before beside it: named by its time, on a faint area, the dashed line after it.
     const compared = shape.before !== undefined && shape.lines.length === 1;
+    // With nothing to split by, or one key against the window before, there are no parts to stack: it stays a line.
+    const stacked = parts || (c.stacked === true && shape.additive && shape.by !== undefined && !compared);
     const series = shape.lines.map((l): LineSeries => ({
       ...l,
       ...(compared ? { label: words?.[0] ?? 'This window', fill: true } : {}),
