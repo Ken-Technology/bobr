@@ -40,6 +40,20 @@ export const MOVES: Move[] = [
       return r.query.get('view') === 'vendor' ? href('vendors') : href('models');
     },
   },
+  // Analytics is a chart open large over the dashboards now. The bare address opens Overview. Any other opens
+  // the chart it described, over the 24 hours that page opened on; a window with no end runs to the end of
+  // this hour, as it did there.
+  {
+    path: 'analytics',
+    to: (r) => {
+      const q = new URLSearchParams(r.query);
+      if (!q.toString()) return href('dashboards');
+      if (!q.has('measure') && !q.has('view')) q.set('measure', 'cost_usd');
+      if (!q.has('range') && !q.has('since')) q.set('range', '24h');
+      if (q.has('since') && !q.has('until')) q.set('until', new Date((Math.floor(Date.now() / 3600_000) + 1) * 3600_000).toISOString().replace('.000Z', 'Z'));
+      return withQuery(href('dashboards'), q);
+    },
+  },
 ];
 
 // redirectFor is where an old address opens now, or undefined for an address that has not moved.

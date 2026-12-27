@@ -238,9 +238,10 @@ describe('suites tab', () => {
     const chip = async (name: string, judge: string) =>
       (await within(await findSuite(name)).findByText(judge, { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
     const helpful = await chip('support-quality', 'helpful');
-    expect(await within(helpful).findByText('advisory')).toBeTruthy();
+    // The judge's status in the kit's words and tone (ui/status.ts), as the Judges list says it.
+    expect((await within(helpful).findByText('Not trusted yet')).className).toBe('chip warn sm');
     expect(helpful.getAttribute('title')).toBe('too few held-out labels');
-    expect(await within(await chip('support-pairwise', 'helpful-pair')).findByText('uncalibrated')).toBeTruthy();
+    expect((await within(await chip('support-pairwise', 'helpful-pair')).findByText('Not calibrated')).className).toBe('chip sm');
     expect((await findSuite('support-smoke')).querySelectorAll('.ev-jc')).toHaveLength(0);
   });
 
@@ -248,7 +249,7 @@ describe('suites tab', () => {
     at('#/suites', [answer('GET', '/admin/v1/eval/judges/helpful/calibration', { judge: 'helpful', version: 3, status: 'gate', calibration: null, history: [] })]);
     const quality = await findSuite('support-quality');
     const helpful = (await within(quality).findByText('helpful', { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
-    expect(await within(helpful).findByText('gate')).toBeTruthy();
+    expect((await within(helpful).findByText('Trusted')).className).toBe('chip ok sm');
   });
 
   it("keeps the table when one suite's reads fail", async () => {
@@ -271,7 +272,7 @@ describe('suites tab', () => {
 
   it('reads each judge once, however many suites name it', async () => {
     const { calls } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', ['s-a', 's-b', 's-c'].map((n) => suite(n)))]);
-    await waitFor(() => expect(screen.getAllByText('advisory')).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByText('Not trusted yet')).toHaveLength(3));
     expect(calls.filter((c) => c.path === '/admin/v1/eval/judges/helpful/calibration')).toHaveLength(1);
   });
 

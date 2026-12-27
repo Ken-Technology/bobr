@@ -264,7 +264,6 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const label = subjectLabel(item);
   // about is the item as its row names it under the sentence: "source demo", "family swift", or the bare id.
   const about = [label.lead.toLowerCase(), cut(label.name)].filter(Boolean).join(' ');
-  // The kit has no red pill: failing test calls are the screen's own red on a neutral one.
   const tone = kindTone(item.kind);
   return (
     <div className="rv-item">

@@ -11,6 +11,7 @@ import { Popover } from '../../ui/Popover';
 import { RangeChip } from '../../ui/RangeChip';
 import { statusOf } from '../../ui/status';
 import { Toolbar } from '../../ui/Toolbar';
+import { rangeOf } from '../analytics/analytics';
 import { type DashAddress, RANGE_OPTIONS } from './address';
 
 const TEXT: Filter['op'][] = ['eq', 'prefix'];
@@ -71,7 +72,9 @@ export function DashRange({ address: a, onRange }: { address: DashAddress; onRan
   // A fixed window in the address is one more row of the range menu, the one chosen.
   const dates = a.since && a.until ? `${utcStamp(a.since)} - ${utcStamp(a.until)}` : '';
   // The option carries its dates, so the closed chip shows them short ("Nov 10 to 12") and whole in its title.
-  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : RANGE_OPTIONS;
+  // So is a window the menu has no row for, which a saved view or an old address can bring ("90m", "14d").
+  const other = dates || RANGE_OPTIONS.some((r) => r.value === a.range) ? [] : [{ value: a.range, label: `Last ${rangeOf(a.range).label}` }];
+  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : [...RANGE_OPTIONS, ...other];
   return <RangeChip value={dates ? 'dates' : a.range} options={ranges} onChange={(r) => r !== 'dates' && onRange(r)} />;
 }
 
