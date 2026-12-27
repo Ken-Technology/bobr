@@ -108,7 +108,7 @@ describe('PeekLayout', () => {
 
   it('keeps only the kept columns beside a peek, narrows the list for a wide one, and gives a phone the peek alone', async () => {
     // The table's own sheet hides the cells a peek leaves no room for; the layout's marks are the ones it reads.
-    expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has([data-keep]) :is(th,td,col):not([data-keep]){display:none}');
+    expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}');
     const css = await sheet('peek.css');
     expect(css).toContain('.peek-layout[data-peek] .pk-hide{display:none !important}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}');
