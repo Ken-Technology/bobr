@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // ColumnsMenu is the columns button of a list's toolbar: a popover that lists each column with a box, ticked when
-// the column is shown. A fixed column is listed, ticked, and cannot change. A long list gets a search field. The
-// caller keeps which columns are hidden (ui/columns.ts does, per list).
+// the column is shown. A fixed column is listed, ticked, and cannot change. A long list gets a search field, and a
+// table with no columns says so. The caller keeps which columns are hidden (ui/columns.ts does, per list).
 import { type ReactElement, useRef, useState } from 'react';
 import { count } from '../lib/format';
 import { ICONS } from './icons';
@@ -46,7 +46,7 @@ function List({ columns, hidden, onToggle, onReset, off }: ColumnsMenuProps & { 
           </li>
         ))}
       </ul>
-      {!shown.length && <p className="cols-none">No column matches.</p>}
+      {!shown.length && <p className="cols-none">{columns.length ? 'No column matches.' : 'No columns.'}</p>}
       <div className="cols-foot">
         <Button size="xs" variant="ghost" disabled={!off} onClick={() => {
           onReset();

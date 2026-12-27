@@ -4,8 +4,10 @@
 // useColumns is which columns a list shows. The keys a person hid are kept in localStorage under the list's id, so
 // they are still hidden after a reload, and every table that shares the id (a list drawn as one table per group)
 // shows and hides the same columns at once. It returns the columns to draw and the props of the list's ColumnsMenu.
+// The menu names a column by its label, else its text header, else its key. A column with no name at all (an empty
+// header and no label: a row's actions) cannot be hidden, as a box without a name would hide it.
 import { useMemo } from 'react';
-import { useStored } from '../lib/stored';
+import { stored, useStored } from '../lib/stored';
 import type { ColumnsMenuProps } from './ColumnsMenu';
 import type { Column } from './DataTable';
 
@@ -14,27 +16,37 @@ type Wide<R> = Column<R> & { label?: string; hideable?: boolean; icon?: boolean 
 
 const NONE: string[] = [];
 
+// keysOf reads a stored value as the hidden keys; anything else in storage is nothing hidden.
+const keysOf = (saved: unknown): string[] => (Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : NONE);
+// textOf is a string with something to read in it, else nothing.
+const textOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
+// blank is a header that draws nothing.
+const blank = (h: unknown): boolean => h === undefined || h === null || typeof h === 'boolean' || (typeof h === 'string' && !h.trim());
+
 export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: Column<R>[]; menu: ColumnsMenuProps } {
-  const [saved, save] = useStored<string[]>(`bobr-cols:${listId}`, NONE);
+  const key = `bobr-cols:${listId}`;
+  const [saved, save] = useStored<string[]>(key, NONE);
   return useMemo(() => {
     const wide: Wide<R>[] = columns;
-    // The title is the first column that is not an icon; it and a column marked hideable: false always show.
+    // The title is the first column that is not an icon; it, a column marked hideable: false and a column with no
+    // name always show.
     const title = Math.max(0, wide.findIndex((c) => !c.icon));
-    const fixed = new Set(wide.filter((c, i) => i === title || c.hideable === false).map((c) => c.key));
-    const hidden = new Set(Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : NONE);
+    const fixed = new Set(wide.filter((c, i) => i === title || c.hideable === false || (blank(c.header) && !textOf(c.label))).map((c) => c.key));
+    const hidden = new Set(keysOf(saved));
     return {
       columns: columns.filter((c) => fixed.has(c.key) || !hidden.has(c.key)),
       menu: {
-        columns: wide.map((c) => ({ key: c.key, label: c.label ?? (typeof c.header === 'string' ? c.header : c.key), fixed: fixed.has(c.key) })),
+        columns: wide.map((c) => ({ key: c.key, label: textOf(c.label) ?? textOf(c.header) ?? c.key, fixed: fixed.has(c.key) })),
         hidden,
         onToggle(k: string) {
           if (fixed.has(k)) return;
-          const next = new Set(hidden);
+          // From what is stored now, not what was drawn last: a second call in the same update counts the first.
+          const next = new Set(keysOf(stored<string[]>(key, NONE).get()));
           if (!next.delete(k)) next.add(k);
           save([...next]);
         },
         onReset: () => save([]),
       },
     };
-  }, [columns, saved, save]);
+  }, [columns, saved, save, key]);
 }

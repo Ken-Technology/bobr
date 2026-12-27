@@ -271,6 +271,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       <PageHeader
         icon="prompt"
         crumbs={[{ label: 'Prompts', href: href('prompts') }]}
+        label={name}
         title={(
           <span className="pr-title">
             <span className="mono pr-ell">{name}</span>

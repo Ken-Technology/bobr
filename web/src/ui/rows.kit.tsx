@@ -73,6 +73,34 @@ export const kit: { title: string; render(): ReactNode }[] = [
             </div>
           </It>
         </div>
+        <div className="kit-row">
+          <It grow note="label names the page when the title holds more than the name; on a phone a long id is cut, its copy icon stays">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="eval" label="run-q3" idChip="tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0e7f1a2b3c4d5e6f708192a3b4c5d6e7f"
+                  title={<><span className="mono">support-quality</span> <Chip>dev</Chip> <span className="mono">run-q3</span></>}
+                  crumbs={[{ label: 'Evals', href: '#/kit/rows' }]} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="crumbs too long for the line are cut, and the page keeps a few letters of its name">
+            <div className="kit-frame" style={{ maxWidth: 300 }}>
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="model" title="large-1"
+                  crumbs={[{ label: 'A registry with a long name', href: '#/kit/rows' }, { label: 'Models of the vendor fake-a', href: '#/kit/rows' }]} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+          <It grow note="a page with no name yet: the line ends at its last link">
+            <div className="kit-frame" style={{ maxWidth: 300 }}>
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="model" title="" crumbs={[{ label: 'Models', href: '#/kit/rows' }]} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
       </>
     ),
   },
@@ -82,6 +110,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <div className="kit-row">
         <It note="copies on a click, then shows a check for a moment"><span className="chips"><IdChip value="tr_8f3a61c2" /></span></It>
         <It note="label names the id for the tooltip"><span className="chips"><IdChip value="key_4c1e9a02" label="key id" /></span></It>
+        <It note="a long id is cut with an ellipsis; the copy icon stays">
+          <span className="chips" style={{ maxWidth: 220 }}><IdChip value="tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0e7f1" label="trace id" /></span>
+        </It>
       </div>
     ),
   },
@@ -136,7 +167,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-row">
           <It note="a row's measures: duration, tokens, cost">
-            <span className="chips"><DurationChip ms={820} /><TokensChip n={1204} /><CostChip usd={0.0042} /></span>
+            <span className="chips"><DurationChip ms={820} /><TokensChip n={1204} /><TokensChip n={1} /><CostChip usd={0.0042} /></span>
           </It>
           <It note="red only when it is the row's problem: slow, or over its cost">
             <span className="chips"><DurationChip ms={5500} slowMs={5000} /><TokensChip n={3400000} /><CostChip usd={18.5} fail /></span>
