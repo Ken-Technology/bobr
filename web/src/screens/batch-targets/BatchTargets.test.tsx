@@ -45,7 +45,7 @@ describe('batch targets', () => {
     expect(cell(a, 'In flight')).toBe('2 of 10');
     // Under the count, the kit's Progress: 2 of the 10 batches the target may have in flight.
     const flight = within(a).getByRole('progressbar', { name: 'Batches in flight' });
-    expect(flight.className).toBe('prog');
+    expect(flight.className).toBe('prog bt-prog');
     expect([flight.getAttribute('aria-valuenow'), flight.getAttribute('aria-valuemax')]).toEqual(['2', '10']);
     expect((flight.firstElementChild as HTMLElement).style.width).toBe('20%');
     expect(document.querySelector('.bt-bar')).toBeNull();

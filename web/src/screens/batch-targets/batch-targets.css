@@ -20,7 +20,7 @@
 /* batches in flight against max_active, with the kit's Progress under the count: in this column the bar keeps
    its own height and is as wide as the count's box */
 .bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
-.bt .bt-fl > .prog{flex:none}
+.bt .bt-fl > .bt-prog{flex:none}
 /* a phone's row keeps two lines: how often the vendor was busy is in the target's peek, as "Vendor busy" */
 @media (max-width:767px){
   .bt .dtbl .bt-sub{display:none}

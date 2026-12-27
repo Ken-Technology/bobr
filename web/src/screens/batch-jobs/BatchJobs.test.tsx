@@ -311,7 +311,7 @@ describe('batch jobs', () => {
     const running = (await screen.findByText('38 of 100')).closest('tr')!;
     // The kit's bar: a progressbar a screen reader hears as "Rows done", 38 of 100, beside the same numbers in words.
     const bar = within(running).getByRole('progressbar', { name: 'Rows done' });
-    expect(bar.className).toBe('prog');
+    expect(bar.className).toBe('prog bj-prog');
     expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['38', '100']);
     expect((bar.firstElementChild as HTMLElement).style.width).toBe('38%');
     expect(bar.parentElement!.className).toBe('bj-done');
@@ -325,7 +325,7 @@ describe('batch jobs', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/batch-jobs.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/bj-track|bj-fill|var\(--track\)/);
-    expect(css).toContain('.bj .dtbl .bj-done > .prog{display:none}');
+    expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{display:none}');
   });
 
   it('a failed row count is red only above zero', async () => {

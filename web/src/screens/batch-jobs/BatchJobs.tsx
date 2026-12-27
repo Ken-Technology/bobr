@@ -75,7 +75,7 @@ export function DoneBar({ job, words }: { job: Job; words?: string }) {
   const { done, total } = doneOf(job);
   return (
     <div className="bj-done">
-      <Progress value={done} max={total} label="Rows done" />
+      <Progress className="bj-prog" value={done} max={total} label="Rows done" />
       <span className="bj-done-t num">{`${count(done)} of ${count(total)}${words ? ` ${words}` : ''}`}</span>
     </div>
   );

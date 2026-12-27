@@ -26,7 +26,7 @@ export function InFlight({ t }: { t: Target }) {
   return (
     <span className="bt-fl">
       {f.text}
-      <Progress value={num(t.in_flight) ?? 0} max={t.max_active} label="Batches in flight" />
+      <Progress className="bt-prog" value={num(t.in_flight) ?? 0} max={t.max_active} label="Batches in flight" />
     </span>
   );
 }
