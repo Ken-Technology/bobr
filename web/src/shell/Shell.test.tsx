@@ -67,10 +67,13 @@ describe('shell', () => {
     expect(await navigator.clipboard.readText()).toBe('demo');
     expect(await screen.findByText('Project name copied')).toBeTruthy();
     expect(screen.queryByRole('menu')).toBeNull();
-    // Escape closes it too.
+    expect(document.activeElement).toBe(button);
+    // Escape closes it too, and the focus goes back to the button.
     await user.click(button);
+    screen.getByRole('menuitem', { name: 'Copy project name' }).focus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 
   it('opens the palette from Search and from Ctrl+K, and a picked page opens', async () => {

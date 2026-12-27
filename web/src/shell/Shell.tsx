@@ -56,6 +56,7 @@ function ThemeSwitch({ iconOnly }: { iconOnly?: boolean }) {
 }
 
 // useMenu is a menu's open state and the box it lives in: a press outside the box or Escape closes it.
+// Escape puts the focus back on the box's button, which the closing menu would take with it.
 function useMenu(): [boolean, (open: boolean) => void, RefObject<HTMLDivElement | null>] {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -65,7 +66,9 @@ function useMenu(): [boolean, (open: boolean) => void, RefObject<HTMLDivElement 
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      box.current?.querySelector('button')?.focus();
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -85,6 +88,7 @@ function Project() {
   const project = s.principal!.project;
   const copy = () => {
     setOpen(false);
+    box.current?.querySelector('button')?.focus();
     void navigator.clipboard.writeText(project).then(
       () => toast('Project name copied'),
       () => toast({ message: 'The browser did not let bobr copy the name.', tone: 'fail' }),
@@ -290,7 +294,7 @@ export function Shell() {
   // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'k') return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
       setPalette((open) => !open);
     };
