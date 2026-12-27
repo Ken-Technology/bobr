@@ -3,8 +3,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { count } from '../../lib/format';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { count, percent } from '../../lib/format';
 import { ChartCard } from '../ChartCard';
 import { Panel } from '../kit';
 import { Peek } from '../Peek';
@@ -96,6 +96,65 @@ describe('LineChart', () => {
     expect(thr.nextElementSibling!.textContent).toBe('Threshold 2,000');
     // 2,000 is reached in three steps of 1,000: the steps are 1, 2, 2.5, 4 or 5 times a power of ten.
     expect(texts('g:not(.ch-thr) > text')).toEqual(['0', '1,000', '2,000', '3,000']);
+  });
+
+  it('writes the threshold label over the right end of its line, where the line ends', () => {
+    draw({ threshold: { value: 2000, label: 'Threshold 2,000' } });
+    const thr = screen.getByLabelText('Threshold 2,000');
+    const name = thr.nextElementSibling!;
+    // The plot runs from 44 to 714: the label ends where the line does, and sits over it.
+    expect([thr.getAttribute('x1'), thr.getAttribute('x2')]).toEqual(['44', '714']);
+    expect([name.getAttribute('x'), name.getAttribute('text-anchor')]).toEqual(['714', 'end']);
+    expect(Number(name.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) - 4, 1);
+  });
+
+  it('keeps the threshold label clear of a band label at the same height: it goes under its line', () => {
+    // The band's top and the threshold are one value, so both labels would sit at the right end of one line.
+    draw({ band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 600, label: 'Threshold 600' } });
+    const thr = screen.getByLabelText('Threshold 600');
+    const name = thr.nextElementSibling!;
+    const band = plot().querySelector('text.ch-band-t')!;
+    expect(Number(name.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) + 13, 1);
+    expect(Math.abs(Number(name.getAttribute('y')) - Number(band.getAttribute('y')))).toBeGreaterThanOrEqual(12);
+    // Apart, each keeps its place over its own line.
+    draw({ label: 'Apart', band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 1100, label: 'Threshold 1,100' } });
+    const far = screen.getByLabelText('Threshold 1,100');
+    expect(Number(far.nextElementSibling!.getAttribute('y'))).toBeCloseTo(Number(far.getAttribute('y1')) - 4, 1);
+  });
+
+  it('never writes a y label twice: a gridline whose label repeats one under it has none', () => {
+    // An error rate up to 0.12%: the gridlines are 0, 0.04%, 0.08% and 0.12%, and a caller's own rounding to one
+    // decimal words the last two alike.
+    draw({ series: [{ key: 'rate', label: 'Error rate', points: [0.0004, 0.001, 0.0007, 0.0011, 0.0009, 0.001, 0.0006] }], axis: percent });
+    expect([0.0008, 0.0012].map(percent)).toEqual(['0.1%', '0.1%']);
+    expect(texts('g > text')).toEqual(['0%', '0.0%', '0.1%']);
+    // Every gridline is still drawn.
+    expect(plot().querySelectorAll('line.ch-grid')).toHaveLength(4);
+  });
+
+  it('lists in the legend only the series with a line to see: the ones flat at zero or with no value fold into "+N more"', () => {
+    const flat = (key: string): LineSeries => ({ key, label: key, points: [0, 0, 0, 0, 0, 0, 0] });
+    const none: LineSeries = { key: 'tools.gap', label: 'tools.gap', points: [null, null, null, null, null, null, null] };
+    const { unmount } = draw({ series: [SERIES[0], flat('tools.route'), SERIES[1], flat('tools.extract'), none] });
+    const items = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    expect(items().map((li) => li.textContent)).toEqual(['support.reply', 'support.classify', '+3 more']);
+    // The fold names what it holds, and has no swatch: it is no series.
+    expect(items()[2].getAttribute('title')).toBe('tools.route, tools.extract, tools.gap');
+    expect(items()[2].className).toBe('ch-fold');
+    expect(items()[2].querySelector('i')).toBeNull();
+    // A series keeps the color of its place, whatever is folded before it.
+    expect(items().slice(0, 2).map((li) => li.querySelector('i')!.className)).toEqual(['ch-s1', 'ch-s3']);
+    // The folded ones are still drawn and still in the table of the values.
+    expect(line('tools.route')).toBeTruthy();
+    expect([...plot().closest('.ch')!.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Time', 'support.reply', 'tools.route', 'support.classify', 'tools.extract', 'tools.gap']);
+    unmount();
+    // The selected series, one that says its value, and a comparison are named however flat they are.
+    draw({ selected: 'tools.route', series: [SERIES[0], flat('tools.route'), { ...flat('tools.extract'), value: '0' }, { ...flat('before'), tone: 'compare' }, flat('tools.detect')] });
+    expect(items().map((li) => li.textContent)).toEqual(['support.reply', 'tools.route', 'tools.extract, 0', 'before', '+1 more']);
+    cleanup();
+    // With nothing over zero there is no line to tell apart, and the legend is all that names the chart.
+    draw({ series: [flat('tools.route'), flat('tools.extract')] });
+    expect(items().map((li) => li.textContent)).toEqual(['tools.route', 'tools.extract']);
   });
 
   it('dashes the way into a bucket that is still open', () => {
