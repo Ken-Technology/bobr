@@ -276,7 +276,8 @@ describe('alerts table', () => {
     // No row is off and holds "cost": the filtered empty state, whose Clear filters takes the switch away too.
     await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
     expect(window.location.hash).toBe('#/alerts');
-    expect(listed(t)).toHaveLength(8);
+    await waitFor(() => expect(listed(within(screen.getByRole('table', { name: 'Alerts' })))).toHaveLength(8));
+    expect(search().value).toBe('');
   });
 
   it('reads the switch from the address, beside a filter by state', async () => {

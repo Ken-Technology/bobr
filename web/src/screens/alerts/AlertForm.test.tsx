@@ -9,6 +9,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import { dateTime, timeOfDay } from '../../lib/format';
+import { PHONE } from '../../lib/usePhone';
 import { alertProblem, durationWords, reviewLines } from './AlertForm';
 import { type AlertSpec, type AlertStatus, seconds } from './alerts';
 
@@ -129,14 +130,17 @@ describe('alert form', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('New alert, Custom rule opens on the form and reads the sentence', async () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     expectFormFirst(drawer);
     const d = within(drawer);
-    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 10 minutes. Checked every minute.');
+    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 10 minutes, across the whole project. Checked every minute.');
     expect(d.getByText('Lowercase letters, digits, dot, dash and underscore. Like checkout-errors.')).toBeTruthy();
     for (const h of ['Metric', 'Rule', 'Scope', 'Notify', 'Preview']) expect(d.getByRole('heading', { name: h })).toBeTruthy();
     expect(d.getByRole('button', { name: 'Error rate' }).getAttribute('aria-pressed')).toBe('true');
@@ -206,7 +210,7 @@ describe('alert form', () => {
     const d = within(drawer);
     await user.type(d.getByLabelText('Name'), 'demo-errors');
     await setNumber(user, spin(drawer, 'Value'), '20');
-    expect(live(drawer)).toBe('Error rate is over 20% in the last 10 minutes. Checked every minute.');
+    expect(live(drawer)).toBe('Error rate is over 20% in the last 10 minutes, across the whole project. Checked every minute.');
     await review(user, drawer);
     expect(specOf(dryRuns(calls).at(-1)!).condition).toEqual({ op: '>', value: 0.2 });
 
@@ -215,7 +219,7 @@ describe('alert form', () => {
     expect(drawer.querySelector('[data-field="condition"] .numf-u')!.textContent).toBe('% change');
     await setNumber(user, spin(drawer, 'Value'), '50');
     await user.selectOptions(select(drawer, 'Comparison'), 'at or over');
-    expect(live(drawer)).toBe('Error rate change is at or over 50% against the 10 minutes before. Checked every minute.');
+    expect(live(drawer)).toBe('Error rate change is at or over 50% against the 10 minutes before, across the whole project. Checked every minute.');
     await review(user, drawer);
     const spec = specOf(dryRuns(calls).at(-1)!);
     expect(spec.compare).toBe('previous');
@@ -254,7 +258,7 @@ describe('alert form', () => {
     await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
     expect(spin(drawer, 'Over the last').value).toBe('120');
     await setNumber(user, spin(drawer, 'Over the last'), '2');
-    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 2 hours, for at least 90 seconds. Checked every minute.');
+    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 2 hours, for at least 90 seconds, across the whole project. Checked every minute.');
     await review(user, drawer);
     expect(specOf(dryRuns(calls).at(-1)!).window).toBe('2h');
     // The unit picked stays while the number is empty, and minutes write minutes again.
@@ -298,6 +302,55 @@ describe('alert form', () => {
     await user.type(d.getByLabelText('Name'), 'demo-errors');
     await review(user, drawer);
     expect(specOf(dryRuns(calls).at(-1)!).where).toBe('bad:1');
+  });
+
+  it('the rule sentence keeps its selects as wide as their choice, its value as wide as its unit, and its window one field', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const drawer = await openNew(user);
+    const sent = drawer.querySelector('.al-sent')!;
+    // A select says how many letters its choice has, and the sheet sizes it by them: "over" leaves the line to the rest.
+    const width = (el: Element) => (el as HTMLElement).style.getPropertyValue('--al-w');
+    expect(width(select(drawer, 'Comparison'))).toBe('4');
+    await user.selectOptions(select(drawer, 'Comparison'), 'at or under');
+    expect(width(select(drawer, 'Comparison'))).toBe('11');
+    // The window's number and its unit are one joined field, the unit as wide as its word.
+    const span = sent.querySelector('.al-span')!;
+    expect([...span.children]).toEqual([spin(drawer, 'Over the last').closest('.numf'), select(drawer, 'Over the last, unit')]);
+    expect(width(select(drawer, 'Over the last, unit'))).toBe('7');
+    await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
+    expect(width(select(drawer, 'Over the last, unit'))).toBe('5');
+    // The value's box says its unit, which the sheet gives its width by: a percent, a time, a change.
+    const value = () => sent.querySelector('.al-val')!.getAttribute('data-unit');
+    expect(value()).toBe('ratio');
+    await user.click(within(within(drawer).getByRole('group', { name: 'Metric' })).getByRole('button', { name: 'Latency p95' }));
+    expect(value()).toBe('ms');
+    await user.selectOptions(select(drawer, 'Compare'), 'Change from the window before');
+    expect(value()).toBe('change');
+  });
+
+  it('on a phone the rule says how often it would have fired, under its sentence, and beside the preview it does not', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    let drawer = await openNew(user);
+    await setNumber(user, spin(drawer, 'Value'), '1');
+    expect(await within(drawer).findByRole('heading', { name: 'Would have fired once' })).toBeTruthy();
+    // Beside the preview the heading says it: the rule's box does not say it twice.
+    expect(drawer.querySelector('.al-live-f')).toBeNull();
+    expect(live(drawer)).toBe('Error rate is over 1.0% in the last 10 minutes, across the whole project. Checked every minute.');
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: /Discard/ }));
+
+    // A phone draws the preview under the whole form, so the box under the sentence says it too.
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    window.location.hash = '#/alerts?new=custom';
+    drawer = await screen.findByRole('dialog', { name: 'New alert' });
+    await setNumber(user, spin(drawer, 'Value'), '1');
+    await waitFor(() => expect(drawer.querySelector('.al-live-f')?.textContent).toBe('Would have fired once in the last 24 hours.'));
+    expect(drawer.querySelector('.al-live-f')!.closest('.al-live')).not.toBeNull();
+    // It follows the number as the preview does, and is gone when there is nothing to read the hours against.
+    await setNumber(user, spin(drawer, 'Value'), '5');
+    await waitFor(() => expect(drawer.querySelector('.al-live-f')?.textContent).toBe('Would not have fired in the last 24 hours.'));
+    await user.selectOptions(select(drawer, 'Compare'), 'Change from the window before');
+    await waitFor(() => expect(drawer.querySelector('.al-live-f')).toBeNull());
   });
 
   it('the preview names the threshold in its legend and says how often the rule would have fired, with a link to those calls', async () => {
@@ -421,7 +474,7 @@ describe('alert form', () => {
     await user.click(d.getByRole('button', { name: 'Calls' }));
     expect(drawer.querySelector('[data-field="condition"] .numf-u')).toBeNull();
     await setNumber(user, spin(drawer, 'Value'), '20');
-    expect(live(drawer)).toBe('Calls are over 20 in the last 10 minutes. Checked every minute.');
+    expect(live(drawer)).toBe('Calls are over 20 in the last 10 minutes, across the whole project. Checked every minute.');
     await user.click(moreMetrics(drawer));
     // More keeps the measure until another is picked from the list.
     expect((d.getByRole('combobox', { name: 'Measure' }) as HTMLInputElement).value).toBe('Calls');
@@ -465,7 +518,7 @@ describe('alert form', () => {
     expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes, for the calls that match operation:shop.*. Checked every minute.');
     // One operation does not carry a filter that is not one operation's; picking one writes its filter.
     await user.click(d.getByRole('radio', { name: 'One operation' }));
-    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes. Checked every minute.');
+    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes, across the whole project. Checked every minute.');
     await user.type(d.getByRole('combobox', { name: 'Operation' }), 'support.reply');
     await user.keyboard('{Enter}');
     await review(user, drawer);
