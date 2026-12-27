@@ -51,6 +51,8 @@ const ALERT_CARD = (
     links={[{ label: 'Open alert', href: '#/kit/rows' }]} />
 );
 const ROOT = { root: { label: 'demo', href: '#/kit/rows' } };
+// What the shell gives a page of a section: the project, then the section.
+const SHELL = { project: { label: 'demo', href: '#/kit/rows' }, root: { label: 'Evals', href: '#/kit/rows' } };
 
 function It({ note, grow, children }: { note: string; grow?: boolean; children: ReactNode }) {
   return (
@@ -92,7 +94,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <It grow note="crumbs under the shell's root, an id chip, a status, tabs, actions with the one filled button last">
+          <It grow note="crumbs under the shell's root, an id chip (outlined, as a version chip beside a title is), a status, tabs, actions with the one filled button last">
             <div className="kit-frame">
               <HeaderRoot.Provider value={ROOT}>
                 <PageHeader icon="eval" title="Nightly answers" idChip="run_8f3a61c2"
@@ -127,6 +129,48 @@ export const kit: { title: string; render(): ReactNode }[] = [
                   crumbs={[{ label: 'Traces', href: '#/kit/rows' }]} status={<StatusMark value="recovered" word />}
                   facts={<><DurationChip ms={3700} /><TokensChip n={4100} dir="in" /><TokensChip n={1600} dir="out" /><CostChip usd={0.03} /><Chip>6 steps</Chip><EntityLink kind="agent" name="key_4c1e9a02" variant="tag">support-bot</EntityLink></>}
                   actions={<Button variant="outline" size="sm" icon="link">Copy link</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="tabs over the facts: the line of facts starts 8px under the underline of the tab that is on; the version chip and the id chip are both outlined">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={ROOT}>
+                <PageHeader icon="prompt" title="support.reply" idChip="pr_41c0" crumbs={[{ label: 'Prompts', href: '#/kit/rows' }]}
+                  status={<Chip mono outline>v3</Chip>} tabs={tabs}
+                  facts={<><Chip icon="clock">Updated 2 h ago</Chip><Chip>2 labels</Chip><EntityLink kind="model" name="large-1" variant="tag" /></>}
+                  actions={<Button variant="primary" size="sm">Edit</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="on a phone a status keeps its word while it fits on the title's line">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="graph" title="large" status={<><Chip mono outline>v4</Chip><StatusMark tone="ok" word="Following" /></>}
+                  actions={<Button variant="primary">Move</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+          <It grow note="on a phone a status that does not fit there is its icon, with the word in its tooltip and its name; a long title then gives way, so one button is never alone on a line under it">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="budget" title="fake-a-monthly-spend-of-the-support-team"
+                  status={<><StatusMark value="blocking" of="budget" word /><Chip size="sm" outline>Hard limit</Chip></>}
+                  actions={<Button variant="primary">Edit</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="on a phone a line of more than three parts keeps its last two whole and folds the earlier ones into Earlier pages, a menu of links; a wide screen draws them all">
+            {/* The frame clips what it holds: this one lets the menu of earlier pages out. */}
+            <div className="kit-frame" style={{ overflow: 'visible' }}>
+              <HeaderRoot.Provider value={SHELL}>
+                <PageHeader icon="eval" title="run-q3" idChip="run_8f3a61c2" status={<StatusMark value="done" word />}
+                  crumbs={[{ label: 'Suites', href: '#/kit/rows' }, { label: 'support-quality', href: '#/kit/rows' }]} />
               </HeaderRoot.Provider>
             </div>
           </It>

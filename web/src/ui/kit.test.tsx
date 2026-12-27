@@ -9,8 +9,9 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
-import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Status, Tabs } from './kit';
 import { MoreMenu } from './MoreMenu';
+import { StatusIcon, StatusMark } from './StatusIcon';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -991,6 +992,242 @@ describe('kit', () => {
       expect(container.querySelector('.hdr-more')).toBeNull();
       expect([...barOf(container).querySelector('.acts')!.children].map((c) => c.className)).toEqual(['btn out', 'btn out', 'btn pri']);
     });
+  });
+
+  describe("a page header's status, its title and its crumbs on a phone", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    // How the bar is marked while it is read: how its actions fold, whether the status still has its word, and
+    // whether the title gave up its half of the bar.
+    interface Marks { acts: string; word: boolean; tight: boolean }
+    // jsdom lays nothing out. The title is 24px high, 10px down. under says, for a bar as it is marked, which of
+    // its parts are on a line under the title (the actions, the status, the id chip) and whether the title is cut.
+    // acts 'third' puts the actions on a third line, under the one an id chip or a status wrapped to.
+    const lay = (under: (m: Marks) => { acts?: boolean | 'third'; status?: boolean; id?: boolean; cut?: boolean }) => {
+      const at = (el: Element) => {
+        const bar = el.closest('.hdr-bar');
+        return under({ acts: bar?.getAttribute('data-acts') ?? 'full', word: bar?.getAttribute('data-word') !== 'off', tight: bar?.getAttribute('data-title') === 'tight' });
+      };
+      const status = (el: Element) => el.parentElement?.classList.contains('hdr-bar') && !el.matches('svg, .title, .idchip, .tabs, .sp, .acts');
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('title')) return new DOMRect(44, 10, 90, 24);
+        if (this.classList.contains('acts')) return new DOMRect(250, at(this).acts === 'third' ? 82 : at(this).acts ? 42 : 6, 100, 32);
+        if (this.classList.contains('idchip')) return new DOMRect(140, at(this).id ? 47 : 11, 60, 22);
+        if (status(this)) return new DOMRect(140, at(this).status ? 48 : 12, 60, 20);
+        return new DOMRect(0, 0, 0, 0);
+      });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('title') ? 90 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return this.classList.contains('title') ? (at(this).cut ? 140 : 90) : 0;
+      });
+    };
+    const barOf = (container: HTMLElement) => container.querySelector<HTMLElement>('.hdr-bar')!;
+    const marksOf = (container: HTMLElement) => ['data-acts', 'data-word', 'data-title'].map((a) => barOf(container).getAttribute(a));
+
+    it('keeps the word of a status that fits on the title\'s line', () => {
+      onPhone();
+      lay(() => ({}));
+      const { container } = render(<PageHeader icon="graph" title="large" status={<StatusMark tone="warn" word="Stale" />} />);
+      expect(marksOf(container)).toEqual([null, null, null]);
+      const mark = container.querySelector<HTMLElement>('.hdr-bar > .si-w')!;
+      expect([mark.textContent, mark.getAttribute('title'), mark.getAttribute('role'), mark.getAttribute('aria-label')]).toEqual(['Stale', null, null, null]);
+    });
+
+    it('draws a status that does not fit there as its icon, named by its word, and gives the word back when it fits', () => {
+      onPhone();
+      // With its word the status is under the title; without it, beside.
+      lay((m) => ({ status: m.word }));
+      const { container, rerender } = render(<PageHeader icon="graph" title="large" status={<StatusMark tone="warn" word="Stale" />} />);
+      expect(marksOf(container)).toEqual([null, 'off', null]);
+      const mark = screen.getByRole('img', { name: 'Stale' });
+      // The word stays in the page, which the sheet does not draw: the icon's tooltip says it.
+      expect([mark.className, mark.textContent, mark.title]).toEqual(['si-w', 'Stale', 'Stale']);
+      vi.restoreAllMocks();
+      lay(() => ({}));
+      rerender(<PageHeader icon="graph" title="large-1" status={<StatusMark tone="warn" word="Stale" />} />);
+      expect(marksOf(container)).toEqual([null, null, null]);
+      expect([mark.getAttribute('title'), mark.getAttribute('role'), mark.getAttribute('aria-label')]).toEqual([null, null, null]);
+    });
+
+    it('drops the word when the title is cut beside it, and keeps a tooltip the page gave after the word', () => {
+      onPhone();
+      lay((m) => ({ cut: m.word }));
+      const { container, rerender } = render(
+        <PageHeader icon="budget" title="fake-a-monthly" status={<span className="badges"><StatusMark value="failed" word title="Spend is past the limit." /><Chip>Hard</Chip></span>} />,
+      );
+      expect(marksOf(container)).toEqual([null, 'off', null]);
+      const mark = screen.getByRole('img', { name: 'Failed' });
+      expect(mark.title).toBe('Failed: Spend is past the limit.');
+      // A tooltip that already says the word is left as the page wrote it, and the page's own comes back with the word.
+      rerender(<PageHeader icon="budget" title="fake-a-monthly" status={<span className="badges"><StatusMark value="failed" word title="Failed an hour ago" /><Chip>Hard</Chip></span>} />);
+      expect(mark.title).toBe('Failed an hour ago');
+      vi.restoreAllMocks();
+      lay(() => ({}));
+      rerender(<PageHeader icon="budget" title="fake-a" status={<span className="badges"><StatusMark value="failed" word title="Failed an hour ago" /><Chip>Hard</Chip></span>} />);
+      expect(marksOf(container)).toEqual([null, null, null]);
+      expect([mark.title, mark.getAttribute('role'), mark.getAttribute('aria-label')]).toEqual(['Failed an hour ago', null, null]);
+    });
+
+    it('reads a dot with its text, and an icon with its word beside it, as a status that has a word to drop', () => {
+      onPhone();
+      lay((m) => ({ status: m.word }));
+      const dot = render(<PageHeader title="support.reply" status={<Status tone="ok">Active</Status>} />);
+      expect(marksOf(dot.container)).toEqual([null, 'off', null]);
+      expect(screen.getByRole('img', { name: 'Active' }).title).toBe('Active');
+      dot.unmount();
+      // The icon carries the name already: nothing of it is changed.
+      const pair = render(<PageHeader title="large" status={<span><StatusIcon tone="ok" label="Following" /><span aria-hidden="true">Following</span></span>} />);
+      expect(marksOf(pair.container)).toEqual([null, 'off', null]);
+      expect(screen.getByRole('img', { name: 'Following' }).className).toBe('si');
+      pair.unmount();
+      // A pill has no icon to be drawn as: it is left whole, on whichever line it lands.
+      const pill = render(<PageHeader title="support.reply" status={<Pill tone="green">active</Pill>} />);
+      expect(marksOf(pill.container)).toEqual([null, null, null]);
+    });
+
+    it('folds the plain buttons into More before a status loses its word, and the word before the filled button its words', () => {
+      onPhone();
+      const actions = <><Button>Rename</Button><Button variant="primary" icon="play">Run</Button></>;
+      const status = <StatusMark tone="warn" word="Stale" />;
+      lay((m) => ({ acts: m.acts === 'full' }));
+      const more = render(<PageHeader title="support.reply" status={status} actions={actions} />);
+      expect(marksOf(more.container)).toEqual(['more', null, null]);
+      more.unmount();
+      vi.restoreAllMocks();
+      lay((m) => ({ acts: m.word }));
+      const word = render(<PageHeader title="support.reply" status={status} actions={actions} />);
+      expect(marksOf(word.container)).toEqual(['more', 'off', null]);
+      word.unmount();
+      vi.restoreAllMocks();
+      lay((m) => ({ acts: m.acts !== 'icons' }));
+      const icons = render(<PageHeader title="support.reply" status={status} actions={actions} />);
+      expect(marksOf(icons.container)).toEqual(['icons', 'off', null]);
+    });
+
+    it('never leaves one button alone on a line under a long title: the title gives way to keep it on its line', () => {
+      onPhone();
+      // A budget's page: a long name, its state and its kind, and Edit, which has neither a plain button to fold
+      // nor an icon to be drawn as. Only a title that gives up its half of the bar brings Edit beside it.
+      const status = <span className="badges"><StatusMark value="failed" word /><Chip>Hard</Chip></span>;
+      lay((m) => ({ acts: !m.tight, cut: m.tight }));
+      const { container, unmount } = render(<PageHeader icon="budget" title="fake-a-monthly-with-a-long-name" status={status} actions={<Button variant="primary">Edit</Button>} />);
+      expect(marksOf(container)).toEqual([null, 'off', 'tight']);
+      unmount();
+      vi.restoreAllMocks();
+      // A title a little longer: with its word the status wraps too and shares Edit's line, without it Edit is
+      // alone there again. The title gives way all the same, rather than leave the bar on two lines.
+      lay((m) => (m.tight ? { cut: true } : { acts: true, status: m.word }));
+      const longer = render(<PageHeader icon="budget" title="fake-a-monthly-with-a-longer-name" status={status} actions={<Button variant="primary">Edit</Button>} />);
+      expect(marksOf(longer.container)).toEqual([null, 'off', 'tight']);
+      longer.unmount();
+      vi.restoreAllMocks();
+      // With an id chip or a status on the actions' line they are not alone there: the bar stays as it wrapped.
+      lay(() => ({ acts: true, id: true }));
+      const shared = render(<PageHeader icon="eval" title="Nightly answers" idChip="run_8f3a61c2" actions={<><Button>Compare</Button><Button variant="primary">Run again</Button></>} />);
+      expect(marksOf(shared.container)).toEqual([null, null, null]);
+      shared.unmount();
+      vi.restoreAllMocks();
+      // Under a line the id chip wrapped to, a fold that brings them up to the chip's line is taken.
+      lay((m) => ({ acts: m.acts === 'full' ? 'third' : true, id: true }));
+      const third = render(<PageHeader icon="eval" title="Nightly answers" idChip="run_8f3a61c2" actions={<><Button>Compare</Button><Button variant="primary">Run again</Button></>} />);
+      expect(marksOf(third.container)).toEqual(['more', null, null]);
+      third.unmount();
+      vi.restoreAllMocks();
+      // And when not even that brings them up, they keep their line, whole.
+      lay(() => ({ acts: true }));
+      const never = render(<PageHeader icon="budget" title="fake-a-monthly" status={status} actions={<Button variant="primary">Edit</Button>} />);
+      expect(marksOf(never.container)).toEqual([null, null, null]);
+      never.unmount();
+      vi.restoreAllMocks();
+      // The title gives way for one button, not for a row of them: three controls keep their line under a whole
+      // title, and so do two that More could not make one.
+      lay((m) => ({ acts: !m.tight, cut: m.tight }));
+      const row = render(<PageHeader icon="ops" title="support.reply"
+        actions={<><Button aria-haspopup="dialog">See its calls</Button><MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} /><Button variant="primary">Edit</Button></>} />);
+      expect(marksOf(row.container)).toEqual([null, null, null]);
+      row.unmount();
+      // One button after More took the plain ones is still two controls.
+      const two = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button><Button>Duplicate</Button><Button variant="primary">Edit</Button></>} />);
+      expect(marksOf(two.container)).toEqual([null, null, null]);
+      two.unmount();
+      // A bar whose every button went into More has that one control left.
+      const more = render(<PageHeader icon="ops" title="support.reply-with-a-long-name" actions={<><Button>Rename</Button><Button>Duplicate</Button></>} />);
+      expect(marksOf(more.container)).toEqual(['more', null, 'tight']);
+    });
+
+    const ROOTED = { project: { label: 'demo', href: '#/' }, root: { label: 'Registry', href: '#/operations' }, end: <button type="button" className="hdr-search">Search</button> };
+    const lineOf = (container: HTMLElement) => [...container.querySelector('.hdr-crumbs')!.children].map((c) => `${c.className} ${c.matches('.sep') ? '' : c.textContent}`.trim());
+
+    it('folds the crumbs before the last two parts of a long line into one control that opens them as links', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      const { container } = render(
+        <HeaderRoot.Provider value={ROOTED}>
+          <PageHeader icon="ops" title="support.reply" crumbs={[{ label: 'Operations', href: '#/operations' }, { label: 'Groups', href: '#/operations/groups' }]} />
+        </HeaderRoot.Provider>,
+      );
+      // The last link and the page's own name are whole; the project, the root and the first crumb are behind "…".
+      expect(lineOf(container)).toEqual(['pop-wrap crumb-fold', 'sep', 'crumb Groups', 'sep', 'crumb-here support.reply', 'hdr-search Search']);
+      const fold = screen.getByRole('button', { name: 'Earlier pages' });
+      expect([fold.title, fold.getAttribute('aria-haspopup'), fold.getAttribute('aria-expanded')]).toEqual(['Earlier pages', 'menu', 'false']);
+      // By keyboard: Enter opens it with the focus on its first link, the arrows move, Escape gives the focus back.
+      fold.focus();
+      await user.keyboard('{Enter}');
+      const menu = screen.getByRole('menu', { name: 'Earlier pages' });
+      const rows = within(menu).getAllByRole('menuitem');
+      expect(rows.map((a) => [a.tagName, a.textContent, a.getAttribute('href')])).toEqual([['A', 'demo', '#/'], ['A', 'Registry', '#/operations'], ['A', 'Operations', '#/operations']]);
+      expect(document.activeElement).toBe(rows[0]);
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(rows[1]);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(fold);
+      // A link that is opened closes the menu.
+      await user.click(fold);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Registry' }));
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('folds nothing in a line of three parts or fewer, nor on a wide screen', () => {
+      onPhone();
+      const three = render(
+        <HeaderRoot.Provider value={ROOTED}><PageHeader title="Operations" label="Operations" crumbs={[]} /></HeaderRoot.Provider>,
+      );
+      expect(lineOf(three.container)).toEqual(['crumb-root demo', 'sep', 'crumb-root Registry', 'sep', 'crumb-here Operations', 'hdr-search Search']);
+      three.unmount();
+      // A page with no name yet counts its links alone: of four, the last two stay.
+      const unnamed = render(
+        <HeaderRoot.Provider value={ROOTED}>
+          <PageHeader title="" crumbs={[{ label: 'Operations', href: '#/operations' }, { label: 'Groups', href: '#/operations/groups' }]} />
+        </HeaderRoot.Provider>,
+      );
+      expect(lineOf(unnamed.container)).toEqual(['pop-wrap crumb-fold', 'sep', 'crumb Operations', 'sep', 'crumb Groups', 'hdr-search Search']);
+      unnamed.unmount();
+      vi.unstubAllGlobals();
+      const wide = render(
+        <HeaderRoot.Provider value={ROOTED}>
+          <PageHeader title="support.reply" crumbs={[{ label: 'Operations', href: '#/operations' }, { label: 'Groups', href: '#/operations/groups' }]} />
+        </HeaderRoot.Provider>,
+      );
+      expect(lineOf(wide.container)).toEqual(['crumb-root demo', 'sep', 'crumb-root Registry', 'sep', 'crumb Operations', 'sep', 'crumb Groups', 'sep', 'crumb-here support.reply', 'hdr-search Search']);
+    });
+  });
+
+  it('tells the shell a name of its own for the list of viewed pages, apart from the name that ends the crumb line', () => {
+    history.replaceState(null, '', '/#/prompts/support.reply/edit');
+    const viewed = vi.fn();
+    const { container } = render(
+      <HeaderRoot.Provider value={{ viewed }}>
+        <PageHeader title="Edit support.reply" label="Edit" viewedAs="Edit support.reply"
+          crumbs={[{ label: 'Prompts', href: '#/prompts' }, { label: 'support.reply', href: '#/prompts/support.reply' }]} />
+      </HeaderRoot.Provider>,
+    );
+    expect(container.querySelector('.crumb-here')!.textContent).toBe('Edit');
+    expect(viewed.mock.calls).toEqual([[{ href: '#/prompts/support.reply/edit', label: 'Edit support.reply' }]]);
+    history.replaceState(null, '', '/');
   });
 
   it("draws the shell's root first, unless the page's first crumb or its own title already names it", () => {

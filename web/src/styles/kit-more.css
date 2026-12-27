@@ -2,8 +2,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* What ui/kit.tsx draws beyond styles/kit.css: the small switch, a switch's height on a phone, a header's line
-   of facts and a note line. ui/kit.tsx imports this sheet, so it is in the page wherever the kit is. Each rule
-   names a class of this sheet's own (seg-md, seg-sm, hdr-facts, note), never a part of kit.css alone. */
+   of facts, a phone header's status without its word and a note line. ui/kit.tsx imports this sheet, so it is in
+   the page wherever the kit is. Each rule names a class of this sheet's own (seg-md, seg-sm, hdr-facts, note) or
+   a status icon of chip.css's inside a header's bar, never a part of kit.css alone. */
 
 /* Segmented size sm: 22px segments inside the switch's 2px ring, 26px in all (the default is 28px). The element name
    makes it heavier than a place's own height (.tb .seg button, .field .seg button), whichever sheet loads last. */
@@ -12,6 +13,9 @@ div.seg.seg-sm.ic button{width:24px;padding:0}
 
 /* PageHeader facts: one line of chips under the bar, inside the header's gutters; it wraps before it runs off */
 .hdr-facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:0 14px 10px 20px}
+/* under tabs the line starts 8px lower: the tab that is on draws its underline at the bar's bottom edge, and the
+   chips touched it. The rule outweighs the line's own padding, on a phone too. */
+.hdr:has(> .hdr-bar > .tabs) > .hdr-facts{padding-top:8px}
 
 /* A note line: one sentence a step or a section says beside its fields, after an icon that stays on the first
    line when the sentence wraps: <p class="note"><Icon name="info" size={14} />...</p>. warn is a warning (a key
@@ -39,4 +43,12 @@ div.seg.seg-sm.ic button{width:24px;padding:0}
   div.seg.seg-md button,div.seg.seg-sm button{height:32px;padding:0 12px;font-size:12.5px}
   div.seg.seg-md.ic button,div.seg.seg-sm.ic button{width:32px;padding:0}
   .hdr-facts{padding:0 8px 10px 16px}
+  /* A header's status keeps its word while it fits on the title's line; PageHeader marks the bar when it does
+     not (data-word="off"). A StatusMark with its word and a Status hold the word as text: with no font size it
+     is not drawn, and the icon or the dot, sized in pixels, is. A StatusIcon that carries the name has its word
+     in a span after it: not drawn in a marked bar, and drawn in any other, whatever a screen's own sheet says of
+     that span on a phone (the element name and the attributes outweigh it). */
+  .hdr-bar[data-word="off"] > :is(.si-w,.st),.hdr-bar[data-word="off"] > :not(.title,.tabs,.acts) :is(.si-w,.st){gap:0;font-size:0}
+  header.hdr .hdr-bar[data-word="off"] .si[role="img"] + span[aria-hidden="true"]{display:none}
+  header.hdr .hdr-bar:not([data-word="off"]) .si[role="img"] + span[aria-hidden="true"]{display:inline}
 }

@@ -29,6 +29,7 @@ import { copyByField } from './copyByField';
 import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
 import { MoreMenu } from './MoreMenu';
+import { Popover } from './Popover';
 import { useSideScroll } from './sideScroll';
 import '../styles/kit-more.css';
 
@@ -278,10 +279,31 @@ export const HeaderRoot = createContext<{
 //   icons  the filled button is drawn as its icon, when it has one; its words stay in the page as its name.
 // A button that opens a layer of its own (aria-haspopup), one the page wrapped, and anything that is no Button
 // are never folded: they are drawn as they are. A bar that already has a More menu folds nothing into a second
-// one. When no step brings the actions to the title's line (an id chip and a status fill it), they keep their own
-// line, whole, as before; when the title is cut at every step, the last step leaves it the most room, and the
-// ellipsis is what is left. The bar measures itself after each draw, and again when its width or the title's
-// box changes. A wide screen measures nothing and draws the actions as given.
+// one. When the title is cut at every step, the last step leaves it the most room, and the ellipsis is what is
+// left. When no step brings the actions to the title's line, the bar takes the first step that puts them on a
+// line with the id chip or the status: whole, when they share one as the page wrote them, and folded when only
+// that brings them up from a line of their own. The bar measures itself after each draw, and again when its
+// width or the title's box changes. A wide screen measures nothing and draws the actions as given.
+// The status keeps its word on a phone while it fits on the title's line, and loses it in a step of its own,
+// after More and before the filled button is drawn as its icon (data-word="off" on the bar): the page's main
+// button keeps its words longer than a state does, whose icon still says how things are. The status is what the
+// page gave, straight in the bar with no box around it, as a screen's sheet and tests find it there. Its word
+// is one of three shapes: a StatusMark with its word (.si-w), a Status (.st, a dot and its text), or a
+// StatusIcon that carries the name with the word after it in a span hidden from a screen reader. The first two
+// are then named by the word (role img, aria-label) and say it in their tooltip, before the page's own tooltip
+// when that does not hold the word; the third's icon has both already. A pill or a chip has no icon to be drawn
+// as, and stays whole.
+// A long title never leaves one button alone on a line under it. When the last step still leaves the actions
+// alone there and they are one control (one button, or More with every button in it), the title gives up its
+// half of the bar and takes what the line has left (data-title="tight"): it is cut, and the crumb line above
+// still holds the whole name. That comes before a step that only shares a second line. The title keeps 4em at
+// least; a button that does not fit beside that, and a row of several controls, keep a line of their own, whole.
+// On a phone the crumb line keeps its last two parts, the last link and the page's name, and folds the ones
+// before them (the project, the root, earlier crumbs) into one control at its start, named "Earlier pages",
+// which opens them as a menu of links in their order. A line of three parts or fewer folds nothing, and neither
+// does a wide screen. viewedAs is the name the list of recently viewed pages hears, when it is not the one that
+// ends the crumb line (an editor's line ends in "Edit", and the list says of what); without it the list hears
+// the label.
 
 // FOLDS is what a phone's bar may fold into More, among the children of its actions: styles/kit.css hides the
 // same buttons in a folded bar.
@@ -293,6 +315,32 @@ function iconPri(acts: Element): boolean {
 
 type Acts = 'full' | 'more' | 'icons';
 interface Fold { label: string; off: boolean; why?: string }
+// Look is how a phone's bar is drawn: how its actions fold, whether its status is bare of its word, and whether
+// the title gave up its half of the bar.
+interface Look { acts: Acts; bare: boolean; tight: boolean }
+const WHOLE: Look = { acts: 'full', bare: false, tight: false };
+// MARKS are the bar's attributes that say its look, for styles/kit.css and styles/kit-more.css.
+const MARKS = ['data-acts', 'data-word', 'data-title'] as const;
+// mark writes a look on a bar, for a reading.
+function mark(bar: Element, look: Look) {
+  const to = [look.acts === 'full' ? null : look.acts, look.bare ? 'off' : null, look.tight ? 'tight' : null];
+  MARKS.forEach((m, i) => (to[i] === null ? bar.removeAttribute(m) : bar.setAttribute(m, to[i])));
+}
+
+// NAMED are the statuses that hold their word as text: a StatusMark with its word and a Status. WORDS are every
+// word a bar can drop: those, and the word after a StatusIcon that carries the name. styles/kit-more.css hides
+// the same.
+const NAMED = '.si-w, .st';
+const WORDS = `${NAMED}, .si[role="img"] + span[aria-hidden="true"]`;
+// statusOf is the page's status among a bar's children: what is not the icon, the title, the id chip, the tabs,
+// the spacer or the actions.
+function statusOf(bar: Element): Element[] {
+  return [...bar.children].filter((c) => !c.matches('svg, .title, .idchip, .tabs, .sp, .acts'));
+}
+// wordsOf are the elements of a status that match sel, the status's own parts among them.
+function wordsOf(bar: Element, sel: string): HTMLElement[] {
+  return statusOf(bar).flatMap((c) => [...(c.matches(sel) ? [c as HTMLElement] : []), ...c.querySelectorAll<HTMLElement>(sel)]);
+}
 
 // foldsOf are the buttons of a bar's actions that More takes, in the order drawn: none in a bar with a menu of
 // its own.
@@ -301,10 +349,11 @@ function foldsOf(acts: Element): HTMLElement[] {
   return [...acts.querySelectorAll<HTMLElement>(FOLDS)];
 }
 
-export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
+export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
   label?: string;
+  viewedAs?: string;
   crumbs?: { label: string; href: string }[];
   tabs?: ReactNode;
   actions?: ReactNode;
@@ -324,21 +373,22 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     h1.current?.style.setProperty('--title-ch', String(h1.current.textContent?.length ?? 0));
   });
   const label = given ?? read;
-  // How a phone's bar draws its actions, and what its More holds.
+  // How a phone's bar is drawn, and what its More holds.
   const phone = usePhone();
   const bar = useRef<HTMLDivElement>(null);
-  const [acts, setActs] = useState<Acts>('full');
+  const [look, setLook] = useState<Look>(WHOLE);
   const [folds, setFolds] = useState<Fold[]>([]);
   // measured is the bar's width, its text and its folds at the last reading: a draw that changes none of them
   // measures nothing.
   const measured = useRef('');
   // said is what the bar last set, so a reading that finds the same sets nothing: a state set after a draw,
   // even to what it was, can make React draw the page again and run its effects early.
-  const said = useRef({ acts: 'full' as Acts, folds: '[]' });
-  const sayActs = (to: Acts) => {
-    if (said.current.acts === to) return;
-    said.current.acts = to;
-    setActs(to);
+  const said = useRef({ look: JSON.stringify(WHOLE), folds: '[]' });
+  const sayLook = (to: Look) => {
+    const text = JSON.stringify(to);
+    if (said.current.look === text) return;
+    said.current.look = text;
+    setLook(to);
   };
   const sayFolds = (to: Fold[]) => {
     const text = JSON.stringify(to);
@@ -346,20 +396,22 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     said.current.folds = text;
     setFolds(to);
   };
-  // fit reads which step fits. It sets each step's mark on the bar for the reading and puts the bar's own back:
+  // fit reads which step fits. It sets each step's marks on the bar for the reading and puts the bar's own back:
   // nothing is painted in between.
   const fit = useRef((again?: boolean) => {
     const el = bar.current;
-    const box = el?.querySelector<HTMLElement>(':scope > .acts');
+    const box = el?.querySelector<HTMLElement>(':scope > .acts') ?? null;
     const t = h1.current;
-    // A bar with no actions, or one that is not laid out (not drawn yet, hidden), folds nothing and has no More.
-    if (!el || !box || !t || !t.getBoundingClientRect().height) {
+    const worded = !!el && wordsOf(el, WORDS).length > 0;
+    // A bar with neither actions nor a status that has a word, or one that is not laid out (not drawn yet,
+    // hidden), folds nothing and has no More.
+    if (!el || !t || (!box && !worded) || !t.getBoundingClientRect().height) {
       measured.current = '';
-      sayActs('full');
+      sayLook(WHOLE);
       sayFolds([]);
       return;
     }
-    const plain = foldsOf(box);
+    const plain = box ? foldsOf(box) : [];
     const next: Fold[] = plain.map((b) => ({
       label: b.textContent?.trim() || b.getAttribute('aria-label') || b.title,
       off: b.matches(':disabled,[aria-disabled="true"]'),
@@ -368,40 +420,94 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
     const listed = JSON.stringify(next);
     sayFolds(next);
     // More is measured with the bar: it is drawn after this draw, which measures again.
-    if (plain.length > 0 && !box.querySelector(':scope > .hdr-more')) return;
+    if (plain.length > 0 && !box?.querySelector(':scope > .hdr-more')) return;
     const now = `${el.clientWidth} ${el.textContent} ${listed}`;
     if (!again && now === measured.current) return;
     measured.current = now;
-    // reads says how the bar is as marked now: the actions under the title's line, beside a title that is cut,
-    // or beside the whole title.
-    const reads = (): 'fits' | 'cut' | 'under' => {
-      if (box.getBoundingClientRect().top >= t.getBoundingClientRect().bottom) return 'under';
+    const under = (x: Element) => x.getBoundingClientRect().top >= t.getBoundingClientRect().bottom;
+    // alone says nothing shares the actions' line: neither the id chip nor a part of the status.
+    const alone = (b: DOMRect) => ![...el.querySelectorAll(':scope > .idchip'), ...statusOf(el)].some((x) => {
+      const r = x.getBoundingClientRect();
+      return r.height > 0 && r.top < b.bottom && r.bottom > b.top;
+    });
+    // reads says how the bar is as marked now: everything beside the whole title, or beside a title that is
+    // cut; or, under the title's line, the actions alone on a line, or sharing one (as a status with no actions
+    // after it does).
+    const reads = (): 'fits' | 'cut' | 'shared' | 'alone' => {
+      if (box && under(box)) return alone(box.getBoundingClientRect()) ? 'alone' : 'shared';
+      if (statusOf(el).some(under)) return 'shared';
       return t.scrollWidth > t.clientWidth + 1 ? 'cut' : 'fits';
     };
-    const steps: Acts[] = ['full', ...(plain.length ? ['more' as const] : []), ...(iconPri(box) ? ['icons' as const] : [])];
-    const was = el.getAttribute('data-acts');
-    let pick: Acts | undefined;
-    let cut: Acts | undefined;
-    for (const step of steps) {
-      if (step === 'full') el.removeAttribute('data-acts');
-      else el.setAttribute('data-acts', step);
-      const read = reads();
-      if (read === 'cut') cut = step;
+    // Each step folds one thing more than the step before it.
+    const steps: Look[] = [WHOLE];
+    const step = (more: Partial<Look>) => steps.push({ ...steps[steps.length - 1], ...more });
+    if (plain.length) step({ acts: 'more' });
+    if (worded) step({ bare: true });
+    if (box && iconPri(box)) step({ acts: 'icons' });
+    const was = MARKS.map((m) => el.getAttribute(m));
+    // The first step that fits is the bar's look; else the last one that cuts the title, which leaves it the
+    // most room.
+    let pick: Look | undefined;
+    let cut: Look | undefined;
+    let shared: Look | undefined;
+    let read: ReturnType<typeof reads> | undefined;
+    for (const look of steps) {
+      mark(el, look);
+      read = reads();
+      if (read === 'cut') cut = look;
+      if (read === 'shared') shared ??= look;
       if (read !== 'fits') continue;
-      pick = step;
+      pick = look;
       break;
     }
-    if (was === null) el.removeAttribute('data-acts');
-    else el.setAttribute('data-acts', was);
-    sayActs(pick ?? cut ?? 'full');
+    pick ??= cut;
+    // The last step still leaves the actions alone under the title. When they are one control there (one
+    // button, or More with every button in it), the title gives way to it.
+    const last = steps[steps.length - 1];
+    const drawn = box ? [...box.children].filter((c) => (c.matches('.hdr-more') ? last.acts !== 'full' : last.acts === 'full' || !plain.includes(c as HTMLElement))).length : 0;
+    if (!pick && read === 'alone' && drawn === 1) {
+      const tight = { ...last, tight: true };
+      mark(el, tight);
+      read = reads();
+      if (read === 'fits' || read === 'cut') pick = tight;
+    }
+    // Else the first step that puts the actions on a line with the id chip or the status; else the bar is whole.
+    MARKS.forEach((m, i) => (was[i] === null ? el.removeAttribute(m) : el.setAttribute(m, was[i])));
+    sayLook(pick ?? shared ?? WHOLE);
   });
   // After a draw: the title and the buttons change with the page and with what the person may do.
   useLayoutEffect(() => {
     if (phone) fit.current();
     else {
       measured.current = '';
-      sayActs('full');
+      sayLook(WHOLE);
       sayFolds([]);
+    }
+  });
+  // A status drawn without its word is named by it and says it in its tooltip; with its word back it is as the
+  // page wrote it. kept holds what each such status had before, and what this header set, so a tooltip the page
+  // changes meanwhile is told from the header's own.
+  const bare = phone && look.bare;
+  const kept = useRef(new WeakMap<Element, { title: string | null; role: string | null; name: string | null; set: string }>());
+  useLayoutEffect(() => {
+    const put = (el: Element, name: string, value: string | null) => (value === null ? el.removeAttribute(name) : el.setAttribute(name, value));
+    for (const el of bar.current ? wordsOf(bar.current, NAMED) : []) {
+      const was = kept.current.get(el);
+      const word = el.textContent?.trim();
+      if (!bare || !word) {
+        if (!was) continue;
+        if (el.getAttribute('title') === was.set) put(el, 'title', was.title);
+        put(el, 'role', was.role);
+        put(el, 'aria-label', was.name);
+        kept.current.delete(el);
+        continue;
+      }
+      const own = was && el.getAttribute('title') === was.set ? was.title : el.getAttribute('title');
+      const set = !own ? word : own.toLowerCase().includes(word.toLowerCase()) ? own : `${word}: ${own}`;
+      kept.current.set(el, { title: own, role: was ? was.role : el.getAttribute('role'), name: was ? was.name : el.getAttribute('aria-label'), set });
+      el.setAttribute('title', set);
+      el.setAttribute('role', 'img');
+      el.setAttribute('aria-label', word);
     }
   });
   // And when the screen turns, or the title's own box changes (its font arrives).
@@ -422,26 +528,36 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
   const project = ctx?.project;
   const viewed = ctx?.viewed;
+  const heard = viewedAs ?? label;
   useEffect(() => {
-    if (deep && label && viewed) viewed({ href: window.location.hash, label });
-  }, [deep, label, viewed]);
+    if (deep && heard && viewed) viewed({ href: window.location.hash, label: heard });
+  }, [deep, heard, viewed]);
   const sep = <span className="sep" aria-hidden="true">/</span>;
+  // The line's links in their order. On a phone a line of more than three parts, its links and the page's name,
+  // keeps the last two and folds the links before them.
+  const links = [
+    ...(project ? [{ ...project, cls: 'crumb-root' }] : []),
+    ...(root ? [{ ...root, cls: 'crumb-root' }] : []),
+    ...(crumbs ?? []).map((c) => ({ ...c, cls: 'crumb' })),
+  ];
+  const early = phone && links.length + (label ? 1 : 0) > 3 ? links.slice(0, links.length - (label ? 1 : 2)) : [];
   return (
     <header {...rest} className={cx('hdr', className)}>
       {(project || root || deep) && (
         <nav className="hdr-crumbs" aria-label="Breadcrumb">
-          {project && <a className="crumb-root" href={project.href}>{project.label}</a>}
-          {root && (
-            <>
-              {project && sep}
-              <a className="crumb-root" href={root.href}>{root.label}</a>
-            </>
+          {early.length > 0 && (
+            <Popover label="Earlier pages" className="crumb-fold"
+              button={(b) => <button type="button" className="crumb-more" aria-label="Earlier pages" title="Earlier pages" {...b}><Icon name="more" size={14} /></button>}>
+              {(close) => early.map((c, i) => (
+                <a key={`${i} ${c.href}`} role="menuitem" className="menu-row" href={c.href} onClick={close}><span className="pop-t">{c.label}</span></a>
+              ))}
+            </Popover>
           )}
-          {crumbs?.map((c, i) => (
+          {links.slice(early.length).map((c, i) => (
             // Two crumbs may open one address, so the place is part of the key.
             <Fragment key={`${i} ${c.href}`}>
-              {(project || root || i > 0) && sep}
-              <a className="crumb" href={c.href}>{c.label}</a>
+              {(early.length > 0 || i > 0) && sep}
+              <a className={c.cls} href={c.href}>{c.label}</a>
             </Fragment>
           ))}
           {label && (
@@ -453,7 +569,8 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
           {ctx?.end}
         </nav>
       )}
-      <div className="hdr-bar" ref={bar} data-acts={phone && acts !== 'full' ? acts : undefined}>
+      <div className="hdr-bar" ref={bar} data-acts={phone && look.acts !== 'full' ? look.acts : undefined}
+        data-word={bare ? 'off' : undefined} data-title={phone && look.tight ? 'tight' : undefined}>
         {icon && <Icon name={icon} size={18} />}
         <h1 className="title" ref={h1}>{title}</h1>
         {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}
