@@ -1,0 +1,20 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Popover (ui/Popover.tsx): a button and the small panel under it. Its rows are kit.css's .menu-row. */
+.pop-wrap{position:relative;display:inline-flex;flex:none}
+.pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:220px;max-width:min(360px,calc(100vw - 24px));padding:6px;border-radius:12px;background:var(--raised);box-shadow:var(--sh-menu);animation:pop-in 160ms var(--ease) backwards}
+.pop.end{left:auto;right:0}
+.pop.up{top:auto;bottom:calc(100% + 6px)}
+@keyframes pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+.pop .menu-row{height:auto;min-height:34px;white-space:nowrap}
+.pop .menu-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.pop .menu-row.on{font-weight:500;color:var(--text)}
+.pop .menu-row .tick{margin-left:auto;color:var(--violet)}
+.pop .menu-row:disabled{color:color-mix(in srgb,var(--text) 40%,transparent);cursor:default}
+.pop .menu-row:disabled:hover{background:transparent}
+.pop-sep{height:1px;margin:4px -6px;background:var(--line)}
+.pop-lbl{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--muted)}
+@media (max-width:767px){
+  .pop{max-width:calc(100vw - 32px)}
+}
