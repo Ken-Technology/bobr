@@ -163,6 +163,10 @@ const PATHS: Path[] = [
   { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
   { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
 
+  // Datasets: web/src/screens/datasets (NewDataset, and AddFile on a dataset's page).
+  { screen: 'datasets', name: 'new dataset', route: '#/datasets', open: (u) => pressThen(u, 'New dataset', 'New dataset') },
+  { screen: 'datasets', name: 'add cases from a file', route: '#/datasets/support-gold', open: (u) => pressThen(u, 'Add from a file', 'Add cases from a file') },
+
   // Judges: web/src/screens/judges (JudgeEditor).
   { screen: 'judges', name: 'new judge', route: '#/judges', open: (u) => editor(u, 'New judge', /^New judge/) },
   { screen: 'judges', name: 'edit a judge, from its page', route: '#/judges/tone', open: (u) => editor(u, 'Edit judge', /^judge tone/) },
