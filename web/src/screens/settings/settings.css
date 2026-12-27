@@ -18,17 +18,46 @@
   .stg-pick ~ .main{margin-bottom:calc(8px + env(safe-area-inset-bottom))}
 }
 
-/* Settings > General (General.tsx): the project's settings as one form on the page. A section is a row, its title
-   and hint in a left column and its fields in the right one, as a sheet lays its sections out (styles/sheet.css);
-   on a phone the two stack. The form is a fieldset, which turns every field off for a reader and while a check
-   runs. */
-.stg-form{display:block;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
-.stg-form > .fsec{display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
+/* Settings > General (General.tsx): the project's settings as one form on the page. A section is its title and one
+   line, then a row a field (PageRow in registry/SettingLine.tsx): from 1024px the label and its line of help at the
+   left and the control at the right, 480px wide at most, so every control of the page starts at one line. Narrower,
+   the two stack. The form is a fieldset, which turns every field off for a reader and while a check runs. */
+.stg-form{display:block;min-width:0;min-inline-size:0;max-width:1040px;margin:0;padding:0;border:0}
+.stg-form > .fsec{padding:24px 0}
 .stg-form > .fsec:first-child{padding-top:4px}
-.stg-form > .fsec > .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;min-height:0}
-.stg-form > .fsec > .fsec-h h3{line-height:1.4;overflow-wrap:break-word}
-.stg-form > .fsec > .fsec-d{grid-column:1;grid-row:2;margin-top:0}
-.stg-form > .fsec > .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:560px;margin-top:0;gap:14px}
+.stg-form > .fsec > .fsec-h h3{font-size:15px;line-height:1.4}
+.stg-form > .fsec > .fsec-d{max-width:none}
+.stg-form > .fsec > .fsec-body{gap:20px;margin-top:18px}
+.stg-form .sf,.stg-form .stg-rows{display:flex;flex-direction:column;gap:20px;min-width:0}
+.stg-form .stg-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}
+.stg-form .stg-c{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:560px}
+.stg-form .stg-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
+.stg-form .stg-l :is(label,.sf-l){font-size:13px;font-weight:500;color:var(--text-2)}
+.stg-form .stg-what{margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--muted);font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+/* how many groups and operations set a default themselves, beside its label */
+.stg-form .pb-by{font-size:12.5px;color:var(--muted);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
+.stg-form .pb-by:hover{color:var(--text)}
+/* a fold: a row like a field's, its title and what it holds at the left, what is inside at the right while it is
+   closed; open, its fields stand under it */
+.stg-form .fsec.fold{padding:14px 0}
+.stg-form .fsec.fold > .fsec-h{flex-wrap:wrap;gap:2px 10px;min-height:28px}
+.stg-form .fsec.fold > .fsec-body{gap:20px;margin-top:14px;padding-bottom:10px}
+.stg-form .sf .fsec{margin-top:-6px}
+.stg-form .sf .fsec + .fsec{margin-top:-20px}
+.stg-form .sf .fsec.fold{padding:10px 0}
+.stg-form .sf .fsec > .fsec-h h3{font-size:13px;font-weight:500}
+.stg-form .sf .fsec:last-child.closed{padding-bottom:0}
+.stg-form .fsec > .fsec-h > .sf-in{flex:1 1 100%;white-space:normal}
+@media (min-width:1024px){
+  .stg-form .stg-row,.stg-form [data-field] > .swt-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%))}
+  .stg-form .stg-c{max-width:none}
+  /* a switch is a row too: its label and hint at the left, the switch where the controls start */
+  .stg-form [data-field] > .swt-row{display:grid;gap:0 24px}
+  .stg-form [data-field] > .swt-row > .swt{grid-column:2;grid-row:1}
+  .stg-form [data-field] > .swt-row > .swt-t{grid-column:1;grid-row:1}
+  .stg-form .fsec.fold > .fsec-h{flex-wrap:nowrap}
+  .stg-form .fsec > .fsec-h > .sf-in{flex:0 0 min(480px,60%);margin-left:auto}
+}
 /* the line over the form: a problem to fix, what the server answered, or that a reader cannot change the fields.
    It stays in view while the form scrolls under it. */
 .stg-note{position:sticky;top:0;z-index:2;margin:0 0 14px;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.5;color:var(--text-2)}
@@ -44,8 +73,3 @@
 .stg-lines{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);list-style:none;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .stg-warn{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .stg-warn ul{margin:4px 0 0;padding-left:18px}
-@media (max-width:767px){
-  .stg-form > .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
-  .stg-form > .fsec > .fsec-h,.stg-form > .fsec > .fsec-d,.stg-form > .fsec > .fsec-body{grid-column:1;grid-row:auto}
-  .stg-form > .fsec > .fsec-body{max-width:none;margin-top:9px}
-}

@@ -14,7 +14,6 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -47,8 +46,10 @@ function belongsTo(d: Dataset) {
 // On a phone a row is the name with its cases at the right, then the kind, what it belongs to and the two sides.
 const COLUMNS: Column<Dataset>[] = [
   { key: 'name', header: 'Name', cell: (d) => d.name },
-  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: false, cell: (d) => <Chip size="sm" outline>{d.kind}</Chip> },
-  { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: belongsTo },
+  // A kind is plain text in the secondary tone, as every list's Kind is.
+  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: false, cell: (d) => <span className="muted">{d.kind}</span> },
+  // The column holds an operation or, for a labels dataset, a rubric, and its head says both.
+  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: false, cell: belongsTo },
   { key: 'cases', header: 'Cases', align: 'right', phone: 'end', phoneLabel: true, cell: (d) => count(d.cases) },
   { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.dev) },
   { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.holdout) },

@@ -1,7 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// An operation's Overview on the demo's own fixtures: the order of its cards, and the names on it that are links.
+// An operation's Overview on the demo's own fixtures: its last 24 hours in tiles, the order of its cards, and the
+// names on it that are links.
 import { describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject } from '../../api/types';
@@ -30,6 +31,74 @@ const facts = () => document.querySelector('header.hdr .hdr-facts') as HTMLEleme
 const prop = (label: string) => within(facts()).getByText(label, { selector: '.op-fl' }).nextElementSibling as HTMLElement;
 const card = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('.card') as HTMLElement;
 
+// today answers the query of the operation's last 24 hours: its calls, error rate, p95 and cost; null for no call.
+const today = (values: number[] | null): FixtureRoute => ({
+  method: 'POST', path: '/admin/v1/query',
+  reply: () => ({
+    body: {
+      columns: [], filters: [], source: 'rollup', approximate: false,
+      rows: values ? [{ keys: ['support.reply'], values }] : [], totals: { keys: [], values: values ?? [0, 0, 0, 0] },
+    },
+  }),
+});
+
+describe("an operation's last 24 hours", () => {
+  const tiles = () => [...document.querySelectorAll<HTMLElement>('.op-tiles .tile')];
+  const said = () => tiles().map((t) => [t.querySelector('.tile-l')?.textContent, t.querySelector('.tile-v')?.textContent, t.querySelector('.tile-d')?.textContent]);
+  // where is a tile's link to the call list, as the filter, the sort and the moment it starts at.
+  const where = (t: HTMLElement) => {
+    const q = new URLSearchParams((t.getAttribute('href') ?? '').split('?')[1]);
+    return [q.get('q'), q.get('sort'), q.get('since')];
+  };
+  const status = () => document.querySelector('header.hdr .si-w') as HTMLElement | null;
+
+  it('opens on the numbers of its row in the list, each a link to the calls it counts', async () => {
+    const { calls } = await renderSettled({ routes: [today([1204, 0.048, 4100, 142.33]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said()).toEqual([
+      ['Calls', '1,204', 'Last 24 hours'], ['p95', '4.1 s', 'Last 24 hours'], ['Error rate', '4.8%', 'Last 24 hours'], ['Cost', '$142.33', 'Last 24 hours'],
+    ]));
+    // One question, of this operation alone: one past the 50 with the most calls has its numbers here too.
+    const asked = calls.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as { where: string; since: string });
+    expect(asked.map((a) => a.where)).toEqual(['operation:support.reply']);
+    expect(tiles().map(where)).toEqual([
+      ['operation:support.reply', null, asked[0].since], ['operation:support.reply', '-duration', asked[0].since],
+      ['operation:support.reply -status:ok', null, asked[0].since], ['operation:support.reply', '-cost', asked[0].since],
+    ]);
+    // The tiles come first on the page, over the cards.
+    expect(document.querySelector('.content')?.firstElementChild).toBe(document.querySelector('.op-tiles'));
+  });
+
+  it('says its status in a word after its version, and the numbers behind it in the title', async () => {
+    await renderSettled({ routes: [today([24, 0.083, 420, 1]), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(status()?.textContent).toBe('Failing'));
+    expect([status()?.dataset.tone, status()?.title]).toEqual(['fail', 'Failing: 8.3% of 24 calls failed in the last 24 hours']);
+    const version = document.querySelector('header.hdr a.chip.mono') as HTMLElement;
+    expect(version.compareDocumentPosition(status()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Said once: the word is plain text beside its icon, with no chip round it.
+    expect(status()?.closest('.chip')).toBeNull();
+  });
+
+  it('links no tile when it had no call, and keeps See its calls, which every reader has', async () => {
+    const reader: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+    };
+    await renderSettled({ routes: [reader, today(null), ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said().map((t) => t[1])).toEqual(['0', '–', '–', '$0.00']));
+    expect(tiles().every((t) => !t.hasAttribute('href'))).toBe(true);
+    expect(status()?.textContent).toBe('No calls');
+    expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toBe('#/calls?operation=support.reply');
+    expect(document.querySelectorAll('header.hdr .acts button')).toHaveLength(0);
+  });
+
+  it('says when the numbers could not be read, and keeps the page', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
+    await renderSettled({ routes: [broken, ...all], hash: '#/operations/support.reply' });
+    await waitFor(() => expect(said().map((t) => [t[1], t[2]])).toEqual(Array(4).fill(['–', 'Could not be read'])));
+    expect(status()?.textContent).toBe('Calls not read');
+    expect(card('Model')).toBeTruthy();
+  });
+});
+
 describe("an operation's overview", () => {
   it('puts the Model and Thinking cards first, then the A/B test', async () => {
     await renderSettled({ routes: [running, ...all], hash: '#/operations/support.reply' });
@@ -37,16 +106,16 @@ describe("an operation's overview", () => {
     expect(titles.slice(0, 3)).toEqual(['Model', 'Thinking', 'A/B test']);
   });
 
-  it('names its experiment as Experiment and a plain link, and its model in the code font', async () => {
+  it('names its experiment as Experiment and a plain link, and its model as the tag the list draws', async () => {
     await renderSettled({ routes: [running, ...all], hash: '#/operations/support.reply' });
     const link = await screen.findByRole('link', { name: 'Experiment reply-thinking' });
     expect(link.textContent).toBe('reply-thinking');
-    // An experiment's name is a name, not an id: plain. A model id stays in the code font.
+    // An experiment's name in a sentence is a plain link. The model is the tag of a list's cell.
     expect(link.className).toBe('ent');
     expect(link.getAttribute('href')).toBe('#/experiments/reply-thinking');
     expect(link.parentElement?.textContent).toBe('Experiment reply-thinking');
     const model = document.querySelector('.model a[href="#/models/large-1"]');
-    expect(model?.className).toBe('ent mono');
+    expect(model?.className).toBe('chip ol');
     expect(document.querySelector('.rg a.link, .rg button.link')).toBeNull();
   });
 
@@ -128,7 +197,7 @@ describe("an operation's header", () => {
     const chip = within(header()).getByRole('link', { name: /^Version \d+, open its changes$/ });
     expect(chip.textContent).toMatch(/^v\d+$/);
     expect(chip.getAttribute('aria-label')).toBe(`Version ${chip.textContent!.slice(1)}, open its changes`);
-    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip mono', '#/operations/support.reply/changes']);
+    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip ol mono', '#/operations/support.reply/changes']);
   });
 
   it('has one row of tabs, in the header, a More menu that holds Rename, and Edit as the one filled button of the page, last', async () => {
@@ -141,7 +210,8 @@ describe("an operation's header", () => {
     ]);
     expect(tabRow().classList.contains('hide-phone')).toBe(false);
     expect(document.querySelector('.subtabs')).toBeNull();
-    // As the model's and the vendor's pages: the More menu first, then the one filled button.
+    // The outline link first, then the More menu, then the one filled button.
+    expect(header().querySelector('.acts')?.firstElementChild?.textContent).toBe('See its calls');
     const buttons = [...header().querySelectorAll('.acts button')];
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation support.reply', 'Edit']);
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);

@@ -70,12 +70,18 @@ describe('vendor page', () => {
     expect(within(header()).getByRole('heading', { level: 1 }).textContent).toBe('fake-a');
     // The facts are the kit's line of chips under the header's bar, not a list of the page's own.
     expect(document.querySelector('dl.props')).toBeNull();
-    expect([...header().querySelectorAll('.hdr-facts .chip .faint')].map((l) => l.textContent)).toEqual(['Last 7 days', 'Models', 'Version', 'Updated']);
+    expect([...header().querySelectorAll('.hdr-facts .chip .faint')].map((l) => l.textContent)).toEqual(['Last 7 days', 'Models', 'Updated']);
     expect(factOf('Last 7 days')).toMatch(/^[\d,]+ calls?, \$[\d,.]+$/);
     // The chip of the calls and spend opens those calls.
     expect(factChip('Last 7 days')?.getAttribute('href')).toMatch(/^#\/calls\?vendor=fake-a&since=/);
     expect(factOf('Models')).toBe('5 in this project');
-    expect(factOf('Version')).toMatch(/^v\d+$/);
+    // The version is the header's outlined chip, after the name and before the status, as on every record page.
+    const version = header().querySelector('.hdr-bar > .chip') as HTMLElement;
+    expect(version.textContent).toMatch(/^v\d+$/);
+    expect(['ol', 'mono'].every((c) => version.classList.contains(c))).toBe(true);
+    expect(version.getAttribute('aria-label')).toMatch(/^Version \d+$/);
+    expect(version.previousElementSibling?.tagName).toBe('H1');
+    expect(version.nextElementSibling?.classList.contains('si-w')).toBe(true);
     expect(factOf('Updated')).toMatch(/^\S+, .+ ago$/);
   });
 
@@ -118,12 +124,18 @@ describe('vendor page', () => {
     expect(rows.map((r) => r.split('Vendor id')[0])).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*Tier 0, first choice.*No limits.*9 in flight of 24 learned/);
     expect(rows.find((r) => r.startsWith('small-1'))).toMatch(/Tier 1, fallback/);
-    // The place keeps its words, each part whole, so the table fits its card: "Tier 1," may go over "fallback".
-    expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText('fallback').every((s) => s.classList.contains('ld-nw'))).toBe(true);
+    // The place is a few words: it stays on one line, so every row is one row high.
+    const places = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText(/^Tier \d, /);
+    expect(places.map((p) => p.textContent)).toEqual(['Tier 0, first choice', 'Tier 0, first choice', 'Tier 0, first choice', 'Tier 1, fallback', 'Tier 0, first choice']);
+    expect(places.every((p) => p.classList.contains('ld-nw'))).toBe(true);
     expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 in flight of 4 learned.*2 min ago, 4 in the last hour/);
     expect(rows.find((r) => r.startsWith('embed-1'))).toContain('Not measured');
     const table = screen.getByRole('table', { name: 'Limits and load' });
-    expect(within(table).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    // A model is the kit's tag for a model, as on the Operations and the Families lists: the icon, the id, one link.
+    const model = within(table).getByRole('link', { name: 'large-1' });
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    expect(['chip', 'ol'].every((c) => model.classList.contains(c))).toBe(true);
+    expect(model.querySelector('svg')).toBeTruthy();
     expect(within(card('Limits and load')).getByRole('list', { name: 'Holds' }).textContent)
       .toContain(`Tenant key ${TENANT_B_KEY} is skipped for 4 more minutes: fake-a said its account has no money 6 min ago.`);
     // fake-a's rows show Trying again (small-2) and Not measured (embed-1); its holds are sentences, not a column.
@@ -424,7 +436,11 @@ describe('vendor page', () => {
   it('links each id a model sends to that model, and filters by where the project stands', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     const table = screen.getByRole('table', { name: 'Models fake-a lists' });
-    expect(within(table).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
+    const model = within(table).getByRole('link', { name: 'small-2' });
+    expect(model.getAttribute('href')).toBe('#/models/small-2');
+    expect(['chip', 'ol'].every((c) => model.classList.contains(c))).toBe(true);
+    // The card's title names the vendor in the text face: a name, not an id.
+    expect(card('Models fake-a lists').querySelector('.card-h .mono')).toBeNull();
     const ids = () => rowsOf('Models fake-a lists').map((r) => r.split('In this project')[0]);
     await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'In this project' }));
     expect(ids()).toEqual(['fake-a/embed-1', 'fake-a/large-1', 'fake-a/mid-1', 'fake-a/small-1', 'fake-a/small-2']);
@@ -495,18 +511,58 @@ describe("a vendor's header, its column and its empty states", () => {
   });
 
   it("says in the header how the last check of the vendor's model list went", async () => {
-    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    // No hold and nothing that waits: the header is the list check's.
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/upstream/vendors', reply: () => ({ body: { vendors: [] } }) };
+    const calm: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ body: { members: [], holds: [], circuits: [] } }) };
+    await renderSettled({ routes: [quiet, calm, ...checked], hash: '#/vendors/fake-a' });
     const ok = header().querySelector('.si-w') as HTMLElement;
     expect(ok.getAttribute('data-tone')).toBe('ok');
     expect(ok.textContent).toMatch(/^Checked /);
     cleanup();
-    await renderSettled({ routes: checked, hash: '#/vendors/fake-c' });
+    await renderSettled({ routes: [quiet, calm, ...checked], hash: '#/vendors/fake-c' });
     const failing = header().querySelector('.si-w') as HTMLElement;
     expect([failing.getAttribute('data-tone'), failing.textContent]).toEqual(['fail', 'Model list check failing']);
     cleanup();
     // bobr checks no list of fake-j: the header says nothing.
     await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
     expect(header().querySelector('.si-w')).toBeNull();
+  });
+
+  it('never says a green Checked in the header while the account is refused: it says why, in red', async () => {
+    // fake-c's operator key is held: its account has no money.
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-c' });
+    const refused = header().querySelector('.si-w') as HTMLElement;
+    expect([refused.getAttribute('data-tone'), refused.textContent]).toEqual(['fail', 'Account has no money']);
+    cleanup();
+    // A tenant's own key at fake-a is held: the header warns, and the hold's sentence is in Limits and load.
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    const tenant = header().querySelector('.si-w') as HTMLElement;
+    expect([tenant.getAttribute('data-tone'), tenant.textContent]).toEqual(['warn', '1 tenant key has no money']);
+    expect(header().textContent).not.toMatch(/Checked/);
+    cleanup();
+    // Nothing is held at fake-b, and its new version waits for a person.
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-b' });
+    const waits = header().querySelector('.si-w') as HTMLElement;
+    expect([waits.getAttribute('data-tone'), waits.textContent]).toEqual(['warn', 'New version needs you']);
+  });
+
+  it('goes back to the list check once an admin releases the hold', async () => {
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/upstream/vendors', reply: () => ({ body: { vendors: [] } }) };
+    const { user } = await renderSettled({ routes: [quiet, ...checked], hash: '#/vendors/fake-a' });
+    expect(header().querySelector('.si-w')?.textContent).toBe('1 tenant key has no money');
+    await user.click(screen.getByRole('button', { name: 'Release hold' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));
+    await waitFor(() => expect(header().querySelector('.si-w')?.textContent).toMatch(/^Checked /));
+    expect(header().querySelector('.si-w')?.getAttribute('data-tone')).toBe('ok');
+  });
+
+  it('draws Change as the outlined button the operation page has, not grey text', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    const change = within(screen.getByRole('heading', { name: 'Prices' }).closest('.card') as HTMLElement).getByRole('button', { name: 'Change' });
+    expect(change.className).toBe('btn out xs');
+    // The rule's sentence names the vendor in the text face.
+    expect(change.closest('.rg-rule-h')?.querySelector('.mono')).toBeNull();
+    expect(change.closest('.rg-rule-h')?.textContent).toMatch(/^When fake-a changes a price: /);
   });
 
   it("sits in the kit's page column, with no width of its own, and underlines its sentence links with the kit's link", async () => {

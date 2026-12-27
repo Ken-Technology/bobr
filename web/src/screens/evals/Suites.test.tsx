@@ -105,7 +105,10 @@ describe('suites tab', () => {
     expect(op.getAttribute('href')).toBe('#/operations/support.reply');
     // The operation is its tag, in a column of its own: one small outlined chip, the whole of it the link.
     expect(op.className.split(' ')).toEqual(['chip', 'ol', 'sm']);
-    expect(within(value(quality, 'Dataset')).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
+    // The dataset is its tag too, the shape a dataset has on a run's page: one record, one shape.
+    const data = within(value(quality, 'Dataset')).getByRole('link', { name: 'support-gold' });
+    expect(data.getAttribute('href')).toBe('#/datasets/support-gold');
+    expect(data.className.split(' ')).toEqual(['chip', 'ol', 'sm']);
     // The checks by kind, never broken: the head says they are checks, and the title keeps the count of them all.
     const checks = value(quality, 'Checks').querySelector('.su-nw') as HTMLElement;
     expect(checks.textContent).toBe('1 code, 1 judge');
@@ -237,15 +240,19 @@ describe('suites tab', () => {
     expect(smoke.querySelector('svg')).toBeNull();
   });
 
-  it('shows each judge as one chip: its mark, its name and the word the Judges tab says', async () => {
+  it('shows each judge as its mark, its name as a link to its page and the word the Judges tab says', async () => {
     at('#/suites');
     const chip = async (name: string, judge: string) =>
-      (await within(await findSuite(name)).findByText(judge, { selector: '.su-jc > .mono' })).closest('.su-jc') as HTMLElement;
+      (await within(await findSuite(name)).findByRole('link', { name: judge })).closest('.su-jc') as HTMLElement;
     const helpful = await chip('support-quality', 'helpful');
     expect(await within(helpful).findByText('Not trusted yet')).toBeTruthy();
-    expect(helpful.className.split(' ')).toEqual(['chip', 'sm', 'su-jc']);
-    // One chip, no pill inside it; the mark is the kit's, in the state's tone.
-    expect(helpful.querySelector('.pill')).toBeNull();
+    // The judge is the kit's entity link, as everywhere a judge is named: a link, in the text face. Its state is
+    // said once in color, by the mark; the word beside it is plain text, so there is no chip around them.
+    const link = within(helpful).getByRole('link', { name: 'helpful' });
+    expect(link.getAttribute('href')).toBe('#/judges/helpful');
+    expect(link.className.split(' ')).toEqual(['ent', 'su-jn']);
+    expect(helpful.className).toBe('su-jc');
+    expect(helpful.querySelector('.pill, .chip, .mono')).toBeNull();
     expect(helpful.querySelector('.si')!.getAttribute('data-tone')).toBe('warn');
     expect(helpful.getAttribute('title')).toBe('too few held-out labels');
     const pair = await chip('support-pairwise', 'helpful-pair');
@@ -258,7 +265,7 @@ describe('suites tab', () => {
   it('shows a judge at gate', async () => {
     at('#/suites', [answer('GET', '/admin/v1/eval/judges/helpful/calibration', { judge: 'helpful', version: 3, status: 'gate', calibration: null, history: [] })]);
     const quality = await findSuite('support-quality');
-    const helpful = (await within(quality).findByText('helpful', { selector: '.su-jc > .mono' })).closest('.su-jc') as HTMLElement;
+    const helpful = (await within(quality).findByRole('link', { name: 'helpful' })).closest('.su-jc') as HTMLElement;
     expect(await within(helpful).findByText('Trusted')).toBeTruthy();
     expect(helpful.querySelector('.si')!.getAttribute('data-tone')).toBe('ok');
   });
@@ -270,7 +277,7 @@ describe('suites tab', () => {
     at('#/suites', [answer('GET', '/admin/v1/objects/suite', [three])]);
     const cell = value(await findSuite('s-many'), 'Judges');
     await waitFor(() => expect(cell.querySelector('.su-jc')).toBeTruthy());
-    expect([...cell.querySelectorAll('.su-jc > .mono')].map((n) => n.textContent)).toEqual(['helpful']);
+    expect([...cell.querySelectorAll('.su-jc > a')].map((n) => n.textContent)).toEqual(['helpful']);
     const more = within(cell).getByText('+2');
     expect(more.className).toContain('chip');
     // The rest are named for a screen reader and in the chip's title.

@@ -55,9 +55,9 @@ describe('traffic shares', () => {
     render(<Shares variants={['b', 'default', 'c']} control="default" initial={{ default: 90, b: 10, c: 0 }} />);
     const rows = [...document.querySelectorAll('.ts-row')];
     expect(rows.map((r) => r.querySelector('.ts-name')!.textContent)).toEqual(['default', 'b', 'c']);
-    expect(rows[0].textContent).toContain('Control');
+    expect(rows[0].textContent).toContain('control');
     // The mark is the kit's outlined chip: violet is for selection.
-    expect(within(rows[0] as HTMLElement).getByText('Control').className).toBe('chip ol');
+    expect(within(rows[0] as HTMLElement).getByText('control').className).toBe('chip ol');
     expect(rows[1].textContent).not.toContain('Control');
     expect(slider('default').min).toBe('0');
     expect(slider('default').max).toBe('100');

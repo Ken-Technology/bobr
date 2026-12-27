@@ -4,12 +4,14 @@
 // The review queue: what bobr would not decide alone, open items first, each drawn as the inbox draws an item: its
 // status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. An admin
 // accepts an item, an editor rejects one or reopens a rejected unmatched id; each asks for a reason in a form under
-// the row. One form is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an
-// item comes from outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has
-// one, and an id is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
+// the row. A row's two buttons say what each does to that item ("Run without guards", "Keep the current price"), and
+// where accepting would move a price more than ten times, the one that keeps the guard is the outlined one. One form
+// is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an item comes from
+// outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has one, and an id
+// is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { ago } from '../../lib/format';
+import { ago, count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
@@ -29,14 +31,16 @@ import { href } from '../../shell/route';
 import { dayWords, sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, kindsOfItem, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
-  sortItems, sourceOf, statusOf, subjectLabel, suggestionsOf, UNDO,
+  acceptable, acceptLabel, cut, detailsOf, guarded, kindsOfItem, kindWords, LINE, priceJump, reasonLines, rejectLabel, rejectNote,
+  REOPEN_NOTE, reviewHref, routedLine, sortItems, sourceOf, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
 type Action = 'accept' | 'reject' | 'reopen';
 
-const LABELS: Record<Exclude<Action, 'accept'>, string> = { reject: 'Reject', reopen: 'Reopen' };
+// labelOf is the words of an item's button for an action, and of the form it opens: what the action does to it.
+const labelOf = (item: ReviewItem, action: Action): string =>
+  (action === 'accept' ? acceptLabel(item) : action === 'reject' ? rejectLabel(item) : 'Reopen');
 
 // DONE starts the toast after each decision.
 const DONE: Record<Action, string> = { accept: 'Accepted', reject: 'Rejected', reopen: 'Reopened' };
@@ -191,7 +195,7 @@ function Decide({ item, action, onCancel, onDone }: { item: ReviewItem; action: 
   const [problems, setProblems] = useState<{ identity?: string; reason?: string; behalf?: string }>({});
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const label = action === 'accept' ? acceptLabel(item) : LABELS[action];
+  const label = labelOf(item, action);
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -244,6 +248,14 @@ function Decide({ item, action, onCancel, onDone }: { item: ReviewItem; action: 
       }}
     >
       {action === 'accept' && <AcceptNote item={item} />}
+      {/* Skipping the guard on a price that would move more than ten times: say how far, before the button. */}
+      {action === 'accept' && guarded(item) && (
+        <p className="note warn rv-guarded">
+          <Icon name="warn" size={14} />
+          <span>This price would change {count(Math.round(priceJump(item)))}x. Check the source before you {detailsOf(item).scope === 'price' ? 'write it' : 'skip its guards'}.</span>
+        </p>
+      )}
+      {action === 'reject' && <p className="muted rv-plain">{rejectNote(item)}</p>}
       {action === 'reopen' && <p className="muted rv-plain">{REOPEN_NOTE}</p>}
       {unmatched && (
         <fieldset className="rv-pick">
@@ -401,11 +413,14 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           const reject = i.status === 'open' && editor;
           const reopen = reopens(i) && editor;
           if (!accept && !reject && !reopen) return null;
+          // The second choice is the quiet one, unless accepting would move a price more than ten times: then
+          // the choice that keeps the guard is the outlined one, and skipping it the quiet one.
+          const careful = !!accept && !!reject && guarded(i);
           return (
             <div className="rv-acts">
-              {accept && press(i, 'accept', acceptLabel(i))}
-              {reject && press(i, 'reject', LABELS.reject, true)}
-              {reopen && press(i, 'reopen', LABELS.reopen)}
+              {accept && press(i, 'accept', labelOf(i, 'accept'), careful)}
+              {reject && press(i, 'reject', labelOf(i, 'reject'), !careful)}
+              {reopen && press(i, 'reopen', labelOf(i, 'reopen'))}
             </div>
           );
         },

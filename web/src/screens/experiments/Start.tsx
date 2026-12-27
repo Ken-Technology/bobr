@@ -74,12 +74,12 @@ function nodeList(xs: ReactNode[], word = 'and'): ReactNode {
 }
 const code = (name: string) => <span className="mono">{name}</span>;
 
-// splitWords is the split in words, names in mono: "From now, of demo.hello's units, 50% get default and 50% get b,
+// splitWords is the split in words, the variants' names in mono: "From now, of demo.hello's units, 50% get default and 50% get b,
 // and none get c."
 function splitWords(s: Shares, variants: string[], operation: string, unit: Unit): ReactNode {
   const on = variants.filter((v) => (lookup(s, v) ?? 0) > 0).map((v) => <>{`${lookup(s, v)}% get `}{code(v)}</>);
   const off = variants.filter((v) => !((lookup(s, v) ?? 0) > 0)).map(code);
-  return <>From now, of {code(operation)}'s {MANY[unit]}, {nodeList(on)}{off.length ? <>, and none get {nodeList(off, 'or')}</> : ''}.</>;
+  return <>From now, of {operation}'s {MANY[unit]}, {nodeList(on)}{off.length ? <>, and none get {nodeList(off, 'or')}</> : ''}.</>;
 }
 
 // decidesWords is "It decides on cost per call: lower is better.", with the catalog's label.
@@ -248,7 +248,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
   // What starting does: the hint of the shares' section, and the sentence over a step that has no shares to show.
   const says = (
     <>
-      Starting sends <span className="mono">{operation}</span>'s live calls to its variants at these shares.{' '}
+      Starting sends {operation}'s live calls to its variants at these shares.{' '}
       {unit === 'call' ? 'Each call is drawn on its own.' : `Each ${ONE[unit]} keeps its variant for the whole test.`}
     </>
   );
@@ -303,7 +303,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
         <ul className="oe-lines exs-changes">
           {review.res.changes.map((c, i) => (
             <li key={i}>
-              <span className="exs-obj">{c.kind} <span className="mono">{c.name}</span></span>
+              <span className="exs-obj">{c.kind} {c.name}</span>
               <ul>{changeWords(c).map((l, j) => <li key={j}>{l}</li>)}</ul>
             </li>
           ))}
@@ -352,7 +352,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
   // and the outline button close as close says; Back is the outline button of the review.
   return (
     <Sheet className="exs" initialFocus="title" onClose={close}
-      title={<>Start <span className="mono">{d.name}</span></>}
+      title={`Start ${d.name}`}
       done={warnings ? 'Done' : undefined}
       cancelLabel={reviewing ? 'Back' : 'Cancel'}
       onCancel={reviewing ? () => busy === null && back() : undefined}

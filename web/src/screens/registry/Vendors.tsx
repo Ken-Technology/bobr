@@ -4,22 +4,23 @@
 // The vendors: where each one is reached, which secret holds its key, what bobr does with its price changes, how
 // many of the project's models route to each and the last upstream change bobr saw there (vendorSeen.ts), under
 // one toolbar (search, Add filter, the columns and row-height menus), in a table that selects rows and opens each
-// row on its status (vendorStatus.ts). Header values are never shown; the screen has no need for them. A vendor's
+// row on its status (vendorStatus.ts): one mark for the vendor's whole state, and after the name, in plain text, why
+// it is not green. Header values are never shown; the screen has no need for them. A vendor's
 // row opens its page (VendorPage.tsx). New vendor opens the presets as cards (VendorPreset.tsx), and the picked
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
-// count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The
+// count. Under 1440px the least needed columns are left out by width, so the list does not scroll sideways. The
 // order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
+import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
@@ -32,6 +33,7 @@ import { MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import type { CapacityList } from '../capacity/capacity';
 import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { inboxHref } from '../inbox/links';
 import { KIND_GROUP } from '../inbox/types';
@@ -41,8 +43,8 @@ import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
 import { useMedia } from './useMedia';
 import { noPriceWhy, priceRule, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
-import { modelCount, seenWords, useUpstreamVendors } from './vendorSeen';
-import { useVendorChecks, vendorStatus } from './vendorStatus';
+import { modelCount, seenWords, useUpstreamVendors, waitingKind } from './vendorSeen';
+import { useVendorChecks, type VendorStatus, vendorStatus } from './vendorStatus';
 
 // whereOf is a vendor's platform, auth and region, the ones set: "vertex · us-central1", "aws_sigv4 · us-east-1".
 export function whereOf(v: VendorSpec): string {
@@ -76,10 +78,12 @@ const KEEP = ['order'];
 // Privacy, the column that gives way.
 const TIGHT = '1%';
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-// The widths under which the list leaves a column out: Key and headers under 1280px, Price changes under 1152px.
-// With both gone the row fits a 1024px window with the sidebar beside it.
-const NO_KEY = '(max-width: 1279px)';
-const NO_PRICES = '(max-width: 1151px)';
+// The widths under which the list leaves a column out: Key and headers under 1440px, Price changes under 1280px.
+// The reason after a vendor's name takes the room one of them had, so a 1280px window reads the reason and the
+// privacy claim whole. With both gone the row fits a 1024px window with the sidebar beside it, where the reason
+// is left to the mark's tooltip under 1152px (vendors-bulk.css).
+const NO_KEY = '(max-width: 1439px)';
+const NO_PRICES = '(max-width: 1279px)';
 
 // The list reads its filter from the address itself (useListTools); query is still passed by the screen.
 export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }) {
@@ -114,8 +118,13 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const upstream = useUpstreamVendors();
   const seen = new Map((upstream.data?.vendors ?? []).map((s) => [s.vendor, s]));
   const now = new Date();
-  // Each vendor's status: how the last check of its model list went.
+  // Each vendor's status: how the last check of its model list went, read with the keys the vendor refuses (the
+  // gateway's holds, every vendor's in one request, read once: the vendor's page keeps them fresh) and the change
+  // that waits for a person. A server that reports no load, and a read that failed, leave the holds out.
   const checks = useVendorChecks();
+  const holds = useApi<CapacityList>('/admin/v1/capacity').data?.holds;
+  const statusOf = (name: string): VendorStatus =>
+    vendorStatus(checks.of(name), checks.loaded, now, { vendor: name, holds, waiting: waitingKind(seen.get(name)) });
   // What a window narrower than the whole row leaves out, by width, as it already leaves out the host under
   // 1440px (vendors-bulk.css). What a vendor is set up with goes first, since its page says it: the key's secret
   // and headers (its Connection card), then what bobr does with its price changes (its Prices card). Privacy, the
@@ -128,25 +137,31 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     {
       key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (o) => {
-        const st = vendorStatus(checks.of(o.name), checks.loaded, now);
-        return <StatusMark value={st.value} label={st.label} />;
+        const st = statusOf(o.name);
+        return <StatusMark value={st.value} tone={st.tone} label={st.label} />;
       },
     },
     {
-      // The row's title: plain text, which the table makes the row's link (rowHref).
+      // The row's title: plain text, which the table makes the row's link (rowHref). A mark that is not green says
+      // why after the name: plain text in the secondary tone, which opens the vendor's page, where the rest is. The
+      // mark carries the color, so the reason is no pill.
       key: 'name', header: 'Vendor', hideable: false, phone: 'title', cell: (o) => o.name, sort: byName,
+      after: (o) => {
+        const st = statusOf(o.name);
+        return st.why ? <a className="ent vb-why" href={href('vendors', o.name)} title={st.label}>{st.why}</a> : null;
+      },
     },
     {
-      // The adapter as a tag, where it runs, and the host of its base URL, on one line. A long host is cut, and
-      // under 1440px, where the row has no room for it, it is left to the cell's tooltip and the vendor's page
-      // (vendors-bulk.css), and the header then says Adapter alone.
+      // The adapter in plain text, as a kind is on every list, where it runs, and the host of its base URL, on one
+      // line. A long host is cut, and under 1440px, where the row has no room for it, it is left to the cell's
+      // tooltip and the vendor's page (vendors-bulk.css), and the header then says Adapter alone.
       key: 'adapter', header: <>Adapter <span className="vb-hosth">and host</span></>, label: 'Adapter and host', width: TIGHT, phone: 'line', phoneLabel: false,
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
         const where = whereOf(v);
         return (
           <span className="vb-one vb-ad muted" title={[v.adapter, where, v.base_url].filter(Boolean).join(' · ')}>
-            <Chip size="sm" outline>{v.adapter}</Chip>
+            <span className="vb-kind">{v.adapter}</span>
             {where && <span className="vb-where">{where}</span>}
             {v.base_url && <span className="mono vb-cut vb-host" title={v.base_url}>{hostOf(v.base_url)}</span>}
           </span>
@@ -188,8 +203,9 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The last change and, on its line, what became of it: one that waits on a person is the amber chip that
-      // opens the inbox. Newest first on the first press; a vendor bobr saw nothing at comes last.
+      // The last change and, on its line, what became of it: one that waits on a person says so in plain text that
+      // opens the inbox. The row's mark is amber for it, so the words carry no color of their own. Newest first on
+      // the first press; a vendor bobr saw nothing at comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
       cell: (o) => {
@@ -202,7 +218,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
           <span className="vb-one" title={w.title || undefined}>
             <span>{w.text}</span>
             {w.state && (open
-              ? <Chip size="sm" tone="warn" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</Chip>
+              ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a>
               : <span className="muted">{w.state}</span>)}
           </span>
         );

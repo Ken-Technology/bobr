@@ -3,11 +3,10 @@
 
 // JudgeWhatCard says what a judge judges: each question of its rubric with its choices and their scores, the
 // model, panel or runner that answers and its thinking level, whether it gives a reason first, the suites
-// that use it, and its version and its rubric's. Edit rubric, in its header, edits the rubric for a person
-// who may.
+// that use it, and its version and its rubric's. A model and a suite are their tags, the shape each has in a
+// list's cell, and each is a link. Edit rubric, in its header, edits the rubric for a person who may.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { decimal } from '../../lib/format';
-import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, Pill } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
@@ -15,12 +14,13 @@ import type { JudgeOverview, JudgeWhat } from './judges';
 import { EditRubricLink } from './RubricEditor';
 import './judge-what.css';
 
-// joined puts ", " between the items.
-function joined(items: ReactNode[]): ReactNode {
-  return items.map((item, i) => <Fragment key={i}>{i > 0 && ', '}{item}</Fragment>);
+// tags lays a few entity tags side by side.
+function tags(items: ReactNode[]): ReactNode {
+  return <span className="jw-tags">{items.map((item, i) => <Fragment key={i}>{item}</Fragment>)}</span>;
 }
 
 // RunsOn names what answers for the judge: its model, its panel's models or its runner, with its thinking level.
+// A model is its tag, the shape the Judges list's "Runs on" column draws it in.
 function RunsOn({ what }: { what: JudgeWhat }): ReactElement {
   const thinking = what.thinking ? `, thinking ${LEVEL_WORDS[what.thinking] ?? what.thinking}` : '';
   if (what.runner) {
@@ -29,12 +29,12 @@ function RunsOn({ what }: { what: JudgeWhat }): ReactElement {
   if (what.panel?.length) {
     return (
       <>
-        {joined(what.panel.map((m) => <EntityLink key={m} kind="model" name={m} />))}{thinking}
+        {tags(what.panel.map((m) => <EntityLink key={m} kind="model" name={m} variant="tag" />))}{thinking}
         <small>{`A panel of ${what.panel.length} models`}</small>
       </>
     );
   }
-  if (what.model) return <><EntityLink kind="model" name={what.model} />{thinking}</>;
+  if (what.model) return <><EntityLink kind="model" name={what.model} variant="tag" />{thinking}</>;
   return <span className="muted">Not set</span>;
 }
 
@@ -71,7 +71,7 @@ export function JudgeWhatCard({ overview, onChanged }: { overview: JudgeOverview
           <dt>Used by</dt>
           <dd>
             {usedBy.length
-              ? joined(usedBy.map((s) => <a key={s} className="ent mono" href={`${href('evals')}?suite=${encodeURIComponent(s)}`}>{s}</a>))
+              ? tags(usedBy.map((s) => <EntityLink key={s} kind="suite" name={s} variant="tag" />))
               : <span className="muted">No suite uses it yet</span>}
           </dd>
           <dt>Version</dt>

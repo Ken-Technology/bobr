@@ -13,7 +13,6 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Card, ErrorState, Pill } from '../../ui/kit';
-import { StatusMark } from '../../ui/StatusIcon';
 import type { JudgeOverview } from './judges';
 import '../../styles/entity.css';
 import './judge-disagreements.css';
@@ -98,7 +97,9 @@ function columns(run: string, manyQuestions: boolean): Column<Disagreement>[] {
       ),
     },
     { key: 'people', header: 'People said', cell: (d) => <span className="jdg-v">{d.people_choice}</span> },
-    { key: 'judge', header: 'Judge said', cell: (d) => <StatusMark tone="fail" word={d.judge_choice} /> },
+    // The judge's choice as the people's beside it: every row of this table is a disagreement, so no mark says so
+    // again, and a red cross never stands beside a "yes".
+    { key: 'judge', header: 'Judge said', cell: (d) => <span className="jdg-v">{d.judge_choice}</span> },
     { key: 'why', header: 'Why', width: '30%', cell: (d) => (d.reason ? <span className="jdg-why">{d.reason}</span> : '') },
     {
       key: 'case', header: 'Case',

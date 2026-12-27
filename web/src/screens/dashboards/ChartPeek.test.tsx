@@ -8,7 +8,7 @@ import type { CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import type { QuerySpec } from '../analytics/analytics';
-import { analyticsFixtures } from '../analytics/fixtures';
+import { analyticsFixtures, answer } from '../analytics/fixtures';
 
 const call = (n: number, operation: string): CallRow => ({
   id: `row-${n}`, call_id: `call-${n}`, operation, model: 'small-1', vendor: 'fake-a', status: 'ok', attempt: 1, tier: 0,
@@ -20,6 +20,14 @@ const calls: FixtureRoute = {
   reply: (req) => ({ body: { calls: (req.query.get('q') ?? '').includes('nothing') ? [] : [call(1, 'support.reply'), call(2, 'search.embed')], next_cursor: '' } }),
 };
 const routes = (): FixtureRoute[] => [calls, ...analyticsFixtures()];
+// eight answers a query with eight keys and the rest, as the server does for a project with more keys than it names.
+const eight: FixtureRoute = {
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    const spec = JSON.parse(req.body ?? '{}') as QuerySpec;
+    return answer({ ...spec, limit: Math.min(spec.limit ?? 10, 8) }, Date.now());
+  },
+};
 const queries = (sent: ApiRequest[]): QuerySpec[] => sent.filter((c) => c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as QuerySpec);
 const listed = (sent: ApiRequest[]) => sent.filter((c) => c.path === '/admin/v1/calls').map((c) => Object.fromEntries(c.query));
 // The open chart: the one named region of the page. Its three tables are found by name, never as "the table".
@@ -66,17 +74,20 @@ describe('a chart opened large', () => {
     // The table under the plot names the series, each beside its swatch, so the plot draws no legend of its own.
     expect(peek().queryByRole('list', { name: 'Legend' })).toBeNull();
     expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
-    expect(lines()).toHaveLength(10);
+    // Every operation has its line, in the table and in the plot, where the card names four and counts the rest.
+    expect(lines()).toHaveLength(14);
+    expect(panel().querySelectorAll('path[data-series]')).toHaveLength(13);
     expect(within(lines()[0]).getByRole('link', { name: 'agents.plan' }).getAttribute('href'))
       .toBe(`#/calls?q=${e('operation:agents.plan')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`);
-    // The swatch is the kit's, in the color of the series' line: by its place, and gray for the folded rest.
+    // The swatch is the kit's, in the color of the series' line: by its place, and a ring where a color comes again.
     expect(lines()[0].querySelector('i.ch-sw')!.className).toContain('ch-s1');
-    expect(lines().at(-2)!.textContent).toContain('Others');
-    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-other');
+    // Thirteen operations on eight colors: the last is the fifth color again.
+    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-s5 ch-rep');
     expect(lines().at(-1)!.textContent).toContain('All calls');
     expect(lines().at(-1)!.textContent).toContain('100%');
     expect(lines().at(-1)!.querySelector('i.ch-sw')).toBeNull();
-    expect(peek().getByText('The top 8 and the rest')).toBeTruthy();
+    expect(peek().queryByText('Others')).toBeNull();
+    expect(peek().queryByText(/and the rest$/)).toBeNull();
     // The calls are the first of what "See all calls" opens.
     expect(listed(sent)).toEqual([{ q: '', ...WINDOW, limit: '20' }]);
     expect(peek().getByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
@@ -109,8 +120,11 @@ describe('a chart opened large', () => {
   });
 
   it('narrows the plot and the calls to a line of the table, and to what the named keys leave for Others', async () => {
-    const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    const { calls: sent, user } = await renderSettled({ routes: [eight, ...routes()], hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     const value = (row: HTMLElement) => within(row).getAllByText(/^\$/, { selector: '.dtbl-v' })[0];
+    // More keys than one answer names: the rest is a line of its own, gray in the plot, and the head says so.
+    expect(peek().getByText('The top 8 and the rest')).toBeTruthy();
+    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-other');
     await user.click(value(lines()[1]));
     expect(lines()[1].getAttribute('aria-current')).toBe('true');
     const key = within(lines()[1]).getAllByRole('link')[0].textContent!;
@@ -140,7 +154,7 @@ describe('a chart opened large', () => {
   it('draws a chart that is not split against the window before, and its table as the whole window', async () => {
     await renderSettled({ routes: routes(), hash: '#/dashboards?chart=cost_usd' });
     const legend = within(peek().getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]);
-    expect(legend).toEqual(['Last 7 days', 'Previous 7 days']);
+    expect(legend).toEqual(['Last 7 days', 'Previous 7 days', 'Today so far']);
     expect(panel().querySelector('path[data-series="_before"]')).toBeTruthy();
     expect(lines()).toHaveLength(1);
     expect(lines()[0].textContent).toContain('All calls');
@@ -161,7 +175,7 @@ describe('a chart opened large', () => {
   it('names the earlier window "A week earlier" in the legend of a chart that is not split', async () => {
     await renderSettled({ routes: routes(), hash: '#/dashboards?chart=cost_usd&compare=week' });
     const legend = within(peek().getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]);
-    expect(legend).toEqual(['Last 7 days', 'A week earlier']);
+    expect(legend).toEqual(['Last 7 days', 'A week earlier', 'Today so far']);
   });
 
   it('steps to the next chart, copies its link, and closes back to the dashboard', async () => {

@@ -19,12 +19,13 @@ import { Combobox, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET, NumberField, RowList, Section, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
-import { IconButton } from '../../ui/kit';
+import { Flag } from '../../ui/Flag';
+import { Button } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { CacheFields } from './CacheFields';
 import { PrivacyFields } from './PrivacyFields';
-import { FromName } from './SettingLine';
+import { FromName, PageRow, notSetWords, usePageForm } from './SettingLine';
 import {
   byName, effectiveRoute, effectiveSettings, narrow, type PrivacyNeed, type Registry, type SettingKey, served, type Source, specOf,
 } from './registry';
@@ -57,8 +58,13 @@ const WHAT: Record<Drawn, string> = {
   temperature: 'How varied the answers are. 0 gives the same answer to the same request.',
   prompt: 'A stored prompt the call starts from.',
   capture: 'Keep the text of calls, for review and evals.',
-  eval_gate: 'Whether evals must pass before a production move: off, advisory (shows the answer, never refuses) or required '
-    + '(refuses anything but a pass). Lowering it needs the admin role.',
+  eval_gate: 'Whether evals must pass before a production move.',
+};
+
+// MORE is what one line cannot hold, behind a help mark beside the field's label.
+const MORE: Partial<Record<Drawn, string>> = {
+  eval_gate: 'Advisory shows what the evals say and never refuses the move. Required refuses anything but a pass. Off asks nothing. '
+    + 'Lowering the gate needs the admin role.',
 };
 
 // UNSET_RUNS is what a call runs with when no level sets the field, as the server resolves it.
@@ -73,20 +79,26 @@ const UNSET_RUNS: Record<Drawn, string> = {
   eval_gate: 'off',
 };
 
-const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): string }> = {
-  model: { title: 'Model and thinking', hint: () => 'What the calls run on, through which vendors, and how hard the model thinks.' },
-  output: { title: 'Answer', hint: () => 'How long and how varied an answer is, and the prompt a call starts from.' },
+// A block's title, its hint, and inside: what its fold holds, in a line a closed fold says beside its title.
+const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): string; inside(gate: boolean): string }> = {
+  model: { title: 'Model and thinking', hint: () => 'What the calls run on, through which vendors, and how hard the model thinks.',
+    inside: () => 'Model, vendor order and thinking.' },
+  output: { title: 'Answer', hint: () => 'How long and how varied an answer is, and the prompt a call starts from.',
+    inside: () => 'Max tokens, temperature and the stored prompt.' },
   data: {
     title: 'Text and evals',
     hint: (gate) => (gate ? 'Whether bobr keeps the text of calls, and whether evals must pass before a production move.'
       : 'Whether bobr keeps the text of calls.'),
+    inside: (gate) => (gate ? 'Capture and the eval gate.' : 'Capture.'),
   },
   cache: {
     title: 'Cache',
     hint: () => 'bobr can answer a repeated request from its own cache, and plans each vendor\'s prompt cache. These settings go together: if you set any '
       + 'of them here, none of them comes from the level above.',
+    inside: () => 'Saved answers for repeated requests, and prompt-cache plans.',
   },
-  privacy: { title: 'Privacy and picks', hint: () => 'What a vendor must offer to serve these calls, and which models a caller may choose.' },
+  privacy: { title: 'Privacy and picks', hint: () => 'What a vendor must offer to serve these calls, and which models a caller may choose.',
+    inside: () => 'Vendor rules, regions, model picks, tenant keys and the flex lane.' },
 };
 
 const ALL: SettingsSection[] = ['model', 'output', 'cache', 'data', 'privacy'];
@@ -140,24 +152,29 @@ function heldIn(key: SettingsSection, s: Settings | undefined): number {
 // closed, unless it holds a value (held, how many of its fields are set) or startOpen says so. A problem that names
 // one of its fields (fields, each a data-field) is the Section's problem: the kit opens the fold on it, so the
 // editor can show that field and put the focus in it, and keeps it open while the problem stands. Closed, its
-// title row says what it holds: "2 set", or with noun "2 variants". A person can close and open it, in a form
-// nobody can change too.
-export function FoldSection({ title, hint, held, noun, fields, errorFor, startOpen, className, children }: {
+// title row says what it holds: "2 set", or with noun "2 variants", and what is inside (inside, else the hint). On
+// the page (PageForm) every fold starts closed, whatever it holds: the page is for finding a setting, and the closed
+// row says how many are set. wrong is a problem in it by itself, for a caller that names no fields. A person can
+// close and open it, in a form nobody can change too.
+export function FoldSection({ title, hint, inside = hint, held, noun, fields = [], errorFor, wrong, startOpen, className, children }: {
   title: string;
   hint?: ReactNode;
+  inside?: ReactNode;
   held: number;
   noun?: [one: string, many: string];
-  fields: string[];
+  fields?: string[];
   errorFor?(field: string): string | undefined;
+  wrong?: boolean;
   startOpen?: boolean;
   className?: string;
   children: ReactNode;
 }): ReactElement {
-  const named = !!errorFor && fields.some((f) => errorFor(f) !== undefined);
+  const page = usePageForm();
+  const named = !!wrong || !!errorFor && fields.some((f) => errorFor(f) !== undefined);
   const holds = noun ? `${count(held)} ${held === 1 ? noun[0] : noun[1]}` : `${count(held)} set`;
   return (
-    <Section fold title={title} hint={hint} className={className} defaultOpen={held > 0 || !!startOpen} problem={named}
-      foldNote={held > 0 ? holds : undefined}>
+    <Section fold title={title} hint={hint} className={className} defaultOpen={!!startOpen || (held > 0 && !page)} problem={named}
+      foldNote={held > 0 ? holds : undefined} aside={inside && <span className="sf-in">{inside}</span>}>
       {children}
     </Section>
   );
@@ -246,7 +263,7 @@ export function inheritedFor(r: Registry, at:
 // with it, one line of what it is, notes, and last where the value in force comes from, with Clear when this
 // level sets it. field is its data-field, the full dot path ("settings.model"). The control gets id and
 // aria-describedby.
-function Line({ k, field, id, group, source, error, onClear, children, notes }: {
+function Line({ k, field, id, group, source, error, onClear, children, notes, by }: {
   k: Drawn;
   field: string;
   id: string;
@@ -256,23 +273,38 @@ function Line({ k, field, id, group, source, error, onClear, children, notes }: 
   onClear?(): void;
   children: ReactNode;
   notes?: ReactNode;
+  by?: ReactNode; // who sets the field below this level: under the field in a sheet, beside its label on the page
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const page = usePageForm();
   const clear = () => {
     // The button goes once the field is clear, so the focus goes to the field's first control.
     flushSync(() => onClear!());
     root.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
   };
+  if (page) {
+    // The control itself is cleared, and says what an unset value does.
+    return (
+      <PageRow id={id} label={LABEL[k]} group={group} what={WHAT[k]} more={MORE[k]} by={by} data-field={field}>
+        {children}
+        {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+        {notes}
+        <div className="sf-src sr" id={`${id}-src`}><span>{source}</span></div>
+      </PageRow>
+    );
+  }
+  const name = group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>;
   return (
     <div ref={root} className="field sf-f" data-field={field}>
-      {group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>}
+      {MORE[k] ? <div className="sf-lh">{name}<Flag compact icon="info" label={`About ${LABEL[k]}`} help={MORE[k]!} /></div> : name}
       {children}
       {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
       <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
       {notes}
-      <div className="sf-src" id={`${id}-src`}>
-        <span>{source}</span>
-        {onClear && <IconButton icon="x" className="sf-x" label={`Clear ${LABEL[k]}`} onClick={clear} />}
+      {by && <div className="sf-note sf-below">{by}</div>}
+      <div className="sf-from">
+        <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>
+        {onClear && <Button size="xs" variant="ghost" className="sf-x" aria-label={`Clear ${LABEL[k]}`} onClick={clear}>Clear</Button>}
       </div>
     </div>
   );
@@ -316,13 +348,14 @@ function VendorRows({ value, options, onChange, disabled, field, ...rest }: {
 
 // PromptField is a stored prompt, then how the call picks its version: by a label (empty is production) or one
 // pinned version. It writes { name, label } or { name, version }, never both.
-function PromptField({ value, onChange, disabled, id, describedBy, field }: {
+function PromptField({ value, onChange, disabled, id, describedBy, field, placeholder }: {
   value: PromptRef | undefined;
   onChange(v: PromptRef | undefined): void;
   disabled?: boolean;
   id: string;
   describedBy: string;
   field: string; // the data-field its problem names
+  placeholder?: string;
 }) {
   const labels = useObjects('prompt_labels');
   const [byState, setBy] = useState<'label' | 'version'>(value?.version !== undefined ? 'version' : 'label');
@@ -341,7 +374,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
   useFormProblem(problem);
   return (
     <>
-      <PromptPicker id={id} className="sf-name" aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled}
+      <PromptPicker id={id} className="sf-name" aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled} placeholder={placeholder}
         onChange={(n) => onChange(n === null ? undefined : { name: n, ...(by === 'label' && value?.label ? { label: value.label } : {}) })} />
       {name && (
         <div className="sf-pr">
@@ -406,6 +439,7 @@ export function SettingsForm({
   about?: string;
 }): ReactElement {
   const uid = useId();
+  const page = usePageForm();
   const [first] = useState(value);
   const own = (value ?? {}) as Record<string, unknown>;
   const models = useObjects('model');
@@ -507,15 +541,16 @@ export function SettingsForm({
   };
   const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode } = {}) => (
     <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} error={errorOf(k)}
-      notes={below?.[k] ? <>{o.notes}<div className="sf-note sf-below">{below[k]}</div></> : o.notes}
+      notes={o.notes} by={below?.[k]}
       onClear={isSet(k, own[k]) && !locked(k) ? () => write({ [k]: undefined } as Partial<Settings>) : undefined}>
       {control}
     </Line>
   );
 
+  const unset = (k: Drawn) => notSetWords(page, UNSET_RUNS[k]);
   // inForce is an empty number field's placeholder: the value a level above gives, else NOT_SET. The line under the
   // field says where that value comes from, or what a call runs with when no level sets one.
-  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : NOT_SET);
+  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : unset(k));
   const num = (k: 'max_tokens' | 'temperature') => (typeof own[k] === 'number' ? (own[k] as number) : null);
   const maxTokens = num('max_tokens');
   const temperature = num('temperature');
@@ -545,7 +580,10 @@ export function SettingsForm({
     if (!sections.includes(key)) return null;
     const { title } = SECTIONS[key];
     const hint = SECTIONS[key].hint(gate);
-    if (!fold) {
+    const inside = SECTIONS[key].inside(gate);
+    // On the page the section around the form has the title: what every project sets is drawn straight in it.
+    if (page && (key === 'model' || key === 'output')) return <div className="stg-rows" role="group" aria-label={title}>{fields}</div>;
+    if (!fold && !page) {
       return (
         <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
           <h4 id={`${uid}-${key}-h`}>{title}</h4>
@@ -558,7 +596,7 @@ export function SettingsForm({
     // A form that draws one block alone (the privacy drawer) has nothing to fold away: the block is an open section.
     if (sections.length === 1) return <Section className="sf-sec" title={title} hint={hint}>{fields}</Section>;
     return (
-      <FoldSection className="sf-sec" title={title} hint={hint} held={heldIn(key, value)} fields={settingsFields(path, [key])} errorFor={errorFor}>
+      <FoldSection className="sf-sec" title={title} hint={hint} inside={inside} held={heldIn(key, value)} fields={settingsFields(path, [key])} errorFor={errorFor}>
         {fields}
       </FoldSection>
     );
@@ -571,7 +609,7 @@ export function SettingsForm({
         <>
           {line('model', (
             <Combobox id={ids('model').id} className="sf-name" aria-describedby={ids('model').describedBy} value={typeof own.model === 'string' && own.model ? own.model : null}
-              options={modelOptions} clearable placeholder={NOT_SET} disabled={disabled}
+              options={modelOptions} clearable placeholder={unset('model')} disabled={disabled}
               loading={models.loading && !models.data} allowCustom={models.error !== undefined}
               emptyText={models.error !== undefined ? 'The models could not be read. Type a name instead.' : 'No model matches.'}
               onChange={(m) => write({ model: m ?? undefined })} />
@@ -586,7 +624,7 @@ export function SettingsForm({
           })}
           {line('thinking', (
             <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
-              thinking={think} vendors={order} mustFix={refused} said={!!errorOf('thinking')}
+              thinking={think} vendors={order} mustFix={refused} said={!!errorOf('thinking')} unsetLabel={unset('thinking')}
               onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
@@ -608,7 +646,7 @@ export function SettingsForm({
               placeholder={inForce('temperature')} disabled={disabled} onChange={(v) => write({ temperature: v ?? undefined })} />
           ), { notes: note(!!caps?.no_temperature && `${run.model} takes no temperature`) })}
           {line('prompt', (
-            <PromptField id={ids('prompt').id} describedBy={ids('prompt').describedBy} disabled={disabled} field={fieldOf('prompt')}
+            <PromptField id={ids('prompt').id} describedBy={ids('prompt').describedBy} disabled={disabled} field={fieldOf('prompt')} placeholder={page ? unset('prompt') : undefined}
               value={typeof own.prompt === 'object' && own.prompt !== null ? (own.prompt as PromptRef) : undefined}
               onChange={(p) => write({ prompt: p })} />
           ))}
@@ -620,13 +658,13 @@ export function SettingsForm({
           {line('capture', (
             <Select<'inherit' | 'on' | 'off'> id={ids('capture').id} aria-describedby={ids('capture').describedBy} disabled={locked('capture')}
               value={own.capture === true ? 'on' : own.capture === false ? 'off' : 'inherit'}
-              options={[{ value: 'inherit', label: NOT_SET }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
+              options={[{ value: 'inherit', label: unset('capture') }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
               onChange={(v) => write({ capture: v === 'inherit' ? undefined : v === 'on' })} />
           ), { notes: note(!admin && CAPTURE_ADMIN) })}
           {gate && line('eval_gate', (
             <Select<'inherit' | Gate> id={ids('eval_gate').id} aria-describedby={ids('eval_gate').describedBy}
               disabled={disabled} value={typeof own.eval_gate === 'string' && own.eval_gate ? (own.eval_gate as Gate) : 'inherit'}
-              options={[{ value: 'inherit', label: NOT_SET }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
+              options={[{ value: 'inherit', label: unset('eval_gate') }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
               onChange={(v) => write({ eval_gate: v === 'inherit' ? undefined : v })} />
           ))}
         </>

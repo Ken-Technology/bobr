@@ -9,7 +9,8 @@
 // says. A row opens in place to the whole case (CaseDetail), on a click and on Enter or Space; ?case=<id> is the
 // open row, and a case the list does not hold opens pinned above the table. With the role change, on a suite of
 // calls, a row's checkbox ticks the case for the bulk actions in RunCasesBulk.tsx; the header's ticks every row
-// shown, and a new filter clears the ticks. The bar of the ticked cases is docked at the foot of the card.
+// shown, and a new filter clears the ticks. The bar of the ticked cases is docked at the foot of the card. The
+// table's header stays in view while its cases scroll (stickyHeader), for a run of up to two candidates.
 import { type CSSProperties, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { count } from '../../lib/format';
@@ -19,10 +20,8 @@ import { replaceHash } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
-import { StatusMark } from '../../ui/StatusIcon';
-import { statusOf } from '../../ui/status';
-import { CaseDetail } from './CaseDetail';
-import { type CaseAnswer, candidatesOf, type EvalRunDetail, fmtScore, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
+import { AnswerMark, CaseDetail } from './CaseDetail';
+import { type CaseAnswer, candidatesOf, type EvalRunDetail, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runCaseActions } from './RunCasesBulk';
 import { runHref } from './RunState';
 import { useWhileRunning } from './useWhileRunning';
@@ -31,6 +30,9 @@ import './run-cases.css';
 const PAGE = 50;
 // MAX_PAGE is the most cases the route answers at once: a refresh reads again up to this many of the cases that show.
 const MAX_PAGE = 200;
+
+// STICKY_SIDES is the most candidates whose columns fit the card at any width: the header then sticks.
+const STICKY_SIDES = 2;
 
 type Show = 'all' | 'changed' | 'failed' | 'errors';
 
@@ -96,28 +98,14 @@ function useCasePages(runId: string, show: Show) {
   };
 }
 
-// Mark is an answer's state as the kit's mark: its error with the kind in words, that nothing scored it, or the
-// passed or failed mark before its score.
-function Mark({ a }: { a: CaseAnswer }) {
-  if (a.status === 'error') {
-    return <StatusMark value="error" word size={14} label={a.error ? `${statusOf('error').word}: ${a.error.replace(/_/g, ' ')}` : undefined} />;
-  }
-  if (a.score === null || a.score === undefined) return <StatusMark tone="warn" word="No score" size={14} />;
-  return (
-    <span className="cs-n">
-      <StatusMark value={a.passed ? 'passed' : 'failed'} size={14} />
-      <b>{fmtScore(a.score)}</b>
-    </span>
-  );
-}
-
-// Answer is one candidate's answer to a case: its first line, then its mark and the checks it did not pass.
+// Answer is one candidate's answer to a case: its first line, then its mark (AnswerMark, which the opened case
+// draws again at the head of the side's column) and the checks it did not pass.
 function Answer({ a }: { a: CaseAnswer }) {
   return (
     <>
       <span className={a.first_line ? 'cs-1' : 'cs-1 muted'}>{a.first_line || (a.status === 'error' ? 'No answer' : 'Answer not stored')}</span>
       <span className="cs-sc">
-        <Mark a={a} />
+        <AnswerMark a={a} />
         {a.failed?.length ? (
           <span className="cs-fl">did not pass <span className="mono">{a.failed.join(', ')}</span></span>
         ) : null}
@@ -217,7 +205,12 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
       <DataTable label="Cases" rows={cases} columns={columns} rowKey={caseKey}
         selected={pick ? sel.selected : undefined} onSelect={pick ? sel.onSelect : undefined}
         onRowClick={(r) => toggle(r.case)} activeKey={onPage ? openCase : undefined}
-        subRows={(r) => (r.case === openCase ? <div ref={openEl} className="cs-open"><CaseDetail run={run} caseId={r.case} gate={gate} /></div> : undefined)}
+        subRows={(r) => (r.case === openCase
+          ? <div ref={openEl} className="cs-open"><CaseDetail run={run} caseId={r.case} gate={gate} answers={r.answers} measure={measure} /></div>
+          : undefined)}
+        // The header stays in view while the cases scroll under it, when the table fits its card: with more
+        // candidates than fit it scrolls sideways in its own box, where a header cannot stick to the page's.
+        stickyHeader={cands.length <= STICKY_SIDES}
         footer={foot} />
     );
   }
@@ -250,7 +243,7 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
               <span className="muted">Not in the list below</span>
               <Button variant="ghost" size="sm" onClick={() => open()}>Close</Button>
             </div>
-            <CaseDetail key={openCase} run={run} caseId={openCase} gate={gate} />
+            <CaseDetail key={openCase} run={run} caseId={openCase} gate={gate} measure={measure} />
           </div>
         )}
         {list}

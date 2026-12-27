@@ -115,12 +115,23 @@ describe('model page', () => {
     const rows = levels();
     // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for max, which
     // large-1 lacks: it is sent high. No operation that runs large-1 leaves it unset.
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toMatch(/^Low.*1 operation$/);
-    expect(rows[1]).toMatch(/^Medium.*1 operation$/);
-    expect(rows[2]).toMatch(/^High.*1 operation$/);
+    // Each level names its operations, each the kit's link to the operation's page: the card says no "1 operation".
+    expect(rows.map((t) => t?.replace(/fake-.*High(?=[a-z])/, ''))).toEqual(['Lowsupport.reply', 'Mediumsupport.reply', 'Highagents.plan']);
     const thinking = within(card('Thinking'));
-    expect(thinking.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(Array(3).fill('#/operations?model=large-1'));
+    expect(thinking.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['support.reply', '#/operations/support.reply', 'ent'], ['support.reply', '#/operations/support.reply', 'ent'],
+      ['agents.plan', '#/operations/agents.plan', 'ent'],
+    ]);
+    expect(card('Thinking').textContent).not.toMatch(/\d operations?/);
+  });
+
+  it('names the first three operations of a level and counts the rest in a link to the Operations list', async () => {
+    const asks = operations(['a', 'b', 'c', 'd', 'e'].map((n): [string, Record<string, unknown>] =>
+      [`ops.${n}`, { type: 'chat', settings: { model: 'large-1', thinking: 'low' } }]));
+    await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
+    expect(levels()[0]).toBe('Lowops.a, ops.b, ops.c, and 2 more');
+    const more = within(card('Thinking')).getByRole('link', { name: 'and 2 more' });
+    expect(more.getAttribute('href')).toBe('#/operations?model=large-1');
   });
 
   it("lists the model's thinking levels in its vendors' words", async () => {
@@ -129,17 +140,20 @@ describe('model page', () => {
     // The route takes max, which large-1's own capabilities lack; its first vendor, fake-a, is sent Xhigh for it.
     // Only max reaches the two vendors under different words, so only its row says what each gets. agents.plan asks
     // for max, so it is on that row, and no operation asks for high.
-    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
+    expect(levels()).toEqual(['Lowsupport.reply', 'Mediumsupport.reply', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Maxagents.plan']);
     expect(within(thinking).getByText('fake-a gets Xhigh, fake-b gets Max').className).toContain('muted');
     const hint = thinking.querySelector('.card-h .rg-hint') as HTMLElement;
     expect(hint.textContent).toBe("in fake-a's words");
-    expect(within(hint).getByText('fake-a').className).toContain('mono');
+    // A vendor's name is a name, in the text face, and the kit's link to the vendor's page.
+    const vendor = within(hint).getByRole('link', { name: 'fake-a' });
+    expect(vendor.className).toBe('ent');
+    expect(vendor.getAttribute('href')).toBe('#/vendors/fake-a');
   });
 
   it("adds no hint when the vendors' words are bobr's, and says what each vendor gets where they differ", async () => {
     // The demo's rows: fake-a and fake-b are sent Low, Medium and High as they are; fake-c is sent High for medium.
     await renderSettled({ routes: [...thinkingFixtures(), ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['Low1 operation', 'Mediumfake-a gets Medium, fake-b gets Medium, fake-c gets High1 operation', 'High1 operation']);
+    expect(levels()).toEqual(['Lowsupport.reply', 'Mediumfake-a gets Medium, fake-b gets Medium, fake-c gets Highsupport.reply', 'Highagents.plan']);
     expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
@@ -150,7 +164,7 @@ describe('model page', () => {
       ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
     ]);
     await renderSettled({ routes: [thinkingOf(LARGE), asks, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['LowNone', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
+    expect(levels()).toEqual(['LowNone', 'Mediumsupport.reply', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Maxagents.plan']);
   });
 
   it('counts an operation under the level its route rounds to when no entry takes the level it asks for', async () => {
@@ -165,7 +179,7 @@ describe('model page', () => {
     };
     const asks = operations([['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } }]]);
     await renderSettled({ routes: [thinkingOf(narrow), asks, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['LowNone', 'High1 operation']);
+    expect(levels()).toEqual(['LowNone', 'Highsupport.reply']);
   });
 
   it("names a level its first vendor sends as another level by bobr's word", async () => {
@@ -175,21 +189,21 @@ describe('model page', () => {
       vendors: [LARGE.vendors[0]],
     };
     await renderSettled({ routes: [thinkingOf(shared), ...all], hash: '#/models/large-1' });
-    expect(levels().map((t) => t?.replace(/(None|\d+ operations?)$/, ''))).toEqual(['Minimal', 'Low', 'High']);
+    expect([...card('Thinking').querySelectorAll('.rg-levels li > div')].map((d) => d.textContent)).toEqual(['Minimal', 'Low', 'High']);
     expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
   it("lists the model's own levels in bobr's words while its route's levels load", async () => {
     const pending = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => new Promise<never>(() => {}) };
     await renderSettled({ routes: [pending, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(levels()).toEqual(['Lowsupport.reply', 'Mediumsupport.reply', 'Highagents.plan']);
     expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
   it("lists the model's own levels in bobr's words when its route's levels cannot be read", async () => {
     const down = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [down, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(levels()).toEqual(['Lowsupport.reply', 'Mediumsupport.reply', 'Highagents.plan']);
     expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
   });
 
@@ -200,7 +214,7 @@ describe('model page', () => {
       variants: [{ name: 'a', weight: 50 }, { name: 'b', weight: 50, settings: { model: 'large-1', thinking: 'high' } }],
     }]]);
     await renderSettled({ routes: [plan, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['LowNone', 'MediumNone', 'High1 operation']);
+    expect(levels()).toEqual(['LowNone', 'MediumNone', 'Highagents.plan']);
     expect(within(card('Thinking')).queryByRole('link', { name: 'None' })).toBeNull();
   });
 
@@ -213,15 +227,15 @@ describe('model page', () => {
       ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
     ]);
     await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['Low2 operations', 'MediumNone', 'High1 operation']);
+    expect(levels()).toEqual(['Lowsupport.classify, support.reply', 'MediumNone', 'Highagents.plan']);
   });
 
-  it('says how many operations leave the level unset when no level above them sets one', async () => {
+  it('names the operations that leave the level unset when no level above them sets one', async () => {
     // With no project settings, search.rerank and support.classify's variant small ask for no level at all.
     const bare = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [] }) };
     await renderSettled({ routes: [bare, ...all], hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
+    expect(rows).toEqual(['NoneNone', 'LowNone', 'Not setsearch.rerank, support.classify']);
   });
 
   it('says in Capabilities that the model has no thinking control, and in its facts that it has no catalog link, with no card for either', async () => {
@@ -278,7 +292,7 @@ describe('model page', () => {
     await renderSettled({ routes: all, hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
     expect(rows[0]).toMatch(/^None.*None$/);
-    expect(rows[1]).toMatch(/^Low.*2 operations$/);
+    expect(rows[1]).toBe('Lowsearch.rerank, support.classify');
   });
 
   it('shows the catalog facts with a link to the catalog page', async () => {

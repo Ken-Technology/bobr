@@ -7,7 +7,7 @@
 // A number left empty removes its key (the server reads 0 or nothing as the default), a block left with
 // no key is removed rather than stored as {}, and every write goes through patch, so what no field draws
 // stays as it was. Styled by project-form.css.
-import { Fragment, useId, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, GroupSpec, OperationSpec, SettingsSpec } from '../../api/types';
@@ -18,11 +18,12 @@ import { href } from '../../shell/route';
 import { MultiSelect, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
 import { NOT_SET, NumberField, Select, Switch } from '../../ui/form';
+import { HoverCard } from '../../ui/HoverCard';
 import type { Problem } from '../../ui/formContext';
-import { Field } from '../../ui/kit';
 import { ChannelsPicker } from '../../ui/pickers';
 import type { ProjectContext, ProjectSectionDef } from './ProjectForm';
 import { ownSettings, specOf } from './registry';
+import { FormRow } from './SettingLine';
 import { SettingsForm } from './SettingsForm';
 
 export type BlockSection = 'defaults' | 'ab' | 'tests' | 'batch' | 'catalog' | 'prompts' | 'cache';
@@ -74,8 +75,8 @@ function span(lo: number, hi: number | undefined, unit: string): string {
 
 // A number: dflt is the default in shown units, min and max the shown range the server takes (0 is
 // always taken: it means the default), in seconds for a duration. placeholder, when set, replaces the
-// "<default> (default)" an empty field shows.
-interface Num { kind: 'num'; key: string; label: string; hint?: string; unit: Unit; dflt: number; min?: number; max?: number; integer?: boolean; placeholder?: string }
+// "<default> (default)" an empty field shows. hint is the one line under the label, more what it cannot hold.
+interface Num { kind: 'num'; key: string; label: string; hint?: string; more?: string; unit: Unit; dflt: number; min?: number; max?: number; integer?: boolean; placeholder?: string }
 // A list of channel names, each a channel of observability.channels or one that is not there yet.
 interface Chans { kind: 'channels'; key: string; label: string; hint: string; max?: number }
 // A switch whose key is on when absent: off writes false, on removes the key (or keeps a true the stored
@@ -134,21 +135,18 @@ function Items({ items, block, draft, set, ctx }: { items: Item[]; block?: Block
           const u = UNIT[it.unit];
           const { lo, hi } = rangeOf(it, valuesOf(ctx.stored, block)[it.key]);
           return (
-            <Field key={it.key} label={it.label} hint={it.hint} data-field={field} error={ctx.errorFor(field)}>
+            <FormRow key={it.key} label={it.label} hint={it.hint} more={it.more} data-field={field} error={ctx.errorFor(field)}>
               <NumberField value={isNum(raw) ? u.from(raw) : null} unit={u.label} integer={it.integer} min={lo} max={hi}
                 placeholder={it.placeholder ?? `${units(it.dflt)} (default)`} disabled={ctx.readOnly} onChange={(v) => write(it.key, v === null ? undefined : u.to(v))} />
-            </Field>
+            </FormRow>
           );
         }
         if (it.kind === 'channels') {
           const names = listOf(raw);
           return (
-            <div key={it.key} className="pb-chans" data-field={field}>
-              <Field label={it.label} hint={it.hint} error={ctx.errorFor(field)}>
-                <ChannelsPicker value={names} max={it.max} disabled={ctx.readOnly} onChange={(v) => write(it.key, v.length ? v : undefined)} />
-              </Field>
-              <ChannelNote names={names} channels={channels} />
-            </div>
+            <FormRow key={it.key} label={it.label} hint={it.hint} data-field={field} error={ctx.errorFor(field)} below={<ChannelNote names={names} channels={channels} />}>
+              <ChannelsPicker value={names} max={it.max} disabled={ctx.readOnly} onChange={(v) => write(it.key, v.length ? v : undefined)} />
+            </FormRow>
           );
         }
         return (
@@ -174,21 +172,19 @@ function DurationField({ it, field, raw, lo, hi, error, disabled, onChange }: {
   disabled?: boolean;
   onChange(seconds: number | undefined): void;
 }) {
-  const id = useId();
   const [per, setPer] = useState<Per>(() => (isNum(raw) && raw % 60 !== 0 ? 'seconds' : 'minutes'));
   const f = PER[per];
-  const note = error || it.hint ? `${id}-note` : undefined;
   return (
-    <div className="field" data-field={field}>
-      <label htmlFor={id}>{it.label}</label>
-      <div className="pb-dur">
-        <NumberField id={id} aria-describedby={note} aria-invalid={error ? true : undefined} value={isNum(raw) ? clean(raw / f) : null}
-          min={lo / f} max={hi === undefined ? undefined : hi / f} placeholder={`${units(it.dflt / f)} (default)`} disabled={disabled}
-          onChange={(v) => onChange(v === null ? undefined : Math.round(v * f))} />
-        <Select<Per> aria-label={`${it.label}, unit`} value={per} options={PER_OPTIONS} disabled={disabled} onChange={setPer} />
-      </div>
-      {error ? <div id={note} className="field-err">{error}</div> : it.hint && <div id={note} className="field-hint">{it.hint}</div>}
-    </div>
+    <FormRow label={it.label} hint={it.hint} more={it.more} error={error} data-field={field}>
+      {(named) => (
+        <div className="pb-dur">
+          <NumberField {...named} value={isNum(raw) ? clean(raw / f) : null}
+            min={lo / f} max={hi === undefined ? undefined : hi / f} placeholder={`${units(it.dflt / f)} (default)`} disabled={disabled}
+            onChange={(v) => onChange(v === null ? undefined : Math.round(v * f))} />
+          <Select<Per> aria-label={`${it.label}, unit`} value={per} options={PER_OPTIONS} disabled={disabled} onChange={setPer} />
+        </div>
+      )}
+    </FormRow>
   );
 }
 
@@ -263,7 +259,8 @@ const TESTS: BlockDef = {
       dflt: 90, max: 36_500, integer: true },
     { kind: 'num', key: 'imported_output_days', label: 'Keep imported eval outputs for', unit: 'days', dflt: 0, max: 36_500, integer: true,
       placeholder: NOT_SET,
-      hint: 'From the import. 0 keeps them for good. Left empty, imports follow Keep eval outputs for when that is set, and are kept when it is not. Applies to imports made after it is set.' },
+      hint: 'From the import. 0 keeps them for good.',
+      more: 'Left empty, imports follow Keep eval outputs for when that is set, and are kept when it is not. Applies to imports made after it is set.' },
   ],
 };
 
@@ -300,7 +297,7 @@ const CACHE: BlockDef = {
     { kind: 'num', key: 'cache_max_bytes', label: 'Response cache size', hint: 'The least recently used entries go first.', unit: 'gib', dflt: 1 },
     { kind: 'num', key: 'cache_max_ttl_seconds', label: 'Longest an entry may live', hint: "An operation's own setting is cut to this.", unit: 'ttl', dflt: 30 },
     { kind: 'num', key: 'cache_hot_share', label: 'Hot from', unit: 'percent', dflt: 80, max: 100,
-      hint: "Share of input tokens read from the vendor's cache from which an operation counts as hot." },
+      hint: "The share of input tokens read from the vendor's cache.", more: 'An operation counts as hot from this share, and as warm from the one below.' },
     { kind: 'num', key: 'cache_warm_share', label: 'Warm from', unit: 'percent', dflt: 50, max: 100 },
     { kind: 'num', key: 'cache_fingerprint_days', label: 'Keep prompt shapes for', hint: 'Used to predict cache hits. No prompt text is kept.', unit: 'days',
       dflt: 14, min: 1, max: 90, integer: true },
@@ -366,16 +363,16 @@ function PromptRules({ draft, set, ctx }: { draft: SettingsSpec; set(next: Setti
   const write = (key: string, v: string[]) => set(put(draft, 'prompts', { [key]: v.length ? v : undefined }));
   return (
     <>
-      <Field label="Protected labels" data-field="prompts.protected_labels" error={ctx.errorFor('prompts.protected_labels')}
-        hint="Moving one of these labels needs an admin. Empty means production only: to protect none, list a label nobody uses.">
+      <FormRow label="Protected labels" data-field="prompts.protected_labels" error={ctx.errorFor('prompts.protected_labels')}
+        hint="Moving one of these labels needs an admin. Empty means production only." more="To protect none, list a label nobody uses.">
         <MultiSelect value={listOf(values.protected_labels)} options={labels} allowCustom loading={loading} disabled={ctx.readOnly} emptyText={unread}
           placeholder="production (default)" onChange={(v) => write('protected_labels', v)} />
-      </Field>
-      <Field label="Locked prompts" data-field="prompts.locked" error={ctx.errorFor('prompts.locked')}
-        hint="Only an admin, or a key whose prompts grant covers them, may save these. End a name with / to lock a folder, like support/.">
+      </FormRow>
+      <FormRow label="Locked prompts" data-field="prompts.locked" error={ctx.errorFor('prompts.locked')}
+        hint="Only an admin, or a key granted them, may save these." more="A key may save a locked prompt when its prompts grant covers it. End a name with / to lock a folder, like support/.">
         <MultiSelect value={listOf(values.locked)} options={names} allowCustom loading={loading} disabled={ctx.readOnly} emptyText={unread ?? none}
           placeholder="Pick or type a prompt or a folder" onChange={(v) => write('locked', v)} />
-      </Field>
+      </FormRow>
     </>
   );
 }
@@ -417,37 +414,27 @@ export function settersOf(groups: ApiObject[], operations: ApiObject[]): Partial
   return out;
 }
 
-// SHOWN is how many setters a line names before it says how many more.
-const SHOWN = 2;
-
-// setterText is a setter in words, as SetBy names it: "group support", "search.embed".
+// setterText is a setter in words: "group support", "search.embed".
 const setterText = (x: Setter) => (x.kind === 'group' ? `group ${x.name}` : x.name);
 
-// SetBy names the groups and operations that set a default themselves, each a link to its page: "Set by
-// group support, search.embed and 2 more". A group has no page of its own (EntityLink opens the Operations
-// list filtered to it), and the Operations list draws every group with its operations, so the more links
-// there whatever they are, with their names in its title.
+// SetBy says how many groups and operations set a default themselves, as a link beside the field's label: "6 set
+// their own". Its card names each, a link to its page (a group has none, so its link opens the Operations list
+// filtered to it), and so does its own name for a screen reader. The link goes to the Operations list, which draws
+// every group with its operations.
 export function SetBy({ setters }: { setters: Setter[] }) {
-  const shown = setters.slice(0, SHOWN);
-  const hidden = setters.slice(SHOWN);
-  const more = hidden.length;
+  const of = (kind: Setter['kind']) => setters.filter((x) => x.kind === kind);
+  const names = (kind: Setter['kind']) => of(kind).map((x, i) => <Fragment key={x.name}>{i > 0 && ', '}<EntityLink kind={kind} name={x.name} preview={false} /></Fragment>);
+  const said = `${count(setters.length)} ${setters.length === 1 ? 'sets its own' : 'set their own'}`;
   return (
-    <>
-      <span className="pb-by-l">Set by</span>{' '}
-      {shown.map((x, i) => (
-        <Fragment key={`${x.kind}/${x.name}`}>
-          {i > 0 && (i === shown.length - 1 && !more ? ' and ' : ', ')}
-          {x.kind === 'group' && 'group '}
-          <EntityLink kind={x.kind} name={x.name} />
-        </Fragment>
-      ))}
-      {more > 0 && <>{' '}<span className="pb-more">and <a className="link" href={href('operations')} title={hidden.map(setterText).join(', ')}>{more} more</a></span></>}
-    </>
+    <HoverCard title={said} icon="ops"
+      rows={[...(of('group').length ? [['Groups', <>{names('group')}</>] as [string, ReactNode]] : []), ...(of('operation').length ? [['Operations', <>{names('operation')}</>] as [string, ReactNode]] : [])]}>
+      <a className="pb-by" href={href('operations')} aria-label={`${said}: ${setters.map(setterText).join(', ')}`}>{said}</a>
+    </HoverCard>
   );
 }
 
-// DefaultsForm is the settings form on the project defaults, with a line under each field that a group or an
-// operation sets itself, naming them, so the admin sees where the default does not reach.
+// DefaultsForm is the settings form on the project defaults, and beside each field that a group or an operation sets
+// itself how many do, so the admin sees where the default does not reach.
 function DefaultsForm({ draft, set, ctx }: { draft: SettingsSpec; set(next: SettingsSpec): void; ctx: ProjectContext }) {
   const groups = useObjects('group');
   const operations = useObjects('operation');

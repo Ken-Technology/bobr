@@ -111,7 +111,7 @@ describe('a new alert from a template', () => {
     const preview = within(d.getByRole('complementary', { name: 'Preview' }));
     expect(preview.getByRole('heading', { name: 'Preview' })).toBeTruthy();
     expect(preview.getByRole('heading', { name: 'Cost by hour' })).toBeTruthy();
-    expect(await preview.findByLabelText('Threshold $5.00')).toBeTruthy();
+    expect(await preview.findByText('Threshold $5.00')).toBeTruthy();
     expect(preview.getAllByRole('table', { name: /^cost over the last 24 hours/ })).toHaveLength(1);
 
     await user.click(go(drawer));
@@ -133,9 +133,9 @@ describe('a new alert from a template', () => {
   it('a cost counted over 30 minutes has no line, and says why', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?new=cost' });
     const d = within(await sheet());
-    expect(await d.findByLabelText('Threshold $10.00')).toBeTruthy();
+    expect(await d.findByText('Threshold $10.00')).toBeTruthy();
     await setNumber(user, d.getByRole('spinbutton', { name: 'Over the last' }), '30');
-    await waitFor(() => expect(d.queryByLabelText(/^Threshold/)).toBeNull());
+    await waitFor(() => expect(d.queryByText(/^Threshold/)).toBeNull());
     expect(d.getByText('Each point is an hour of cost and the rule counts 30 minutes, so the chart has no threshold line.')).toBeTruthy();
   });
 

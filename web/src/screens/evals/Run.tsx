@@ -8,8 +8,10 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../lib/useApi';
+import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import type { EvalRunDetail, GateDecision, RunDiff } from './evals';
+import { kindWords } from './runs';
 import { RunActions } from './RunActions';
 import { RunCases } from './RunCases';
 import { RunChecks } from './RunChecks';
@@ -20,7 +22,14 @@ import { RunTested } from './RunTested';
 import { runTotal } from './tested';
 import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
 
-const CRUMBS = [{ label: 'Evals', href: '#/evals' }];
+const EVALS = { label: 'Evals', href: '#/evals' };
+
+// titleOf is what a run is, the page's title: "Eval run", "Pairwise run", "Rescore run", "Calibration run",
+// "Imported run"; "Run" while it is still being read. The run's id is the chip beside it.
+function titleOf(run: EvalRunDetail | undefined): string {
+  if (!run) return 'Run';
+  return run.kind === 'import' ? 'Imported run' : `${kindWords(run)} run`;
+}
 
 // RefreshFailed says a read again of the run failed while the page shows the run as it read it last.
 function RefreshFailed({ error, running }: { error: unknown; running: boolean }) {
@@ -114,16 +123,17 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     );
   }
 
-  // What the run is of: its suite. An import has none, and neither has a run still being read. The shell's crumb
-  // line names the run by its id, which the header also holds as a chip that copies.
-  const title = run?.suite || (run?.kind === 'import' ? 'Imported run' : 'Run');
+  // The title and the crumb line name the same thing, the run: the title says what it is, the chip beside it holds
+  // its id (and copies it), and the crumb line ends with that id. The suite it ran is the crumb before it, a link
+  // to the suite's runs; an import and a calibration have none.
+  const crumbs = run?.suite ? [EVALS, { label: run.suite, href: `${href('evals')}?suite=${encodeURIComponent(run.suite)}` }] : [EVALS];
 
   return (
     <div className="ev-page">
       <PageHeader
         icon="eval"
-        crumbs={CRUMBS}
-        title={title}
+        crumbs={crumbs}
+        title={titleOf(run)}
         label={id}
         idChip={id}
         status={run && <RunState run={run} progress={progress} words />}
