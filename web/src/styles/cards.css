@@ -15,6 +15,10 @@
 .snip-code{margin:0;padding:12px 14px;font-family:var(--mono);font-size:12px;line-height:1.65;color:var(--text-2);overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:normal;tab-size:2}
 .snip-code:focus-visible{outline-offset:-2px}
 .snip-code mark{padding:1px 3px;border-radius:4px;background:var(--sel);color:var(--text);font-weight:500}
+/* code that holds something shown only now (Snippet once): a chip beside the copy button, and the value itself in
+   amber, apart from the values that can be read again */
+.snip-once{flex:none}
+.snip-code mark.once{background:var(--amber-bg);color:var(--amber)}
 
 /* RadioCards: a choice between kinds. The picked card is ringed, and its own fields open inside it. */
 .rcards{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -34,6 +38,11 @@
 .rcard.off .rcard-h,.rcard.off input{cursor:default}
 .rcard.off .rcard-t b,.rcard.off input,.rcard.off .rcard-h > svg{opacity:.45}
 .rcard.off:hover{background:var(--surface)}
+/* RadioCards in a row (layout "row"): a few short choices side by side, equal in width and in height; the label
+   fills its card, so the whole card takes the press */
+.rcards-row{flex-direction:row;align-items:stretch}
+.rcards-row > .rcard{display:flex;flex:1 1 0;flex-direction:column;min-width:0}
+.rcards-row .rcard-h{flex:1}
 
 /* TemplateGrid: starting points as cards under their heading, two to a row, and "from scratch" as the outlined card
    in a narrower column of its own */
@@ -135,12 +144,16 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
   .snip-file{line-height:30px}
   .snip-sp{display:none}
   .snip-h .ibtn{position:absolute;top:6px;right:6px}
+  /* the shown-once chip keeps its place beside the copy button, and the tabs end before it */
+  .snip-once{position:absolute;top:9px;right:40px}
+  .snip-h:has(> .snip-once){padding-right:130px}
   /* a 26px button takes a tap 5px around it (kit.css grows the hit area of every icon button) */
   .snip-h .ibtn::after,.cc-h .ibtn::after{inset:-5px}
   /* the total takes a tap 7px above and below it */
   a.cc-v{position:relative}
   a.cc-v::after{content:"";position:absolute;inset:-7px -4px}
   .rcard-b{padding-left:14px}
+  .rcards-row{flex-direction:column}
   .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
   .tgrid{grid-template-columns:minmax(0,1fr)}
   .cgrid{grid-template-columns:minmax(0,1fr)}

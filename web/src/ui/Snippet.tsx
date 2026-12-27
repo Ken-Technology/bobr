@@ -6,9 +6,14 @@
 // address, a key, a model the project has), drawn marked so a person sees what is theirs. The code is
 // React text, never markup.
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Chip } from './Chip';
+import { copyByField } from './copyByField';
 import { ButtonTabs } from './form';
 import { IconButton } from './kit';
 import '../styles/cards.css';
+
+// The fallback copy of a page with no clipboard, shared with the kit's id chip.
+export { copyByField } from './copyByField';
 
 const SLOT = /\{\{(\w+)\}\}/g;
 
@@ -18,42 +23,18 @@ export function fillSnippet(code: string, values: Record<string, string> = {}): 
   return code.replace(SLOT, (whole, name: string) => (Object.hasOwn(values, name) ? values[name] : whole));
 }
 
-// marked is the same text as fillSnippet's, with each filled value in a <mark>.
-function marked(code: string, values: Record<string, string>): ReactNode[] {
+// marked is the same text as fillSnippet's, with each filled value in a <mark>; the value named once is marked
+// as the one shown once.
+function marked(code: string, values: Record<string, string>, once?: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of code.matchAll(SLOT)) {
     if (!Object.hasOwn(values, m[1])) continue;
-    out.push(code.slice(last, m.index), <mark key={m.index}>{values[m[1]]}</mark>);
+    out.push(code.slice(last, m.index), <mark key={m.index} className={m[1] === once ? 'once' : undefined}>{values[m[1]]}</mark>);
     last = m.index + m[0].length;
   }
   out.push(code.slice(last));
   return out;
-}
-
-// copyByField copies text where the page has no clipboard (plain http) or the browser refused it, as the
-// kit's id chip does: it selects the text in a field nobody sees and asks the document to copy, then gives
-// the focus back. It says whether that worked.
-function copyByField(text: string): boolean {
-  if (typeof document.execCommand !== 'function') return false;
-  const before = document.activeElement;
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.readOnly = true;
-  field.setAttribute('aria-hidden', 'true');
-  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0';
-  document.body.appendChild(field);
-  let ok = false;
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    ok = document.execCommand('copy');
-  } catch {
-    ok = false;
-  }
-  field.remove();
-  if (before instanceof HTMLElement) before.focus({ preventScroll: true });
-  return ok;
 }
 
 // label names the snippet (and its tab strip). tabs is one entry per language or tool; with one entry
@@ -62,12 +43,17 @@ function copyByField(text: string): boolean {
 // and its panel are named by the tab's place in tabs, so any text can be a tab's value. The copy button
 // says how the copy went: "Copied" for 2 seconds, or "Copy failed" for 1.5 when neither the clipboard nor
 // a hidden field took the text; either goes away when another tab shows.
-export function Snippet({ label, tabs, value, onChange, values = {} }: {
+//
+// once says the code holds something bobr shows only now (a new key): a "Shown once" chip sits beside the
+// copy button, which it also describes. As a text it names the value that is shown once ("key"), and that
+// value is marked in amber in the code, apart from the values that can be read again.
+export function Snippet({ label, tabs, value, onChange, values = {}, once }: {
   label: string;
   tabs: { value: string; label: string; code: string; filename?: string }[];
   value?: string;
   onChange?(v: string): void;
   values?: Record<string, string>;
+  once?: boolean | string;
 }): ReactElement {
   const id = useId();
   const [own, setOwn] = useState(tabs[0]?.value);
@@ -105,10 +91,12 @@ export function Snippet({ label, tabs, value, onChange, values = {} }: {
         )}
         {file && <span className="snip-file">{file}</span>}
         <span className="snip-sp" />
+        {once && <Chip size="sm" tone="warn" id={`${id}-once`} className="snip-once">Shown once</Chip>}
         {tab && (
           <IconButton
             icon={!said ? 'copy' : said.ok ? 'check' : 'x'}
             label={!said ? 'Copy code' : said.ok ? 'Copied' : 'Copy failed'}
+            aria-describedby={once ? `${id}-once` : undefined}
             onClick={() => copy(tab.value, fillSnippet(tab.code, values))}
           />
         )}
@@ -121,7 +109,7 @@ export function Snippet({ label, tabs, value, onChange, values = {} }: {
           id={many ? `${id}-${at}` : undefined}
           aria-labelledby={many ? `${id}-${at}-tab` : undefined}
         >
-          {marked(tab.code, values)}
+          {marked(tab.code, values, typeof once === 'string' ? once : undefined)}
         </pre>
       )}
     </div>

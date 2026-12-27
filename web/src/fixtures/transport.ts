@@ -4,7 +4,7 @@
 // Fixtures answer the app's API requests in the browser, for tests and for `pnpm demo`.
 // Nothing in src/fixtures reaches the production bundle.
 import type { ApiRequest, Transport } from '../api/client';
-import { emptied, emptyDemo, namesOf } from './empty';
+import { emptied, emptyDemo, namesOf, writtenAt } from './empty';
 
 // FixtureReply is a route's answer: body is sent as JSON; text, when set, is the body as it is (a
 // YAML or CSV answer).
@@ -63,8 +63,9 @@ export function fixtureTransport(routes: FixtureRoute[]): Transport {
       let body = out.body;
       if (status >= 200 && status < 300 && emptyDemo()) {
         const path = req.path.split('?')[0];
-        // A GET that answered JSON answers it with no rows but the written ones.
-        if (req.method === 'GET' && out.text === undefined && body !== undefined) body = emptied(req.path, body, writtenIn(writes, path));
+        // A GET that answered JSON answers it with no rows but the written ones: for the ledger, the calls of
+        // the keys that were written.
+        if (req.method === 'GET' && out.text === undefined && body !== undefined) body = emptied(req.path, body, writtenIn(writes, writtenAt(path)));
         else if (req.method !== 'GET' && req.query.get('dry_run') !== 'true') {
           const names = writes.get(path) ?? new Set<string>();
           writes.set(path, names);
