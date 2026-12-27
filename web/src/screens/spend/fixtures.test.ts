@@ -25,17 +25,18 @@ describe('the demo spend by caller', () => {
     const byCaller = await read({ by: 'caller' });
     const byGroup = await read({ by: 'group' });
     // The calls ingest took in from an app's own spans name no caller.
-    expect(byCaller.rows.map((r) => r.key).sort()).toEqual(['', 'ana@example.com', 'checkout-web', 'support-bot']);
+    expect(byCaller.rows.map((r) => r.key).sort()).toEqual(['', 'ana@example.com', 'bo@example.com', 'checkout-web', 'dee@example.com', 'ide-assist',
+      'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot', 'triage-agent']);
     expect(sum(byCaller)).toBeCloseTo(sum(byGroup), 6);
-    // support's calls are checkout-web's.
-    const support = byGroup.rows.find((r) => r.key === 'support')!.cost_usd;
-    expect(byCaller.rows.find((r) => r.key === 'checkout-web')!.cost_usd).toBeCloseTo(support, 6);
+    // support.reply's calls are checkout-web's.
+    const reply = (await read({ by: 'operation' })).rows.find((r) => r.key === 'support.reply')!.cost_usd;
+    expect((await read({ by: 'operation', caller: 'checkout-web' })).rows.find((r) => r.key === 'support.reply')!.cost_usd).toBeCloseTo(reply, 6);
   });
 
   it('filters to one caller', async () => {
     setTransport(fixtureTransport(fixtures));
     const one = await read({ by: 'operation', caller: 'support-bot' });
-    expect(one.rows.map((r) => r.key).sort()).toEqual(['agents.plan', 'search.embed', 'search.rerank']);
+    expect(one.rows.map((r) => r.key).sort()).toEqual(['agents.plan', 'search.embed', 'search.rerank', 'support.draft']);
     expect((await read({ by: 'operation', caller: 'ana@example.com' })).rows.map((r) => r.key)).toEqual(['agents.plan']);
   });
 
@@ -44,7 +45,9 @@ describe('the demo spend by caller', () => {
     const groups = await read({ by: 'group' });
     // The ingested calls, of no caller, are the group unsorted.
     let parts = groups.rows.find((r) => r.key === 'unsorted')!.cost_usd;
-    for (const caller of ['checkout-web', 'ana@example.com', 'support-bot']) parts += sum(await read({ by: 'group', caller }));
+    const callers = (await read({ by: 'caller' })).rows.map((r) => r.key).filter(Boolean);
+    expect(callers).toContain('pr-reviewer');
+    for (const caller of callers) parts += sum(await read({ by: 'group', caller }));
     expect(parts).toBeCloseTo(sum(groups), 6);
     expect((await read({ by: 'group', caller: 'nobody' })).rows).toEqual([]);
   });

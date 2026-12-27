@@ -75,13 +75,14 @@ describe('a chart opened large', () => {
     expect(peek().queryByRole('list', { name: 'Legend' })).toBeNull();
     expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
     // Every operation has its line, in the table and in the plot, where the card names four and counts the rest.
-    expect(lines()).toHaveLength(11);
-    expect(panel().querySelectorAll('path[data-series]')).toHaveLength(10);
-    expect(within(lines()[0]).getByRole('link', { name: 'support.reply' }).getAttribute('href'))
-      .toBe(`#/calls?q=${e('operation:support.reply')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`);
+    expect(lines()).toHaveLength(14);
+    expect(panel().querySelectorAll('path[data-series]')).toHaveLength(13);
+    expect(within(lines()[0]).getByRole('link', { name: 'agents.plan' }).getAttribute('href'))
+      .toBe(`#/calls?q=${e('operation:agents.plan')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`);
     // The swatch is the kit's, in the color of the series' line: by its place, and a ring where a color comes again.
     expect(lines()[0].querySelector('i.ch-sw')!.className).toContain('ch-s1');
-    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-s2 ch-rep');
+    // Thirteen operations on eight colors: the last is the fifth color again.
+    expect(lines().at(-2)!.querySelector('i.ch-sw')!.className).toContain('ch-s5 ch-rep');
     expect(lines().at(-1)!.textContent).toContain('All calls');
     expect(lines().at(-1)!.textContent).toContain('100%');
     expect(lines().at(-1)!.querySelector('i.ch-sw')).toBeNull();
@@ -212,7 +213,7 @@ describe('a chart opened large', () => {
     const none: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: (req) => ({ body: { calls: (req.query.get('q') ?? '') ? [] : [call(1, 'support.reply')], next_cursor: '' } }) };
     const { user } = await renderSettled({ routes: [none, ...analyticsFixtures()], hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     await user.click(within(lines()[0]).getAllByText(/^\$/, { selector: '.dtbl-v' })[0]);
-    expect(await peek().findByText('No calls behind support.reply')).toBeTruthy();
+    expect(await peek().findByText('No calls behind agents.plan')).toBeTruthy();
   });
 
   it('has the range in its own bar, and stays open when the range changes', async () => {
