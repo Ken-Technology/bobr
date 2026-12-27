@@ -33,7 +33,7 @@ const PINS: [string, string[]][] = [
   ['Monitoring', ['Dashboards', 'Alerts']],
   ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
   ['Spend', ['Overview', 'Budgets', 'Tenants']],
-  ['Settings', ['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']],
+  ['Settings', ['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']],
 ];
 
 // GROUPS is the sidebar group of each section, one per line; a divider is drawn where it changes.
@@ -96,16 +96,19 @@ describe('sections', () => {
     expect(sectionOf('channels')?.key).toBe('settings');
   });
 
-  it("name the group of each of Settings' tabs", () => {
+  it("name the group of each of Settings' tabs, a group's tabs together", () => {
     expect(SETTINGS.tabs.map((t) => [t.path, t.group])).toEqual([
       ['settings', 'Project'],
       ['upstream', 'Project'],
+      ['export', 'Project'],
+      ['history', 'Project'],
       ['access', 'Access'],
       ['channels', 'Notifications'],
       ['observability', 'Integrations'],
-      ['export', 'Project'],
-      ['history', 'Project'],
     ]);
+    // The menu draws a heading where the group changes: no group comes back after another.
+    const groups = SETTINGS.tabs.map((t) => t.group);
+    expect(groups.filter((g, i) => g !== groups[i - 1])).toEqual(['Project', 'Access', 'Notifications', 'Integrations']);
   });
 
   it('give each tab its own path, and each tab a screen', () => {

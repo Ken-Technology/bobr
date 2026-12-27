@@ -16,7 +16,7 @@ import { Button, Card, CardHeader, ErrorState, Field } from '../../ui/kit';
 import { OperationEditor } from '../registry/OperationForm';
 import { useRegistry } from '../registry/registry';
 import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations } from './observability';
-import { FormPanel } from './parts';
+import { FormSheet } from './parts';
 
 // The key is always this placeholder: the app never shows or copies a real key. The OTel spec
 // wants the header's value percent-encoded, so the space after Bearer is %20.
@@ -89,7 +89,7 @@ function IngestPanel({ o, onClose }: { o: Obs; onClose(): void }) {
     };
   }
   return (
-    <FormPanel title="Ingest settings" o={o} onClose={onClose} onSubmit={submit}>
+    <FormSheet title="Ingest settings" o={o} onClose={onClose} onSubmit={submit} section="Ingest" save="Save ingest settings" done="Saved the ingest settings.">
       <div ref={box} className="obs-fields">
         <Field label="Gateway hosts" data-field="gateway_hosts" error={errors.hosts} hint="Hosts whose spans are bobr's own calls, beside the host of BOBR_PUBLIC_URL. Ingest skips them, so a call is never counted twice.">
           <MultiSelect value={hosts} options={[]} allowCustom placeholder="Type a host and press Enter" emptyText="Type a host name." onChange={setHosts} />
@@ -101,7 +101,7 @@ function IngestPanel({ o, onClose }: { o: Obs; onClose(): void }) {
           <NumberField value={max} integer min={0} placeholder="60000" onChange={setMax} />
         </Field>
       </div>
-    </FormPanel>
+    </FormSheet>
   );
 }
 

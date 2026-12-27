@@ -90,9 +90,15 @@
 
 @media (max-width:767px){
   .tl .tl-bar{padding:10px 16px}
-  /* a phone row is two lines: the name is cut at the room the time leaves, and the failed step is in the trace */
+  /* a phone row is two lines: the name is cut at the room the time leaves */
   .tl .tl-name > a{max-width:100%}
-  .tl .tl-why{display:none}
+  /* a failed row keeps its failed step, the one fact that makes it worth opening. The name's cell gives its parts
+     to the row, which wraps: the name stays the first line, beside the time, and the red chip starts the second,
+     before the measures. What that line cannot hold goes to a third. Text matches keep a line of their own */
+  .tl .dtbl-row:has(.tl-why) > .dtbl-title,.tl .dtbl-row .tl-name:has(.tl-why){display:contents}
+  .tl .dtbl-row .tl-name:has(.tl-why) > a{order:1;flex:1 1 0}
+  .tl .dtbl-row .tl-why{order:4;max-width:100%}
+  .tl .dtbl-row:has(.tl-why) .tl-matches{order:3;flex-basis:100%;margin-top:0}
   .tl .tl-matches{max-width:100%}
   .tl .tl-wrap{display:none}
   .tl .tl-cards{display:block}

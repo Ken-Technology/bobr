@@ -5,6 +5,7 @@
 // request's query, the trace link, the words for an error kind and a finish reason, and an attempt's
 // thinking level in words.
 import type { Query } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { CallRow, ModelThinking } from '../../api/types';
 import { type Facet, parseFilter } from '../../ui/filter';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
@@ -171,6 +172,63 @@ export function textOf(view: View): string {
 }
 
 export const textFromUrl = (query: URLSearchParams): string => textOf(viewFromUrl(query));
+
+type QuerySpec = components['schemas']['QuerySpec'];
+
+// RANGES are the range chip's picks. All time asks for no start and is the address's default, so a link that
+// names no range lists what it always listed.
+export const RANGES = [
+  { value: 'all', label: 'All time', hours: 0 },
+  { value: '1h', label: 'Last hour', hours: 1 }, { value: '24h', label: 'Last 24 hours', hours: 24 },
+  { value: '7d', label: 'Last 7 days', hours: 168 }, { value: '30d', label: 'Last 30 days', hours: 720 },
+];
+const hoursOf = (range: string | undefined) => RANGES.find((r) => r.value === range)?.hours || 0;
+
+// Place is the list's whole address: the view, the range chip's pick and the open saved view's name.
+export type Place = View & { range?: string; view?: string };
+
+// placeFromUrl reads the address. A range that is not one of RANGES, or all time, is no range.
+export function placeFromUrl(query: URLSearchParams): Place {
+  const range = query.get('range') ?? undefined;
+  return { ...viewFromUrl(query), range: hoursOf(range) ? range : undefined, view: query.get('view') || undefined };
+}
+
+// stamp is a since or until as the API takes it: a date is its UTC midnight.
+const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
+
+// placeQuery is the list request of a place at now: the view's own, and the range's start when it has no dates.
+export function placeQuery(p: Place, now: Date): Query {
+  const q = callQuery(p);
+  const hours = hoursOf(p.range);
+  if (hours && !p.since && !p.until) q.since = new Date(now.getTime() - hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return q;
+}
+
+// viewSpec is what a saved view keeps of a place: the filter, and its dates or its range. measures holds calls
+// because a view needs one known measure. All / Failed and a batch job are not part of a query, so a view has neither.
+export function viewSpec(p: Place): QuerySpec {
+  const dates = p.since || p.until
+    ? { ...(p.since ? { since: stamp(p.since) } : {}), ...(p.until ? { until: stamp(p.until) } : {}) }
+    : hoursOf(p.range) ? { window: p.range } : {};
+  return { measures: ['calls'], ...(p.q ? { where: p.q } : {}), ...dates };
+}
+
+// placeOfView is the address a saved view opens. A window that is not one of the ranges opens all time.
+export function placeOfView(v: { name: string; query: QuerySpec }): Place {
+  const q = v.query;
+  return { q: q.where ?? '', since: q.since || undefined, until: q.until || undefined, range: hoursOf(q.window) ? q.window : undefined, view: v.name };
+}
+
+// placeKey is what a saved view holds of a place, as one text: two places with the same key are the same view.
+// The picker says "changed" when the list's key is not its open view's.
+export function placeKey(p: Place): string {
+  return JSON.stringify(viewSpec(p));
+}
+
+// viewPath is a view's address in the API: /admin/v1/views/{name}, with ?shared=true for a shared one.
+export function viewPath(name: string, shared: boolean): string {
+  return `/admin/v1/views/${encodeURIComponent(name)}${shared ? '?shared=true' : ''}`;
+}
 
 // traceLink is the "Open trace" address: the project's trace_url with every {trace_id} replaced by
 // the id. Only an http or https template that holds {trace_id} links; the link carries the id alone.

@@ -182,7 +182,7 @@ describe('a run: what was tested', () => {
     const { calls } = at('#/evals/runs/run-q2', datasetFixtures);
     expect((await card()).textContent).toContain('34 of 40 cases, the dev split');
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.getByText('done', { selector: '.pill .ev-ell' })).toBeTruthy();
+    expect(within(screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement).getByText('Done')).toBeTruthy();
     expect(calls.some((c) => c.path.startsWith('/admin/v1/eval/datasets/'))).toBe(false);
   });
 

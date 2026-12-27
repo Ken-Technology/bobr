@@ -223,6 +223,9 @@ describe('budgets screen', () => {
   it('opens the budget form from New budget and from a row, never JSON', async () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await user.click((await screen.findAllByRole('button', { name: 'New budget' }))[0]);
+    // New budget opens on its templates: the scratch card opens the form.
+    const scratch = within(await screen.findByRole('dialog', { name: 'New budget' })).queryByRole('button', { name: 'Empty budget' });
+    if (scratch) await user.click(scratch);
     const created = await screen.findByRole('dialog', { name: 'New budget' });
     expect(within(created).getByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
     expect(within(created).queryByLabelText('Spec')).toBeNull();

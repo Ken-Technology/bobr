@@ -51,18 +51,23 @@ describe('prompt detail', () => {
     expect(entries[2]).toContain('First version');
     expect(versionLink(3).getAttribute('aria-current')).toBe('true');
     expect(await editorText('Template')).toBe('You reply for {{product}}. The customer is {{customer_name}} on the {{plan}} plan.');
-    // The header: the type and the label chips.
-    const title = document.querySelector('.pr-title')!;
-    await waitFor(() => expect(title.textContent).toBe('support/reply-systemtextproduction v1staging v2'));
+    // The header: the name alone in the title, then the version shown, the type and the label chips.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
+    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe('v3textproduction v1staging v2'));
+    // The version shown is a chip in the code font.
+    const chip = document.querySelector('.hdr .pr-hstate')!.firstElementChild!;
+    expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('mono')]).toEqual(['v3', true, true]);
   });
 
-  // The title holds the name, the type and the label chips; the crumb line, and the shell's list of viewed pages, name the prompt.
-  it("ends the crumb line with the prompt's name alone, not the name glued to its type and labels", async () => {
+  it("writes the name alone in the title and at the end of the breadcrumb line, under the project, the section and the list", async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
-    await waitFor(() => expect(document.querySelector('.pr-title')!.textContent).toMatch(/^billing\/invoice-notetext./));
-    const line = document.querySelector('.hdr .hdr-crumbs')!;
-    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
-    expect(read).toMatch(/(^| )Prompts \/ billing\/invoice-note$/);
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'billing/invoice-note' });
+    expect(h1.querySelector('.mono')).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
+    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
+    expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('billing/invoice-note');
+    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toMatch(/^v\d+text/));
   });
 
   it('shows a version picked from the list, with its variables, examples and stats', async () => {
@@ -71,6 +76,8 @@ describe('prompt detail', () => {
     await user.click(versionLink(1));
     expect(window.location.hash).toBe(`${REPLY}?version=1`);
     await waitFor(async () => expect(await editorText('Template')).toBe(V1));
+    // The header's chip follows the version shown.
+    expect(document.querySelector('.hdr .pr-hstate')!.firstElementChild!.textContent).toBe('v1');
     const vars = screen.getByRole('table', { name: 'Variables' });
     expect([...vars.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['productYesThe product the customer uses', 'customer_nameYes']);
     expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
@@ -184,8 +191,9 @@ describe('prompt detail', () => {
       expect(back[0].closest('.hdr')).toBeTruthy();
       expect(back[0].getAttribute('href')).toBe('#/prompts');
       await waitFor(() => expect(nav.textContent).toContain('production v1staging v2'));
-      // The header keeps the name and the type; it has no room for the chips.
-      expect(document.querySelector('.pr-title')!.textContent).toBe('support/reply-systemtext');
+      // The header keeps the name, the version and the type; it has no room for the labels.
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
+      await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe('v3text'));
       expect(document.querySelector('.hdr')!.querySelector('.tabs')).toBeNull();
       await user.click(within(nav).getByRole('link', { name: 'Used by' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
@@ -218,6 +226,12 @@ describe('prompt detail', () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
     expect((await screen.findByRole('link', { name: 'Edit' })).getAttribute('href')).toBe('#/prompt-edit/support%2Freply-system');
     expect((await screen.findByRole('link', { name: 'Try' })).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=3');
+    // Edit is the page's one filled button, last and with no icon; Try is outline.
+    const [edit, tryIt] = [screen.getByRole('link', { name: 'Edit' }), screen.getByRole('link', { name: 'Try' })];
+    expect([edit.classList.contains('pri'), edit.querySelector('svg'), tryIt.classList.contains('pri')]).toEqual([true, null, false]);
+    expect(tryIt.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelectorAll('.hdr .btn.pri')).toHaveLength(1);
+    expect(document.querySelectorAll('.pr .btn.pri')).toHaveLength(1);
     await waitFor(() => expect(versionLink(1)).toBeTruthy());
     await user.click(versionLink(1));
     await waitFor(() => expect(screen.getByRole('link', { name: 'Try' }).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=1'));
@@ -237,6 +251,10 @@ describe('prompt detail', () => {
     const del = calls.find((c) => c.method === 'DELETE')!;
     expect(del.path).toBe('/admin/v1/prompts/onboarding%2Fwelcome/labels/staging');
     expect(del.headers).not.toHaveProperty('X-Bobr-Reason');
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Removed the label staging from onboarding/welcome.')).toBeTruthy();
+    // It was the prompt's only label: the card says so, with the way to put one on.
+    const box = (await screen.findByText('No labels yet')).closest('.empty') as HTMLElement;
+    expect(within(box).getByRole('button', { name: 'Move a label' })).toBeTruthy();
   });
 
   it('sends a note that is given, and shows the server\'s refusal to remove a label a binding uses', async () => {
@@ -246,5 +264,38 @@ describe('prompt detail', () => {
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('operation support.reply binds support/reply-system@production')).toBeTruthy();
     expect(calls.find((c) => c.method === 'DELETE')!.headers['X-Bobr-Reason']).toBe('Clean up');
+    // A refusal keeps the panel open and says no toast.
+    expect(screen.getByRole('complementary', { name: 'Remove production from support/reply-system' })).toBeTruthy();
+    expect(screen.queryByText(/^Removed the label /)).toBeNull();
+  });
+
+  describe('a prompt with no label', () => {
+    // Every prompt of the fixtures may have a label, so the list route answers one without.
+    const bare: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/prompts',
+      reply: () => ({ body: { prompts: [{ name: 'support/tone', type: 'text', newest_version: 1, labels: {}, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com', bindings: [] }] } }),
+    };
+    const signedInAs = (role: 'read' | 'change'): FixtureRoute => ({
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+    });
+
+    it('says so on the Labels tab, with one button that opens the Move panel', async () => {
+      const { user } = renderWithApp({ routes: [bare, ...promptFixtures()], hash: '#/prompts/support%2Ftone?tab=labels' });
+      const box = (await screen.findByText('No labels yet')).closest('.empty') as HTMLElement;
+      expect([box.classList.contains('sm'), box.querySelector('.empty-i') !== null]).toEqual([true, true]);
+      expect(box.textContent).toContain('Calls that ask for this prompt by label find no version.');
+      expect(screen.getAllByRole('button', { name: 'Move a label' })).toHaveLength(1);
+      // The header holds the version and the type, and no label.
+      expect(document.querySelector('.hdr .pr-hstate')!.textContent).toBe('v1text');
+      await user.click(within(box).getByRole('button', { name: 'Move a label' }));
+      expect(screen.getByRole('complementary', { name: /^Move a label of / })).toBeTruthy();
+    });
+
+    it('offers a reader no button there', async () => {
+      renderWithApp({ routes: [signedInAs('read'), bare, ...promptFixtures()], hash: '#/prompts/support%2Ftone?tab=labels' });
+      const box = (await screen.findByText('No labels yet')).closest('.empty') as HTMLElement;
+      expect(box.textContent).toContain('Calls that ask for this prompt by label find no version.');
+      expect(screen.queryByRole('button', { name: 'Move a label' })).toBeNull();
+    });
   });
 });

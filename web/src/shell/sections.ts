@@ -13,7 +13,7 @@ export interface Tab {
   path: string; // the screen it opens, #/<path>
   label: string; // the text on the tab
   role?: Role4Key; // the lowest role that sees the tab, as the API's role check for its reads; absent is every role
-  group?: string; // the heading the tab sits under where a section draws its tabs as a grouped menu (Settings)
+  group?: string; // the heading the tab sits under in the Settings menu (../screens/settings/SettingsMenu.tsx)
   icon?: IconName; // the tab's own icon where it is listed apart from its section (the palette); absent is the section's
 }
 
@@ -97,18 +97,20 @@ export const SECTIONS: Section[] = [
   },
 ];
 
-// SETTINGS is the link at the sidebar's foot, and the last line of the phone's More sheet. Notifications is
-// the channels page; the alert rules that send to them are Monitoring > Alerts.
+// SETTINGS is the link at the sidebar's foot, and the last line of the phone's More sheet. It opens as a page of
+// its own: the sidebar gives way to these tabs as a menu, a heading over each group (../screens/settings). The tabs
+// are in the menu's order, a group's tabs together. Channels is where notices are sent; the alert rules that send
+// to them are Monitoring > Alerts.
 export const SETTINGS: Section = {
   key: 'settings', label: 'Settings', icon: 'settings',
   tabs: [
-    { path: 'settings', label: 'Project', group: 'Project' },
+    { path: 'settings', label: 'General', group: 'Project' },
     { path: 'upstream', label: 'Upstream changes', group: 'Project' },
-    { path: 'access', label: 'Access', group: 'Access' },
-    { path: 'channels', label: 'Notifications', group: 'Notifications' },
-    { path: 'observability', label: 'Integrations', group: 'Integrations' },
     { path: 'export', label: 'Export', group: 'Project' },
-    { path: 'history', label: 'History', group: 'Project' }, // last
+    { path: 'history', label: 'History', group: 'Project' },
+    { path: 'access', label: 'Members and roles', group: 'Access' },
+    { path: 'channels', label: 'Channels', group: 'Notifications' },
+    { path: 'observability', label: 'Observability', group: 'Integrations' },
   ],
 };
 

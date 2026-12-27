@@ -2,33 +2,71 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // #/prompts: the Prompts part of Operations > Prompts, every prompt by name, with its folder, its labels,
-// newest version, last change, the operations that bind it and its calls in the last 7 days. The search
-// takes label:, type: and tag: filters and free text. A row's calls come from its prompt's stats route,
-// asked for once the row comes into view. A person who may change prompts ticks rows to move a label,
-// rename or delete them together.
-import { useEffect, useRef, useState } from 'react';
+// newest version, last change, what binds it and its calls in the last 7 days. It is built like the trace list:
+// the section header, one toolbar (the All prompts / Variables switch, the search, the filters as chips, the
+// columns menu and the row height), then the table in the box it scrolls in, with the count at its foot.
+// One request answers every prompt, so the filter is the browser's (ui/listTools.tsx): Label, Type and Tag are
+// chips, the plain words look in the name and the description, and the address holds them as it always has.
+// A row's calls come from its prompt's stats route, asked for once the row comes into view. A person who may
+// change prompts ticks rows to move a label, rename or delete them together, from the bar under the list.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Icon } from '../../ui/kit';
+import { EntityLink } from '../../ui/EntityLink';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { SearchField } from '../../ui/SearchField';
+import { Toolbar } from '../../ui/Toolbar';
 import { bindingText, LabelPills } from './Detail';
 import { PromptParts } from './PromptParts';
 import { promptActions } from './PromptsBulk';
-import type { PromptStats, PromptSummary, Summaries } from './shared/types';
+import type { PromptBinding, PromptStats, PromptSummary, Summaries } from './shared/types';
 
 // folderOf is the path before a prompt's last segment: "support/billing" for support/billing/refund.
 const folderOf = (name: string) => name.split('/').slice(0, -1).join('/');
 const nameOf = (p: PromptSummary) => p.name;
+
+const TYPES = ['text', 'chat'];
+const NOUN = ['prompt', 'prompts'] as const;
+// what the plain words search, as the route's q did: the name and the description
+const promptText = (p: PromptSummary) => [p.name, p.description];
+const byName = (a: PromptSummary, b: PromptSummary) => a.name.localeCompare(b.name);
+
+// TAGGED are the kinds that bind a prompt and have a page: the kit's tag links to it. Any other kind is named in a plain tag.
+const TAGGED = ['operation', 'group', 'experiment'] as const;
+const SHOWN = 2;
+
+// Bound names what binds a prompt as tags: the first two, then how many more, with their names on hover.
+function Bound({ bindings }: { bindings: PromptBinding[] }) {
+  // One tag per name: a prompt one operation binds at two labels is named once.
+  const own = [...new Map(bindings.map((b) => [bindingText(b), b])).values()];
+  const rest = own.slice(SHOWN).map(bindingText);
+  return (
+    <span className="pr-used">
+      {own.slice(0, SHOWN).map((b) => {
+        const kind = TAGGED.find((k) => k === b.kind);
+        return kind
+          ? <EntityLink key={bindingText(b)} kind={kind} name={b.name} variant="tag">{b.variant ? `${b.name} (${b.variant})` : undefined}</EntityLink>
+          : <Chip key={bindingText(b)} outline>{bindingText(b)}</Chip>;
+      })}
+      {rest.length > 0 && <Chip title={rest.join(', ')}>+{rest.length}</Chip>}
+    </span>
+  );
+}
 
 // callsOf sums a prompt's calls over its versions in the stats' default window, the last 7 days;
 // null when the request fails.
@@ -76,14 +114,15 @@ function useCalls(names: string[]): Record<string, number | null> {
 // scrolls in.
 const NEAR = '400px 0px';
 
-// useSeen is the prompts whose rows have come into view in scroller (or within NEAR of it), so the
-// list asks only for their stats: one request per prompt is fine for tens of prompts, slow for
-// hundreds. With no IntersectionObserver it is undefined: every row counts as seen. rows changes
-// whenever the rows shown do.
-function useSeen(scroller: HTMLElement | null, rows: string): ReadonlySet<string> | undefined {
+// useSeen is the prompts whose rows have come into view (or within NEAR of it), so the list asks only for their
+// stats: one request per prompt is fine for tens of prompts, slow for hundreds. box holds the list: its first
+// element is ListBody, the box the rows scroll in. With no IntersectionObserver it is undefined: every row counts
+// as seen. rows changes whenever the rows shown do.
+function useSeen(box: HTMLElement | null, rows: string): ReadonlySet<string> | undefined {
   const watching = typeof IntersectionObserver !== 'undefined';
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
+    const scroller = box?.firstElementChild;
     if (!scroller || !watching) return;
     const io = new IntersectionObserver((entries) => {
       const names = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.prompt!);
@@ -91,119 +130,90 @@ function useSeen(scroller: HTMLElement | null, rows: string): ReadonlySet<string
     }, { root: scroller, rootMargin: NEAR });
     scroller.querySelectorAll<HTMLElement>('[data-prompt]').forEach((row) => io.observe(row));
     return () => io.disconnect();
-  }, [scroller, rows, watching]);
+  }, [box, rows, watching]);
   return watching ? seen : undefined;
 }
 
-export function List({ query }: { query: URLSearchParams }) {
-  // Every label seen so far, which the search offers after "label:".
-  const [labels, setLabels] = useState<string[]>([]);
-  const facets: Facet[] = [
-    { key: 'label', label: 'label', values: labels },
-    { key: 'type', label: 'type', values: ['text', 'chat'] },
-    { key: 'tag', label: 'tag' },
-  ];
-  const filters = filtersFrom(query, facets);
-  const q = query.get('q') ?? '';
-  // The route filters by label, tag and text; the type is filtered here.
-  const list = useApi<Summaries>('/admin/v1/prompts', { label: filters.label, tag: filters.tag, q: q || undefined });
-  // While a new search loads, the list shows the last answer.
-  const kept = useRef<Summaries | undefined>(undefined);
-  const data = list.data ?? kept.current;
-
-  useEffect(() => {
-    if (!list.data) return;
-    kept.current = list.data;
-    const seen = list.data.prompts.flatMap((p) => Object.keys(p.labels));
-    setLabels((was) => {
-      const all = [...new Set([...was, ...seen])].sort();
-      return all.length === was.length ? was : all;
-    });
-  }, [list.data]);
-
-  const shown = (data?.prompts ?? []).filter((p) => !filters.type || p.type === filters.type);
-  const rows = [...shown].sort((a, b) => a.name.localeCompare(b.name));
-  const names = rows.map((p) => p.name);
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const seen = useSeen(scroller, names.join('\n'));
+export function List() {
+  // One answer holds every prompt, so the filter is the browser's: ui/listTools reads it from the address.
+  const list = useApi<Summaries>('/admin/v1/prompts');
+  const all = useMemo(() => (list.data ? [...list.data.prompts].sort(byName) : undefined), [list.data]);
+  // Every label in use: what the Label filter offers, and what the bulk "Move a label" drawer lists.
+  const labels = useMemo(() => [...new Set((all ?? []).flatMap((p) => Object.keys(p.labels ?? {})))].sort(), [all]);
+  const fields = useMemo<ListField<PromptSummary>[]>(() => [
+    { key: 'label', label: 'Label', values: labels.length ? labels : undefined, get: (p) => Object.keys(p.labels ?? {}) },
+    { key: 'type', label: 'Type', values: TYPES, get: (p) => p.type },
+    { key: 'tag', label: 'Tag', get: (p) => p.tags },
+  ], [labels]);
+  const tools = useListTools({ path: 'prompts', rows: all, fields, text: promptText, noun: NOUN });
+  const rows = tools.rows;
+  const names = rows.map(nameOf);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const seen = useSeen(box, names.join('\n'));
   const calls = useCalls(seen ? names.filter((n) => seen.has(n)) : names);
   const may = can(useSession(), editRole('prompt'));
-  const newPrompt = may && findScreen('prompt-edit') ? <a className="btn pri sm" href={href('prompt-edit')}>New prompt</a> : null;
-  // The search is the selection's scope: a new search starts from nothing.
-  const sel = useSelection(query.toString(), names);
+  const newHref = may && findScreen('prompt-edit') ? href('prompt-edit') : undefined;
+  // The filter is the selection's scope: a new filter starts from nothing.
+  const sel = useSelection(tools.scope, names);
   const picked = rows.filter((p) => sel.selected.has(p.name));
-  const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload });
-  const columns: Column<PromptSummary>[] = [
+  const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload, dock: 'foot' });
+  const [density, setDensity] = useDensity('prompts');
+  // The project has no prompt at all: the filled "New prompt" is the empty state's, and the header draws none.
+  const none = all !== undefined && all.length === 0;
+  const columns = useMemo<Column<PromptSummary>[]>(() => [
     {
-      key: 'name', header: 'Name', cell: (p) => (
-        <span className="pr-cell-name" data-prompt={p.name}>
-          <Icon name="prompt" size={14} className="faint" />
-          <a className="ent mono pr-name" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
-        </span>
-      ),
+      // The row is the link (rowHref). The span carries the name the stats observer reads, and the whole name on hover.
+      key: 'name', header: 'Name',
+      cell: (p) => <span className="pr-cell-name" data-prompt={p.name} title={p.name}>{p.name.split('/').at(-1)}</span>,
     },
-    { key: 'folder', header: 'Folder', mono: true, cell: (p) => folderOf(p.name) },
-    { key: 'labels', header: 'Labels', cell: (p) => <span className="pr-badges"><LabelPills labels={p.labels ?? {}} /></span> },
-    { key: 'newest', header: 'Newest', mono: true, cell: (p) => `v${p.newest_version}` },
+    { key: 'folder', header: 'Folder', phoneLabel: true, cell: (p) => folderOf(p.name) },
     {
-      key: 'changed', header: 'Last change', hidePhone: true, cell: (p) => (
-        <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>
-      ),
+      key: 'labels', header: 'Labels', phoneLabel: false,
+      cell: (p) => (Object.keys(p.labels ?? {}).length ? <span className="pr-badges"><LabelPills labels={p.labels ?? {}} /></span> : null),
     },
+    { key: 'newest', header: 'Newest', mono: true, phoneLabel: true, cell: (p) => `v${p.newest_version}` },
     {
-      key: 'bound', header: 'Used by', hidePhone: true, cell: (p) => {
-        const bound = [...new Set(p.bindings.map(bindingText))];
-        return bound.length ? <span className="pr-ell mono" title={bound.join(', ')}>{bound.join(', ')}</span> : '';
-      },
+      key: 'changed', header: 'Last change', phone: 'hide',
+      cell: (p) => <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>,
     },
+    { key: 'bound', header: 'Used by', phone: 'hide', cell: (p) => (p.bindings.length ? <Bound bindings={p.bindings} /> : null) },
     {
-      key: 'calls', header: 'Calls, 7 days', align: 'right', phoneAside: true, cell: (p) => {
+      key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'end', phoneLabel: false,
+      cell: (p) => {
         const c = calls[p.name];
-        return <span className="pr-num" title={`Calls of ${p.name} in the last 7 days`}>{c === undefined ? '' : c === null ? '-' : count(c)}</span>;
+        if (c === null) return ''; // the stats did not load: the table draws its dash
+        return <span title={`Calls of ${p.name} in the last 7 days`}>{c === undefined ? '' : count(c)}</span>;
       },
     },
-  ];
-  const searching = Object.keys(filters).length > 0 || q !== '';
+  ], [calls]);
+  const cols = useColumns('prompts', columns);
 
-  let body;
-  if (list.error) body = <ErrorState error={list.error} onRetry={list.reload} />;
-  else if (!data) body = null;
-  else if (!data.prompts.length && !searching) {
-    body = (
-      <EmptyState title="No prompts yet." action={newPrompt}>
-        A prompt is a versioned template an operation's calls start from. {may ? 'Write one with New prompt.' : 'A person with the change role writes one with New prompt.'}
-      </EmptyState>
-    );
-  } else {
-    body = (
-      <div className="scroll" ref={setScroller}>
-        <div className="content pr-stack">
-          {may && bulk.banner}
-          <FilterBar
-            facets={facets}
-            value={filters}
-            free={q}
-            placeholder="Search prompts"
-            onChange={(f, free) => navigate(filterHref('prompts', { ...f, q: free }))}
-          />
-          {shown.length === 0 ? (
-            <EmptyState title="No prompts match this search." action={<a className="link" href={href('prompts')}>Clear the search</a>} />
-          ) : (
-            <Card className="pr-list">
-              {may && bulk.bar}
-              <DataTable rows={rows} columns={columns} rowKey={nameOf} label="Prompts"
-                {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
-            </Card>
-          )}
-        </div>
-      </div>
-    );
-  }
   return (
     <>
-      <SectionHeader tab="prompts" actions={newPrompt} />
-      <PromptParts value="prompts" />
-      {body}
+      <SectionHeader tab="prompts"
+        actions={newHref && !none && <Button variant="primary" size="sm" icon="plus" href={newHref}>New prompt</Button>} />
+      <Toolbar label="Prompts" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <PromptParts value="prompts" />
+        <SearchField {...tools.search} placeholder="Search prompts" help />
+        <FilterBuilder {...tools.builder} />
+      </Toolbar>
+      {/* The box gives the list its height. Its first element is ListBody, which the rows scroll in and the stats observer watches. */}
+      <div className="pr-box" ref={setBox}>
+        <ListBody label="Prompts" density={density} loading={!all && !list.error} error={list.error} onRetry={list.reload} {...tools.body}
+          empty={{
+            icon: 'prompt', title: 'No prompts yet',
+            body: `A prompt is a versioned template an operation's calls start from.${may ? '' : ' A person with the change role writes one.'}`,
+            action: newHref && <Button variant="primary" icon="plus" href={newHref}>New prompt</Button>,
+          }}>
+          <DataTable label="Prompts" rows={rows} columns={cols.columns} rowKey={nameOf} stickyHeader density={density}
+            rowHref={(p) => href('prompts', p.name)}
+            {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+        </ListBody>
+      </div>
+      {/* The bulk bar closes the page, docked under the list's count, as on the mock. */}
+      {may && bulk.bar}
+      {/* Always mounted: it says the toast of a bulk change and holds its undo, also after the change emptied the list. */}
+      {may && bulk.banner}
       {bulk.drawer}
     </>
   );

@@ -5,7 +5,8 @@
 // on (none when the section has one), and the page's actions. A page that passes tabs draws those in
 // place of the section's own, also in a one-tab section. Its breadcrumb line, under the shell, is the
 // project and the section on the section's first tab ("demo / Calls") and the tab after them on another
-// ("demo / Calls / Traces"). SubTabs is the row under it for a tab that has parts of its own.
+// ("demo / Calls / Traces"). A Settings page is named by its own label: the Settings menu beside it lists the
+// section's tabs. SubTabs is the row under it for a tab that has parts of its own.
 // A tab can carry a count, how many things its page lists ("Alerts 2"): the page passes counts, a number by
 // the tab's path, for the tabs it knows the number of, and a tab of SubTabs has its own count. The count is
 // written after the label, muted, as the tabs of a call's peek write theirs, and is part of the tab's name.
@@ -14,7 +15,7 @@ import { count } from '../lib/format';
 import { useSession } from '../session/session';
 import { PageHeader, Tabs } from '../ui/kit';
 import { href } from './route';
-import { sectionOf, visibleTabs } from './sections';
+import { sectionOf, SETTINGS, visibleTabs } from './sections';
 import './sections.css';
 
 // Tab is a tab of the row under the header: its value, its label, where it leads, and its count when it has one.
@@ -29,6 +30,12 @@ export function SectionHeader({ tab, actions, tabs, counts }: { tab: string; act
   const s = useSession();
   const section = sectionOf(tab);
   if (!section) return <PageHeader title={tab} tabs={tabs} actions={actions} />;
+  // Settings is a page of its own: the menu beside the page lists its tabs, so the header names the page, and
+  // the shell's crumbs, the project and "Settings", stand over it.
+  if (section === SETTINGS) {
+    const name = section.tabs.find((t) => t.path === tab)!.label;
+    return <PageHeader icon={section.icon} title={name} tabs={tabs} actions={actions} />;
+  }
   const own = visibleTabs(section, s).map((t) => ({ value: t.path, label: t.label, href: href(t.path) }));
   // A section the person sees one tab of is that page: its name is the title, and a lone tab under it would say it
   // twice.
