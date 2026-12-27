@@ -311,7 +311,7 @@ describe('Home', () => {
     expect(calls.filter((c) => ROW.includes(c.path)).map((c) => c.path)).toEqual(['/admin/v1/keys', '/admin/v1/budgets']);
   });
 
-  it('stays as it is under the sheet that sends a call: not drawn anew, and none of its lists read again', async () => {
+  it('stays as it is under the sheet that sends a call: not drawn anew, and none of its lists read again until the sheet closes', async () => {
     const { calls } = await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project(EVERYTHING)] });
     const page = document.querySelector('.hm')!;
     const region = screen.getByRole('region', { name: 'Budgets' });
@@ -328,13 +328,42 @@ describe('Home', () => {
     expect(document.querySelector('.hm')).toBe(page);
     expect(screen.getByRole('region', { name: 'Budgets' })).toBe(region);
     expect(mine()).toEqual(before);
-    // Closing it leaves Home as it was, too.
+    // Closing it leaves Home in place too, and Home reads again: the key and the call made in the sheet are new.
+    // Every step is done here, so the row is hidden and its own reads (the vendors, the eval runs) are not made.
     act(() => history.back());
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Send / })).toBeNull());
     await act(async () => {});
     expect(location.hash).toBe('#/home');
     expect(document.querySelector('.hm')).toBe(page);
-    expect(mine()).toEqual(before);
+    expect(mine().slice(before.length).sort()).toEqual(['GET /admin/v1/budgets', 'GET /admin/v1/spend', 'POST /admin/v1/query', 'POST /admin/v1/query']);
+  });
+
+  it('reads again when the sheet over it closes, however soon, and shows the key and the call made there', async () => {
+    const has: Parameters<typeof project>[0] = { vendors: [VENDOR], models: [MODEL] };
+    const live = (path: string, body: () => unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body: body() }) });
+    const routes = [NO_INBOX, live('/admin/v1/calls', () => ({ calls: has.calls ?? [], next_cursor: '' })), live('/admin/v1/keys', () => has.keys ?? []), ...project(has)];
+    const { calls, user } = await renderSettled({ hash: '#/home', routes });
+    const asked = (path: string) => calls.filter((c) => c.path === path).length;
+    expect(within(started()!).getByText('2 of 6 done')).toBeTruthy();
+    expect(asked('/admin/v1/budgets')).toBe(1);
+    // The card opens the sheet, over Home. A key is made and a call sent while it is open.
+    await user.click(within(started()!).getByRole('link', { name: /Send your first call/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Send your first call' });
+    has.keys = EVERYTHING.keys;
+    has.calls = [CALL];
+    expect(asked('/admin/v1/budgets')).toBe(1);
+    // Closed at once: no wait between two reads holds this one back, as it does a window that takes the focus.
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.hash).toBe('#/home');
+    await waitFor(() => expect(asked('/admin/v1/budgets')).toBe(2));
+    // The call is sent: the row folds, with the steps the project has now.
+    expect(await within(started()!).findByText('4 of 6 done')).toBeTruthy();
+    // And the return to the window right after is the same return: nothing is read a third time.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(asked('/admin/v1/budgets')).toBe(2);
   });
 
   describe('Needs you', () => {

@@ -189,6 +189,50 @@ describe('Settings > General', () => {
     expect(writes).toHaveLength(0);
   });
 
+  it('keeps the form and its edits when the latest version cannot be read after a conflict, and reads it on Try again', async () => {
+    const { routes, writes, state } = serve();
+    let down = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings',
+      reply: () => (down ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } } : { body: [state.object] }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes], hash: '#/settings' });
+    const f = await form();
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '14');
+    // Someone else saves meanwhile, so the dry run is refused; and the read of their version fails.
+    state.object = obj('settings', 'project', { ...STORED, verdict_days: 60 }, 4);
+    down = true;
+    await user.click(saveChanges());
+    const line = await screen.findByRole('alert');
+    await waitFor(() => expect(line.textContent).toContain('the store did not answer'));
+    expect(line.textContent).toBe('The latest version of the project settings did not load: the store did not answer. Your changes are still here.Try again');
+    // The form is the one the person typed in, not a new one drawn from what is stored.
+    expect(await form()).toBe(f);
+    expect(num(f, 'Keep captured text for').value).toBe('14');
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();
+    down = false;
+    await user.click(within(line).getByRole('button', { name: 'Try again' }));
+    // Their days for verdicts came in, under the person's days for captured text, and the line says so again.
+    await waitFor(() => expect(num(f, 'Keep verdicts for').value).toBe('60'));
+    expect(num(f, 'Keep captured text for').value).toBe('14');
+    expect(await form()).toBe(f);
+    expect(screen.getByRole('alert').textContent)
+      .toBe('Someone changed the project settings since you opened them. Your changes are on top of the latest version: save them again.');
+    await user.click(saveChanges());
+    await user.click(within(await review()).getByRole('button', { name: 'Save project settings' }));
+    await waitFor(() => expect(writes.filter((w) => !w.query.has('dry_run'))).toHaveLength(1));
+    expect(bodyOf(writes.at(-1)!)).toEqual({ spec: { ...STORED, verdict_days: 60, capture_days: 14 }, expected_version: 4 });
+  });
+
+  it('still says so in place of the page when the settings never loaded', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } }) };
+    renderWithApp({ routes: [down, ...serve().routes], hash: '#/settings' });
+    expect(await screen.findByText('the store did not answer')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Project settings' })).toBeNull();
+  });
+
   it("keeps the person's edits on top of a version someone else saved meanwhile, and saves on it", async () => {
     const { routes, writes, state } = serve();
     const { user } = renderWithApp({ routes, hash: '#/settings' });

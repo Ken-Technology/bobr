@@ -137,11 +137,12 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
   useEffect(() => {
     if (asked && adding === undefined) replaceHash(closed);
   }, [asked, adding, closed]);
-  // setAdding opens the sheet on a place, or closes it: a new entry either way, so Back undoes the press. A close
-  // after the address has already left the sheet (a save puts the dashboard's own in its place) changes nothing.
+  // setAdding opens the sheet on a place, or closes it. Opening is a new entry of the history, so Back closes the
+  // sheet; closing puts the dashboard's own address in the place of the sheet's, so Back never opens the form again.
+  // A close after the address has already left the sheet (a save puts the dashboard's own in its place) changes nothing.
   const setAdding = (at: number | undefined) => {
     if (at !== undefined) navigate(dashHref({ ...address, chart: undefined, add: at < 0 ? true : undefined, edit: at < 0 ? undefined : keyed(stored.charts)[at]?.key }));
-    else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) navigate(closed);
+    else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) replaceHash(closed);
   };
   // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
   const leave = () => replaceHash(closed);
