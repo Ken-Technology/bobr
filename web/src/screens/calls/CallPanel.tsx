@@ -199,9 +199,8 @@ function noText(last: CallRow): string {
 }
 
 // useCaptured asks for the text only when no attempt is sensitive and one kept text. note says why there
-// is no text to show; empty is the one word each section of a trace's step then says in place of "No input text.",
-// which is left for text that was kept and holds none, as the note leads that step; wait is true while the text
-// loads; sent is the text itself, for the JSON side.
+// is no text to show, in the text's place; wait is true while the text loads; sent is the text itself, for the
+// JSON side.
 function useCaptured(id: string, attempts: CallRow[]) {
   const sensitive = attempts.find((a) => a.sensitive);
   const kept = attempts.some((a) => a.has_capture);
@@ -212,7 +211,6 @@ function useCaptured(id: string, attempts: CallRow[]) {
   const request = useMemo(() => parseRequest(capture.data?.request ?? ''), [capture.data]);
   const response = useMemo(() => parseResponse(capture.data?.response ?? ''), [capture.data]);
   let note: ReactNode;
-  let empty: string | undefined;
   if (sensitive) {
     note = (
       <Note icon="lock" title="Not stored">
@@ -221,20 +219,17 @@ function useCaptured(id: string, attempts: CallRow[]) {
           : `${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
       </Note>
     );
-    empty = 'Not stored.';
   } else if (!kept) {
     note = <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
-    empty = 'Not kept.';
   } else if (capture.error) {
     const gone = is404(capture.error);
     note = gone
       ? <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>
       : <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
-    empty = gone ? 'Expired.' : 'Not loaded.';
   }
   const data = capture.data;
   return {
-    note, empty, wait: !note && !data,
+    note, wait: !note && !data,
     request: data ? request : undefined, response: data ? response : undefined,
     // The text itself, for the JSON side: what was sent and what came back, whole.
     sent: data ? { request: data.request || undefined, response: data.response || undefined } : undefined,
@@ -271,7 +266,7 @@ function factRows(id: string, attempts: CallRow[], traceUrl?: string): [string, 
   return rows.filter((f): f is [string, ReactNode] => Boolean(f));
 }
 
-// factCount is how many facts a call's attributes hold, for the section's link, as a span's step counts its own: the
+// factCount is how many facts a call's attributes hold, for their tab, as a span's step counts its own: the
 // rows, "Left out" and a row a kind of tokens. The route, the media facts and the verdicts have reads and sections
 // of their own and are not counted.
 function factCount(id: string, attempts: CallRow[]): number {
@@ -314,7 +309,7 @@ export function useCall(id: string): { attempts: CallRow[]; last: CallRow | unde
 }
 export type Call = ReturnType<typeof useCall>;
 
-// switching is the frame's (CallParts.tsx): its tabs show one section at a time, in place of links down one page.
+// open and switching are not read: the frame (CallParts.tsx) always shows one panel under its tabs, and none folds.
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[]; switching?: boolean };
 
 // NoCall is what stands in for a call the ledger does not have: the kit's empty state, with the way back to the
@@ -330,7 +325,7 @@ function NoCall({ onBack }: { onBack?(): void }): ReactElement {
   );
 }
 
-function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open, switching }: { id: string; attempts: CallRow[] } & StepProps) {
+function CallBody({ id, attempts, traceUrl, tab, onTab, header = true }: { id: string; attempts: CallRow[] } & StepProps) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
@@ -348,15 +343,14 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open, swi
   // How many scores the call has, for the Feedback tab: the section that reads and draws them says (CallEval), so
   // an open call reads its scores once. Nothing while they load, and when they cannot be read.
   const [scores, setScores] = useState<number>();
-  // Why there is no text is said once, where a person looks for it: in the text's place under its tab. Links down one
-  // page show both sections, so there the note leads the step and each section says one word.
-  const none = switching ? text.note : text.empty;
+  // Why there is no text is said where a person looks for it: in the text's place under its tab.
+  const none = text.note;
   return (
     // The call's own rules sit under .sd-call, on any screen that draws a call; it is display: contents.
     <div className="sd-call">
       <StepFrame icon="calls" title={last.operation || first.call_id || id} idChip={first.call_id || id} idLabel="call id" header={header}
-        tab={tab} onTab={onTab} open={open} switching={switching}
-        lead={<>{!switching && text.note}{!led && <Attempts attempts={attempts} modelOf={modelOf} />}</>}
+        tab={tab} onTab={onTab}
+        lead={!led && <Attempts attempts={attempts} modelOf={modelOf} />}
         meta={<>
           {header && <StatusMark className="sd-st" value={last.status} word />}
           <DurationChip ms={span(first, last)} />
@@ -372,7 +366,7 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open, swi
         <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={none} />
         <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={none}
           note={text.truncated && 'Cut to the capture size limit: the start was kept.'} />
-        {/* Each tab says how much its section holds, as on a span's step: the facts here, the scores there. */}
+        {/* Each tab says how much its panel holds, as on a span's step: the facts here, the scores there. */}
         <StepSection tab="attributes" title="Attributes" count={factCount(id, attempts)}>
           <Detail id={id} attempts={attempts} traceUrl={traceUrl} notes={led ? <AttemptNotes attempts={attempts} modelOf={modelOf} /> : undefined} />
         </StepSection>
@@ -420,7 +414,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
       idChip={<IdChip className="calls-id" value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
       link>
-      <CallView id={id} call={call} traceUrl={traceUrl} header={false} switching tab={tab} onTab={setTab} onBack={onClose} />
+      <CallView id={id} call={call} traceUrl={traceUrl} header={false} tab={tab} onTab={setTab} onBack={onClose} />
     </Peek>
   );
 }

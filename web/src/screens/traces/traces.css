@@ -71,6 +71,8 @@
 /* a step's own facts and its attributes are KeyValues rows; a link among them reads as one */
 .sd .tv-own a{font-weight:500}
 .sd :is(.tv-none,.tv-note){display:flex;align-items:center;gap:6px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+/* that a step kept no text stands in the text's place, at the top of its tab's panel, which pads it */
+.sd .sd-panel > .tv-none{margin-top:4px}
 /* a note of the step (attributes not kept, comments not kept) is the kit's, a line under what it is about */
 .sd :is(.tv-dropped,.tv-fb-kept){margin-top:12px}
 .sd .tv-media{display:flex;flex-direction:column;align-items:flex-start;gap:8px}

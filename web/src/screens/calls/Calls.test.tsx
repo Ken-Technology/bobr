@@ -2014,8 +2014,9 @@ describe('call under a holder', () => {
 
   it("adds no second list of attempts, and keeps the attempts' own lines under Attributes", async () => {
     answer(D1, D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(screen.getByText("the trace's attempts")).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Attempts' })).toBeNull();
     expect(within(attributes).getByRole('heading', { name: 'Attempt notes' })).toBeTruthy();
@@ -2030,8 +2031,9 @@ describe('call under a holder', () => {
 
   it('draws no notes when no attempt has a line of its own', async () => {
     answer(D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(within(attributes).getByText('Tokens')).toBeTruthy();
     expect(within(attributes).queryByRole('heading', { name: /Attempt/ })).toBeNull();
   });

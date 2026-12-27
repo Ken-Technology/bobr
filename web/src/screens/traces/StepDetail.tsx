@@ -260,7 +260,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   );
   const empty = d.error !== undefined ? 'Not loaded.' : none || undefined;
   return (
-    <StepFrame switching icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
+    <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
       {...headOf(row, { agent, operation: span.operation, model: span.model }, below)}
       lead={<>
@@ -347,8 +347,8 @@ function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUr
   const wait = !call.last && !call.missing && !call.error;
   return (
     <StepHolder.Provider value={held}>
-      {call.last ? <CallView switching id={id} call={call} traceUrl={traceUrl} {...frame} /> : (
-        <StepFrame switching icon={held.icon!} title={held.title} {...frame} lead={<CallView id={id} call={call} />}>
+      {call.last ? <CallView id={id} call={call} traceUrl={traceUrl} {...frame} /> : (
+        <StepFrame icon={held.icon!} title={held.title} {...frame} lead={<CallView id={id} call={call} />}>
           <TextSection tab="input" wait={wait} empty="Not loaded." />
           <TextSection tab="output" wait={wait} empty="Not loaded." />
         </StepFrame>
@@ -364,5 +364,5 @@ export function StepDetail({ step, open: _open, ...frame }: { step: Step } & Fra
   if (step.kind === 'span') return <SpanStep key={step.span.span_id} traceId={step.traceId} trace={step.trace} span={step.span} item={step.item} agent={step.agent} below={step.below} {...frame} />;
   return step.item
     ? <HeldCall key={step.callId} id={step.callId} traceUrl={step.traceUrl} item={step.item} agent={step.agent} {...frame} />
-    : <CallStep switching key={step.callId} id={step.callId} traceUrl={step.traceUrl} {...frame} />;
+    : <CallStep key={step.callId} id={step.callId} traceUrl={step.traceUrl} {...frame} />;
 }
