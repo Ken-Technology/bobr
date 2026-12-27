@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The trace list, #/traces: the trace summaries of a time range, in the server's order, a table row each
-// (a card on a phone) that opens the trace. One toolbar holds the saved view, the range, the scope, the
-// search, Add filter and the columns. The filter is one text, q; it, the range or dates, the order and
-// the open saved view live in the address. The header with sub-tabs, the range switch, the old table,
-// the cards and the paged body still serve the sessions and users pages.
+// (a card on a phone) that opens the trace beside the list (TracePeek.tsx). One toolbar holds the saved
+// view, the range, the scope, the search, Add filter and the columns. The filter is one text, q; it, the
+// range or dates, the order, the open saved view and the open trace with its step live in the address.
+// The header with sub-tabs, the range switch, the old table, the cards and the paged body still serve the
+// sessions and users pages.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { useColumns } from '../../ui/columns';
@@ -19,6 +20,7 @@ import { ColumnsMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, EmptyState, ErrorState, Segmented, Status } from '../../ui/kit';
+import { PeekLayout } from '../../ui/Peek';
 import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatusIcon } from '../../ui/StatusIcon';
@@ -29,6 +31,7 @@ import { isPreset, type ViewList } from '../analytics/analytics';
 import { SEARCH_FIELDS, searchOf, TRACE_FIELDS, withSearch } from './filterKeys';
 import { at, listHref, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, RANGES, sortOf, type TraceSummary, traceTokens,
   usePaged, viewParams, viewPath, viewQuery, when } from './list';
+import { TracePeek } from './TracePeek';
 import './list.css';
 
 const TABS = [
@@ -231,12 +234,27 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // An unknown range in the address asks for the last 24 hours, so the chip says that.
   const range = RANGE_OPTIONS.some((r) => r.value === p.range) ? p.range! : '24h';
 
+  // The trace open beside the list. Opening one keeps the list's address and starts at the trace's first
+  // step; its place among the loaded rows gives the peek its position and its neighbours.
+  const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined, tab: undefined });
+  const place = p.peek ? list.rows.findIndex((t) => t.trace_id === p.peek) : -1;
+  const peek = p.peek && (
+    <TracePeek traceId={p.peek} span={p.span} tab={p.tab}
+      position={place >= 0 ? `${count(place + 1)} of ${count(list.rows.length)}` : undefined}
+      onPrev={place > 0 ? () => navigate(peekHref(list.rows[place - 1].trace_id)) : undefined}
+      onNext={place >= 0 && place < list.rows.length - 1 ? () => navigate(peekHref(list.rows[place + 1].trace_id)) : undefined}
+      onClose={() => navigate(listHref(own))}
+      onStep={(id) => navigate(listHref({ ...p, span: id, tab: undefined }))}
+      // A tab is a place in the step, not a page: it replaces the address, so Back leaves the step.
+      onTab={(t) => replaceHash(listHref({ ...p, tab: t === 'input' ? undefined : t }))} />
+  );
+
   const columns: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (t) => <StatusIcon tone={t.status === 'error' ? 'fail' : 'ok'} label={t.status === 'error' ? 'Error' : 'Success'} /> },
     { key: 'name', header: 'Name', keep: true, hideable: false,
-      cell: (t) => <><a className="ent" href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></> },
+      cell: (t) => <><a className="ent" href={peekHref(t.trace_id)}>{t.name || t.trace_id}</a><Matches t={t} /></> },
     { key: 'started', header: 'Started (UTC)', label: 'Started', sort: noSort, cell: (t) => when(t.started_at, now) },
     { key: 'duration', header: 'Duration', sort: noSort, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', cell: (t) => <TokensChip n={traceTokens(t)} /> },
@@ -255,7 +273,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   return (
     <div className="tl">
       <SectionHeader tab="traces" />
-      <Toolbar label="Traces" end={<ColumnsMenu {...cols.menu} />}>
+      <Toolbar label="Traces" className={p.peek ? 'tl-peeking' : undefined} end={<ColumnsMenu {...cols.menu} />}>
         <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
           current={p.view} error={views.error}
           onPick={(name, shared) => {
@@ -285,12 +303,15 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         <Search q={p.q ?? ''} error={refused} onApply={(q) => go({ q: q || undefined })} />
         <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} onChange={(q) => go({ q: q.trim() || undefined })} />
       </Toolbar>
-      <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
-        emptyAction={p.q && <a className="link" href={listHref({ ...own, q: undefined, view: undefined })}>Clear filter</a>}>
-        {/* A later page may repeat a trace, so a row is keyed by its place, not its id. */}
-        <DataTable label="Traces" rows={list.rows} columns={cols.columns} rowKey={(t) => String(list.rows.indexOf(t))}
-          serverSort sort={sortOf(p.order)} onSort={(s) => go({ order: orderOf(s) })} onRowClick={(t) => navigate(traceHref(t))} />
-      </Paged>
+      <PeekLayout peek={peek || undefined}>
+        <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
+          emptyAction={p.q && <a className="link" href={listHref({ ...own, q: undefined, view: undefined })}>Clear filter</a>}>
+          {/* A later page may repeat a trace, so a row is keyed by its place, not its id. */}
+          <DataTable label="Traces" rows={list.rows} columns={cols.columns} rowKey={(t) => String(list.rows.indexOf(t))}
+            serverSort sort={sortOf(p.order)} onSort={(s) => go({ order: orderOf(s) })}
+            onRowClick={(t) => navigate(peekHref(t.trace_id))} activeKey={place >= 0 ? String(place) : undefined} />
+        </Paged>
+      </PeekLayout>
     </div>
   );
 }

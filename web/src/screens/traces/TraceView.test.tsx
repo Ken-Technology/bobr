@@ -21,8 +21,10 @@ describe('trace view', () => {
     ]);
     expect(rows.map((r) => r.style.getPropertyValue('--depth'))).toEqual(['0', '1', '1', '1', '1', '1']);
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
-    expect(within(rows[4]).getByText('error').className).toContain('fail');
-    expect(within(rows[1]).getByText('generation')).toBeTruthy();
+    // Only a step that did not end ok carries a status icon.
+    expect(within(rows[4]).getByRole('img', { name: 'error' })).toBeTruthy();
+    expect(within(rows[1]).queryByRole('img', { name: 'ok' })).toBeNull();
+    expect(within(rows[1]).getByRole('img', { name: 'generation' })).toBeTruthy(); // the kind's tile
     expect(within(rows[1]).getByText('800 ms')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
     const meta = document.querySelector<HTMLElement>('.tv-meta')!;
@@ -36,12 +38,15 @@ describe('trace view', () => {
     expect(await screen.findByText('trace 1af7651916cd43dd8448eb211c80319c is not stored')).toBeTruthy();
   });
 
-  it('opens a trace from the list', async () => {
+  it('opens a trace from the list: beside it first, then as its full page', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/traces' });
     const table = await screen.findByRole('table', { name: 'Traces' });
     await user.click(within(table).getAllByRole('link', { name: 'invoke_agent support-bot' })[0]);
+    expect(location.hash).toBe(`#/traces?peek=${AGENT_TRACE}`);
+    await user.click(await screen.findByRole('link', { name: 'Open full page' }));
     expect(location.hash).toBe(`#/traces/t/${AGENT_TRACE}`);
     expect(await screen.findByRole('list', { name: 'Spans' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).toBeTruthy();
   });
 });
 
@@ -82,7 +87,7 @@ describe('trace view: header and tree', () => {
     const list = await tree();
     const rows = rowsOf(list);
     expect(rows).toHaveLength(6); // S6 and its call node are one row
-    expect(rows.map((r) => r.querySelector('.tv-type')?.textContent)).toEqual(['agent', 'generation', 'tool', 'retriever', 'tool', 'generation']);
+    expect(rows.map((r) => r.querySelector('.tv-kind')?.getAttribute('aria-label'))).toEqual(['agent', 'generation', 'tool', 'retriever', 'tool', 'generation']);
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
     expect(within(rows[1]).getByText(money(S2.cost_usd))).toBeTruthy();
     expect(within(rows[1]).getByText('small-1')).toBeTruthy();
@@ -90,8 +95,9 @@ describe('trace view: header and tree', () => {
 
     const s6 = rows[5];
     expect(within(s6).getByText('chat')).toBeTruthy();
-    expect(within(s6).getByText('through bobr').className.split(' ')).toContain('ol');
-    expect(within(s6).getByText('fell back').className).toContain('am');
+    expect(within(s6).getByText('through bobr').closest('.tv-chips')).toBeTruthy();
+    expect(within(s6).getByText('fell back').closest('.tv-chips')).toBeTruthy();
+    expect(within(s6).getByText('fell back').classList.contains('warn')).toBe(true);
     expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
     expect(within(s6).getByText('large-1')).toBeTruthy();
     const attempts = [...s6.querySelectorAll<HTMLElement>('.tv-at')];
@@ -113,12 +119,26 @@ describe('trace view: header and tree', () => {
     expect(rows).toHaveLength(7);
     const call = rows[6];
     expect(call.style.getPropertyValue('--depth')).toBe('1');
-    expect(call.querySelector('.tv-type')?.textContent).toBe('call');
+    expect(call.querySelector('.tv-kind')?.getAttribute('aria-label')).toBe('call');
     expect(call.querySelector('.tv-name')?.textContent).toBe('support.reply');
     expect(within(call).getByText('budget warn').getAttribute('title')).toBe('support-daily');
     expect(within(call).queryByText('fell back')).toBeNull();
     expect(within(call).getByText('cache hit')).toBeTruthy();
     expect(within(rows[5]).queryByText('through bobr')).toBeNull();
+  });
+
+  it('a row shows its measures as chips and marks the picked one', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const list = await tree();
+    const s2 = row(list, 1);
+    const chips = s2.querySelector<HTMLElement>('.tv-chips')!;
+    expect(within(chips).getByText('800 ms')).toBeTruthy();
+    expect(within(chips).getByText(money(S2.cost_usd))).toBeTruthy();
+    expect(within(chips).getByText('small-1')).toBeTruthy();
+    expect(s2.querySelector('.tv-name')!.tagName).toBe('B');
+    await user.click(pick(s2));
+    expect(s2.classList.contains('sel')).toBe(true);
+    expect(pick(s2).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('the prompt links to its version', async () => {

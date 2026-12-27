@@ -110,7 +110,7 @@ describe('trace list', () => {
     expect(within(r2).getByRole('img', { name: 'Success' }).getAttribute('data-tone')).toBe('ok');
     // The name is the row's header: a plain link, not in the code font.
     const name = within(within(r1).getByRole('rowheader')).getByRole('link', { name: 'invoke_agent support-bot' });
-    expect(name.getAttribute('href')).toBe(`#/traces/t/${T1.trace_id}`);
+    expect(name.getAttribute('href')).toBe(`#/traces?peek=${T1.trace_id}`);
     expect(name.classList.contains('ent')).toBe(true);
     expect(name.classList.contains('mono')).toBe(false);
     // Duration, tokens and cost are chips with the text format.ts writes; the counts are plain.
@@ -130,7 +130,7 @@ describe('trace list', () => {
     const slow = summary(7, { name: '', duration_ms: 5000, user_id: undefined, session_id: undefined });
     renderWithApp({ routes: [traces([slow]), viewsRoute()], hash: '#/traces' });
     const [, row] = within(await screen.findByRole('table', { name: 'Traces' })).getAllByRole('row');
-    expect(within(row).getByRole('link', { name: slow.trace_id }).getAttribute('href')).toBe(`#/traces/t/${slow.trace_id}`);
+    expect(within(row).getByRole('link', { name: slow.trace_id }).getAttribute('href')).toBe(`#/traces?peek=${slow.trace_id}`);
     expect(within(row).getByText('5.0 s').className).toBe('chip fail');
     expect(cells(row).slice(8, 10)).toEqual([NONE, NONE]);
   });
@@ -139,7 +139,7 @@ describe('trace list', () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByRole('table', { name: 'Traces' });
     await user.click(within(table()).getByText('640 ms'));
-    expect(location.hash).toBe(`#/traces/t/${T2.trace_id}`);
+    expect(location.hash).toBe(`#/traces?peek=${T2.trace_id}`);
   });
 
   it('a search by name is one term of the filter, in the address and in the request', async () => {
