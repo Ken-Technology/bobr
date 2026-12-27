@@ -6,12 +6,13 @@
 // reads GET /admin/v1/verdicts/drift and writes nothing, so every role sees all of it.
 import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
-import { NONE } from '../../lib/format';
+import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
-import { Select } from '../../ui/form';
+import { DataTable } from '../../ui/DataTable';
+import { Section, Select } from '../../ui/form';
 import { Button, EmptyState, ErrorState, Field, PageHeader } from '../../ui/kit';
 import { specOf, useRegistry } from '../registry/registry';
 import { dayNumber, DriftChart, short } from './DriftChart';
@@ -23,7 +24,14 @@ const SHOWN_DAYS = 6;
 const DAY = 86_400_000;
 
 const byFlag = (a: string, b: string) => (FLAGS.indexOf(a) + 1 || 99) - (FLAGS.indexOf(b) + 1 || 99) || a.localeCompare(b);
-const num = (v: number | null) => (v === null ? NONE : v.toFixed(2));
+// A value and a baseline have two decimals, as the threshold they are held against has. lib/format.ts has no
+// two-decimal number yet, so this one line writes it; a day with no value is the table's own dash.
+const num = (v: number | null) => (v === null ? null : v.toFixed(2));
+// What each flag needs, under the field that sets it.
+const MIN_HINT = 'Shift needs this many answered verdicts on the day and in its baseline, the 14 days before; abstain this many answers on both; '
+  + 'disagree this many answered verdicts from each vendor that day.';
+const THRESHOLD_HINT = 'Shift: the value moved this far or more from its baseline. Disagree: two vendors differ by this much or more. '
+  + 'Abstain: the abstain rate rose by 0.1 or more.';
 const sorted = (s: Iterable<string>) => [...new Set(s)].sort();
 const wait = <div className="dr-wait" aria-busy="true" aria-label="Loading" />;
 
@@ -101,32 +109,26 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
     <div className="dr">
       <PageHeader icon="eval" title="Verdict drift" crumbs={[{ label: 'Evals', href: href('evals') }]} />
       <div className="scroll">
-        <div className="content">
+        {/* The column fills the scroll area, so what stands in for the cards sits in the middle of the room the fields leave. */}
+        <div className="content dr-page">
           {ops.length > 0 && (
-            <>
-              <div className="dr-filters">
-                <Field label="Operation">
-                  <Select className="mono" value={operation} options={(ops.includes(operation) ? ops : [...ops, operation]).map((o) => ({ value: o, label: o }))}
-                    onChange={(v) => go({ operation: v, question: undefined })} />
-                </Field>
-                <Field label="Question">
-                  <Select value={f.question} options={[{ value: '', label: 'All questions' }, ...questions.map((q) => ({ value: q, label: q }))]}
-                    onChange={(v) => go({ question: v })} />
-                </Field>
-                <Field label="Days">
-                  <Select value={String(f.days)}
-                    options={[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} ${d === 1 ? 'day' : 'days'}` }))}
-                    onChange={(v) => go({ days: v })} />
-                </Field>
-                <NumberField label="Min answers" value={f.min} step="1" inputMode="numeric" ok={(n) => valid('min', n)} onCommit={(n) => go({ min: String(n) })} />
-                <NumberField label="Threshold" value={f.threshold} step="0.01" inputMode="decimal" ok={(n) => valid('threshold', n)} onCommit={(n) => go({ threshold: String(n) })} />
-              </div>
-              <p className="dr-note">
-                Shift needs {f.min} answered verdicts on the day and in its baseline, the 14 days before; abstain needs {f.min} answers
-                on both; disagree needs {f.min} answered verdicts from each vendor that day. Shift: the value moved {f.threshold} or more
-                from the baseline. Abstain: the abstain rate rose by 0.1 or more. Disagree: two vendors differ by {f.threshold} or more.
-              </p>
-            </>
+            <div className="dr-filters">
+              <Field label="Operation" className="dr-f-op">
+                <Select className="mono" value={operation} options={(ops.includes(operation) ? ops : [...ops, operation]).map((o) => ({ value: o, label: o }))}
+                  onChange={(v) => go({ operation: v, question: undefined })} />
+              </Field>
+              <Field label="Question" className="dr-f-q">
+                <Select value={f.question} options={[{ value: '', label: 'All questions' }, ...questions.map((q) => ({ value: q, label: q }))]}
+                  onChange={(v) => go({ question: v })} />
+              </Field>
+              <Field label="Days" className="dr-f-days">
+                <Select value={String(f.days)}
+                  options={[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} ${d === 1 ? 'day' : 'days'}` }))}
+                  onChange={(v) => go({ days: v })} />
+              </Field>
+              <NumberField label="Min answers" hint={MIN_HINT} value={f.min} step="1" inputMode="numeric" ok={(n) => valid('min', n)} onCommit={(n) => go({ min: String(n) })} />
+              <NumberField label="Threshold" hint={THRESHOLD_HINT} value={f.threshold} step="0.01" inputMode="decimal" ok={(n) => valid('threshold', n)} onCommit={(n) => go({ threshold: String(n) })} />
+            </div>
           )}
           {body}
         </div>
@@ -136,9 +138,9 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
 }
 
 // NumberField keeps what is typed and writes it on Enter or on leaving the field, when the report
-// accepts it; otherwise it goes back to the value in use.
-function NumberField({ label, value, step, inputMode, ok, onCommit }: {
-  label: string; value: number; step: string; inputMode: 'numeric' | 'decimal'; ok(n: number): boolean; onCommit(n: number): void;
+// accepts it; otherwise it goes back to the value in use. hint is the rule the number sets.
+function NumberField({ label, hint, value, step, inputMode, ok, onCommit }: {
+  label: string; hint: string; value: number; step: string; inputMode: 'numeric' | 'decimal'; ok(n: number): boolean; onCommit(n: number): void;
 }) {
   const [text, setText] = useState(String(value));
   const [was, setWas] = useState(value);
@@ -153,7 +155,7 @@ function NumberField({ label, value, step, inputMode, ok, onCommit }: {
     } else setText(String(value));
   };
   return (
-    <Field label={label}>
+    <Field label={label} hint={hint} className="dr-f-num">
       <input
         className="input"
         type="number"
@@ -181,27 +183,15 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
         </ul>
       </div>
       {/* The vendor-days are many (28 for two vendors over 14 days), so the table starts closed under the chart. */}
-      <details className="dr-daily">
-        <summary>Daily numbers, {rows.length} {rows.length === 1 ? 'row' : 'rows'}</summary>
-        <div className="dr-tbl-wrap">
-          <table className="dr-tbl" aria-label="Daily numbers">
-            <thead>
-              <tr><th>Vendor</th><th>Day</th><th>Value</th><th>Baseline</th><th>Flags</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={`${p.vendor} ${p.day}`}>
-                  <td className="mono">{p.vendor}</td>
-                  <td><time dateTime={p.day}>{short(p.day)}</time></td>
-                  <td>{num(p.value)}</td>
-                  <td>{num(p.baseline)}</td>
-                  <td>{flagText(p)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <Section fold defaultOpen={false} className="dr-daily" title="Daily numbers" foldNote={`${count(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`}>
+        <DataTable brief label="Daily numbers" rows={rows} rowKey={(p) => `${p.vendor} ${p.day}`} columns={[
+          { key: 'vendor', header: 'Vendor', mono: true, cell: (p) => p.vendor },
+          { key: 'day', header: 'Day', cell: (p) => <time dateTime={p.day}>{short(p.day)}</time> },
+          { key: 'value', header: 'Value', align: 'right', cell: (p) => num(p.value) },
+          { key: 'baseline', header: 'Baseline', align: 'right', cell: (p) => num(p.baseline) },
+          { key: 'flags', header: 'Flags', cell: (p) => flagText(p) },
+        ]} />
+      </Section>
     </ChartCard>
   );
 }
