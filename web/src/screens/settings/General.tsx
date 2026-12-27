@@ -4,10 +4,11 @@
 // Settings > General, #/settings: the project's settings as one form on the page. A section of the project settings
 // form (registry/ProjectForm.tsx) is a title and its fields, each a row: the label and a line of help at the left,
 // the control at the right (PageForm in registry/SettingLine.tsx). The groups few projects set start folded, each
-// with a line that says what is inside and how much of it is set (FOLDED). The header's Save changes is the page's one filled button: off until something changed,
-// it checks the change with the server's dry run, says it as sentences in a small dialog that takes a note, and
-// saves. Discard stands beside it while something is unsaved, and puts back what is stored. The members and what
-// only admins may change are on Members and roles, whose Edit opens those two sections in a sheet.
+// with a line that says what is inside and how much of it is set (FOLDED). The header's Save changes is the page's
+// one filled button: off until something changed, it checks the change with the server's dry run, says it as
+// sentences in a small dialog that takes a note, and saves. Discard stands beside it while something is unsaved, and
+// puts back what is stored. The members and what only admins may change are on Members and roles, whose Edit opens
+// those two sections in a sheet.
 //
 // The form keeps a draft. A problem of the form's own names its field and puts the focus there; a change someone
 // else saved meanwhile is read again and the person's edits are kept on top of it; leaving with unsaved changes
