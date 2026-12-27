@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { fixtures as cacheFixtures } from '../cache/fixtures';
@@ -126,9 +127,30 @@ function notBuilt(path: string | RegExp, name: string): FixtureRoute {
   return { method: 'GET', path, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `GET ${name} is not built yet` } } }) };
 }
 
-// card is the operation's card in a tier's group: an operation whose rows differ in tier has one in each.
-const card = (operation: string, tier: string) => within(screen.getByRole('region', { name: tier })).getByRole('article', { name: operation });
-const loaded = () => screen.findByRole('region', { name: 'Hot' });
+const list = () => screen.getByRole('table', { name: 'Operations' });
+const loaded = () => screen.findByRole('table', { name: 'Operations' });
+// bands are the tier rows of the table, as text: "Hot · 1 operation · predicted to read 80% or more".
+const bands = () => [...list().querySelectorAll('.dtbl-band')].map((b) => b.textContent);
+// lanes are the rows under a tier's band, up to the next band: a row per variant of an operation on a vendor.
+function lanes(tier: string): HTMLElement[] {
+  const rows = within(list()).getAllByRole('row');
+  const at = rows.findIndex((r) => r.classList.contains('dtbl-band') && r.textContent!.startsWith(`${tier} ·`));
+  const out: HTMLElement[] = [];
+  for (let i = at + 1; at >= 0 && i < rows.length && !rows[i].classList.contains('dtbl-band'); i++) out.push(rows[i]);
+  return out;
+}
+// lanesOf are an operation's rows in a tier; rowIn is the first of them.
+const lanesOf = (operation: string, tier: string) => lanes(tier).filter((r) => r.querySelector('.pc-nm')!.textContent === operation);
+const rowIn = (operation: string, tier: string) => lanesOf(operation, tier)[0];
+// cells are a row's values after the name, in column order: Vendor, Calls, Predicted, Achieved, 30 d error, Plan.
+const cells = (row: Element) => [...row.querySelectorAll('td .dtbl-v')].map((v) => v.textContent ?? '');
+// nameIn is the operation's name in a tier, the link the table makes of the title cell.
+const nameIn = (operation: string, tier: string) => within(within(rowIn(operation, tier)).getByRole('rowheader')).getByRole('link');
+// names are the rows' operations in the order drawn. A title cell also holds the amber chip once the alerts
+// answer, so the name is read off its own element.
+const names = () => within(list()).getAllByRole('rowheader').map((h) => h.querySelector('.pc-nm')!.textContent);
+const bar = () => screen.getByRole('toolbar', { name: 'Prompt cache' });
+const param = (key: string) => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(key);
 
 describe('prompt cache', () => {
   beforeEach(() => {
@@ -137,27 +159,31 @@ describe('prompt cache', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('groups operations by tier with bars and the error', async () => {
+  it('lists a row per lane under its tier, with the shares and the error', async () => {
     const { calls } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    await loaded();
+    const t = await loaded();
 
-    const groups = [...document.querySelectorAll<HTMLElement>('.pc-group')];
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Hot', 'Warm', 'Cold', 'Unknown']);
-    expect(groups.map((g) => g.querySelector('.pc-n')!.textContent)).toEqual(['1', '1', '1', '1']);
+    expect(bands()).toEqual([
+      'Hot · 1 operation · predicted to read 80% or more', 'Warm · 1 operation · from 50%',
+      'Cold · 1 operation · under 50%', 'Unknown · 1 operation · under 50 calls in 7 days',
+    ]);
+    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Operation', 'Vendor', 'Calls', 'Predicted', 'Achieved', '30 d error', 'Plan']);
+    expect(within(t).queryAllByRole('button', { name: /Operation|Calls|Predicted/ })).toEqual([]);   // no column sorts
+    expect(names()).toEqual(['support.reply', 'support.reply', 'support.classify', 'support.draft']);
+    expect(screen.getByText('3 operations')).toBeTruthy();                                 // the footer counts operations, not lanes
 
-    // support.reply's variant a is hot and its variant b warm: each card holds only the rows of its tier.
-    const reply = card('support.reply', 'Hot');
-    expect(reply.textContent).toContain('82%');
-    expect(reply.textContent).toContain('79%');
-    expect(reply.textContent).toContain('± 3.1 pts');
-    expect(reply.textContent).not.toContain('60%');
-    expect(within(reply).getByText('a')).toBeTruthy();                    // two variants: each line names its own
-    const warm = card('support.reply', 'Warm');
-    expect(warm.textContent).toContain('60%');
-    expect(warm.textContent).not.toContain('82%');
-    expect(within(warm).getByText('b')).toBeTruthy();
-    expect(within(card('support.classify', 'Cold')).queryByText('default')).toBeNull();
-    expect(card('support.draft', 'Unknown').querySelectorAll('.pc-pct')[0].textContent).toBe('-');
+    // support.reply's variant a is hot and its variant b warm: each is a row under its own tier, and names
+    // the variant, since the operation runs two.
+    expect(cells(rowIn('support.reply', 'Hot')).slice(0, 5)).toEqual(['afake-a', '900', '82%', '79%', '± 3.1 pts']);
+    expect(cells(rowIn('support.reply', 'Warm')).slice(0, 5)).toEqual(['bfake-a', '300', '60%', '58%', NONE]);
+    expect(cells(rowIn('support.classify', 'Cold'))[0]).toBe('fake-b');                    // one variant: not named
+    expect(cells(rowIn('support.draft', 'Unknown')).slice(2, 4)).toEqual([NONE, NONE]);
+    expect(nameIn('support.reply', 'Hot').getAttribute('href')).toBe('#/prompt-cache/support.reply?window=7d');
+    expect(rowIn('support.reply', 'Hot').querySelector('th .mono')).toBeNull();            // a name is plain text
+    // The vendor is a tag that links to the vendor's page.
+    expect(within(rowIn('support.reply', 'Hot')).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(document.querySelector('.pc-bar, .pc-tier')).toBeNull();                        // no bar beside a share, no dot
 
     const asked = calls.find((c) => c.path === '/admin/v1/cache/report');
     expect(asked?.query.get('since')).toBe('2026-11-17T00:00:00Z');
@@ -165,21 +191,38 @@ describe('prompt cache', () => {
     expect(calls.find((c) => c.path === '/admin/v1/cache/alerts')?.query.get('since')).toBe('2026-11-17T00:00:00Z');
   });
 
-  // The two halves of Cache read the same: the Calls header with Cache on, and the row under it with
-  // Responses and Prompt cache.
-  it('heads the page Calls > Cache with the Responses and Prompt cache tabs', async () => {
-    renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
-    const header = (await screen.findByRole('heading', { name: 'Calls' })).closest('header')!;
-    const tabs = (row: Element) => [...row.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]);
-    expect(within(header).getByRole('link', { name: 'Cache' }).getAttribute('aria-current')).toBe('page');
-    expect(tabs(document.querySelector('.pc > .tabs.subnav')!)).toEqual([['Responses', '#/cache', null], ['Prompt cache', '#/prompt-cache', 'page']]);
-    expect(header.querySelector('.crumb')).toBeNull();
+  it("shows a lane's vendor model and age in the vendor's card", async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
+    await loaded();
+    await user.hover(within(rowIn('support.reply', 'Hot')).getByRole('link', { name: 'fake-a' }));
+    const card = await screen.findByRole('dialog', { name: 'Vendor fake-a' });
+    expect(card.textContent).toContain('a-large');
+    expect(card.textContent).toMatch(/Computed.*ago/);
   });
 
-  it('reads 30 days when the window says so', async () => {
+  // The two halves of Cache read the same: the Calls header with Cache on, and the two lists as the
+  // toolbar's scope. The header's tabs are the only row of tabs.
+  it("heads the page Calls > Cache, with the two caches as the toolbar's scope", async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
+    await loaded();
+    expect(within(screen.getByRole('navigation', { name: 'Calls' })).getByRole('link', { name: 'Cache' }).getAttribute('aria-current')).toBe('page');
+    expect(document.querySelector('.tabs.subnav')).toBeNull();
+    expect(document.querySelector('.btn.pri')).toBeNull();       // no filled button on this page
+    const scope = within(bar()).getByRole('group', { name: 'Scope' });
+    expect(within(scope).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual(
+      [['Responses', 'false'], ['Prompt cache', 'true']]);
+    expect(scope.classList.contains('pk-hide')).toBe(true);
+    await user.click(within(scope).getByRole('button', { name: 'Prompt cache' }));
+    expect(window.location.hash).toBe('#/prompt-cache');         // the one that is on does nothing
+    await user.click(within(scope).getByRole('button', { name: 'Responses' }));
+    expect(window.location.hash).toBe('#/cache');
+  });
+
+  it('reads 30 days when the range says so', async () => {
     const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
     await loaded();
-    await user.click(screen.getByRole('button', { name: '30 d' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
     expect(window.location.hash).toBe('#/prompt-cache?window=30d');
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/report' && c.query.get('since') === '2026-10-25T00:00:00Z')).toBe(true));
   });
@@ -187,15 +230,17 @@ describe('prompt cache', () => {
   it('shows the plan in force as chips and the below-prediction badge', async () => {
     renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
     await loaded();
-    const reply = card('support.reply', 'Hot');
+    const reply = rowIn('support.reply', 'Hot');
     await waitFor(() => expect(within(reply).getByText('Lifetime: long')).toBeTruthy());
     expect(within(reply).getByText('Breakpoint: system prompt')).toBeTruthy();
     expect(within(reply).getByText('Lifetime: long').classList.contains('mono')).toBe(false);
-    expect(within(card('support.reply', 'Warm')).queryByText('Lifetime: long')).toBeNull(); // the plan is variant a's
-    expect(within(card('support.classify', 'Cold')).queryByText('Lifetime: long')).toBeNull();
+    expect(within(rowIn('support.reply', 'Warm')).queryByText('Lifetime: long')).toBeNull(); // the plan is variant a's
+    expect(within(rowIn('support.classify', 'Cold')).queryByText('Lifetime: long')).toBeNull();
 
-    const badge = await within(card('support.classify', 'Cold')).findByText('Below prediction');
-    expect(badge.getAttribute('title')).toContain('Nov 22');
+    const badge = await within(rowIn('support.classify', 'Cold')).findByText('Below prediction');
+    expect(badge.getAttribute('title')).toBe('Closed Nov 22 more than 10 points below its prediction');
+    expect(badge.classList.contains('warn')).toBe(true);
+    expect(within(reply).getByText('Lifetime: long').classList.contains('chip')).toBe(true);
     expect(within(reply).queryByText('Below prediction')).toBeNull();
   });
 
@@ -215,23 +260,30 @@ describe('prompt cache', () => {
     expect(within(nav).getByRole('link', { name: 'Calls' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('opens the drawer with the daily numbers, levers, history, fit and misses', async () => {
+  it('opens the operation beside the list with the daily shares, levers, history, fit and misses', async () => {
     const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
     await loaded();
-    await user.click(within(card('support.reply', 'Hot')).getByRole('button', { name: 'Open support.reply' }));
+    await user.click(rowIn('support.reply', 'Hot'));
     expect(window.location.hash).toBe('#/prompt-cache/support.reply?window=7d');
 
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
+    // Its first row is the one marked open: the Hot one, not the Warm one.
+    expect(rowIn('support.reply', 'Hot').getAttribute('aria-current')).toBe('true');
+    expect(rowIn('support.reply', 'Warm').getAttribute('aria-current')).toBeNull();
+    expect(within(drawer).getByRole('link', { name: 'Open operation' }).getAttribute('href')).toBe('#/operations/support.reply');
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
-    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(7));
+    // One chart, its days in the hidden table: Achieved in ink, Modeled, and Predicted as the dashed line.
+    const shares = await within(daily).findByRole('table', { name: 'Daily read share' });
+    expect(within(shares).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Time', 'Achieved', 'Modeled', 'Predicted']);
+    const dayRows = within(shares).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
+    expect(dayRows).toHaveLength(7);
+    expect(dayRows[4]).toEqual(['Nov 21', '60%', '80%', '80%']);
+    expect(dayRows[5]).toEqual(['Nov 22', '', '', '']);   // no calls: a gap in each line
+    expect(daily.querySelector('.ch-legend')!.textContent).toBe('AchievedModeledPredicted');
     const days = calls.filter((c) => c.path === '/admin/v1/cache/report' && c.query.get('operation') === 'support.reply');
     expect(days.map((c) => c.query.get('since'))).toEqual(
       ['17', '18', '19', '20', '21', '22', '23'].map((d) => `2026-11-${d}T00:00:00Z`));
     expect(days[6].query.get('until')).toBe('2026-11-23T12:00:00Z');
-    const items = within(daily).getAllByRole('listitem');
-    expect(items[4].getAttribute('aria-label')).toBe('Nov 21: predicted 80%, modeled 80%, achieved 60%');
-    expect(items[5].getAttribute('aria-label')).toBe('Nov 22: no calls');
-    expect(items[5].querySelector('.pc-mark')).toBeNull();
 
     const levers = within(drawer).getByRole('region', { name: 'Levers' });
     expect(within(levers).getAllByRole('row').map((r) => r.textContent)).toEqual([
@@ -241,6 +293,8 @@ describe('prompt cache', () => {
     const past = within(drawer).getByRole('region', { name: 'Plan history' });
     expect(await within(past).findByText('reverted')).toBeTruthy();
     expect(within(past).getByText('Active')).toBeTruthy();
+    expect(within(past).getByText('Active').getAttribute('data-tone')).toBe('ok');        // the one status mark
+    expect(within(past).getByText('reverted').getAttribute('data-tone')).toBe('off');
     expect(within(past).getByText('Vendor affinity: tenant')).toBeTruthy();
     expect(within(past).getByText('Split across 2 keys')).toBeTruthy();
 
@@ -248,16 +302,77 @@ describe('prompt cache', () => {
     const fitRows = await within(fits).findAllByRole('row');
     expect(fitRows).toHaveLength(2);                                     // the header and fake-a; fake-c serves no row
     expect(fitRows[1].textContent).toContain('fake-a');
+    expect(within(fitRows[1]).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(fitRows[1].querySelector('.pc-replicas')!.textContent).toBe('4');
 
     const misses = within(drawer).getByRole('region', { name: 'Recent misses' });
     const flight = await within(misses).findByText('in_flight');
+    expect(flight.classList.contains('chip')).toBe(true);                // a cause is a code in a chip, not a status
     expect(flight.closest('a')!.getAttribute('href')).toBe('#/calls/call-1');
     expect(within(misses).getByText('no fingerprint').closest('a')!.getAttribute('href')).toBe('#/calls/call-3');
     expect(within(misses).queryByText(/call-2/)).toBeNull();
     expect(calls.some((c) => c.path === '/admin/v1/calls/call-2/cache')).toBe(false);
     const list = calls.find((c) => c.path === '/admin/v1/calls');
     expect(list?.query.toString()).toBe('operation=support.reply&status=ok&limit=100');
+  });
+
+  it('walks the operations with Previous and Next, each once, in place of the address, and closes on Escape', async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache/support.reply' });
+    await loaded();
+    const peek = await screen.findByRole('complementary', { name: 'support.reply' });
+    // support.reply has a row under Hot and one under Warm, and counts once: reply, classify, draft.
+    expect(await within(peek).findByText('1 of 3')).toBeTruthy();
+    expect(within(peek).getByRole('button', { name: 'Previous' }).hasAttribute('disabled')).toBe(true);
+    expect(within(peek).queryByText('Esc')).toBeNull();
+
+    const steps = window.history.length;
+    await user.click(within(peek).getByRole('button', { name: 'Next' }));
+    expect(window.location.hash).toBe('#/prompt-cache/support.classify?window=7d');
+    expect(window.history.length).toBe(steps);
+    const next = await screen.findByRole('complementary', { name: 'support.classify' });
+    expect(next).toBe(peek);                                         // the peek is not drawn anew
+    expect(within(next).getByText('2 of 3')).toBeTruthy();
+    await user.click(within(next).getByRole('button', { name: 'Next' }));
+    expect(window.location.hash).toBe('#/prompt-cache/support.draft?window=7d');
+    const last = await screen.findByRole('complementary', { name: 'support.draft' });
+    expect(within(last).getByRole('button', { name: 'Next' }).hasAttribute('disabled')).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(window.location.hash).toBe('#/prompt-cache?window=7d');
+  });
+
+  it('keeps the filter through a peek, and gives an operation the filter hides no place', async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache?tier=cold' });
+    await loaded();
+    expect(names()).toEqual(['support.classify']);
+    expect(bar().textContent).toContain('Cold');                     // the builder's chip, in the tier's word
+    await user.click(rowIn('support.classify', 'Cold'));
+    expect([window.location.hash.split('?')[0], param('tier'), param('window')]).toEqual(['#/prompt-cache/support.classify', 'cold', '7d']);
+    const peek = await screen.findByRole('complementary', { name: 'support.classify' });
+    expect(within(peek).getByText('1 of 1')).toBeTruthy();
+    await user.click(within(peek).getByRole('button', { name: 'Close' }));
+    expect([window.location.hash.split('?')[0], param('tier')]).toEqual(['#/prompt-cache', 'cold']);
+
+    cleanup();
+    renderWithApp({ routes: ALL, hash: '#/prompt-cache/support.reply?tier=cold' });
+    const hidden = await screen.findByRole('complementary', { name: 'support.reply' });
+    await loaded();
+    expect(within(hidden).queryByRole('button', { name: 'Next' })).toBeNull();
+    // The filter never empties the open peek: its levers are the whole operation's.
+    expect(await within(within(hidden).getByRole('region', { name: 'Levers' })).findByText('Lifetime')).toBeTruthy();
+  });
+
+  it('keeps the range in reach in the peek, and copies its link', async () => {
+    const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache/support.reply?window=7d' });
+    const peek = await screen.findByRole('complementary', { name: 'support.reply' });
+    await user.click(within(peek).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
+    expect(window.location.hash).toBe('#/prompt-cache/support.reply?window=30d');
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/cache/report' && !c.query.has('operation')).at(-1)!.query.get('since')).toBe('2026-10-25T00:00:00Z'));
+
+    await user.click(within(peek).getByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe(location.href);
+    expect(await screen.findByText('Copied the link to this operation.')).toBeTruthy();
   });
 
   it('keeps every miss when one explanation fails', async () => {
@@ -273,7 +388,7 @@ describe('prompt cache', () => {
     expect(within(misses).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  // The stylesheet names only the screen's own pc- classes, and the kit's parts only through one of them.
+  // The stylesheet names only the screen's own pc- classes: the kit's parts are the kit's to style.
   it('styles only its own pc- classes', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's
     // types leave Node's out, hence the module name in a variable and the one function named.
@@ -281,39 +396,75 @@ describe('prompt cache', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/prompt-cache.css`, 'utf8');
-    const kit = new Set(['pbody']); // the body of the kit's Panel, reached through pc-panel
     const classes = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
-    expect(classes).toContain('pc-tier-hot');
-    expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-') && !kit.has(c))).toEqual([]);
+    expect(classes).toContain('pc-name');
+    expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-'))).toEqual([]);
+    expect(css).not.toContain('violet');
 
     const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
     await loaded();
-    const reply = card('support.reply', 'Hot');
-    expect(document.querySelector('.pc-group .pc-tier.pc-tier-hot')).toBeTruthy();
-    expect(reply.querySelector('.pc-share.pc-pred .pc-bar i')).toBeTruthy();
-    expect(reply.querySelector('.pc-share.pc-ach .pc-bar i')).toBeTruthy();
-    expect(document.querySelector('.hdr .pc-win button')).toBeTruthy();
-
-    await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
-    const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
-    await waitFor(() => expect(drawer.querySelector('.pc-mark.pc-achieved')).toBeTruthy());
-    expect(drawer.querySelector('.pc-mark.pc-predicted')).toBeTruthy();
-    expect([...drawer.querySelectorAll('.pc-legend .pc-key')].map((k) => k.className)).toEqual(
-      ['pc-key pc-predicted', 'pc-key pc-modeled', 'pc-key pc-achieved']);
-    expect(await within(drawer).findByText('reverted')).toBeTruthy();
-    expect(within(drawer).getByText('reverted').closest('.pc-ph')!.querySelector('.pc-sp')).toBeTruthy();
+    await user.click(rowIn('support.reply', 'Hot'));
+    const peek = await screen.findByRole('complementary', { name: 'support.reply' });
+    expect(await within(peek).findByText('reverted')).toBeTruthy();
+    expect(within(peek).getByText('reverted').closest('.pc-ph')!.querySelector('.pc-sp')).toBeTruthy();
+    expect(peek.querySelector('.pc-mark, .pc-key, .pc-legend')).toBeNull();   // the chart is the kit's
   });
 
   it('says when prediction is not on this server yet', async () => {
     renderWithApp({ routes: [notBuilt('/admin/v1/cache/report', '/admin/v1/cache/report'), ...ALL], hash: '#/prompt-cache' });
     expect(await screen.findByText('Prediction is not on this server yet')).toBeTruthy();
+    expect(document.querySelector('.pc-empty .empty-i svg')).toBeTruthy();
+    expect(document.querySelector('.pc-empty .empty-a')).toBeNull();                 // nothing a person can do
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/is not built yet/)).toBeNull();
   });
 
-  it('says when no operation has recorded calls in the window', async () => {
+  it('shows an empty state with one action when no operation has calls in the range', async () => {
     renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/cache/report', reply: () => ({ body: { rows: [] } }) }, ...ALL], hash: '#/prompt-cache' });
-    expect(await screen.findByText('No operation has recorded calls in this window.')).toBeTruthy();
+    expect(await screen.findByText('No calls in this range')).toBeTruthy();
+    expect(screen.getByText("A vendor's prompt cache is predicted for each operation that sent calls. None did in this range.")).toBeTruthy();
+    expect(document.querySelector('.empty .empty-i svg')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Operations' }).getAttribute('href')).toBe('#/operations');
+  });
+
+  it('searches by operation and vendor, filters by tier from a link, and says when none matches', async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
+    await loaded();
+    const box = screen.getByRole('textbox', { name: 'Search operations' });
+    await user.type(box, 'fake-b');
+    expect(names()).toEqual(['support.classify']);
+    expect(bands()).toEqual(['Cold · 1 operation · under 50%']);
+    expect(screen.getByText('1 of 3 operations')).toBeTruthy();
+    expect(param('q')).toBe('fake-b');
+    await user.type(box, 'zz');
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await loaded();
+    expect(names()).toHaveLength(4);
+
+    // A term is read when it is committed, not while it is typed.
+    await user.type(screen.getByRole('textbox', { name: 'Search operations' }), 'calls:>=400{Enter}');
+    await loaded();
+    expect(names()).toEqual(['support.reply', 'support.classify']);   // 900 and 400 calls; the warm lane has 300
+    expect(param('q')).toBe('calls:>=400');
+
+    cleanup();
+    renderWithApp({ routes: ALL, hash: '#/prompt-cache?tier=hot' });
+    await loaded();
+    expect(names()).toEqual(['support.reply']);
+    // The variant is still named: the operation runs two, though the filter shows one.
+    expect(cells(rowIn('support.reply', 'Hot'))[0]).toBe('afake-a');
+  });
+
+  it('hides a column from the columns menu', async () => {
+    const { user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache' });
+    const t = await loaded();
+    expect(within(bar()).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Achieved' }));
+    expect(within(t).queryByRole('columnheader', { name: 'Achieved' })).toBeNull();
+    expect(within(t).getByRole('columnheader', { name: 'Predicted' })).toBeTruthy();
+    expect(localStorage.getItem('bobr-cols:prompt-cache')).toContain('achieved');
   });
 
   it('hides what is not built and keeps the rest', async () => {
@@ -327,20 +478,20 @@ describe('prompt cache', () => {
     ];
     const { calls, user } = renderWithApp({ routes, hash: '#/prompt-cache' });
     await loaded();
-    const reply = card('support.reply', 'Hot');
+    const reply = rowIn('support.reply', 'Hot');
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/cache/alerts')).toBe(true));
     expect(reply.textContent).toContain('82%');
     expect(document.querySelector('.pc-chip')).toBeNull();
     expect(screen.queryByText('Below prediction')).toBeNull();
 
-    await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
+    await user.click(reply);
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
     for (const name of ['Levers', 'Plan history', 'Vendor fit', 'Recent misses']) {
       const section = within(drawer).getByRole('region', { name });
       expect(await within(section).findByText('Not on this server yet')).toBeTruthy();
     }
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
-    await waitFor(() => expect(within(daily).getAllByRole('listitem')).toHaveLength(7));
+    await waitFor(() => expect(within(within(daily).getByRole('table', { name: 'Daily read share' })).getAllByRole('row')).toHaveLength(8));
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/is not built yet/)).toBeNull();
   });
@@ -354,11 +505,13 @@ describe('prompt cache', () => {
     };
     const { calls, user } = renderWithApp({ routes: [broken, ...ALL], hash: '#/prompt-cache' });
     expect(await screen.findByText('the report failed')).toBeTruthy();
+    expect(screen.getByText('Operations did not load')).toBeTruthy();
     const asked = calls.filter((c) => c.path === '/admin/v1/cache/report').length;
 
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findAllByRole('article', { name: 'support.reply' })).toHaveLength(2);
+    await loaded();
+    expect(names()).toEqual(['support.reply', 'support.reply', 'support.classify', 'support.draft']);
     expect(calls.filter((c) => c.path === '/admin/v1/cache/report').length).toBe(asked + 1);
   });
 
@@ -395,27 +548,27 @@ describe('prompt cache demo fixtures', () => {
     };
     const { user } = renderWithApp({ routes: [...fixtures, misses], hash: '#/prompt-cache' });
     await loaded();
-    expect([...document.querySelectorAll('.pc-group')].map((g) => g.getAttribute('aria-label'))).toEqual(['Hot', 'Warm', 'Cold', 'None', 'Unknown']);
-    const reply = card('support.reply', 'Hot');
-    await waitFor(() => expect(within(reply).getByText('Lifetime: long')).toBeTruthy());
-    expect(within(reply).getByText('Breakpoint: system prompt')).toBeTruthy();
-    // Every row on the hot card is predicted at 80% or more; fake-b's lower row sits on the warm card.
-    const shares = (el: HTMLElement) => [...el.querySelectorAll('.pc-pred .pc-pct')].map((p) => parseFloat(p.textContent!));
-    expect(shares(reply).length).toBeGreaterThan(0);
-    expect(shares(reply).every((p) => p >= 80)).toBe(true);
-    expect(within(card('support.reply', 'Warm')).getByText('fake-b')).toBeTruthy();
-    expect(within(card('agents.plan', 'Warm')).getByText('Vendor affinity: signature')).toBeTruthy();
-    expect(within(card('agents.plan', 'Warm')).getByText('Split across 2 keys')).toBeTruthy();
-    expect(await within(card('support.classify', 'Cold')).findByText('Below prediction')).toBeTruthy();
-    expect(within(reply).queryByText('Below prediction')).toBeNull();
+    expect(bands().map((b) => b!.split(' ·')[0])).toEqual(['Hot', 'Warm', 'Cold', 'None', 'Unknown']);
+    const hot = () => lanesOf('support.reply', 'Hot');
+    const text = (rows: HTMLElement[]) => rows.map((r) => r.textContent).join(' ');
+    await waitFor(() => expect(text(hot())).toContain('Lifetime: long'));
+    expect(text(hot())).toContain('Breakpoint: system prompt');
+    // Every hot row is predicted at 80% or more; fake-b's lower row sits under Warm. The third value is Predicted.
+    expect(hot().length).toBeGreaterThan(0);
+    expect(hot().every((r) => parseFloat(cells(r)[2]) >= 80)).toBe(true);
+    expect(text(lanesOf('support.reply', 'Warm'))).toContain('fake-b');
+    expect(text(lanesOf('agents.plan', 'Warm'))).toContain('Vendor affinity: signature');
+    expect(text(lanesOf('agents.plan', 'Warm'))).toContain('Split across 2 keys');
+    await waitFor(() => expect(text(lanesOf('support.classify', 'Cold'))).toContain('Below prediction'));
+    expect(text(hot())).not.toContain('Below prediction');
 
-    await user.click(within(reply).getByRole('button', { name: 'Open support.reply' }));
+    await user.click(hot()[0]);
     const drawer = await screen.findByRole('complementary', { name: 'support.reply' });
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
     // 8 days, or 7 when the demo opens on the second a UTC day starts.
-    await waitFor(() => expect(within(daily).getAllByRole('listitem').length).toBeGreaterThanOrEqual(7));
-    const labels = within(daily).getAllByRole('listitem').map((d) => d.getAttribute('aria-label'));
-    expect(new Set(labels.slice(0, 7).map((l) => l!.replace(/^[A-Z][a-z]{2} \d+: /, ''))).size).toBeGreaterThan(1); // the days differ
+    const days = () => within(within(daily).getByRole('table', { name: 'Daily read share' })).getAllByRole('row').slice(1);
+    await waitFor(() => expect(days().length).toBeGreaterThanOrEqual(7));
+    expect(new Set(days().slice(0, 7).map((r) => [...r.children].slice(1).map((c) => c.textContent).join(' '))).size).toBeGreaterThan(1); // the days differ
     expect(within(within(drawer).getByRole('region', { name: 'Levers' })).getAllByRole('row').length).toBeGreaterThan(1);
     expect(await within(within(drawer).getByRole('region', { name: 'Plan history' })).findByText('reverted')).toBeTruthy();
     const fits = within(drawer).getByRole('region', { name: 'Vendor fit' });

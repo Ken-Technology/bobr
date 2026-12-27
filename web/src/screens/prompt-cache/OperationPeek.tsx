@@ -1,15 +1,23 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The drawer of one operation: its read shares day by day, the levers of its plans, their history, the
+// One operation beside the list: its read shares day by day, the levers of its plans, their history, the
 // fitted vendor caches and its recent misses. Each section reads its own route and says so on its own
 // when the route is not built yet or fails.
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type Query } from '../../api/client';
 import { ago, count, dateShort, money, percent, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { ErrorState, Kbd, Panel, Pill } from '../../ui/kit';
+import { ChartCard } from '../../ui/ChartCard';
+import { LineChart } from '../../ui/charts/LineChart';
+import { Chip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
+import { Section } from '../../ui/form';
+import { ErrorState } from '../../ui/kit';
+import { Peek } from '../../ui/Peek';
+import { StatusMark } from '../../ui/StatusIcon';
+import { copyLink } from '../cache/OperationPeek';
 import { type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcLever, pcMisses, pcNotBuilt, pcPts } from './data';
 import type { CacheCalibrationList, CacheExplanation, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
 
@@ -50,27 +58,20 @@ function failure(error: unknown, reload: () => void): ReactNode | undefined {
   return <ErrorState className="pc-fail" error={error} onRetry={reload} />;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="pc-sec" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-export interface DrawerProps {
+export interface OperationPeekProps {
   operation: string;
   rows?: CacheReportRow[]; // the page's rows of this operation; undefined while the page's report loads
   since: string;
   until: string;
   plans: Read<CachePlanList>; // the page's active plans
+  position?: string; // "2 of 5" among the page's operations; none for one the page does not show
+  onPrev?(): void;
+  onNext?(): void;
   onClose(): void;
+  actions?: ReactNode; // the page's range chip: the toolbar's is hidden beside a peek, and the days below follow it
 }
 
-export function Drawer({ operation, rows, since, until, plans, onClose }: DrawerProps) {
-  const titleId = useId();
+export function OperationPeek({ operation, rows, since, until, plans, position, onPrev, onNext, onClose, actions }: OperationPeekProps) {
   const days = useMemo(() => pcDays(since, until), [since, until]);
   const daily = useAll<CacheReport>(days.map((d) => ({ path: '/admin/v1/cache/report', query: { operation, since: d.since, until: d.until } })));
   const dayRows = daily.data?.flatMap((r) => r.rows);
@@ -81,17 +82,16 @@ export function Drawer({ operation, rows, since, until, plans, onClose }: Drawer
   const variants = new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.variant));
 
   return (
-    <Panel
-      className="pc-panel"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      actions={<Kbd className="hide-phone">Esc</Kbd>}
-      title={<span id={titleId} className="mono">{operation}</span>}
-    >
-      <Section title="Daily read share">
-        {failure(daily.error, daily.reload) ?? (daily.data && <Daily days={days.map((d, i) => ({ day: d.day, rows: daily.data![i].rows }))} />)}
-      </Section>
-      <Section title="Levers">
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} actions={actions} onCopyLink={copyLink}
+      meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
+      {pcNotBuilt(daily.error) ? (
+        <Section title="Daily read share">{failure(daily.error, daily.reload)}</Section>
+      ) : (
+        <ChartCard title="Daily read share" loading={!daily.data && !daily.error} error={daily.error} onRetry={daily.reload}>
+          {daily.data && <Daily days={days.map((d, i) => ({ day: d.day, rows: daily.data![i].rows }))} />}
+        </ChartCard>
+      )}
+      <Section className={pcNotBuilt(daily.error) ? undefined : 'pc-after'} title="Levers">
         <Levers operation={operation} plans={plans} many={variants.size > 1} />
       </Section>
       <Section title="Plan history">
@@ -103,51 +103,24 @@ export function Drawer({ operation, rows, since, until, plans, onClose }: Drawer
       <Section title="Recent misses">
         <Misses operation={operation} />
       </Section>
-    </Panel>
+    </Peek>
   );
 }
 
-const MARKS: { key: keyof PcShares; label: string }[] = [
-  { key: 'predicted', label: 'Predicted' },
-  { key: 'modeled', label: 'Modeled' },
+// The three shares of a day as the chart's lines: what was achieved in ink, what the model of the vendor's
+// cache gave, and the prediction as the dashed line the two are compared with.
+const LINES: { key: keyof PcShares; label: string; tone?: 'compare' }[] = [
   { key: 'achieved', label: 'Achieved' },
+  { key: 'modeled', label: 'Modeled' },
+  { key: 'predicted', label: 'Predicted', tone: 'compare' },
 ];
 
-const share = (v: number | null) => (v === null ? '-' : percent(v));
-
-// Daily is each day's three shares as marks on one 0 to 100% scale; a day with no rows is a gap.
+// Daily is each day's three shares as lines; a day with no rows is a gap in each.
 function Daily({ days }: { days: { day: string; rows: CacheReportRow[] }[] }) {
+  const shares = days.map((d) => (d.rows.length ? pcDayShares(d.rows) : null));
   return (
-    <>
-      <div className="pc-legend">
-        {MARKS.map((m) => <span key={m.key}><i className={`pc-key pc-${m.key}`} />{m.label}</span>)}
-      </div>
-      <div className="pc-chart">
-        <div className="pc-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
-        <ol className="pc-days">
-          {days.map(({ day, rows }) => {
-            const s = rows.length ? pcDayShares(rows) : null;
-            const label = s
-              ? `${pcDayLabel(day)}: predicted ${share(s.predicted)}, modeled ${share(s.modeled)}, achieved ${share(s.achieved)}`
-              : `${pcDayLabel(day)}: no calls`;
-            return (
-              <li key={day} className="pc-day" aria-label={label} title={label}>
-                {s && MARKS.map((m) => {
-                  const v = s[m.key];
-                  return v === null ? null : <i key={m.key} className={`pc-mark pc-${m.key}`} style={{ bottom: `${Math.min(100, Math.max(0, v * 100))}%` }} />;
-                })}
-              </li>
-            );
-          })}
-        </ol>
-        {days.length > 0 && (
-          <div className="pc-ticks" aria-hidden="true">
-            <span>{pcDayLabel(days[0].day)}</span>
-            <span>{pcDayLabel(days[days.length - 1].day)}</span>
-          </div>
-        )}
-      </div>
-    </>
+    <LineChart label="Daily read share" buckets={days.map((d) => d.day)} tick={pcDayLabel} format={percent}
+      series={LINES.map((l) => ({ key: l.key, label: l.label, tone: l.tone, points: shares.map((s) => s?.[l.key] ?? null) }))} />
   );
 }
 
@@ -205,19 +178,21 @@ function Plan({ p, many }: { p: CachePlanRecord; many: boolean }) {
     <li className="pc-plan">
       <div className="pc-ph">
         <span title={p.created_at}>{dateShort(p.created_at)}</span>
-        {many && <span className="pc-var mono">{p.variant}</span>}
+        {many && <Chip size="sm" mono>{p.variant}</Chip>}
         <span className="pc-sp" />
+        {/* One status mark. statusOf has no word for a plan in force, so the mark is the passing one with its own
+            label; an ended plan is the off one with how it ended. */}
         {p.active ? (
-          <Pill tone="green">Active</Pill>
+          <StatusMark value="ok" label="Active" word />
         ) : (
           <span className="pc-ended">
-            <span className="pc-end">{p.end_reason ?? 'ended'}</span>
+            <StatusMark value="off" label={p.end_reason ?? 'ended'} word />
             {p.ended_at && <span title={p.ended_at}>{dateShort(p.ended_at)}</span>}
           </span>
         )}
       </div>
       <div className="pc-chips">
-        {chips.length ? chips.map((c) => <Pill key={c} className="pc-chip">{c}</Pill>) : <span className="muted">No lever set</span>}
+        {chips.length ? chips.map((c) => <Chip key={c} className="pc-chip">{c}</Chip>) : <span className="muted">No lever set</span>}
       </div>
       <div className="pc-pm">
         Expected read share {percent(p.expected_read_share)}, saves {money(p.saving_usd_day)} a day
@@ -244,7 +219,7 @@ function Fit({ rows }: { rows?: CacheReportRow[] }) {
       <tbody>
         {fits.map(({ vendor, vendor_model, fit: c }) => (
           <tr key={JSON.stringify([vendor, vendor_model])}>
-            <td><span className="mono">{vendor}</span><span className="pc-sub mono">{vendor_model}</span></td>
+            <td><EntityLink kind="vendor" name={vendor} variant="tag" preview={false} /><span className="pc-sub mono">{vendor_model}</span></td>
             {c ? (
               <>
                 <td className="pc-replicas">{count(c.replicas)}</td>
@@ -284,12 +259,12 @@ function Misses({ operation }: { operation: string }) {
           <li key={c.call_id}>
             <a className="pc-miss" href={href('calls', c.call_id!)}>
               <span className="pc-when" title={c.started_at}>{c.started_at ? ago(c.started_at) : ''}</span>
-              <span className="mono">{c.vendor}</span>
+              <span>{c.vendor}</span>
               {one?.status === 'rejected' && <span className="muted">no explanation</span>}
               {e && !pc && <span className="muted">no fingerprint</span>}
               {pc && (
                 <>
-                  <Pill tone={pc.cause === 'hit' ? 'green' : 'outline'} className="pc-cause mono">{pc.cause}</Pill>
+                  <Chip mono tone={pc.cause === 'hit' ? 'ok' : 'neutral'} className="pc-cause">{pc.cause}</Chip>
                   <span className="pc-tok">
                     <span title="Tokens shared with the previous call">{tokens(pc.shared_tokens)} shared</span>, read {tokens(pc.read_tokens)} of {tokens(pc.modeled_tokens)} modeled
                   </span>
