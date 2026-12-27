@@ -156,7 +156,8 @@ function Draft({ name }: { name: string }) {
     return summaries.data ? all : all.filter((w) => w.kind !== 'include');
   }, [draft, summaries.data]);
 
-  // What this page holds, beside the name: a draft of a stored version, or a prompt not stored yet.
+  // What this page holds, beside the name: a draft of a stored version, or a prompt not stored yet. There is
+  // none until the draft is known.
   const status = base && <Chip>{base.version ? `draft of v${base.version}` : 'new'}</Chip>;
 
   if (!draft) {
@@ -179,7 +180,7 @@ function Draft({ name }: { name: string }) {
     } else if (loaded.error) {
       body = <ErrorState error={loaded.error} onRetry={loaded.reload} />;
     }
-    return <>{header(name, { status })}{body}</>;
+    return <>{header(name)}{body}</>;
   }
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
