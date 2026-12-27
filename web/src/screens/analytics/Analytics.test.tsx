@@ -23,6 +23,17 @@ function hours(spec: QuerySpec): number {
   return (Date.parse(spec.until!) - Date.parse(spec.since!)) / 3_600_000;
 }
 
+// The chart over the breakdown has a table of its own values for a screen reader, hidden in .ch-sr and named
+// by the chart. These are the page's own table, the breakdown, and its rows.
+function pageTable(): HTMLElement {
+  const own = screen.getAllByRole('table').filter((t) => !t.closest('.ch-sr'));
+  expect(own).toHaveLength(1);
+  return own[0];
+}
+function pageRows(): HTMLElement[] {
+  return within(pageTable()).getAllByRole('row');
+}
+
 function sidebar() {
   return within(screen.getByRole('navigation', { name: 'Sections' }));
 }
@@ -84,7 +95,7 @@ describe('analytics', () => {
     expect(sent.map((s) => s.interval ?? null).sort()).toEqual(['hour', null]);
 
     // The table: the costliest operation first, the folded rest last, each with its share.
-    const rows = screen.getAllByRole('row').slice(1);
+    const rows = pageRows().slice(1);
     expect(rows).toHaveLength(9);
     const first = [...rows[0].querySelectorAll('td')].map((td) => td.textContent);
     expect(first[0]).toBe('support.reply');
@@ -108,7 +119,7 @@ describe('analytics', () => {
     expect(await screen.findByRole('button', { name: 'Errors by vendor' })).toBeTruthy();
     expect(await screen.findByRole('columnheader', { name: 'Vendor' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Errors' })).toBeTruthy();
-    const vendors = screen.getAllByRole('row').slice(1).map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent!));
+    const vendors = pageRows().slice(1).map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent!));
     expect(vendors.map((v) => v[0]).sort()).toEqual(['fake-a', 'fake-b', 'fake-c']);
     const errors = vendors.map((v) => Number(v[1].replace(/,/g, '')));
     expect(errors).toEqual([...errors].sort((a, b) => b - a));
@@ -129,7 +140,7 @@ describe('analytics', () => {
     const { user } = renderWithApp({ routes: [route(tenRows)], hash: '#/analytics' });
     const chart = await screen.findByRole('img', { name: /^Cost by operation/ });
 
-    const rows = screen.getAllByRole('row').slice(1);
+    const rows = pageRows().slice(1);
     expect(rows.map((r) => r.querySelector('td')!.textContent)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9', 'Others']);
     expect([...rows[0].querySelectorAll('td')].map((td) => td.textContent)).toEqual(['k1', '$900.00', '18%']);
     expect([...rows[8].querySelectorAll('td')].map((td) => td.textContent)).toEqual(['k9', '$100.00', '2.0%']);
@@ -188,11 +199,11 @@ describe('analytics', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Measure' }), 'Errors');
     expect(await screen.findByRole('button', { name: 'Errors by operation' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Cost' })).toBeTruthy(); // still the last answer
-    expect(within(screen.getByRole('table')).getByText('$900.00')).toBeTruthy();
+    expect(within(pageTable()).getByText('$900.00')).toBeTruthy();
 
     release();
     expect(await screen.findByRole('columnheader', { name: 'Errors' })).toBeTruthy();
-    expect(screen.getAllByRole('row')[1].textContent).toContain('900');
+    expect(pageRows()[1].textContent).toContain('900');
     expect(screen.queryByText('$900.00')).toBeNull();
   });
 
@@ -505,7 +516,7 @@ describe('analytics, task 20', () => {
     expect(alert.textContent).toMatch(/^unknown key nope; the keys are /);
     expect(asked(calls).slice(2).map((s) => s.where)).toEqual(['nope:1', 'nope:1']);
     expect(screen.getByRole('img', { name: /^Cost by operation/ })).toBeTruthy();
-    expect(screen.getAllByRole('row')).toHaveLength(11);
+    expect(pageRows()).toHaveLength(11);
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Filter' }) as HTMLInputElement).value).toBe('nope:1');
   });
@@ -530,8 +541,8 @@ describe('analytics, task 20', () => {
     }
     expect(window.location.hash).toBe('#/analytics?compare=previous');
     expect(await screen.findByRole('columnheader', { name: 'Previous' })).toBeTruthy();
-    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Operation', 'Cost', 'Previous', 'Change', 'Share']);
-    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(pageTable()).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Operation', 'Cost', 'Previous', 'Change', 'Share']);
+    const rows = pageRows().slice(1);
     expect(cells(rows[0])).toEqual(['k1', '$900.00', '$600.00', '+50.0%', '18%']);
     expect(cells(rows[1])).toEqual(['k2', '$800.00', '$0.00', 'new', '16%']); // no earlier value: new, never a dollar change
     expect(cells(rows[2])).toEqual(['k3', '$700.00', '$700.00', '0.0%', '14%']);
@@ -579,7 +590,7 @@ describe('analytics, task 20', () => {
     );
     renderWithApp({ routes: [ratio, viewsRoute()], hash: '#/analytics?measure=error_rate&by=vendor' });
     expect(await screen.findByRole('columnheader', { name: 'Error rate' })).toBeTruthy();
-    const rows = screen.getAllByRole('row').slice(1);
+    const rows = pageRows().slice(1);
     expect(cells(rows[0])).toEqual(['fake-a', '7.5%', '']);
     expect(cells(rows[1])).toEqual(['fake-b', '2.0%', '']);
   });
@@ -592,13 +603,13 @@ describe('analytics, task 20', () => {
     renderWithApp({ routes: [ms, viewsRoute()], hash: '#/analytics?measure=latency_p95_ms&by=model' });
     expect(await screen.findByRole('button', { name: 'Latency p95 by model' })).toBeTruthy();
     await screen.findByRole('columnheader', { name: 'Latency p95' });
-    expect(screen.getAllByRole('row').slice(1).map(cells)).toEqual([['large-1', '3.4 s', ''], ['small-1', '480 ms', '']]);
+    expect(pageRows().slice(1).map(cells)).toEqual([['large-1', '3.4 s', ''], ['small-1', '480 ms', '']]);
   });
 
   it('View calls drills to the call list', async () => {
     const { user } = renderWithApp({ routes: [route(vendorRows), viewsRoute()], hash: '#/analytics?measure=errors&by=vendor&where=operation%3Asupport.*' });
     await screen.findByRole('img', { name: /^Errors by vendor/ });
-    const table = screen.getByRole('table');
+    const table = pageTable();
     expect(within(table).queryByRole('button', { name: 'View calls' })).toBeNull();
 
     await user.click(within(table).getByRole('button', { name: 'fake-a' }));
@@ -618,7 +629,7 @@ describe('analytics, task 20', () => {
   it('a chart point drills into the selected series', async () => {
     const { user } = renderWithApp({ routes: [route(tenRows), viewsRoute()], hash: '#/analytics?measure=errors' });
     const chart = await screen.findByRole('img', { name: /^Errors by operation/ });
-    await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Others' }));
+    await user.click(within(pageTable()).getByRole('button', { name: 'Others' }));
     const plot = chart.querySelector('rect')!;
     plot.getBoundingClientRect = () => ({ left: 0, width: 230, top: 0, height: 236, right: 230, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ keys: '[MouseLeft]', target: plot, coords: { clientX: 210, clientY: 0 } });
@@ -637,7 +648,7 @@ describe('analytics, task 20', () => {
 
     await user.click(within(items[1]).getByRole('button', { pressed: false }));
     expect(within(items[1]).getAllByRole('button')[0].getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getAllByRole('row')[2].getAttribute('aria-selected')).toBe('true'); // the table follows
+    expect(pageRows()[2].getAttribute('aria-selected')).toBe('true'); // the table follows
     await user.click(within(items[1]).getByRole('button', { name: 'View calls' }));
     expect(drilled()).toEqual({ q: 'vendor:fake-b -status:ok', since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z' });
   });
@@ -988,7 +999,7 @@ describe('analytics, trace measures', () => {
     const sent = asked(calls).at(-1)!;
     expect([sent.measures, sent.by, sent.grain]).toEqual([['trace_cost_usd'], ['user'], 'traces']);
 
-    const table = screen.getByRole('table');
+    const table = pageTable();
     expect(within(table).getAllByRole('columnheader')[0].textContent).toBe('User');
     await user.click(within(table).getByRole('button', { name: 'user-7' }));
     await user.click(within(table).getByRole('button', { name: 'View traces' }));
@@ -1018,7 +1029,7 @@ describe('analytics, trace measures', () => {
     // userRows with no columns: trace cost is in dollars, not a count.
     renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?measure=trace_cost_usd&by=user' });
     await screen.findByRole('img', { name: /^Trace cost by user/ });
-    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+    const rows = within(pageTable()).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.42', '$0.18']);
   });
 

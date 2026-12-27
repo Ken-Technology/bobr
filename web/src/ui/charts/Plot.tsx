@@ -10,8 +10,9 @@
 // it stays while the pointer travels to it, and the reading holds still on the way. On a touch screen there
 // is no floating tooltip: the reading is pinned under the plot, and clears when another chart is touched or
 // anything else is tapped. From the keyboard the plot is one stop: left and right move the reading, Home and
-// End jump, Escape clears it, Enter clicks the point. A chart also has a visually hidden table of its values, a
-// row per bucket, so no screen writes one: in a ChartCard always, on its own when asked (table).
+// End jump, Escape clears it and leaves the focus on the plot (also from a link of the reading), Enter clicks
+// the point. A chart also has a visually hidden table of its values, a row per bucket, so no screen writes
+// one: in a ChartCard and on its own, unless told not to (table false).
 //
 // The caller words everything: the values (format), the y labels (axis), the x labels (tick), the reading's
 // heading (when).
@@ -59,8 +60,8 @@ export interface PlotProps {
   // Where the reading's first line leads (the calls of that bucket), and its words: "View calls" when not told.
   tooltipHref?(point: ChartPoint): string | undefined;
   tooltipLabel?(point: ChartPoint): string;
-  // The visually hidden table of the values, a row per bucket. A chart in a ChartCard has it unless this is
-  // false; a chart on its own has it when this is true, as its screen may draw a table of the same values.
+  // The visually hidden table of the values, a row per bucket. Every chart has it, in a ChartCard or on its
+  // own, unless this is false: for a screen that draws a table of the same values right under the chart.
   table?: boolean;
 }
 
@@ -380,7 +381,11 @@ export function Plot({
         // Escape on the plot or on a link of its reading: the reading goes first, and the sheet or peek around
         // the chart takes the next Escape.
         if (e.key !== 'Escape' || read?.by !== 'keys') return;
+        e.preventDefault();
         e.stopPropagation();
+        // A link of the reading leaves the page with it: the focus goes back to the plot, not to the page.
+        const plot = e.currentTarget.querySelector<SVGSVGElement>('.ch-plot > svg');
+        if (e.target !== plot) plot?.focus();
         clear.current();
       }}
     >
@@ -480,7 +485,7 @@ export function Plot({
       )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
       <span className="ch-sr" aria-live="polite">{read?.by === 'keys' && at !== null ? `${heading}: ${rows.map((r) => `${r.s.label} ${format(r.v)}`).join(', ')}` : ''}</span>
-      {(table ?? framed) && (
+      {table !== false && (
         <div className="ch-sr">
           <table>
             <caption>{threshold ? `${label}, ${threshold.label}` : label}</caption>

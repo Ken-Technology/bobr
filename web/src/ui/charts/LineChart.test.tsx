@@ -474,6 +474,27 @@ describe('LineChart', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
+  it('gives the focus back to the plot when Escape clears a reading from one of its links', () => {
+    const { container } = draw({ tooltipHref: () => '#/calls', series: SERIES.map((s) => ({ ...s, href: () => `#/calls?op=${s.key}` })) });
+    plot().focus();
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    const links = () => [...container.querySelectorAll<HTMLElement>('.ch-tip.on a')];
+    expect(links().length).toBeGreaterThan(1);
+    for (const pick of [0, -1]) {
+      const link = links().at(pick)!;
+      link.focus();
+      expect(document.activeElement).toBe(link);
+      // The link leaves the page with the reading: without a new home the focus would fall to the page.
+      expect(fireEvent.keyDown(link, { key: 'Escape' })).toBe(false);
+      expect(container.querySelector('.ch-tip.on')).toBeNull();
+      expect(document.activeElement).toBe(plot());
+      fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    }
+    // Escape on the plot itself leaves the focus on it.
+    fireEvent.keyDown(plot(), { key: 'Escape' });
+    expect(document.activeElement).toBe(plot());
+  });
+
   it('has a table of its values for a screen reader: a row per bucket, a column per series', () => {
     draw({ table: true, open: true, when: (b) => `${b}, 2026`, threshold: { value: 2000, label: 'Threshold 2,000' }, series: [SERIES[0], { key: 'p95', label: 'p95', points: [5, null, 7, 8, 9, 10, 11] }] });
     const table = screen.getByRole('table', { name: 'Calls per day, Threshold 2,000' });
@@ -488,13 +509,15 @@ describe('LineChart', () => {
     expect(within(table).getAllByRole('rowheader')).toHaveLength(7);
   });
 
-  it('has the table without being asked in a chart card, and not on its own, where a screen may draw one itself', () => {
+  it('has the table without being asked, in a chart card and on its own, and none only when told so', () => {
     const { rerender } = draw();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Calls per day' }).parentElement!.className).toBe('ch-sr');
     const chart = (table?: boolean) => <LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" table={table} />;
     rerender(<ChartCard title="Calls">{chart()}</ChartCard>);
     expect(screen.getByRole('table', { name: 'Calls per day' })).toBeTruthy();
     rerender(<ChartCard title="Calls">{chart(false)}</ChartCard>);
+    expect(screen.queryByRole('table')).toBeNull();
+    rerender(chart(false));
     expect(screen.queryByRole('table')).toBeNull();
   });
 
