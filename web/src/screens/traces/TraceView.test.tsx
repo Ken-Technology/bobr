@@ -689,5 +689,7 @@ describe('trace view: eval actions', () => {
       expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
     expect(within(header).getByText('Sensitive trace: no dataset or label keeps its text')).toBeTruthy();
+    // Where the header draws only the short form, the sentence is still the note's name.
+    expect(within(header).getByRole('note', { name: 'Sensitive trace: no dataset or label keeps its text' }).textContent).toContain('Sensitive');
   });
 });
