@@ -99,6 +99,11 @@ export function statusOfNode(v: GraphNode, rows?: Map<string, StepRow>, under?: 
   return marks.find((m) => m.value === 'recovered') ?? marks.find((m) => !m.ended) ?? { value: 'ok', ended: true };
 }
 
+// firstSeen is the node a graph too large for its box opens at: the first step that failed, or else the root.
+function firstSeen(g: TraceGraph, l: Layout): string {
+  return g.nodes.find((v) => v.errors > 0)?.id ?? l.nodes.find((n) => n.layer === 0)?.id ?? '';
+}
+
 // Said is what a node says of its step: its name, and its cost when the step has one to show.
 export interface Said { name: string; cost?: number }
 
@@ -187,8 +192,8 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
   const rows = useMemo(() => detail && rowsOf(detail), [detail]);
   const under = useMemo(() => detail && underOf(detail), [detail]);
   const [sel, setSel] = useState<string | null>(null);
-  // The zoom belongs to one layout: a new one (a mode change) starts at its own size. min is how small the wheel
-  // may make the drawing: its own size, or the scale Fit gave it.
+  // The zoom belongs to one layout: a new one (a mode change) opens as the first did. min is how small the wheel
+  // may make the drawing: its own size, or the scale it opened at or Fit gave it.
   const [zoomed, setZoomed] = useState<{ layout: Layout; k: number; min: number }>();
   const { k, min } = layout && zoomed?.layout === layout ? zoomed : { k: 1, min: 1 };
   const box = layout && fitOf(layout);
@@ -231,15 +236,16 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
   }, [k]);
   // A graph opens fitted to its box, once for each layout (the first, and a mode's new one): at its own size
   // when the whole of it shows at that size, else scaled down until it does, to OPEN_MIN at most. One too large
-  // for that opens at OPEN_MIN and scrolls, with the node to look at first (show) in the middle of the box: the
-  // step that failed, or else the first step. The effect that scrolls there comes first, so it runs on the
-  // draw after the one that set the scale, when the drawing has its new size. A box with no size fits nothing.
-  const show = useRef<string | null>(null);
+  // for that opens at OPEN_MIN and scrolls, with the node to look at first (firstSeen) in the middle of the box.
+  // show is that node and the scale it is shown at: the scroll waits for the draw that has it, when the drawing
+  // has its new size. A box with no size fits nothing.
+  const show = useRef<{ id: string; k: number } | null>(null);
   useLayoutEffect(() => {
-    const at = layout?.nodes.find((n) => n.id === show.current);
     const el = canvas.current;
+    if (!el || show.current?.k !== k) return;
+    const at = layout?.nodes.find((n) => n.id === show.current?.id);
     show.current = null;
-    if (!at || !el) return;
+    if (!at) return;
     el.scrollLeft = (at.x + NODE_W / 2 + PAD) * k - el.clientWidth / 2;
     el.scrollTop = (at.y + NODE_H / 2 + PAD) * k - el.clientHeight / 2;
   }, [k, layout]);
@@ -252,7 +258,7 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
     const room = el.clientWidth > 0 && el.clientHeight > 0 ? Math.min(el.clientWidth / whole.w, el.clientHeight / whole.h) : 1;
     if (room >= 1) return;
     const to = Math.max(OPEN_MIN, room);
-    if (to > room) show.current = (data.nodes.find((v) => v.errors > 0) ?? data.nodes.find((v) => layout.nodes.find((n) => n.id === v.id)?.layer === 0) ?? data.nodes[0])?.id ?? null;
+    if (to > room) show.current = { id: firstSeen(data, layout), k: to };
     setZoomed({ layout, k: to, min: to });
   }, [layout, data]);
   // React's wheel listener is passive, so the one that keeps the browser from zooming the whole page is added
