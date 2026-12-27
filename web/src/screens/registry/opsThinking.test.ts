@@ -61,6 +61,14 @@ describe('modelWrite', () => {
     });
   });
 
+  it('moves an operation named constructor to the nearest level when no level was picked for it', () => {
+    // The picks are kept by operation name: with none picked, the name must not read what every object answers for it.
+    const odd = view('constructor', REPLY.spec);
+    expect(modelWrite(odd, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: {} }).patch).toEqual({
+      settings: { model: 'small-2', vendors: null, thinking: 'low' },
+    });
+  });
+
   it('takes the level picked in a row, or one level for every operation', () => {
     const picked = modelWrite(REPLY, { model: 'small-2', spec: SMALL2, levels: ['none', 'low'], picks: { 'support.reply': 'none' } });
     expect(picked.patch).toEqual({ settings: { model: 'small-2', vendors: null, thinking: 'none' } });

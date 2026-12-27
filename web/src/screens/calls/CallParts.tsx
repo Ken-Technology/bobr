@@ -58,6 +58,7 @@ const NO_REVEAL = () => undefined;
 // its detail whichever reader draws it.
 export interface StepHeld {
   icon?: IconName;
+  kind?: string;
   title?: ReactNode;
   idChip?: string;
   idLabel?: string;
@@ -82,8 +83,9 @@ const NEAR = 24;
 // How long after a jump the scroll it made is not read as the person's own.
 const QUIET_MS = 200;
 
-// StepFrame is one step: with header, its kind's icon, its name, its id (cut to its first letters by its
-// box; the copy is whole) and the caller's actions; then its measures (meta), the records it ran for
+// StepFrame is one step: with header, its kind's icon (kind says it in words, as the icon's tooltip), its name,
+// its id (cut to its first letters by its box; the copy is whole) and the caller's actions; then its measures
+// (meta), the records it ran for
 // (tags, a line of linked tags), what must be read first (lead: an error, a note that no text is kept),
 // the tabs and the sections (children). The tabs jump: pressing one opens its section, brings it into
 // view and calls onTab; the arrow keys, Home and End move between them, and they are one tab stop. A tab
@@ -93,6 +95,7 @@ const QUIET_MS = 200;
 // one tab names always does.
 export function StepFrame(props: {
   icon: IconName;
+  kind?: string; // the kind of step in words, for the icon's tooltip: "Model call, through bobr"
   title: ReactNode;
   idChip?: string;
   idLabel?: string; // what the id is, for the chip's name: "call id", "span id"
@@ -109,6 +112,7 @@ export function StepFrame(props: {
   const held = useContext(StepHolder);
   const { header = true, tab, onTab, open = DEFAULT_OPEN, lead, children } = props;
   const icon = held?.icon ?? props.icon;
+  const kind = held?.kind ?? props.kind;
   const title = held?.title ?? props.title;
   const idChip = held?.idChip ?? props.idChip;
   const idLabel = held?.idLabel ?? props.idLabel;
@@ -203,7 +207,7 @@ export function StepFrame(props: {
         <div className="sd-top">
           {header && (
             <div className="sd-h">
-              <span className="sd-kind"><Icon name={icon} /></span>
+              <span className="sd-kind" title={kind}><Icon name={icon} /></span>
               <h2 title={typeof title === 'string' ? title : undefined}>{title}</h2>
               {idChip && <IdChip value={idChip} label={idLabel} />}
               <span className="sd-sp" />

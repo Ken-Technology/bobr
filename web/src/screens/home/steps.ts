@@ -9,7 +9,6 @@ import { href } from '../../shell/route';
 import type { ChecklistStep } from '../../ui/Checklist';
 import type { BudgetList } from '../budgets/budgets';
 import type { RunList } from '../evals/evals';
-import { kindOf } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
 
 // What the row read. A list is undefined when its read failed or was not made (the keys, for a person who
@@ -19,8 +18,9 @@ export interface StartReads { vendors?: ApiObject[]; models?: ApiObject[]; calls
 const many = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? '' : 's'}`;
 
 // stepsOf is the steps in order. A fact is the size of the list its step read, so it agrees with that list's
-// page; a step that read one row says when the newest was. A step has no third line (no action): its card is
-// its name and one sentence.
+// page; a step that read one row says when the newest was. The agents are the one fact that counts less than
+// its list: only the keys made for a client. A step has no third line (no action): its card is its name and
+// one sentence.
 export function stepsOf(r: StartReads, now: Date): ChecklistStep[] {
   const steps: ChecklistStep[] = [];
   if (r.vendors) {
@@ -37,7 +37,10 @@ export function stepsOf(r: StartReads, now: Date): ChecklistStep[] {
       done: !!last, fact: last?.started_at ? `Last call ${ago(last.started_at, now)}` : undefined });
   }
   if (r.keys) {
-    const agents = r.keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent');
+    // An agent someone connected is a key made for a client. The Agents list also lists a key with a role and no
+    // client, and the project's own admin key is one: every request of the app is signed with it, so the server
+    // marks it used a minute after sign-in. It is not counted here.
+    const agents = r.keys.filter((k) => !k.revoked_at && !!k.client);
     const called = agents.some((k) => !!k.last_used_at);
     steps.push({ key: 'agent', title: 'Connect an agent', hint: 'Give an agent its own key and quota.', href: called ? href('agents') : CONNECT,
       done: called, fact: many(agents.length, 'agent') });

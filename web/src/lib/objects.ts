@@ -7,6 +7,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { api, type Query } from '../api/client';
 import type { ApiObject, NoChange, ObjectKind, Role4Key, WriteResult } from '../api/types';
 import { count } from './format';
+import { lookup } from './lookup';
 
 const listPath = (kind: ObjectKind) => `/admin/v1/objects/${kind}`;
 const objectPath = (kind: ObjectKind, name: string) => `${listPath(kind)}/${encodeURIComponent(name)}`;
@@ -147,10 +148,12 @@ export function rebase<S extends object>(base: S, mine: S, latest: S): S {
   const m = mine as Record<string, unknown>;
   const out: Record<string, unknown> = { ...(latest as Record<string, unknown>) };
   for (const k of new Set([...Object.keys(b), ...Object.keys(m)])) {
-    if (same(b[k], m[k])) continue;
-    if (m[k] === undefined) delete out[k];
-    else if (isObject(b[k]) && isObject(m[k]) && isObject(out[k])) out[k] = rebase(b[k] as object, m[k] as object, out[k] as object);
-    else out[k] = m[k];
+    // Each side is read by its own keys: a map's key may be named constructor, which every object answers.
+    const [was, now, there] = [lookup(b, k), lookup(m, k), lookup(out, k)];
+    if (same(was, now)) continue;
+    if (now === undefined) delete out[k];
+    else if (isObject(was) && isObject(now) && isObject(there)) out[k] = rebase(was, now, there);
+    else out[k] = now;
   }
   return out as S;
 }
@@ -175,7 +178,7 @@ function walk(before: unknown, after: unknown, at: string, out: PathChange[]): v
   if ((isObject(b) || isObject(a)) && (isObject(b) || b === undefined) && (isObject(a) || a === undefined)) {
     const bo = (b ?? {}) as Record<string, unknown>;
     const ao = (a ?? {}) as Record<string, unknown>;
-    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) walk(bo[k], ao[k], at ? `${at}.${k}` : k, out);
+    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) walk(lookup(bo, k), lookup(ao, k), at ? `${at}.${k}` : k, out);
     return;
   }
   if (same(b, a)) return;

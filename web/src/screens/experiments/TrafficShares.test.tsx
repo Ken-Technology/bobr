@@ -32,6 +32,15 @@ describe('traffic shares', () => {
     expect(evenShares(['default'])).toEqual({ default: 100 });
   });
 
+  it('reads a variant named constructor with no share as 0, not as what every object answers for that name', () => {
+    const onChange = vi.fn();
+    render(<Shares variants={['default', 'constructor']} control="default" initial={{ default: 100 }} onChange={onChange} />);
+    expect(field('constructor').value).toBe('0');
+    expect(slider('constructor').value).toBe('0');
+    fireEvent.change(field('default'), { target: { value: '60' } });
+    expect(onChange).toHaveBeenLastCalledWith({ default: 60, constructor: 0 });
+  });
+
   it('smallStart gives 10% to each other variant', () => {
     expect(smallStart(['default', 'b'], 'default')).toEqual({ default: 90, b: 10 });
     expect(smallStart(['b', 'default', 'c'], 'default')).toEqual({ b: 10, default: 80, c: 10 });

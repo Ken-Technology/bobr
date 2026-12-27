@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Create a key for the agent
 
-You, the admin, create the key. bobr shows it once, so read it from the answer, and keep its id to revoke it later. In the app, Spend > Keys and agents > Connect an agent makes the agent's `change` key, and New key there makes a key of any role:
+You, the admin, create the key. bobr shows it once, so read it from the answer, and keep its id to revoke it later. In the app, Agents > Connect an agent makes the agent's `change` key, and New key there makes a key of any role:
 
 ```sh test
 created=$(bobr key create agent-1 --role change --note "agent-1 tunes the support operations" --json)
@@ -92,7 +92,7 @@ In your own project, run it from the project's folder without `--dir`. For an ag
 
 ## 5. Revoke the key
 
-When the agent is done, revoke its key by its id, or by ticking its row of the app's [Keys and agents](../surfaces/app.md) table, under Spend, and choosing Revoke. It stops working at once:
+When the agent is done, revoke its key by its id, or by ticking its row of the app's [Agents](../surfaces/app.md) list and choosing Revoke. It stops working at once:
 
 ```sh test
 bobr key revoke "$AGENT_KEY_ID" --note "agent-1 is done"

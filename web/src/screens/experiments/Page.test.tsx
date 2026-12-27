@@ -693,6 +693,28 @@ describe('experiment page', () => {
     await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
   });
 
+  it('stays open while a ramp is sent, so the warnings of one closed early are not lost', async () => {
+    // The ramp waits for release, so the test sees the dialog while the request runs.
+    let release = () => {};
+    const slow: FixtureRoute = { ...warned, reply: (req, m) => new Promise((ok) => { release = () => ok(warned.reply(req, m)); }) };
+    const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change'), slow]);
+    const form = await rampTo50(user);
+    const cancel = within(form).getByRole('button', { name: 'Cancel' });
+    await waitFor(() => expect(cancel.getAttribute('aria-disabled')).toBe('true'));
+    expect(form.getAttribute('aria-busy')).toBe('true');
+    // Neither Cancel, the close button nor Escape closes it: the server may apply the write, and its answer
+    // is said here.
+    await user.click(cancel);
+    await user.click(within(form).getByRole('button', { name: 'Close' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Ramp reply-thinking' })).toBe(form);
+    release();
+    expect((await within(form).findByRole('status')).textContent).toBe(`Warning: ${gateMessage}`);
+    const before = reads(calls, 'reply-thinking').length;
+    await user.click(within(form).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(reads(calls, 'reply-thinking').length).toBe(before + 1));
+  });
+
   it('reads the experiment again when a warned ramp is closed', async () => {
     const { calls, user } = open('#/experiments/reply-thinking', [signedInAs('change'), warned]);
     const form = await rampTo50(user);
