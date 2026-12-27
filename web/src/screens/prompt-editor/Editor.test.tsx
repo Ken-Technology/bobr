@@ -45,7 +45,13 @@ function write(view: EditorView, insert: string, from = view.state.doc.length, t
 
 const input = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
-const variableNames = () => within(screen.getByRole('table', { name: 'Variables' })).queryAllByRole<HTMLInputElement>('textbox', { name: /^Variable \d+ name$/ }).map((i) => i.value);
+const variableNames = () => within(screen.getByRole('list', { name: 'Variables' })).queryAllByRole<HTMLInputElement>('textbox', { name: /^Variable \d+ name$/ }).map((i) => i.value);
+// cellsOf is the text of a kit table's cells, row by row, without the label each cell carries for a phone.
+const cellsOf = (table: HTMLElement) => within(table).getAllByRole('row').map((r) => [...r.querySelectorAll('th,td')].map((c) => {
+  const copy = c.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return copy.textContent;
+}));
 const sent = (calls: ApiRequest[], method: string, path?: string) => calls.filter((c) => c.method === method && (!path || c.path === path));
 const renders = (calls: ApiRequest[]) => sent(calls, 'POST', '/admin/v1/prompts/render');
 const headers = (table: string) => within(screen.getByRole('table', { name: table })).getAllByRole('columnheader').map((h) => h.textContent);
@@ -54,7 +60,7 @@ const prefixText = (n: number, total: number) => `${n} bytes can be cached befor
 // save opens the save dialog, types message and saves; it waits for the PUT.
 async function save(user: UserEvent, calls: ApiRequest[], message: string) {
   await user.click(button('Save'));
-  const dialog = await screen.findByRole('complementary', { name: /^Save / });
+  const dialog = await screen.findByRole('dialog', { name: /^Save / });
   await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(1));
@@ -84,7 +90,8 @@ describe('prompt editor', () => {
     expect((await editorOf('Template')).state.doc.toString()).toBe(V2);
     expect(variableNames()).toEqual(['product', 'customer_name']);
     expect(screen.getByText('draft of v2')).toBeTruthy();
-    const h1 = screen.getByRole('heading', { level: 1, name: 'support/reply-system' });
+    // The title says this page edits the prompt: the prompt's own page carries the bare name.
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Edit support/reply-system' });
     const head = h1.closest('header')!;
     // The name is plain text; what the page holds is a chip beside it, outside the title.
     expect(h1.querySelector('.mono')).toBeNull();
@@ -94,11 +101,13 @@ describe('prompt editor', () => {
     // Save is the page's one filled button, and the last of the header's actions.
     expect([...document.querySelectorAll('.pe .btn.pri')].map((b) => b.textContent)).toEqual(['Save']);
     expect(head.querySelector('.acts')?.lastElementChild?.textContent).toBe('Save');
+    // Cancel goes back to the prompt's page.
+    expect(within(head).getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system');
     // The shell starts the line at the project and the section; the page adds its list.
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
     expect(within(crumbs).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
-    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('support/reply-system');
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Edit support/reply-system');
     // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
@@ -106,18 +115,20 @@ describe('prompt editor', () => {
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 
-  it("names the prompt alone in the breadcrumb line: the chip beside the title is not part of its name", async () => {
+  it("names the page alone in the breadcrumb line: the chip beside the title is not part of its name", async () => {
     renderWithApp({ hash: REPLY, routes: editorFixtures() });
     expect(await screen.findByText('draft of v2')).toBeTruthy();
     const here = screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('.crumb-here')!;
-    await waitFor(() => expect(here.getAttribute('data-label')).toBe('support/reply-system'));
+    await waitFor(() => expect(here.getAttribute('data-label')).toBe('Edit support/reply-system'));
   });
 
   it('flags an undeclared variable', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     write(await editorOf('Template'), ' Ask {{unknown}}.');
-    const warning = within(await screen.findByRole('list', { name: 'Warnings' })).getByText('{{unknown}} is used but not declared');
+    const warning = within(await screen.findByRole('list', { name: 'Warnings' })).getByText('{{unknown}} is used but not declared').closest('li')!;
+    // The kit's warning mark, not a dot of the screen's own.
     expect(warning.className).toBe('am');
+    expect(within(warning).getByRole('img', { name: 'Warning' }).getAttribute('data-tone')).toBe('warn');
     await user.click(button('Declare unknown'));
     expect(variableNames()).toEqual(['product', 'customer_name', 'unknown']);
     expect(screen.queryByText('{{unknown}} is used but not declared')).toBeNull();
@@ -140,8 +151,9 @@ describe('prompt editor', () => {
     renderWithApp({ routes: editorFixtures(), hash: REPLY });
     const view = await editorOf('Template');
     write(view, 'You reply for {{product}}.', 0, view.state.doc.length);
-    const warning = within(await screen.findByRole('list', { name: 'Warnings' })).getByText('customer_name is declared but not used');
+    const warning = within(await screen.findByRole('list', { name: 'Warnings' })).getByText('customer_name is declared but not used').closest('li')!;
     expect(warning.className).toBe('');
+    expect(within(warning).getByRole('img', { name: 'Note' }).getAttribute('data-tone')).toBe('off');
   });
 
   it('shows the cacheable prefix', async () => {
@@ -201,10 +213,19 @@ describe('prompt editor', () => {
     await editorOf('Template');
     // The server refuses a default on a required variable, so the table says so.
     await user.type(input('Variable 1 default'), 'mail');
-    expect(screen.getByText('A required variable takes no default: untick Required or clear it')).toBeTruthy();
+    const refusal = screen.getByText('A required variable takes no default: turn Required off or clear it');
+    // The field says it under itself, as every kit field says its error.
+    expect(refusal.className).toBe('field-err');
+    expect(input('Variable 1 default').getAttribute('aria-describedby')).toBe(refusal.id);
+    expect(input('Variable 1 default').getAttribute('aria-invalid')).toBe('true');
     await user.clear(input('Variable 1 default'));
     expect(screen.queryByText(/takes no default/)).toBeNull();
-    await user.click(screen.getByRole('checkbox', { name: 'Variable 2 required' }));
+    // Required is the kit's switch, not the browser's checkbox.
+    expect(document.querySelector('.pe input[type=checkbox]')).toBeNull();
+    const required = screen.getByRole('switch', { name: 'Variable 2 required' });
+    expect(required.getAttribute('aria-checked')).toBe('true');
+    await user.click(required);
+    expect(required.getAttribute('aria-checked')).toBe('false');
     await user.type(input('Variable 2 default'), 'there');
     expect(screen.queryByText(/takes no default/)).toBeNull();
     await user.type(input('Variable 2 description'), 'Who writes in');
@@ -218,17 +239,19 @@ describe('prompt editor', () => {
     expect(body.spec.variables).toEqual([VARS[0], { name: 'customer_name', required: false, default: 'there', description: 'Who writes in' }]);
   });
 
-  // The card beside the template is too narrow for five columns: the declared table wraps each row to
-  // two lines (.pe-vtable) and hides the Default and Description headers, so those fields name themselves.
-  it('wraps declared variables, and names their default and description fields', async () => {
+  // Each declared variable is a block of kit fields, and every field carries its name above it at every width:
+  // no field is named by its placeholder alone.
+  it('names every field of a declared variable above it', async () => {
     renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
-    expect(screen.getByRole('table', { name: 'Variables' }).classList.contains('pe-vtable')).toBe(true);
-    expect(input('Variable 1 default').placeholder).toBe('Default');
-    expect(input('Variable 2 description').placeholder).toBe('Description');
-    // On a phone each of those cells shows its name (data-label) above the field.
-    expect(input('Variable 1 default').closest('td')?.dataset.label).toBe('Default');
-    expect(input('Variable 2 description').closest('td')?.dataset.label).toBe('Description');
+    const first = within(screen.getByRole('list', { name: 'Variables' })).getAllByRole('listitem')[0];
+    expect([...first.querySelectorAll('.field > label')].map((l) => l.textContent)).toEqual(['Name', 'Default', 'Description']);
+    expect(first.querySelector('.swt-t label')?.textContent).toBe('Required');
+    for (const name of ['Variable 1 name', 'Variable 1 default', 'Variable 1 description']) {
+      const field = input(name);
+      expect(field.placeholder).toBe('');
+      expect(field.closest('.field')?.querySelector('label')?.getAttribute('for')).toBe(field.id);
+    }
   });
 
   // A phone has no room for a column per variable: the examples table wraps each example (.pe-etable)
@@ -245,12 +268,18 @@ describe('prompt editor', () => {
   it('declares the inferred variables, and removes a declared one', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Ftriage' });
     await editorOf('Message 1');
+    // The inferred variables are a kit table.
     const table = screen.getByRole('table', { name: 'Variables' });
-    expect(table.textContent).toBe('NameDeclared asmessageinferred, required');
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(cellsOf(table)).toEqual([['Name', 'Declared as'], ['message', 'Inferred, required']]);
+    expect(screen.getByText('Declare them to make one optional, give it a default or describe it.')).toBeTruthy();
     await user.click(button('Declare variables'));
     expect(variableNames()).toEqual(['message']);
+    // The pressed button is gone: the focus is in the new variable's name, and after Remove back on Declare variables.
+    expect(document.activeElement).toBe(input('Variable 1 name'));
     await user.click(button('Remove variable message'));
-    expect(screen.getByRole('table', { name: 'Variables' }).textContent).toBe('NameDeclared asmessageinferred, required');
+    expect(cellsOf(screen.getByRole('table', { name: 'Variables' }))).toEqual([['Name', 'Declared as'], ['message', 'Inferred, required']]);
+    expect(document.activeElement).toBe(button('Declare variables'));
   });
 
   it('edits examples', async () => {
@@ -273,14 +302,14 @@ describe('prompt editor', () => {
     await user.type(input('Example 1 product'), 'Mail');
     // A cleared name gives no column, and a name typed twice gives one.
     await user.clear(input('Variable 1 name'));
-    expect(headers('Examples')).toEqual(['Name', 'customer_name', '']);
+    expect(headers('Examples')).toEqual(['Name', 'customer_name', 'Remove']);
     await user.type(input('Variable 1 name'), 'customer_name');
-    expect(headers('Examples')).toEqual(['Name', 'customer_name', '']);
+    expect(headers('Examples')).toEqual(['Name', 'customer_name', 'Remove']);
     expect(input('Example 1 customer_name').value).toBe('Ana');
     // The value of a renamed variable is not saved under its old name.
     await user.clear(input('Variable 1 name'));
     await user.type(input('Variable 1 name'), 'item');
-    expect(headers('Examples')).toEqual(['Name', 'item', 'customer_name', '']);
+    expect(headers('Examples')).toEqual(['Name', 'item', 'customer_name', 'Remove']);
     expect(input('Example 1 item').value).toBe('');
     const { body } = await save(user, calls, 'Rename product');
     expect(body.spec.examples).toEqual([{ name: 'example 1', variables: { customer_name: 'Ana' } }]);
@@ -292,40 +321,82 @@ describe('prompt editor', () => {
     for (let i = 0; i < 20; i++) await user.click(button('Add example'));
     expect(input('Example 20 name').value).toBe('example 20');
     expect(button('Add example').disabled).toBe(true);
+    // The button that is off says why beside it.
+    expect(screen.getByText('A prompt holds at most 20 examples.')).toBeTruthy();
   });
 
   // The server stores no version equal to the newest (it answers "no change"), so Save waits for an edit.
-  it('keeps Save off until the draft differs from the version it opened', async () => {
+  it('keeps Save off until the draft differs from the version it opened, and says why beside it', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     const view = await editorOf('Template');
+    // The reason is text on the page next to the button, which the button names as its description: no tooltip.
+    const why = () => screen.queryByText('No changes yet');
     expect(button('Save').disabled).toBe(true);
-    // As an editor's sheet: the button is off and says nothing more. "No changes yet" is gone.
     expect(button('Save').title).toBe('');
-    expect(document.body.textContent).not.toContain('No changes yet');
+    expect(why()!.closest('.acts')).toBe(button('Save').closest('.acts'));
+    expect(button('Save').getAttribute('aria-describedby')).toBe(why()!.id);
     write(view, 'We', 0, 3);
     expect(button('Save').disabled).toBe(false);
-    expect(button('Save').title).toBe('');
+    expect(why()).toBeNull();
+    expect(button('Save').getAttribute('aria-describedby')).toBeNull();
     write(view, 'You', 0, 2);
     expect(button('Save').disabled).toBe(true);
+    expect(why()).toBeTruthy();
     // A field typed and cleared again, or a variable edited back, is no change either.
     await user.type(input('Variable 2 description'), 'Who');
     expect(button('Save').disabled).toBe(false);
     await user.clear(input('Variable 2 description'));
     expect(button('Save').disabled).toBe(true);
-    await user.type(screen.getByLabelText('Description'), '!');
+    await user.type(input('Description'), '!');
     expect(button('Save').disabled).toBe(false);
-    await user.type(screen.getByLabelText('Description'), '{Backspace}');
+    await user.type(input('Description'), '{Backspace}');
     expect(button('Save').disabled).toBe(true);
+  });
+
+  // The audit found it: typing and then pressing a link dropped the draft without a word.
+  it('asks before the page goes elsewhere with unsaved edits', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    const view = await editorOf('Template');
+    write(view, 'We', 0, 3);
+    act(() => {
+      location.hash = '#/prompts';
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(dialog.textContent).toContain('Nothing you changed in support/reply-system is saved yet.');
+    await waitFor(() => expect(location.hash).toBe(REPLY));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
+
+    act(() => {
+      location.hash = '#/prompts';
+    });
+    await user.click(within(await screen.findByRole('dialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Leave the page' }));
+    await waitFor(() => expect(location.hash).toBe('#/prompts'));
+  });
+
+  it('lets an unchanged draft go without a question', async () => {
+    renderWithApp({ routes: editorFixtures(), hash: REPLY });
+    const view = await editorOf('Template');
+    // An edit taken back is no change.
+    write(view, 'We', 0, 3);
+    write(view, 'You', 0, 2);
+    act(() => {
+      location.hash = '#/prompts';
+    });
+    await waitFor(() => expect(location.hash).toBe('#/prompts'));
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
   });
 
   it('saves and opens the detail', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     const view = await editorOf('Template');
     write(view, 'We', 0, 3);
-    await user.clear(screen.getByLabelText('Description'));
-    await user.type(screen.getByLabelText('Description'), 'Support replies');
-    await user.clear(screen.getByLabelText('Tags'));
-    await user.type(screen.getByLabelText('Tags'), ' support, replies ,, ');
+    await user.clear(input('Description'));
+    await user.type(input('Description'), 'Support replies');
+    // Tags are the kit's chips: the stored tag is one, and a new one is typed and added with Enter.
+    const tags = screen.getByRole('combobox', { name: 'Tags' });
+    expect(within(tags.closest<HTMLElement>('.field')!).getByRole('button', { name: 'Remove support' })).toBeTruthy();
+    await user.type(tags, 'replies{Enter}');
     const { put, body } = await save(user, calls, 'Say we');
     expect(put.path).toBe('/admin/v1/objects/prompt/support%2Freply-system');
     expect(put.headers['X-Bobr-Reason']).toBe('Say we');
@@ -333,7 +404,9 @@ describe('prompt editor', () => {
     expect(body.spec).toEqual({
       type: 'text', text: V2.replace('You', 'We'), variables: VARS, description: 'Support replies', tags: ['support', 'replies'],
     });
+    // The save leaves the page with no question: nothing is unsaved any more.
     await waitFor(() => expect(location.hash).toBe('#/prompts/support%2Freply-system'));
+    expect(screen.queryByRole('dialog', { name: 'Leave without saving?' })).toBeNull();
     // SaveVersion says it, on the prompt's page the editor opened.
     expect((await screen.findByText('Saved version 3 of support/reply-system.')).closest('.toasts .toast')).toBeTruthy();
   });
@@ -349,7 +422,7 @@ describe('prompt editor', () => {
     const view = await editorOf('Template');
     write(view, 'We', 0, 3);
     await save(user, calls, 'Say we');
-    const dialog = screen.getByRole('complementary', { name: 'Save support/reply-system as v3' });
+    const dialog = screen.getByRole('dialog', { name: 'Save support/reply-system as v3?' });
     expect((await within(dialog).findByRole('alert')).textContent).toBe('prompt support/reply-system is locked; only an admin may change it or its labels');
     expect(within(dialog).getByLabelText<HTMLInputElement>('Note (optional)').value).toBe('Say we');
     expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
@@ -360,29 +433,40 @@ describe('prompt editor', () => {
 
   it('starts a new prompt', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
-    const name = await screen.findByLabelText('Name');
-    // Continue is the page's one filled button, in the header; it submits the form under it.
-    const newHead = screen.getByRole('heading', { level: 1, name: 'New prompt' }).closest('header')!;
-    expect([...document.querySelectorAll('.pe .btn.pri')].map((b) => b.textContent)).toEqual(['Continue']);
-    expect(within(newHead).getByRole('button', { name: 'Continue' })).toBeTruthy();
+    // As every other create: a sheet over the list, with Cancel and then its one filled button in the bar.
+    const sheet = await screen.findByRole('dialog', { name: 'New prompt' });
+    expect(sheet.classList.contains('sht')).toBe(true);
+    expect([...sheet.querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Cancel', 'Continue']);
+    expect([...sheet.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Continue']);
+    expect(document.querySelector('.pr .dtbl, .pr .lst-body, .pr [aria-label="Prompts"]')).toBeTruthy();
+    const name = within(sheet).getByLabelText('Name');
+    await waitFor(() => expect(document.activeElement).toBe(name));
     await user.type(name, 'Bad Name');
     await user.click(button('Continue'));
     expect(screen.getByText('Use segments of a-z, 0-9, ., _ and - joined by /')).toBeTruthy();
     await user.clear(name);
     await user.type(name, 'support/tone');
-    await waitFor(() => expect(sent(calls, 'GET', '/admin/v1/prompts')).toHaveLength(1));
+    await waitFor(() => expect(sent(calls, 'GET', '/admin/v1/prompts').length).toBeGreaterThan(0));
+    await waitFor(() => expect(button('Continue').disabled).toBe(false));
     await user.click(button('Continue'));
     expect(screen.getByText('support/tone exists already: open it from Prompts to edit it.')).toBeTruthy();
 
     await user.clear(name);
     await user.type(name, 'support/new');
-    await user.click(within(screen.getByRole('group', { name: 'Type' })).getByRole('button', { name: 'Chat' }));
+    // Type is a kit field: its name above it and what each choice means under it.
+    const type = within(sheet).getByRole('group', { name: 'Type' });
+    expect(type.closest('.field')?.querySelector('label')?.textContent).toBe('Type');
+    expect(within(sheet).getByText('Text is one template. Chat is a list of messages, each with a role.')).toBeTruthy();
+    await user.click(within(type).getByRole('button', { name: 'Chat' }));
     await user.click(button('Continue'));
     await waitFor(() => expect(location.hash).toBe('#/prompt-edit/support%2Fnew'));
     expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Message 1 role' })).value).toBe('system');
     expect(input('Message 2 placeholder').value).toBe('messages');
     expect(screen.getByText("The caller's messages go here")).toBeTruthy();
-    expect(screen.getByText('new')).toBeTruthy();
+    // The title and the chip say it is new and stored nowhere, and Cancel goes back to the list.
+    const head = screen.getByRole('heading', { level: 1, name: 'New prompt support/new' }).closest('header')!;
+    expect(within(head).getByText('not saved yet').classList.contains('chip')).toBe(true);
+    expect(within(head).getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('#/prompts');
     // The new draft is not read from the server.
     expect(sent(calls, 'GET', '/admin/v1/prompts/support%2Fnew')).toHaveLength(0);
 
@@ -393,10 +477,18 @@ describe('prompt editor', () => {
     expect((await screen.findByText('Saved version 1 of support/new.')).closest('.toasts .toast')).toBeTruthy();
   });
 
+  it('closes the new-prompt sheet onto the list of prompts', async () => {
+    const { user } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
+    const sheet = await screen.findByRole('dialog', { name: 'New prompt' });
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(location.hash).toBe('#/prompts'));
+    expect(screen.queryByRole('dialog', { name: 'New prompt' })).toBeNull();
+  });
+
   it('starts a new prompt with Enter in Name', async () => {
     const { user, calls } = renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit' });
     const name = await screen.findByLabelText('Name');
-    await waitFor(() => expect(sent(calls, 'GET', '/admin/v1/prompts')).toHaveLength(1));
+    await waitFor(() => expect(sent(calls, 'GET', '/admin/v1/prompts').length).toBeGreaterThan(0));
     await waitFor(() => expect(button('Continue').disabled).toBe(false));
     await user.type(name, 'support/enter{Enter}');
     await waitFor(() => expect(location.hash).toBe('#/prompt-edit/support%2Fenter'));
@@ -404,7 +496,8 @@ describe('prompt editor', () => {
 
   it('gives a name that is no prompt yet a way to start it', async () => {
     renderWithApp({ routes: editorFixtures(), hash: '#/prompt-edit/support%2Fghost' });
-    const box = (await screen.findByText('support/ghost does not exist yet.')).closest('.empty') as HTMLElement;
+    // A title is no sentence: it ends without a period.
+    const box = (await screen.findByText('support/ghost does not exist yet')).closest('.empty') as HTMLElement;
     expect(box.querySelector('.empty-i')).toBeTruthy();
     expect(box.textContent).toContain('Pick its type and start it as a new prompt.');
     expect(within(box).getByRole('group', { name: 'Type' })).toBeTruthy();
@@ -417,19 +510,19 @@ describe('prompt editor', () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     await editorOf('Template');
     const card = screen.getByRole('heading', { name: 'Examples' }).closest('.card') as HTMLElement;
-    const box = within(card).getByText('No examples yet.').closest('.empty') as HTMLElement;
+    const box = within(card).getByText('No examples yet').closest('.empty') as HTMLElement;
     expect(box.querySelector('.empty-i')).toBeTruthy();
     expect(box.textContent).toContain('An example is a set of sample values the render check fills the template with.');
     expect(within(card).getAllByRole('button', { name: 'Add example' })).toHaveLength(1);
     await user.click(within(box).getByRole('button', { name: 'Add example' }));
-    expect(within(card).queryByText('No examples yet.')).toBeNull();
+    expect(within(card).queryByText('No examples yet')).toBeNull();
     expect(within(card).getAllByRole('button', { name: 'Add example' })).toHaveLength(1);
     // The pressed button left with the empty state: the focus goes on to the new example, and back to the
     // button when the last example is removed.
     expect(document.activeElement).toBe(input('Example 1 name'));
     await user.click(button('Remove example 1'));
     expect(document.activeElement).toBe(within(card).getByRole('button', { name: 'Add example' }));
-    expect(within(card).getByText('No examples yet.')).toBeTruthy();
+    expect(within(card).getByText('No examples yet')).toBeTruthy();
   });
 
   it('starts no prompt before the list of prompts answers', async () => {
@@ -464,8 +557,13 @@ describe('prompt editor', () => {
     await editorOf('Message 1');
     expect(button('Add placeholder').disabled).toBe(true);
     expect(screen.getByText('This version carries config, kept as it is.')).toBeTruthy();
+    // The role is the kit's select and the row's actions are its icon buttons, each named for its row.
+    expect(screen.getByRole('combobox', { name: 'Message 1 role' }).classList.contains('sel-in')).toBe(true);
+    expect(button('Move message 1 down').classList.contains('ibtn')).toBe(true);
     await user.click(button('Move message 1 down'));
     expect(input('Message 1 placeholder').value).toBe('messages');
+    // The rows are drawn again after a move: the focus stays on the button of the row that moved.
+    expect(document.activeElement).toBe(button('Move message 2 down'));
     expect((await editorOf('Message 2')).state.doc.toString()).toBe('Sort the message into billing, bug or question.');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Message 3 role' }), 'assistant');
     const { body } = await save(user, calls, 'Caller messages first');
@@ -501,8 +599,12 @@ describe('prompt editor', () => {
     expect(button('Add placeholder').disabled).toBe(true);
     await user.click(button('Add message'));
     expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Message 4 role' })).value).toBe('user');
-    for (const n of [4, 3, 2]) await user.click(button(`Remove message ${n}`));
+    await user.click(button('Remove message 4'));
+    // The focus goes to the Remove that took the removed row's place, and to Add message when none can be pressed.
+    expect(document.activeElement).toBe(button('Remove message 3'));
+    for (const n of [3, 2]) await user.click(button(`Remove message ${n}`));
     expect(button('Remove message 1').disabled).toBe(true);
+    expect(document.activeElement).toBe(button('Add message'));
   });
 
   it('shows a person below change the draft read only', async () => {
@@ -512,7 +614,11 @@ describe('prompt editor', () => {
     expect(view.state.readOnly).toBe(true);
     const save = button('Save');
     expect(save.disabled).toBe(true);
-    expect(save.title).toBe('Saving needs a key with role change or admin');
+    // Why Save is off is text on the page, beside the button and above the draft: no tooltip holds it.
+    expect(save.title).toBe('');
+    expect(save.getAttribute('aria-describedby')).toBe(screen.getByText('Read only').id);
+    expect(screen.getByText('Saving needs a key with role change or admin. You can read this draft but not change it.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Move message|^Remove message/ })).toBeNull();
     expect(button('Add example').matches(':disabled')).toBe(true);
     expect(input('Variable 1 name').matches(':disabled')).toBe(true);
   });

@@ -5,7 +5,7 @@
 // variable. An empty value is left out of the example. With no example yet the card says what one is
 // and offers the first; after that "Add example" sits under the table.
 import { useEffect, useRef } from 'react';
-import { Button, EmptyState } from '../../ui/kit';
+import { Button, EmptyState, IconButton } from '../../ui/kit';
 import { declaredOrInferred } from '../prompts/shared/template';
 import type { PromptExample, PromptSpec } from '../prompts/shared/types';
 
@@ -65,12 +65,12 @@ export function Examples({ spec, onChange }: {
   };
 
   const add = (
-    <Button size="sm" disabled={examples.length >= MAX_EXAMPLES} onClick={addOne}>Add example</Button>
+    <Button size="sm" variant={examples.length ? 'ghost' : 'outline'} icon="plus" disabled={examples.length >= MAX_EXAMPLES} onClick={addOne}>Add example</Button>
   );
   return (
     <div className="pe-examples" ref={root}>
       {examples.length === 0 ? (
-        <EmptyState className="sm" icon="table" title="No examples yet." action={add}>
+        <EmptyState className="sm" icon="table" title="No examples yet" action={add}>
           An example is a set of sample values the render check fills the template with.
         </EmptyState>
       ) : (
@@ -80,7 +80,7 @@ export function Examples({ spec, onChange }: {
               <tr>
                 <th>Name</th>
                 {names.map((name) => <th key={name} className="mono">{name}</th>)}
-                <th />
+                <th><span className="sr">Remove</span></th>
               </tr>
             </thead>
             <tbody>
@@ -104,7 +104,7 @@ export function Examples({ spec, onChange }: {
                       </td>
                     ))}
                     <td>
-                      <Button size="xs" aria-label={`Remove example ${n}`} onClick={() => remove(i)}>Remove</Button>
+                      <IconButton icon="trash" label={`Remove example ${n}`} onClick={() => remove(i)} />
                     </td>
                   </tr>
                 );
@@ -113,7 +113,12 @@ export function Examples({ spec, onChange }: {
           </table>
         </div>
       )}
-      {examples.length > 0 && <div className="pe-acts">{add}</div>}
+      {examples.length > 0 && (
+        <div className="pe-acts">
+          {add}
+          {examples.length >= MAX_EXAMPLES && <span className="field-hint">A prompt holds at most {MAX_EXAMPLES} examples.</span>}
+        </div>
+      )}
     </div>
   );
 }
