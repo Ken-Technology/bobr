@@ -143,9 +143,48 @@ describe('dataset page', () => {
     const labels = detailOf('x3');
     expect(within(labels).getByText(/^ana: warmth/).textContent)
       .toBe('ana: warmth = warm, clarity = clear\nci: warmth = cold, clarity = unclear (codes: invented_fact)');
-    expect(within(labels).getByText('-', { selector: 'dd span' })).toBeTruthy();
+    // No recorded output is the dash every table draws, not a hyphen.
+    expect(within(labels).getByText(NONE, { selector: 'dd span' })).toBeTruthy();
     await user.click(idButton('x1'));
     expect(document.querySelectorAll('.ds-detail')).toHaveLength(2);
+  });
+
+  it('draws an open case as the message cards a trace page uses', async () => {
+    const { user } = renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('x1');
+    await user.click(idButton('x1'));
+    const cards = within(detailOf('x1')).getAllByRole('article');
+    expect(cards.map((a) => a.getAttribute('aria-label'))).toEqual(['System message', 'User message', 'Assistant message']);
+    expect(cards.every((a) => a.classList.contains('msg'))).toBe(true);
+    expect(within(cards[2]).getByText('The best match is doc-2.')).toBeTruthy();
+    // No hand-written role line is left.
+    expect(document.querySelector('.ds-role')).toBeNull();
+  });
+
+  it('keeps the open cases in the address, so a link opens them again', async () => {
+    const routes = [{ method: 'GET' as const, path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures];
+    const { user } = renderWithApp({ routes, hash: '#/datasets/support-gold' });
+    await screen.findByText('x1');
+    const entries = window.history.length;
+    await user.click(idButton('x1'));
+    expect(window.location.hash).toBe('#/datasets/support-gold?case=x1');
+    await user.click(idButton('x3'));
+    expect(window.location.hash).toBe('#/datasets/support-gold?case=x1&case=x3');
+    // Opening a case is not a page to go back to.
+    expect(window.history.length).toBe(entries);
+    await user.click(idButton('x1'));
+    expect(window.location.hash).toBe('#/datasets/support-gold?case=x3');
+    await user.click(idButton('x3'));
+    expect(window.location.hash).toBe('#/datasets/support-gold');
+    cleanup();
+
+    // The address alone opens the case.
+    renderWithApp({ routes, hash: '#/datasets/support-gold?case=x2' });
+    await screen.findByText('x2');
+    expect(idButton('x2').getAttribute('aria-expanded')).toBe('true');
+    expect(idButton('x1').getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelectorAll('.ds-detail')).toHaveLength(1);
+    expect(within(detailOf('x2')).getByRole('article', { name: 'User message' })).toBeTruthy();
   });
 
   it('follows a case\'s call link without opening the case', async () => {
@@ -222,6 +261,23 @@ describe('dataset page', () => {
     await screen.findByText('c09');
     expect(caseReads(calls)[0].query.get('include_holdout')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
+    // A labels dataset is written only by its label queue: no Edit either.
+    expect(screen.queryByRole('button', { name: 'Edit description' })).toBeNull();
+  });
+
+  it('orders the sheet as a run does: Cancel, the dry run, then the filled button', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/datasets/support-gold' });
+    const form = await openAddForm(user);
+    const names = within(form).getAllByRole('button').map((b) => b.textContent).filter((t) => ['Cancel', 'Check', 'Add'].includes(t ?? ''));
+    expect(names).toEqual(['Cancel', 'Check', 'Add']);
+    expect(within(form).getByRole('button', { name: 'Add' }).classList.contains('pri')).toBe(true);
+    expect(within(form).getByRole('button', { name: 'Check' }).classList.contains('pri')).toBe(false);
+  });
+
+  it('has no Edit for a reader', async () => {
+    renderWithApp({ routes: [asPerson('read'), ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('40 cases, 34 dev, 6 held out');
+    expect(screen.queryByRole('button', { name: 'Edit description' })).toBeNull();
   });
 
   it('adds cases from a file', async () => {
@@ -304,7 +360,7 @@ describe('dataset page', () => {
   it('has no add form for labels', async () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
     const rubric = await screen.findByText('Rubric', { selector: 'dt' });
-    expect(rubric.nextElementSibling?.textContent).toContain('helpful');
+    expect(rubric.nextElementSibling?.textContent).toBe('helpful');
     expect(within(rubric.nextElementSibling as HTMLElement).getByRole('link').getAttribute('href')).toBe('#/labels/helpful');
     expect(within(document.querySelector('.hdr') as HTMLElement).getByText('labels')).toBeTruthy();
     expect(screen.getByText('34 cases, 15 dev, 19 held out')).toBeTruthy();
@@ -360,7 +416,9 @@ describe('dataset page', () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/nope' });
     expect(await screen.findByText('No dataset named nope')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All datasets' }).getAttribute('href')).toBe('#/datasets');
-    expect(screen.getByRole('link', { name: 'All datasets' }).classList.contains('link')).toBe(true);
+    // The way back is the empty state's button, as on a missing trace, not a bare link.
+    expect(screen.getByRole('link', { name: 'All datasets' }).classList.contains('btn')).toBe(true);
+    expect(document.querySelector('.empty .empty-i')).toBeTruthy();
   });
 });
 
