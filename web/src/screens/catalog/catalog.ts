@@ -4,6 +4,7 @@
 // Pure helpers of the catalog screen. Every catalog string is data from outside: the screen shows
 // it as React text, never as HTML.
 import { ApiError } from '../../api/client';
+import { dateShort } from '../../lib/format';
 import { priceUsd } from '../../lib/objects';
 import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
@@ -43,6 +44,18 @@ export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before'
   const field = price ? `${c.field.slice(6)} price` : c.field;
   const value = (v: unknown) => (price && typeof v === 'number' ? priceUsd(v) : valueText(v));
   return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
+}
+
+// dayText is a day the catalog stores as 2026-11-20, written as the app writes a date (lib/format.ts dateShort,
+// "Nov 20"), with its year after it when that is not this year ("May 13, 2024"): a release may be years back.
+// A year and a month alone (a knowledge cutoff, "2026-03") is the month and its year, "Mar 2026"; anything else
+// reads as stored. The stored day goes in the hover of the place that draws it.
+export function dayText(day: string, now: Date = new Date()): string {
+  // Noon UTC, mid-month for a month alone, is the same day in every zone a browser is in.
+  if (/^\d{4}-\d{2}$/.test(day)) return `${dateShort(`${day}-15T12:00:00Z`).split(' ')[0]} ${day.slice(0, 4)}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  const short = dateShort(`${day}T12:00:00Z`);
+  return day.startsWith(`${now.getUTCFullYear()}-`) ? short : `${short}, ${day.slice(0, 4)}`;
 }
 
 // priceCell is a price per million tokens, as priceUsd writes it, or "-" when there is none.

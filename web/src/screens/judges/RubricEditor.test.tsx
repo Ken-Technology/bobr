@@ -107,7 +107,7 @@ describe('new rubric', () => {
       expected_version: 0,
       spec: { criteria: [{ name: 'helpful', question: 'Does the reply say when the refund arrives?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] },
     });
-    expect(await screen.findByText('Nothing left to label in refund-check.')).toBeTruthy();
+    expect(await screen.findByText('Nothing left to label in refund-check')).toBeTruthy();
     expect(rubricObjects.some((r) => r.name === 'refund-check')).toBe(true);
   });
 
@@ -118,10 +118,10 @@ describe('new rubric', () => {
     expect(within(none).getByRole('button', { name: 'New rubric' })).toBeTruthy();
   });
 
-  it('is on the queue page too, which #/labels opens when one queue is open', async () => {
+  it('is on the Labels list only: a queue page edits its own rubric and creates none', async () => {
     renderWithApp({ hash: '#/labels/tone', routes: labelsAt() });
-    expect(await screen.findByRole('button', { name: 'New rubric' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Edit rubric' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Edit rubric' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
   });
 
   it('is not drawn for the read role, on Labels, a queue or a judge page', async () => {
@@ -243,6 +243,23 @@ describe('new rubric', () => {
     for (const name of ['Labels needed', 'Agreement needed', 'Labelled twice']) await user.clear(input(drawer, 'spinbutton', name));
     await review(user, drawer);
     expect(lastSpec(calls)).not.toHaveProperty('calibration');
+  });
+
+  it('says in words what Review and create waits for, where a person reads it without hovering', async () => {
+    const { user } = renderWithApp({ hash: '#/labels', routes: labelsAt() });
+    const drawer = await openNew(user);
+    const waits = () => within(drawer).queryByText(/^Review and create waits for/);
+    const go = within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    // A new rubric starts with one named question: only its own name is missing.
+    expect(waits()!.textContent).toBe('Review and create waits for a name.');
+    expect(waits()!.getAttribute('role')).toBe('status');
+    await user.type(drawer.querySelector('.oe-name input') as HTMLElement, 'reply-tone');
+    expect(waits()).toBeNull();
+    expect(go.disabled).toBe(false);
+    // A question that loses its name is named by its number.
+    await type(user, input(question(drawer, 0), 'textbox', 'Name'), '');
+    expect(waits()!.textContent).toBe('Review and create waits for a name for question 1.');
+    expect(go.disabled).toBe(true);
   });
 
   it("shows the form's problems in the footer and marks the field", async () => {

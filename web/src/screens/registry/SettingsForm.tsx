@@ -555,6 +555,8 @@ export function SettingsForm({
       );
     }
     if (key === 'model') return <Section className="sf-sec" title={title} hint={about ? `${hint} ${about}` : hint}>{fields}</Section>;
+    // A form that draws one block alone (the privacy drawer) has nothing to fold away: the block is an open section.
+    if (sections.length === 1) return <Section className="sf-sec" title={title} hint={hint}>{fields}</Section>;
     return (
       <FoldSection className="sf-sec" title={title} hint={hint} held={heldIn(key, value)} fields={settingsFields(path, [key])} errorFor={errorFor}>
         {fields}

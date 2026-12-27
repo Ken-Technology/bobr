@@ -88,7 +88,9 @@ async function criterionRow(name: string): Promise<HTMLElement> {
   return within(agreement).getByText(name).closest('.jg-crit') as HTMLElement;
 }
 
-const rowNames = () => [...document.querySelectorAll('tbody a.jg-name')].map((a) => a.textContent);
+// cells is a table's values as drawn, a list per row: what each cell shows after its column's name.
+const cells = (table: HTMLElement) => [...table.querySelectorAll('tbody tr.dtbl-row')].map((tr) => [...tr.querySelectorAll('td .dtbl-v')].map((v) => v.textContent));
+const rowNames = () => [...document.querySelectorAll('tbody th.dtbl-title a.dtbl-link')].map((a) => a.textContent);
 // toneOf is the tone of the status mark a word is drawn with.
 const toneOf = (word: HTMLElement) => word.closest('[data-tone]')!.getAttribute('data-tone');
 // mark is a row's status mark, by the start of its name.
@@ -172,7 +174,7 @@ describe('judges list', () => {
       ],
       hash: '#/judges',
     });
-    expect(await screen.findByText('A judge grades answers with a rubric. Someone with the change role creates one here.')).toBeTruthy();
+    expect(await screen.findByText('A judge grades answers with a rubric. A person with the change role creates one here.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New judge' })).toBeNull();
   });
 
@@ -312,9 +314,13 @@ describe('judges list on the toolbar', () => {
     expect(m.getAttribute('aria-label')).toBe('Not trusted yet: too few held-out labels');
     expect(m.getAttribute('data-tone')).toBe('warn');
     expect(m.closest('td')!.className).toContain('dtbl-ic');
+    // The name is the row's own link (rowHref), so a click anywhere on the row opens the judge's page.
     const name = within(helpful).getByRole('link', { name: 'helpful' });
-    expect(name.className).toBe('ent jg-name');
+    expect(name.className).toContain('dtbl-link');
     expect(name.closest('th')!.className).toContain('dtbl-title');
+    expect(helpful.className).toContain('click');
+    // The version and the reason follow the name on its line, outside the link.
+    expect(name.closest('.dtbl-name')!.querySelector('.dtbl-after')!.textContent).toBe('v2too few held-out labels');
     expect(within(helpful).getByText('too few held-out labels').className).toContain('jg-why');
     expect(within(helpful).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
     expect(name.getAttribute('href')).toBe('#/judges/helpful');
@@ -374,10 +380,31 @@ describe('judges list on the toolbar', () => {
     expect(cellOf('Rubric').className).toContain('hide-phone');
     expect(cellOf('Runs').className).not.toContain('hide-phone');
     expect(cellOf('Against the bar').className).not.toContain('hide-phone');
-    // A phone has no tooltip, so the reason chip stays on the page there: it wraps under the name.
-    const phone = (await cssOf('judges.css')).split('@media (max-width:767px)')[1];
-    expect(phone).toContain('.jg .jg-who{flex-wrap:wrap;gap:2px 8px}');
-    expect(phone).not.toMatch(/jg-why[^{]*\{[^}]*display:none/);
+    // A wide screen has no column for the status in words: the mark and the reason chip say it.
+    expect(cellOf('Status in words')).toBeUndefined();
+  });
+
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("says the status in words on the row's second line, with the server's reason, since a phone has no tooltip", async () => {
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+      const { user } = renderWithApp({ routes: fixtures, hash: '#/judges' });
+      const word = (r: HTMLElement) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Status in words')!;
+      const helpful = await row('helpful');
+      await waitFor(() => expect(word(helpful).querySelector('.dtbl-v')!.textContent).toBe('Not trusted yet: too few held-out labels'));
+      // It is the first cell after the name, and a phone keeps it.
+      expect(helpful.querySelector('th.dtbl-title')!.nextElementSibling).toBe(word(helpful));
+      expect(word(helpful).className).not.toContain('hide-phone');
+      expect(word(await row('helpful-pair')).querySelector('.dtbl-v')!.textContent).toBe('Not calibrated');
+      // The reason is said once there: its chip beside the name is a wide screen's.
+      expect(within(helpful).getByText('too few held-out labels').className).toContain('hide-phone');
+      // It is no column of the columns menu: a person cannot hide the status.
+      await user.click(screen.getByRole('button', { name: 'Columns' }));
+      expect(within(screen.getByRole('dialog', { name: 'Columns' })).queryByRole('checkbox', { name: 'Status in words' })).toBeNull();
+    });
   });
 
   it('counts the judges in the footer, and the ones a filter leaves', async () => {
@@ -403,6 +430,7 @@ describe('judges list on the toolbar', () => {
     expect(empty.querySelector('.empty-i')).toBeTruthy();
     expect(empty.textContent).toContain('A judge grades answers with a rubric, so an eval can score what code cannot check.');
     expect(within(empty).getByRole('button', { name: 'New judge' }).className).toContain('pri');
+    expect(within(empty).getByRole('button', { name: 'New judge' }).classList.contains('sm')).toBe(false);
     expect(screen.getAllByRole('button', { name: 'New judge' })).toHaveLength(1);
     expect(screen.queryByRole('toolbar', { name: 'Judges' })).toBeNull();
     expect(screen.queryByText('No judges match')).toBeNull();
@@ -412,13 +440,15 @@ describe('judges list on the toolbar', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
     await row('helpful');
     expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New judge']);
+    // In the header it is the small button every list's header has.
+    expect(screen.getByRole('button', { name: 'New judge' }).classList.contains('sm')).toBe(true);
   });
 
   it('docks the bar of the ticked judges under the list', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/judges' });
     await row('helpful');
     expect(screen.queryByRole('group', { name: 'Selected judges' })).toBeNull();
-    await user.click(screen.getByRole('checkbox', { name: /^Select helpful v/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select helpful' }));
     const bar = screen.getByRole('group', { name: 'Selected judges' });
     const list = document.querySelector('.lbody') as HTMLElement;
     // The kit's docked bar, a child of the page's column after the box the list scrolls in: it stays in view
@@ -444,23 +474,30 @@ describe('judge page header', () => {
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
   });
 
-  it('draws the drift line in the first series colour, not violet', async () => {
+  it('uses no violet, and leaves the drift chart to the kit', async () => {
     const css = await cssOf('judges.css');
     expect(css).not.toContain('--violet');
-    expect(css).toMatch(/\.jg \.jg-drift \.jg-line\{[^}]*stroke:var\(--series-1\)/);
+    // The chart, its colours and its axis are the kit's: the screen's sheet draws none of it.
+    expect(css).not.toMatch(/jg-drift|stroke:/);
   });
 });
 
 describe('judge page', () => {
   it('shows the status of every version', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
-    const versions = await card('Versions');
-    const v2 = within(versions).getByText('v2').closest('.jg-ver') as HTMLElement;
+    // The versions are the kit's table: a row per version, newest first.
+    const versions = await screen.findByRole('table', { name: 'Versions' });
+    expect(versions.className).toContain('dtbl');
+    expect(within(versions).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Version', 'Status', 'Why', 'Calibrated']);
+    const v2 = within(versions).getByText('v2').closest('tr') as HTMLElement;
     expect(toneOf(within(v2).getByText('Not trusted yet'))).toBe('warn');
-    expect(within(v2).getByText(`Calibrated ${dateShort(calibrations.helpful.calibration.created_at)}`)).toBeTruthy();
-    const v1 = within(versions).getByText('v1').closest('.jg-ver') as HTMLElement;
+    expect(within(v2).getByText('too few held-out labels')).toBeTruthy();
+    expect(within(v2).getByText(dateShort(calibrations.helpful.calibration.created_at))).toBeTruthy();
+    const v1 = within(versions).getByText('v1').closest('tr') as HTMLElement;
     expect(toneOf(within(v1).getByText('Not calibrated'))).toBe('none');
-    expect(within(v1).getByText('Never calibrated')).toBeTruthy();
+    expect(within(v1).getByText('Never')).toBeTruthy();
+    // A version with no reason has the table's dash, not a blank.
+    expect(v1.querySelector('.none')!.textContent).toBe('–');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
     expect(within(header).getByText('v2')).toBeTruthy();
@@ -478,7 +515,7 @@ describe('judge page', () => {
       'Held-out labels 12 of 30, 18 to go',
     ]);
     // The range it likely lies in stays drawn under the agreement: no line says its upper end.
-    expect(warmth.querySelector('.jg-line .jg-iv')!.getAttribute('aria-label')).toBe('Interval 0.42 to 0.88 on -1 to 1, the bar at 0.60');
+    expect(warmth.querySelector('.jg-line .jg-iv')!.getAttribute('aria-label')).toBe('Interval 0.42 to 0.88 on \u22121 to 1, the bar at 0.60');
     for (const gone of ['75%', 'accuracy', 'below the bar', 'too few labels', 'likely between 0.42 and 0.88']) {
       expect(within(warmth).queryByText(gone)).toBeNull();
     }
@@ -499,21 +536,17 @@ describe('judge page', () => {
     expect((await criterionRow('warmth')).querySelector('.jg-line .jg-pb')!.className).toBe('jg-track jg-pb'); // 12 of 30, no amber part
   });
 
-  it('draws the matrix in hairline rows beside Precision and Recall, an agreeing count green with a dot', async () => {
+  it("draws the matrix as the kit's table, an agreeing count green with a dot", async () => {
     const css = await cssOf('judges.css');
-    expect(css).toMatch(/\.jg \.jg-cmbox\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:32px;align-items:start\}/);
-    expect(css).toMatch(/\.jg \.jg-cm th,\.jg \.jg-cm td\{padding:8px 12px;border-bottom:1px solid var\(--line\)\}/);
-    expect(css).toMatch(/\.jg \.jg-cm\{width:100%;border-collapse:collapse;font-size:14px\}/);
-    expect(css).toMatch(/\.jg \.jg-cm td\.jg-agree\{color:var\(--green\);font-weight:600\}/);
+    expect(css).toMatch(/\.jg \.jg-agree\{color:var\(--green\);font-weight:600\}/);
     expect(css).toMatch(/\.jg \.jg-adot\{[^}]*width:6px;height:6px;[^}]*background:var\(--green-dot\)/);
-    expect(css).not.toMatch(/\.jg-cm[^{]*\{[^}]*(border:1px|background)/);
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.jg \.jg-cmbox\{grid-template-columns:minmax\(0,1fr\);gap:16px\}/);
+    // No table of the screen's own is left.
+    expect(css).not.toMatch(/jg-cm|jg-kv|jg-ver|jg-check|border-collapse/);
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const table = await screen.findByRole('table', { name: 'Confusion matrix of helpful' });
-    expect([...table.closest('.jg-cmbox')!.children].map((c) => c.className)).toEqual(['jg-wide', 'jg-kv']);
-    const agree = [...table.querySelectorAll('td.jg-agree')];
-    expect(agree.map((td) => td.querySelector('i.jg-adot')?.getAttribute('aria-hidden'))).toEqual(['true', 'true']);
+    expect(table.className).toContain('dtbl');
+    const agree = [...table.querySelectorAll('.jg-agree')];
+    expect(agree.map((el) => el.querySelector('i.jg-adot')?.getAttribute('aria-hidden'))).toEqual(['true', 'true']);
   });
 
   it('shows a judge at gate', async () => {
@@ -531,22 +564,21 @@ describe('judge page', () => {
   it('shows the confusion matrix with people as rows', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const table = await screen.findByRole('table', { name: 'Confusion matrix of helpful' });
-    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['People: yes', 'People: no']);
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Judge: yes', 'Judge: no']);
-    expect([...table.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['17', '0', '0', '2']);
-    expect([...table.querySelectorAll('td.jg-agree')].map((td) => td.textContent)).toEqual(['17', '2']);
-    const matrix = table.closest('.card') as HTMLElement;
-    expect(within(matrix).getAllByText('100%')).toHaveLength(4);
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['yes', 'no']);
+    // The judge's choices share one header, Judge said; each choice's precision and recall end its row.
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean)).toEqual(['Judge said', 'People said', 'yes', 'no', 'Precision', 'Recall']);
+    expect(cells(table)).toEqual([['17', '0', '100%', '100%'], ['0', '2', '100%', '100%']]);
+    expect([...table.querySelectorAll('.jg-agree')].map((el) => el.textContent)).toEqual(['17', '2']);
   });
 
   it('orders the matrix by the rubric and shows agreement on codes', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     const table = await screen.findByRole('table', { name: 'Confusion matrix of warmth' });
-    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['People: cold', 'People: neutral', 'People: warm']);
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Judge: cold', 'Judge: neutral', 'Judge: warm']);
+    expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['cold', 'neutral', 'warm']);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean)).toEqual(['Judge said', 'People said', 'cold', 'neutral', 'warm', 'Precision', 'Recall']);
     // Rows are the people's choice: 1 cold by people was neutral by the judge, 1 neutral was warm, 1 warm was neutral.
-    expect([...table.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['3', '1', '0', '0', '4', '1', '0', '1', '2']);
-    expect([...table.querySelectorAll('td.jg-agree')].map((td) => td.textContent)).toEqual(['3', '4', '2']);
+    expect(cells(table).map((r) => r.slice(0, 3))).toEqual([['3', '1', '0'], ['0', '4', '1'], ['0', '1', '2']]);
+    expect([...table.querySelectorAll('.jg-agree')].map((el) => el.textContent)).toEqual(['3', '4', '2']);
     const matrix = table.closest('.card') as HTMLElement;
     expect(within(matrix).getByText('too_formal')).toBeTruthy();
     expect(within(matrix).getByText('83%')).toBeTruthy();
@@ -555,7 +587,7 @@ describe('judge page', () => {
   it('flags the bias checks', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     let bias = await card('Bias checks');
-    const check = (label: string) => within(bias).getByText(label).closest('.jg-check') as HTMLElement;
+    const check = (label: string) => within(bias).getByText(label).closest('tr') as HTMLElement;
     expect(within(check('Length bias')).getByText('0.27')).toBeTruthy();
     expect(toneOf(within(check('Length bias')).getByText('flagged'))).toBe('warn');
     expect(toneOf(within(check('Same model family as the candidate')).getByText('yes'))).toBe('warn');
@@ -579,7 +611,7 @@ describe('judge page', () => {
     };
     renderWithApp({ routes: [overviewRoute('helpful-pair', { body: { ...overviews['helpful-pair'], calibration: pair } }), ...fixtures], hash: '#/judges/helpful-pair' });
     const bias = await card('Bias checks');
-    const check = (label: string) => within(bias).getByText(label).closest('.jg-check') as HTMLElement;
+    const check = (label: string) => within(bias).getByText(label).closest('tr') as HTMLElement;
     expect(within(check('Position flips')).getByText('13%')).toBeTruthy();
     expect(toneOf(within(check('Length bias')).getByText('not computed'))).toBe('none');
   });
@@ -617,53 +649,43 @@ describe('judge page', () => {
     expect(tone.querySelector('.jg-dot')).toBeNull();
   });
 
-  it('draws the drift line with the bar', async () => {
+  // drift is the Drift chart's card and the rows of its table of values, which the kit's chart keeps for a screen reader.
+  async function drift(): Promise<{ box: HTMLElement; rows: string[][]; caption: string }> {
+    const box = (await screen.findByRole('heading', { name: 'Drift' })).closest('section') as HTMLElement;
+    const table = box.querySelector('.ch-sr table') as HTMLElement;
+    return {
+      box,
+      rows: [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent ?? '')),
+      caption: table.querySelector('caption')!.textContent ?? '',
+    };
+  }
+
+  it("draws the drift as the kit's line chart in its card, with the bar as its threshold", async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
-    let drift = await card('Drift');
-    const points = drift.querySelectorAll('svg circle');
-    expect(points).toHaveLength(4);
-    expect(drift.querySelectorAll('svg line[stroke-dasharray]')).toHaveLength(1);
-    expect(points[0].querySelector('title')?.textContent).toContain(dateShort(calibrations.tone.history[2].created_at));
-    expect(points[3].querySelector('title')?.textContent).toContain('0.42');
-    expect(within(drift).queryByText('One calibration so far')).toBeNull();
-    // The first and last dates sit under the axis.
-    const dates = [...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent);
-    expect(dates).toEqual([dateShort(calibrations.tone.history[2].created_at), dateShort(calibrations.tone.calibration.created_at)]);
-  });
-
-  describe('on a narrow box', () => {
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
-    it('draws the drift at the width of its box, so its text keeps its size', async () => {
-      // jsdom has no ResizeObserver: this one reports a phone's card, 330px wide, as soon as it observes.
-      vi.stubGlobal('ResizeObserver', class {
-        cb: ResizeObserverCallback;
-        constructor(cb: ResizeObserverCallback) {
-          this.cb = cb;
-        }
-        observe() {
-          this.cb([{ contentRect: { width: 330 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
-        }
-        unobserve() {}
-        disconnect() {}
-      });
-      renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
-      const svg = (await card('Drift')).querySelector('svg') as SVGSVGElement;
-      await waitFor(() => expect(svg.getAttribute('width')).toBe('330'));
-      expect(svg.getAttribute('viewBox')).toBe(`0 0 330 ${svg.getAttribute('height')}`);
-      const xs = [...svg.querySelectorAll('circle')].map((c) => Number(c.getAttribute('cx')));
-      expect(Math.max(...xs)).toBeLessThanOrEqual(330);
-    });
+    const { box, rows, caption } = await drift();
+    expect(box.className).toContain('cc');
+    expect(within(box).getByText('Lowest likely agreement per calibration')).toBeTruthy();
+    // One point per calibration of the newest version, oldest first, each with its date and its lowest likely agreement.
+    expect(rows).toHaveLength(4);
+    expect(rows[0][0]).toContain(dateShort(calibrations.tone.history[2].created_at));
+    expect(rows[3][0]).toContain(dateShort(calibrations.tone.calibration.created_at));
+    expect(rows[3][1]).toBe('0.42');
+    expect(caption).toBe('Lowest likely agreement of 4 calibrations, the bar at 0.60, bar 0.60');
+    // The bar is the chart's threshold line, and the plot is one line.
+    expect(box.querySelector('.ch-thr line')!.getAttribute('aria-label')).toBe('bar 0.60');
+    expect(box.querySelectorAll('path.ch-line')).toHaveLength(1);
+    expect(within(box).queryByText('One calibration so far')).toBeNull();
+    // No chart of the screen's own is left.
+    expect(box.querySelector('svg.jg-drift')).toBeNull();
   });
 
   it('draws one point with one calibration so far', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: { ...overviews.helpful, calibration: { ...calibrations.helpful, history: [] } } }), ...fixtures], hash: '#/judges/helpful' });
-    const drift = await card('Drift');
-    expect(drift.querySelectorAll('svg circle')).toHaveLength(1);
-    expect(within(drift).getByText('One calibration so far')).toBeTruthy();
-    expect([...drift.querySelectorAll('svg text.jg-date')].map((t) => t.textContent)).toEqual([dateShort(calibrations.helpful.calibration.created_at)]);
+    const { box, rows } = await drift();
+    expect(rows).toHaveLength(1);
+    expect(rows[0][0]).toContain(dateShort(calibrations.helpful.calibration.created_at));
+    expect(box.querySelectorAll('circle.ch-dot')).toHaveLength(1);
+    expect(within(box).getByText('One calibration so far')).toBeTruthy();
   });
 
   // before is helpful before its first calibration as the server answers it: the held-out labels people already
@@ -707,7 +729,7 @@ describe('judge page', () => {
     expect(screen.queryByRole('table', { name: /Confusion matrix/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drift' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Bias checks' })).toBeNull();
-    expect(within(await card('Versions')).getByText('Never calibrated')).toBeTruthy();
+    expect(within(await screen.findByRole('table', { name: 'Versions' })).getByText('Never')).toBeTruthy();
   });
 
   it('says a pairwise judge is not calibrated yet and has no numbers', async () => {
@@ -722,7 +744,10 @@ describe('judge page', () => {
   it('says when the judge does not exist, at the top of the page', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/missing' });
     expect(await screen.findByText('No judge named missing')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All judges' }).getAttribute('href')).toBe('#/judges');
+    // The way back is a button of the empty state, as a missing run's is.
+    const back = screen.getByRole('link', { name: 'All judges' });
+    expect(back.getAttribute('href')).toBe('#/judges');
+    expect(back.className).toContain('btn');
     // Inside the scroll content, as the other pages' empty states, not centred in the page.
     expect(screen.getByText('No judge named missing').closest('.scroll > .content')).toBeTruthy();
   });

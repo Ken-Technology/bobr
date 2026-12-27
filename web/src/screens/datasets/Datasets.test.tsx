@@ -45,7 +45,8 @@ describe('datasets', () => {
     expect(links('labels.helpful')).toEqual(['#/datasets/labels.helpful', '#/labels/helpful']);
 
     expect(screen.getByText('4 datasets')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'New dataset' })).toBeTruthy();
+    // In the header New dataset is the small button every list's header has.
+    expect(screen.getByRole('button', { name: 'New dataset' }).classList.contains('sm')).toBe(true);
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets')).toBe(true);
   });
 
@@ -101,7 +102,7 @@ describe('datasets', () => {
   it('says what a dataset is when there is none, with the action only for who may create one', async () => {
     renderWithApp({ routes: [asReader, empty], hash: '#/datasets' });
     expect(await screen.findByText('No datasets yet')).toBeTruthy();
-    expect(screen.getByText('A dataset holds the cases a suite runs on; a person with the change role creates one.')).toBeTruthy();
+    expect(screen.getByText('A dataset holds the cases a suite runs on. A person with the change role creates one here or with bobr dataset create.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New dataset' })).toBeNull();
   });
 
