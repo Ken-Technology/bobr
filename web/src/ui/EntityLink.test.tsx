@@ -21,13 +21,16 @@ const OBJECTS: Partial<Record<ObjectKind, ApiObject[]>> = {
   vendor: [obj('vendor', 'fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })],
 };
 
-function serve() {
+const SUMS = { wasted_cost_usd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 };
+
+// serve answers the registry and the spend report. spend, when given, answers the report itself.
+function serve(spend?: (query: URLSearchParams) => unknown) {
   const calls: ApiRequest[] = [];
   const answer = fixtureTransport([
     { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z_]+)$/, reply: (_req, m) => ({ body: OBJECTS[m![1] as ObjectKind] ?? [] }) },
     {
       method: 'GET', path: '/admin/v1/spend',
-      reply: (req) => ({
+      reply: (req) => (spend ? { body: spend(req.query) } : {
         body: {
           rows: req.query.get('by') === 'operation' ? [{ key: 'support.reply', calls: 1204, cost_usd: 18.5, wasted_cost_usd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 }] : [],
           total: { calls: 0, cost_usd: 0, wasted_cost_usd: 0, unpriced_calls: 0, input_tokens: 0, output_tokens: 0 },
@@ -300,6 +303,98 @@ describe('EntityLink', () => {
       vi.advanceTimersByTime(400);
     });
     expect(await screen.findByText('Not in the registry. Calls can still name it.')).toBeTruthy();
+  });
+});
+
+describe("EntityLink's last 7 days", () => {
+  // The report keeps the names that cost the most and sums the rest into its others row.
+  const top = { rows: [{ key: 'acme', calls: 900, cost_usd: 40, ...SUMS }, { key: '', others: true, calls: 5000, cost_usd: 12, ...SUMS }], total: { calls: 5900, cost_usd: 52, ...SUMS } };
+  const open = async (link: React.ReactElement, label: string) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(link);
+    fireEvent.mouseEnter(screen.getByRole('link'));
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    return screen.findByRole('dialog', { name: label });
+  };
+  const spendOf = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/spend').map((c) => Object.fromEntries(c.query));
+
+  it('asks for the one name when the report has folded it into the others row', async () => {
+    const calls = serve((q) => (q.get('tenant') === 'zeta'
+      ? { rows: [{ key: 'zeta', calls: 3, cost_usd: 2.4, ...SUMS }], total: { calls: 3, cost_usd: 2.4, ...SUMS } }
+      : top));
+    const card = await open(<EntityLink kind="tenant" name="zeta" />, 'Tenant zeta');
+    await waitFor(() => expect(within(card).getByText('3 calls · $2.40')).toBeTruthy());
+    expect(within(card).queryByText('No calls')).toBeNull();
+    const asked = spendOf(calls);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatchObject({ by: 'tenant', limit: '1000' });
+    expect(asked[0].tenant).toBeUndefined();
+    expect(asked[1]).toMatchObject({ by: 'tenant', tenant: 'zeta', since: asked[0].since });
+  });
+
+  it('says "No calls" for a folded name only when the report for that name has none', async () => {
+    serve((q) => (q.get('operation') === 'support.idle' ? { rows: [], total: { calls: 0, cost_usd: 0, ...SUMS } } : top));
+    const card = await open(<EntityLink kind="operation" name="support.idle" />, 'Operation support.idle');
+    await waitFor(() => expect(within(card).getByText('No calls')).toBeTruthy());
+  });
+
+  it('says "No calls" without asking again when the report holds every name', async () => {
+    const calls = serve(() => ({ rows: [top.rows[0]], total: top.rows[0] }));
+    const card = await open(<EntityLink kind="tenant" name="zeta" />, 'Tenant zeta');
+    await waitFor(() => expect(within(card).getByText('No calls')).toBeTruthy());
+    expect(spendOf(calls)).toHaveLength(1);
+  });
+
+  it('leaves the row out for a folded model, which the report cannot be asked for by name', async () => {
+    const calls = serve(() => top);
+    const card = await open(<EntityLink kind="model" name="large-1" />, 'Model large-1');
+    await waitFor(() => expect(within(card).getByText('fake-a')).toBeTruthy());
+    await waitFor(() => expect(within(card).queryByText('Loading')).toBeNull());
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.firstElementChild!.textContent)).toEqual(['Type', 'Vendor']);
+    expect(within(card).queryByText('No calls')).toBeNull();
+    expect(within(card).getByRole('link', { name: 'Calls, last 7 days' })).toBeTruthy();
+    expect(spendOf(calls)).toHaveLength(1);
+  });
+});
+
+describe('EntityLink inside a card', () => {
+  it('is a plain link with no card of its own, and the card around it stays', async () => {
+    const calls = serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(
+      <EntityLink kind="trace" name="tr_8f3a61c2" card={
+        <HoverCard title="invoke_agent support-bot" rows={[['Operation', <EntityLink kind="operation" name="support.reply" />]]}
+          links={[{ label: 'Open trace', href: '#/traces/t/tr_8f3a61c2' }]} />
+      } />,
+    );
+    const a = screen.getByRole('link', { name: 'tr_8f3a61c2' });
+    act(() => a.focus());
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    const card = screen.getByRole('dialog', { name: 'Trace tr_8f3a61c2' });
+    const inner = within(card).getByRole('link', { name: 'support.reply' });
+    expect(inner.getAttribute('href')).toBe('#/operations/support.reply');
+    // The pointer rests on the name inside the card.
+    fireEvent.mouseEnter(card);
+    fireEvent.mouseEnter(inner);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getAllByRole('dialog')).toEqual([card]);
+    expect(inner.isConnected).toBe(true);
+    expect(inner.hasAttribute('aria-describedby')).toBe(false);
+    // The keyboard reaches it: the down arrow from the name, and the focus rests there.
+    fireEvent.keyDown(a, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(inner);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getAllByRole('dialog')).toEqual([card]);
+    expect(document.activeElement).toBe(inner);
+    expect(calls).toHaveLength(0);
   });
 });
 

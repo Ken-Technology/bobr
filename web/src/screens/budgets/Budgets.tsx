@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The budgets screen: every budget, how far along its window it is, and for an admin the budget form that
-// creates, edits and deletes one. It is built the way a list page is built: the section header with the page's
+// creates one. A row opens the budget's page, as rows do on the other lists; Edit and Delete of one budget are on
+// that page. It is built the way a list page is built: the section header with the page's
 // one filled button, a Toolbar (the state switch, the search, Add filter, then columns and row height), a
 // ListBody for the loading, failed, empty and filtered states and the count, and the shared table with the
 // state as a status mark first. The state lives in the address, #/budgets?state=over, and so do the search and
@@ -10,7 +11,7 @@
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
 // A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
 // that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
@@ -43,9 +44,6 @@ import { budgetActions } from './BudgetsBulk';
 type Filter = 'all' | ShownState;
 const FILTERS: Filter[] = ['all', ...SHOWN];
 
-// Editing is the editor a row's Edit opened: the budget's name. A new budget's is in the address (?new).
-interface Editing { name: string }
-
 // TYPE_WORD is what a budget does when spent, as the Type column, its filter and the budget's page write it.
 export const TYPE_WORD: Record<Badge, string> = { hard: 'Hard', soft: 'Soft', observe: 'Observe' };
 const WINDOW_WORD: Record<string, string> = { day: 'Day', week: 'Week', month: 'Month', total: 'Total' };
@@ -73,11 +71,13 @@ const budgetText = (b: BudgetStatus) => [b.name, scopeWords(b.spec)];
 const NOUN = ['budget', 'budgets'] as const;
 const KEEP = ['state'];
 
+// budgetHref is a budget's page, which its row opens.
+const budgetHref = (b: BudgetStatus) => href('budget', b.name);
+
 export function Budgets({ query }: { query: URLSearchParams }) {
   const session = useSession();
   const admin = can(session, 'admin');
   const list = useApi<BudgetList>('/admin/v1/budgets');
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [density, setDensity] = useDensity('budgets');
 
   const all = useMemo(() => sortBudgets(list.data?.budgets ?? []), [list.data]);
@@ -114,11 +114,10 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
       cell: (b) => <BudgetMark spec={b.spec} state={b.state} /> },
-    // The name is a plain link on one line (budgets.css cuts it; its tooltip holds all of it). The table draws the
-    // chip after it whole, cuts the name to make room, and names the row's tick box by the name alone.
-    { key: 'name', header: 'Name', hideable: false, phone: 'title',
-      cell: (b) => <a className="ent bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a>,
-      after: stateChip },
+    // The name is text: the table makes it the row's link to the budget's page (rowHref), on one line, cut with all
+    // of it in its tooltip. It draws the chip after it whole, cuts the name to make room, and names the row's tick
+    // box by the name alone.
+    { key: 'name', header: 'Name', hideable: false, phone: 'title', cell: (b) => b.name, after: stateChip },
     // On a phone a budget is two lines, as a row of the other lists is: the mark, the name with its state and the
     // type at the end; then the window and the bar with what was spent, each saying what it is without its
     // header. What it counts is on the budget's page there.
@@ -127,10 +126,6 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: false, cell: (b) => windowLine(b.spec) },
     { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
-    ...(admin ? [{
-      key: 'edit', header: '', label: 'Edit', hideable: false, align: 'right' as const, phone: 'end' as const,
-      cell: (b: BudgetStatus) => <Button size="xs" className="bud-edit" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
-    }] : []),
   ];
   const cols = useColumns('budgets', columns);
 
@@ -165,7 +160,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             : <Button variant="outline" href={href('spend')}>Open Spend</Button>,
         }}>
         <DataTable rows={shown} columns={cols.columns} rowKey={(b) => b.name} label="Budgets" stickyHeader density={density}
-          {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+          rowHref={budgetHref} {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         <div className="bud-notes">
           {/* The kit's fold, closed until asked for: one sentence for each state the list shows. */}
           <Section fold defaultOpen={false} className="bud-states" title="What the states mean">
@@ -190,15 +185,6 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             if (parseHash(window.location.hash).query.has('new')) navigate(listHref());
           }}
           onSaved={() => list.reload()}
-        />
-      )}
-      {editing && fresh === null && (
-        <BudgetEditor
-          key={editing.name}
-          name={editing.name}
-          onClose={() => setEditing(null)}
-          onSaved={() => list.reload()}
-          onDeleted={() => list.reload()}
         />
       )}
       {bulk.drawer}

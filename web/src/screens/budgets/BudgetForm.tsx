@@ -18,13 +18,15 @@ import { Chip } from '../../ui/Chip';
 import { MultiSelect, Combobox, type Option } from '../../ui/Combobox';
 import { DateField } from '../../ui/DateField';
 import { NumberField, RowList, Section, Select, Switch, TextArea } from '../../ui/form';
-import { Button, ErrorState, Field, Icon, IconButton, Panel, Segmented } from '../../ui/kit';
+import { Button, ErrorState, Field, Icon, IconButton, Segmented } from '../../ui/kit';
 import { type FormContext, useFormProblem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
+import { Sheet } from '../../ui/Sheet';
 import {
   ChannelsPicker, GroupPicker, type MultiPickerProps, ModelPicker, ModelsPicker, OperationPicker, OperationsPicker, TenantPicker, TenantsPicker,
   VendorPicker, VendorsPicker,
 } from '../../ui/pickers';
+import { PlaceTitle } from '../registry/placeTitle';
 import { TemplateStart } from '../registry/TemplateStart';
 import {
   amount, type Badge, badge, type BudgetExemption, type BudgetMetric, type BudgetScope, type BudgetSpec, budgetProblem, dayKeyIn, exemptState,
@@ -873,7 +875,6 @@ export function BudgetEditor({ object, name, start: asked, onStart, onClose, onS
   onSaved(saved: ApiObject): void;
   onDeleted?(): void;
 }): ReactElement {
-  const titleId = useId();
   const read = useApi<ApiObject>(object || name === undefined ? null : objectPath(name));
   const settings = useObjects('settings');
   const channels = useMemo(() => channelsOf(settings.data), [settings.data]);
@@ -884,13 +885,15 @@ export function BudgetEditor({ object, name, start: asked, onStart, onClose, onS
   const pick = (key: string) => (onStart ? onStart(key) : setOwn(startOf(key)));
   const stored = object ?? read.data;
   if (!stored && name !== undefined) {
+    // The budget's place while it is read: the sheet ObjectEditor opens on it, under ObjectEditor's title for a stored
+    // object (PlaceTitle), so nothing moves when the budget arrives.
     return (
-      <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={onClose}
-        title={<span id={titleId} className="oe-title"><span className="oe-kind">budget</span> <span className="mono">{name}</span></span>}>
+      <Sheet size="wide" initialFocus="title" className="oe oe-sheet" cancelLabel="Close" onClose={onClose}
+        title={<PlaceTitle noun="budget" name={name} />}>
         <div className="oe-scroll">
           {read.error ? <ErrorState error={read.error} onRetry={read.reload} /> : <p className="bud-quiet">Loading the budget</p>}
         </div>
-      </Panel>
+      </Sheet>
     );
   }
   if (start === undefined) {

@@ -3,6 +3,7 @@
 
 import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { count } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { type Facet, type Filter, isFilterNumber, parseTerm, splitTerms, termOf, withoutTerm, withTerm } from './filter';
 import { Select } from './form';
 import { ICONS } from './icons';
@@ -62,7 +63,7 @@ function wordsOf(term: string, fields: FilterField[]): { key: string; op: string
 // or "Invalid Date", or a format that throws, is dropped.
 function shownValue(field: FilterField, v: string): string {
   if (v === '') return '(empty)';
-  const typed = field.words?.[v] ?? v;
+  const typed = lookup(field.words, v) ?? v;
   if (!field.format || (field.number && !isFilterNumber(v))) return typed;
   try {
     const out = field.format(v);

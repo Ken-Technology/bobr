@@ -13,10 +13,6 @@
 .bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .bud .seg button.on .bud-n{color:var(--muted)}
 
-/* a budget's name: one line, cut with an ellipsis at 320px (its tooltip holds all of it). Before a state chip the
-   table cuts it sooner, to keep the chip whole */
-.bud .bud-link{display:block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
 /* the scope: each kind in grey words, each name in the color of the text (a link when it has a page) */
 .bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
@@ -64,7 +60,6 @@
 /* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent; when
    it runs out and whose calls it blocks are on the budget's page */
 @media (max-width:767px){
-  .bud .bud-link{max-width:100%}
   .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:none}
   .bud .bud-used > .bud-bar{flex:none;width:64px}
   .bud .bud-out,.bud .bud-blocks{display:none}

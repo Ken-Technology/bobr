@@ -19,7 +19,7 @@ import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE
 import { weekStart } from '../keys/spenders';
 import type { TraceSummary } from '../traces/list';
 import { Block } from './Block';
-import { CONNECT, tracePeek } from './links';
+import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
 import { type AgentRow, agentRows, budgetRows, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
 
@@ -111,10 +111,12 @@ function part(reads: Read<unknown>[], rows: number, empty: { icon: IconName; tit
 }
 
 // Summary draws nothing until every read has answered once, so the one block of a new project does not flash
-// before the tables. A row opens what its name links to, from anywhere in it and by Enter.
-export function Summary({ admin, now, keys, budgets, callers, operations, traces }: {
+// before the tables. A row opens what its name links to, from anywhere in it and by Enter. started says the
+// get-started row stands above: it marks the next step as the page's one filled thing, so the block of a new
+// project only links the written quickstart. Without the row the block offers the first call itself.
+export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: {
   admin: boolean; now: Date; keys: Read<APIKey[]>; budgets: Read<BudgetList>;
-  callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>;
+  callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>; started?: boolean;
 }): ReactElement | null {
   const reads: Read<unknown>[] = [operations, traces, budgets, ...(admin ? [keys, callers] : [])];
   if (reads.some((r) => r.loading && r.data === undefined)) return null;
@@ -128,7 +130,11 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
   if (!reads.some((r) => r.error !== undefined) && agents.length + ops.length + recent.length + caps.length === 0) {
     return (
       <Card>
-        <EmptyState className="sm" icon="table" title="Nothing to list yet">Agents, operations, traces and budgets show here after the first call.</EmptyState>
+        <EmptyState className="sm" icon="table" title="Nothing to list yet"
+          action={started ? undefined : <Button size="sm" variant="primary" href={QUICKSTART}>Send your first call</Button>}
+          link={started ? QUICKSTART_DOCS : undefined}>
+          Agents, operations, traces and budgets show here after the first call.
+        </EmptyState>
       </Card>
     );
   }

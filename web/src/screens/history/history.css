@@ -9,7 +9,6 @@
    the lines above it. A block's changes keep their own rule (.hs-sub). */
 .rg.hs .chg > div > .meta:first-child{margin-top:0}
 .rg.hs .chg > div > .hs-obj:not(:first-child),.rg.hs .hs-set > div > .what{margin-top:8px}
-.hs .hs-empty{padding-top:16px}
 /* the kind line: the kind in grey, the name in the text color. A link takes the line's color, so the app's
    link look reaches it. */
 .hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--text)}
