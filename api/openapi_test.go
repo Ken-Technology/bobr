@@ -1056,6 +1056,21 @@ func TestOpenAPIMembersPatternMatchesCore(t *testing.T) {
 	}
 }
 
+// The contract's pattern for a key's client is the one core checks.
+func TestOpenAPIKeyClientPatternMatchesCore(t *testing.T) {
+	doc := loadDoc(t)
+	for _, schema := range []string{"APIKey", "CreateKeyRequest"} {
+		prop := doc.Components.Schemas[schema].Value.Properties["client"]
+		if prop == nil || prop.Value == nil {
+			t.Errorf("%s has no client", schema)
+			continue
+		}
+		if prop.Value.Pattern != core.KeyClientPattern {
+			t.Errorf("%s.client pattern %q, want %q", schema, prop.Value.Pattern, core.KeyClientPattern)
+		}
+	}
+}
+
 // TestOpenAPIVendorErrorRetryAfter checks that the vendor_error answer documents Retry-After.
 func TestOpenAPIVendorErrorRetryAfter(t *testing.T) {
 	doc := loadDoc(t)

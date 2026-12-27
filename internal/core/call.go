@@ -268,6 +268,9 @@ type APIKey struct {
 	// LastUsedAt is the last request the key authenticated, to about a minute; nil when never seen. Only ListKeys
 	// reads it.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// Client is the client the key was made for, such as "claude-code" (ValidKeyClient); "" for none. It is set at
+	// creation and never changes.
+	Client string `json:"client,omitempty"`
 
 	// tenancy: the tenant the key is bound to ("" for none), and its grants, such as "tenant_keys".
 	Tenant string   `json:"tenant,omitempty"`
@@ -277,6 +280,30 @@ type APIKey struct {
 // KeyNameRule is what a key's name must be (ValidName), on a create and on a rename. A name in the rule is a caller
 // value too, and never an email, so a key's calls are never counted as a person's.
 const KeyNameRule = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+
+// KeyClientPattern is what a key's client matches: 1 to 64 characters of a-z, 0-9, '.', '_' and '-', starting with
+// a letter or digit. api/openapi.yaml holds the same pattern.
+const KeyClientPattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
+
+// KeyClientRule is the message refusing a client out of KeyClientPattern.
+const KeyClientRule = "a key client is 1-64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+
+// ValidKeyClient reports whether s may be a key's client: "" for none, or a match of KeyClientPattern.
+func ValidKeyClient(s string) bool {
+	if len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case i > 0 && (c == '.' || c == '_' || c == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // FormerKeyNameError refuses name for a key: it is a former name of key current, whose budgets count the calls made
 // under it. ErrConflict.
