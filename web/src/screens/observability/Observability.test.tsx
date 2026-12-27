@@ -97,6 +97,8 @@ function routes(s: Server): FixtureRoute[] {
         : { status: 502, body: { error: { code: 'channel_failed', message: 'the channel answered HTTP 404' } } }),
     },
     { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: CALLS, next_cursor: '' } }) },
+    // The registry holds no operation yet: the Ingest tab reads it to tell Register from Registered.
+    { method: 'GET', path: '/admin/v1/objects/operation', reply: () => ({ body: [] }) },
     {
       method: 'GET', path: '/admin/v1/secrets',
       reply: () => ({ body: { secrets: ['alerts-slack-url', 'hook-secret', 'slack-url', 'tempo-headers'].map((name) => ({ name, updated_at: minutesAgo(600) })) } }),
@@ -735,6 +737,101 @@ describe('observability', () => {
     const done = await within(li).findByRole('link', { name: 'Registered' });
     expect(done.getAttribute('href')).toBe('#/operations/notes.summarize');
     expect(within(li).queryByRole('button', { name: 'Register notes.summarize' })).toBeNull();
+  });
+
+  it('offers no Register while the registry\'s operations did not load, says so with a retry, and opens the form once they have', async () => {
+    let down = true;
+    const registry: FixtureRoute[] = [
+      {
+        method: 'GET', path: '/admin/v1/objects/operation',
+        reply: () => (down ? { status: 500, body: { error: { code: 'internal', message: 'the registry did not answer' } } } : { body: [] }),
+      },
+      { method: 'GET', path: /^\/admin\/v1\/objects\/(model|vendor|group|override|family)$/, reply: () => ({ body: [] }) },
+      { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [] }) },
+    ];
+    // The address already asks for the form, as a press on Register would write it.
+    const { user } = renderWithApp({ routes: [...registry, ...routes(server())], hash: '#/observability/ingest?register=notes.summarize' });
+    const li = (await screen.findByRole('link', { name: 'notes.summarize' })).closest('li') as HTMLElement;
+    const card = li.closest('.card') as HTMLElement;
+    // Without the registry's list no row can say Register or Registered: a press would open nothing.
+    const note = await within(card).findByText(/did not load/);
+    expect(note.textContent).toBe('The registered operations did not load, so none can be registered here: the registry did not answer');
+    expect(note.closest('.note')!.classList.contains('warn')).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Register / })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Registered' })).toBeNull();
+    expect(screen.queryByText(/to give it a group/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The operations ingest saw are still listed, each with its calls.
+    expect(within(card).getAllByRole('listitem').map((x) => within(x).getAllByRole('link')[0].textContent)).toEqual(['notes.summarize', 'import.parse']);
+
+    down = false;
+    await user.click(within(card).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('dialog', { name: /^New operation notes\.summarize/ })).toBeTruthy();
+    expect(within(card).queryByText(/did not load/)).toBeNull();
+    expect(within(li).getByRole('button', { name: 'Register notes.summarize' })).toBeTruthy();
+  });
+
+  it('a save answered after the person opened another page\'s sheet leaves that sheet open', async () => {
+    // The PUT waits until the test lets it go, so the person is elsewhere when it answers.
+    const held = (s: Server) => {
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const all = routes(s).map((r): FixtureRoute => (r.method === 'PUT' && r.path === SETTINGS ? { ...r, reply: async (req, m) => {
+        await gate;
+        return r.reply(req, m);
+      } } : r));
+      return { all, release };
+    };
+    // An exporter's form, then the channels page's own new form.
+    const s = server();
+    const a = held(s);
+    const { user } = renderWithApp({ routes: a.all, hash: '#/observability?new' });
+    const form = await sheet('New exporter');
+    await user.type(within(form).getByLabelText('Name'), 'jaeger');
+    await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
+    window.location.hash = '#/channels?new';
+    expect(await sheet('New channel')).toBeTruthy();
+    a.release();
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(await toasts().findByText(/jaeger/)).toBeTruthy();
+    expect(window.location.hash).toBe('#/channels?new');
+    expect(panel('New channel')).toBeTruthy();
+    cleanup();
+
+    // The ingest settings' form, then the exporters tab's new form: another tab of this page is another list.
+    const s2 = server();
+    const b = held(s2);
+    const second = renderWithApp({ routes: b.all, hash: '#/observability/ingest?edit' });
+    const ingest = await sheet('Ingest settings');
+    await second.user.type(within(ingest).getByRole('combobox', { name: 'Gateway hosts' }), 'bobr.example.com');
+    await second.user.keyboard('{Enter}');
+    await second.user.click(within(ingest).getByRole('button', { name: 'Save ingest settings' }));
+    window.location.hash = '#/observability?new';
+    expect(await sheet('New exporter')).toBeTruthy();
+    b.release();
+    await waitFor(() => expect(s2.puts).toHaveLength(1));
+    expect(await toasts().findByText('Saved the ingest settings.')).toBeTruthy();
+    expect(window.location.hash).toBe('#/observability?new');
+    expect(panel('New exporter')).toBeTruthy();
+    cleanup();
+
+    // And the other way: an exporter's save answered on the ingest tab's form.
+    const s3 = server();
+    const c = held(s3);
+    const third = renderWithApp({ routes: c.all, hash: '#/observability?new' });
+    const again = await sheet('New exporter');
+    await third.user.type(within(again).getByLabelText('Name'), 'jaeger');
+    await third.user.type(within(again).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
+    await third.user.click(within(again).getByRole('button', { name: 'Create exporter' }));
+    window.location.hash = '#/observability/ingest?edit';
+    expect(await sheet('Ingest settings')).toBeTruthy();
+    c.release();
+    await waitFor(() => expect(s3.puts).toHaveLength(1));
+    expect(await toasts().findByText(/jaeger/)).toBeTruthy();
+    expect(window.location.hash).toBe('#/observability/ingest?edit');
   });
 
   it('an admin edits the ingest settings as fields', async () => {

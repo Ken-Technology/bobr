@@ -39,12 +39,19 @@ export function sheetHref(path: string, query: URLSearchParams | undefined, open
   return `#/${path}${parts.length ? `?${parts.join('&')}` : ''}`;
 }
 
-// goTo opens a form, in the address. Closing one leaves the address alone when it holds no form any more (a save
-// that was answered after the person went elsewhere).
+// onPage says the address is the page path names ("channels", "observability/ingest"), whatever its query.
+export function onPage(path: string): boolean {
+  const now = parseHash(window.location.hash);
+  return [now.path, ...now.rest].join('/') === path;
+}
+
+// goTo opens a form, in the address. Closing one leaves the address alone when it holds no form of this list
+// any more (a save that was answered after the person went elsewhere): no form at all, or another page's, whose
+// address says ?new or ?edit too.
 export function goTo(path: string, query: URLSearchParams | undefined, open: Open): void {
   if (!open) {
     const now = parseHash(window.location.hash).query;
-    if (!now.has('new') && !now.has('edit')) return;
+    if (!onPage(path) || (!now.has('new') && !now.has('edit'))) return;
   }
   navigate(sheetHref(path, query, open));
 }
