@@ -110,6 +110,16 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
   });
 
+  it('fits the operations table with every column ticked in a 1280px window, and says a phone row\'s numbers with their nouns', async () => {
+    const css = await sheet('operations.css');
+    // 6px at each side of a cell from 768px up, as the trace list's sheet does for its own table: with the kit's
+    // 10px the eleven columns are 8px wider than the list.
+    const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+    expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
+    expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
+    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
+  });
+
   it('leaves an override row to the kit table: no grid of its own', async () => {
     // What an override sets still shows on a phone: OperationOverview.test.tsx reads it off the table's cells.
     expect(await sheet('registry.css')).not.toContain('.rg-ov');

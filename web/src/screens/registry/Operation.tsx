@@ -521,7 +521,8 @@ function RenameSaid({ message, change, onUndone }: { message: string; change: Ch
         await api.send('POST', `/admin/v1/changes/${change.id}/revert`);
         onUndone(change.renamed_from!);
       } catch (e) {
-        const why = e instanceof ApiError ? e.message : 'the server did not answer';
+        // The server's sentence may end with its own period: the toast adds one.
+        const why = e instanceof ApiError ? e.message.replace(/\.\s*$/, '') : 'the server did not answer';
         toast({ tone: 'fail', message: `The rename was not undone: ${why}. Revert it on the Changes tab.` });
       }
     };

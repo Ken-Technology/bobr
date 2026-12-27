@@ -94,6 +94,21 @@ describe('a page that renames its object', () => {
     expect(screen.queryByText(/No operation named/)).toBeNull();
   });
 
+  it('says a refused Undo in one toast, with where the revert is, and stays on the renamed page', async () => {
+    // The server refuses the revert, with a sentence that ends in its own period.
+    const refuse: FixtureRoute = {
+      method: 'POST', path: /^\/admin\/v1\/changes\/\d+\/revert$/,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'operation billing.note was changed since.' } } }),
+    };
+    const { user } = await renderSettled({ routes: [refuse, ...demo], hash: '#/operations/billing.note' });
+    await rename(user, 'Rename · operation billing.note', 'billing.memo', 'Apply 1 change');
+    const said = await toastOf('Renamed the operation billing.note to billing.memo.');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await toastOf('The rename was not undone: operation billing.note was changed since. Revert it on the Changes tab.');
+    expect(location.hash).toBe('#/operations/billing.memo');
+    expect(screen.getByRole('heading', { level: 1, name: 'billing.memo' })).toBeTruthy();
+  });
+
   it('offers Undo all for a rename made in a set, and follows the name back after it', async () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
     await rename(user, 'Rename · model embed-1', 'embed-3', 'Apply 2 changes');
