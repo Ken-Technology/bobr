@@ -263,6 +263,12 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const textOff = refusal !== undefined && hasTextSearch(p.q ?? '') && (settings.data ? !textOn : /full-text search is off/i.test(refusal));
   const refused = textOff ? TEXT_OFF : refusal;
   const rows = textOff ? [] : list.rows;
+  // A first page the server refused with no row of the list before left on screen is a state of its own: the
+  // server's sentence in the list's place, and the way back to a range it takes. It is for an address whose dates
+  // may be what was refused (since=2026-11-20, which Date.parse reads and the server does not), or that holds no
+  // filter to refuse. A refused filter with no dates beside it stays "No traces match" with "Clear filters",
+  // its sentence under the search, and so does a text term while full-text search is off, whatever the range.
+  const refusedRange = refusal !== undefined && !textOff && !rows.length && (range.dated || !p.q);
 
   // typing is the address a search being typed started from, and the one typing left. Each pause replaces
   // the address; the commit puts the first one back in its entry and adds the settled search after it.
@@ -401,7 +407,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
-      <Search q={p.q ?? ''} field={field} fields={fields} error={refused} onField={setPicked} onApply={search} />
+      <Search q={p.q ?? ''} field={field} fields={fields} error={refusedRange ? undefined : refused} onField={setPicked} onApply={search} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
       <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', field)}
         onChange={(q) => go({ q: q.trim() || undefined })} />
@@ -419,15 +425,19 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const inRange = bare && ranged && !asking && (any.error !== undefined || (any.data?.traces.length ?? 0) > 0);
   const wider = !range.dated && range.value === '30d' ? { range: ALL_TIME, label: 'Show all time' } : { range: '30d', label: 'Show the last 30 days' };
   const none = range.dated ? 'No trace started in these dates.' : `No trace started ${range.tail}.`;
-  const empty: ListEmpty = inRange ? {
+  const empty: ListEmpty = refusedRange ? {
+    icon: 'warn', title: p.q ? 'This list was refused' : 'This range was refused', body: refusal,
+    // The reset keeps the filter, the order and the view, and lists the last 24 hours.
+    action: <Button href={listHref({ ...own, range: undefined, since: undefined, until: undefined })}>Reset the range</Button>,
+  } : inRange ? {
     icon: 'trace', title: 'No traces in this range', body: none,
     // The header keeps the page's one filled button, so this one is outlined, as "Clear filters" is.
     action: <Button href={listHref({ ...own, range: wider.range, since: undefined, until: undefined })}>{wider.label}</Button>,
   } : { icon: 'trace', title: 'No traces yet', body: 'Traces show here once a call goes through the gateway.', ...FIRST_CALL };
   // first is the list before any trace. Its empty state offers "Send a call" itself, so the header does not
   // offer it a second time; and while the first page loads, or when it failed, the header waits too. The
-  // button comes with the rows, and stays over a filter or a range that holds none.
-  const first = !rows.length && !p.q && !inRange;
+  // button comes with the rows, and stays over a filter or a range that holds none, or that the server refused.
+  const first = !rows.length && !p.q && !inRange && !refusedRange;
 
   return (
     <div className="tl" ref={root}>
@@ -435,10 +445,11 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
         <ListBody label="Traces" density={density} noun={counted('trace', 'traces', range.tail)}
           loading={(list.loading && !list.rows.length) || asking}
-          // A refused filter is said under the search field, not in the list's place.
+          // A refused filter is said under the search field, not in the list's place; a refused range, with
+          // nothing on screen, is the empty state above.
           error={refused ? undefined : list.error} onRetry={list.retry}
           // "Clear filters" takes the search and the filters away, and leaves the view, the order and the range.
-          count={rows.length} filtered={!!p.q} onClear={() => go({ q: undefined })}
+          count={rows.length} filtered={!!p.q && !refusedRange} onClear={() => go({ q: undefined })}
           empty={empty}
           // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
           footer={list.next ? `of the traces ${range.tail}`.trim() : undefined} moreLabel={`Load ${count(PAGE)} more`}

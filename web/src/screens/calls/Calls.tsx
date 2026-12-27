@@ -337,7 +337,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   // ListBody words itself with "Clear filters", and the range or the dates. "Clear filters" clears the filter
   // and leaves the view, the range and the sort.
   const searched = !!(place.q || place.job_id);
-  const ranged = !!(place.since || place.until) || range.value !== 'all';
+  const dated = !!(place.since || place.until);
+  const ranged = dated || range.value !== 'all';
   const onlyFailed = !searched && place.outcome === 'failed';
   const none = !groups.length && !list.next && !list.loading && !list.error && !list.refused;
   // A range with no call in it is not a project with no call: before the page says "No calls yet", it asks for
@@ -348,8 +349,18 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const outside = probing && !any.loading && (any.error !== undefined || (any.data?.calls ?? []).length > 0);
   const where = rangeWords(place, now);
   const moreLabel = `Load ${count(PAGE)} more`;
+  // A first page the server refused (400) with no row of the list before left on screen is a state of its own:
+  // the server's sentence in the list's place, and the way back to a range it takes. It is for an address whose
+  // dates may be what was refused (since=yesterday), or that holds nothing else to refuse. A refused filter with
+  // no dates beside it stays what it was: "No calls match" with "Clear filters", its sentence under the search.
+  const refusedRange = list.refused !== undefined && !groups.length && (dated || !searched);
   let empty: ListEmpty;
-  if (list.next) {
+  if (refusedRange) {
+    empty = {
+      icon: 'warn', title: searched ? 'This list was refused' : 'This range was refused', body: refusedLine(list.refused),
+      action: <Button onClick={() => go({ range: undefined, since: undefined, until: undefined })}>Reset the range</Button>,
+    };
+  } else if (list.next) {
     const n = loaded.length;
     empty = {
       icon: 'filter', title: `None of the latest ${count(n)} ${n === 1 ? 'call' : 'calls'} ${onlyFailed ? 'ended in an error' : 'match these filters'}`,
@@ -374,11 +385,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       ...FIRST_CALL,
     };
   }
-  const filtered = !list.next && !onlyFailed && (searched || !!place.outcome);
+  const filtered = !refusedRange && !list.next && !onlyFailed && (searched || !!place.outcome);
   // first is the page before any call: no row, nothing that narrows the list and nothing more to load. Its
   // empty state offers "Send a call" itself, so the header does not offer it a second time; and while the first
-  // page loads, or when it failed, the header waits too. The button comes with the rows.
-  const first = !groups.length && !list.next && !onlyFailed && !filtered && !outside;
+  // page loads, or when it failed, the header waits too. The button comes with the rows, and stays over a range
+  // the server refused.
+  const first = !groups.length && !list.next && !onlyFailed && !filtered && !outside && !refusedRange;
 
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
@@ -415,7 +427,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
-      <Search q={place.q} field={field} error={refusedLine(list.refused)} onField={setPicked} onApply={search} onOpen={openTyped} />
+      <Search q={place.q} field={field} error={refusedRange ? undefined : refusedLine(list.refused)} onField={setPicked} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}
       <FilterBuilder label="Add filter" fields={CALL_FIELDS} value={textOf({ q: place.q, job_id: place.job_id })}
@@ -443,7 +455,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // rows the outcome kept none of. "Load more" from the empty list keeps its place and holds its button.
           // It stays while an empty range asks whether the project has a call at all.
           loading={(list.loading && !groups.length && !list.next) || (probing && any.loading)}
-          // A refused filter is said under the search field, not in the list's place.
+          // A refused filter is said under the search field, not in the list's place; a refused range, with
+          // nothing on screen, is the empty state above.
           error={list.error} onRetry={list.retry}
           count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.

@@ -1261,6 +1261,31 @@ describe('trace list', () => {
     expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
   });
 
+  it('says a range the server refuses in the list\'s place, with a way to reset it: never the first-run state', async () => {
+    // Date.parse reads a day alone; the server takes RFC 3339 only.
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { traces: [T1, T2] } }),
+    };
+    const { calls, user } = renderWithApp({ routes: [strict, viewsRoute([])], hash: '#/traces?since=2026-11-20&order=-cost_usd' });
+    const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    expect(within(state).queryByRole('link', { name: 'Send a call' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
+    // Said once, in the list's place; and the page does not ask whether the project has any trace.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search traces' }).hasAttribute('aria-invalid')).toBe(false);
+    expect(calls.filter((c) => c.path === '/admin/v1/traces' && c.query.get('limit') === '1')).toHaveLength(0);
+    // The reset keeps the order, and lists the last 24 hours.
+    const reset = within(state).getByRole('link', { name: 'Reset the range' });
+    expect(reset.getAttribute('href')).toBe('#/traces?order=-cost_usd');
+    await user.click(reset);
+    expect(await screen.findByRole('table', { name: 'Traces' })).toBeTruthy();
+    expect(screen.queryByText('This range was refused')).toBeNull();
+  });
+
   it('says when the filter matches nothing, with a button that clears it and keeps the range', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=user%3Anobody&range=7d' });
     expect(await screen.findByText('No traces match')).toBeTruthy();

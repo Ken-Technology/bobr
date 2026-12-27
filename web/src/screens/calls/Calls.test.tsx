@@ -726,6 +726,48 @@ describe('calls: the toolbar', () => {
     expect(window.location.hash).toBe('#/calls');
   });
 
+  it('says a range the server refuses in the list\'s place, with a way to reset it: never the first-run state', async () => {
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => (req.query.get('since') === 'yesterday' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { calls: [A2, A1, B1], next_cursor: '' } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [strict], hash: '#/calls?since=yesterday' });
+    const state = (await screen.findByText('This range was refused')).closest('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    // Not a project with no call: no "No calls yet", no "Send a call" in the list's place, and no look for a
+    // call of any time. The header keeps its button.
+    expect(screen.queryByText('No calls yet')).toBeNull();
+    expect(within(state as HTMLElement).queryByRole('link', { name: 'Send a call' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
+    expect(calls.filter(isProbe)).toHaveLength(0);
+    // The sentence is said once, in the list's place: the search holds nothing that is wrong.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search().hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Time range: Since yesterday UTC' })).toBeTruthy();
+
+    await user.click(within(state as HTMLElement).getByRole('button', { name: 'Reset the range' }));
+    expect(window.location.hash).toBe('#/calls');
+    await rowOf(/support\.reply/);
+    expect(screen.queryByText('This range was refused')).toBeNull();
+  });
+
+  it('a refused range with a filter beside it keeps the filter through the reset, and errors only is no "No errors"', async () => {
+    const message = 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => (req.query.get('until') === 'soon' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { calls: [A2, A1, B1], next_cursor: '' } }),
+    };
+    const { user } = renderWithApp({ routes: [strict], hash: '#/calls?q=vendor%3Afake-a&until=soon&outcome=failed' });
+    const state = (await screen.findByText('This list was refused')).closest('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByText('No errors')).toBeNull();
+    expect(screen.queryByText('No calls match')).toBeNull();
+    await user.click(within(state as HTMLElement).getByRole('button', { name: 'Reset the range' }));
+    expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a&outcome=failed');
+  });
+
   it('searches for a typed word with a colon that is no filter key: no error, no chip', async () => {
     const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
