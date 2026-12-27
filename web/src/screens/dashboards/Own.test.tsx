@@ -206,6 +206,35 @@ describe("the project's own dashboards", () => {
     expect(writes(calls).map((w) => w[3]!.length)).toEqual([3, 3, 2, 3]);
   });
 
+  it('save an edited chart with all its query: what the sheet has no control for is kept', async () => {
+    // Made through the API: two measures, a grain, two groupings, a window. The sheet holds the first measure,
+    // the first grouping and the filter.
+    const rates: DashboardChart = {
+      title: 'Rates', type: 'line', span: 1,
+      query: { grain: 'calls', measures: ['error_rate', 'fallback_rate'], by: ['operation', 'model'], where: 'status:ok', window: '7d' },
+    };
+    const { calls, user } = await renderSettled({ routes: withViews(shared('team', [calls1, rates])), hash: '#/dashboards/team' });
+    await menu(user, 'More for Rates', 'Edit chart');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    expect(shown(sheet, 'Metric')).toBe('Error rate');
+    // The sheet says what else the chart draws, and what picking another metric does to it.
+    expect(sheet.getByText('This chart also draws Fallback rate. Another metric makes it a chart of that metric alone.')).toBeTruthy();
+    // The preview is the chart as it is stored: both measures.
+    const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
+    expect(queries(calls).at(-1)!.measures).toEqual(['calls', 'error_rate', 'fallback_rate']);
+    expect(within(await preview.findByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0])).toEqual(['Error rate', 'Fallback rate']);
+    // Another metric is another chart, and the sheet says what goes; back on the stored one, nothing does.
+    await pick(user, sheet, 'Metric', 'Cost');
+    expect(sheet.getByText('Saving makes this a chart of Cost alone: it no longer draws Fallback rate.')).toBeTruthy();
+    await pick(user, sheet, 'Metric', 'Error rate');
+    expect(sheet.getByText(/^This chart also draws Fallback rate\./)).toBeTruthy();
+    await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
+    await user.type(sheet.getByRole('textbox', { name: 'Title' }), 'Failing and falling back');
+    await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+    expect(await screen.findByText('Saved the chart Failing and falling back.')).toBeTruthy();
+    expect(writes(calls).at(-1)![3]).toEqual([calls1, { ...rates, title: 'Failing and falling back' }]);
+  });
+
   it('put a removed chart back among the charts the dashboard holds by then', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await menu(user, 'More for Cost by model', 'Remove chart');
