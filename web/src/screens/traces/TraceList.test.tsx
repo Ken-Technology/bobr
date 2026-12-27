@@ -839,13 +839,49 @@ describe('trace list', () => {
     const empty = title.closest('.empty')!;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy(); // an icon
     expect(empty.querySelector('.empty-b')?.textContent).toBe('Traces from the last 24 hours show here once a call goes through the gateway.');
-    // One action: the quickstart.
+    // One action, the way to the first call, and the written quickstart quiet beside it, which leaves the app.
     const actions = [...empty.querySelectorAll('.empty-a > *')];
-    expect(actions).toHaveLength(1);
-    expect(actions[0].textContent).toBe('Read the quickstart');
-    expect(actions[0].getAttribute('href')).toMatch(/^https:\/\/.+\/docs\/quickstart\.md$/);
+    expect(actions.map((a) => [a.textContent, a.getAttribute('href'), a.classList.contains('pri'), a.getAttribute('target')])).toEqual([
+      ['Send a call', '#/quickstart', true, null],
+      ['Read the quickstart', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', false, '_blank'],
+    ]);
+    // The empty list offers it, so the header does not offer it a second time.
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+  });
+
+  it('offers Send a call in the header of a list with traces, and over a filter that matches nothing', async () => {
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByRole('table', { name: 'Traces' });
+    const send = screen.getByRole('link', { name: 'Send a call' });
+    expect(send.getAttribute('href')).toBe('#/quickstart');
+    expect(['btn', 'pri', 'sm', 'hide-phone'].filter((c) => !send.classList.contains(c))).toEqual([]);
+    expect(send.querySelector('svg')).toBeTruthy();                      // the terminal icon
+    expect(send.closest('.hdr-bar .acts')).toBeTruthy();                 // in the header's actions
+    expect(document.querySelectorAll('.tl .btn.pri')).toHaveLength(1);   // the page's one filled button
+
+    window.location.hash = '#/traces?q=user%3Anobody';
+    expect(await screen.findByText('No traces match')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Send a call' }).classList.contains('sm')).toBe(true);
+  });
+
+  it('has no Send a call in the header while the first page loads or when it failed', async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: async () => {
+        await held;
+        return { status: 500, body: { error: { code: 'internal', message: 'The trace store is not reachable.' } } };
+      },
+    };
+    renderWithApp({ routes: [slow, viewsRoute()], hash: '#/traces' });
+    expect(await screen.findByRole('status', { name: 'Loading traces' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
+    answer();
+    expect(await screen.findByText('Traces did not load')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
   });
 
   it('says when the filter matches nothing, with a button that clears it and keeps the range', async () => {
@@ -1052,12 +1088,12 @@ describe('trace list', () => {
         ? (name.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '') : [];
       return [...described, ...within(form).queryAllByRole('alert').map((a) => a.textContent ?? '')].filter(Boolean);
     };
-    expect(announced()).toEqual(['My costs is a view of the analytics page. Pick another name.']);
+    expect(announced()).toEqual(['My costs is a saved chart view. Pick another name.']);
     // A view of the person's own named like another page's shared one would open in its place there.
     await user.clear(name);
     await user.type(name, 'cost-by-operation');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(announced()).toEqual(['Cost by operation is a view of the analytics page. Pick another name.']);
+    expect(announced()).toEqual(['Cost by operation is a saved chart view. Pick another name.']);
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 

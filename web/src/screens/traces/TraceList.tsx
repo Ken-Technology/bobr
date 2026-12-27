@@ -32,7 +32,7 @@ import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Icon, Segmented } from '../../ui/kit';
+import { Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
 import { RangeChip, shortRange } from '../../ui/RangeChip';
@@ -42,6 +42,7 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
+import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
 import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus, type TraceSummary,
   traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
@@ -141,8 +142,6 @@ const SEARCH_HELP = (
 const TEXT_OFF = 'Full-text search is off for this project. An admin can turn it on in Settings.';
 // The project's settings say whether its traces' text is indexed.
 const SETTINGS = '/admin/v1/objects/settings/project';
-// Where the empty list sends a person for a first trace.
-const QUICKSTART = 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md';
 // The view the list shows with no saved view open.
 const ALL = 'All traces';
 
@@ -353,7 +352,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
           const other = everyPage.find((v) => v.name === name && v.page !== 'traces');
-          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`}. Pick another name.`;
         }}
         onPick={(name, shared) => {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
@@ -383,9 +382,14 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     </Toolbar>
   );
 
+  // first is the list before any trace: no row and no filter. Its empty state offers "Send a call" itself, so
+  // the header does not offer it a second time; and while the first page loads, or when it failed, the header
+  // waits too. The button comes with the rows.
+  const first = !rows.length && !p.q;
+
   return (
     <div className="tl" ref={root}>
-      <SectionHeader tab="traces" />
+      <SectionHeader tab="traces" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
         <ListBody label="Traces" density={density}
           loading={list.loading && !list.rows.length}
@@ -395,7 +399,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           empty={{
             icon: 'trace', title: 'No traces yet',
             body: `Traces from ${dates ? 'this range' : `the ${range.label.toLowerCase()}`} show here once a call goes through the gateway.`,
-            action: <a className="btn out" href={QUICKSTART} target="_blank" rel="noreferrer"><Icon name="ext" size={14} />Read the quickstart</a>,
+            ...FIRST_CALL,
           }}
           onMore={list.next ? () => {
             moreFrom.current = list.rows.length;
