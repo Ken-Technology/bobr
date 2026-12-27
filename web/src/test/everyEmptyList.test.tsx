@@ -51,9 +51,9 @@ export const NO_LIST: Record<string, string> = {
 
 // NEXT_STEP is route -> why its empty state has a quiet link in place of the button: the page already draws the
 // action as the next step of a get-started row, and a second button for the same step would be a second filled one.
-export const NEXT_STEP: Record<string, string> = {
-  '#/home': "Get started, above the tiles, marks the next step: the block under the tiles links the written quickstart",
-};
+// No page is one now: Home's block under the tiles offers "Send a call" as an outline button beside the link to the
+// written quickstart, as every other empty state offers its one action, and the filled step stays the row's.
+export const NEXT_STEP: Record<string, string> = {};
 
 // WAIVED is route -> the parts of the rule it does not meet yet, and why. The rest of the rule still holds there.
 export const WAIVED: Record<string, { parts: Part[]; why: string }> = {
