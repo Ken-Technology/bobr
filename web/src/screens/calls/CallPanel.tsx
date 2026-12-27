@@ -24,7 +24,7 @@ import { CallerLink } from './CallerLink';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
 import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
-import { StaleChip } from './columns';
+import { SLOW_MS, StaleChip } from './columns';
 import { parseRequest, parseResponse } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
@@ -68,8 +68,8 @@ function whyNot(a: CallRow): string {
 // Attempts is the call's own ledger, the section that leads the step where no trace leads it with its own
 // (traces/StepDetail.tsx draws the same section from the trace's rows, and its styles are that section's):
 // one row per vendor attempt, with its status, its vendor and that vendor's model, its tier (counted from 0,
-// as the list counts them), how long it took, why it did not answer and what it cost, then the lines only
-// the call knows. It folds, and starts open: a call is opened for its attempts as often as for its text.
+// as the list counts them), how long it took (red when it was slow, as in the list, and not because it failed:
+// its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds, and starts open: a call is opened for its attempts as often as for its text.
 function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement {
   const n = attempts.length;
   const rows: [string, ReactNode][] = attempts.map((a, i) => {
@@ -81,7 +81,9 @@ function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf
         {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
         <span className="mono muted">{a.vendor_model}</span>
         <span className="chips">
-          <DurationChip ms={a.latency_ms ?? 0} fail={a.status === 'error'} />
+          {/* The attempt's mark says that it failed: its time is plain beside it, and red only when it was slow, by
+              the list's rule. */}
+          <DurationChip ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
           {why && <Chip tone={a.status === 'refused' ? 'warn' : 'fail'} title={a.error_kind || undefined}>{why}</Chip>}
           {(a.cost_usd ?? 0) > 0 && <CostChip usd={a.cost_usd ?? 0} />}
         </span>

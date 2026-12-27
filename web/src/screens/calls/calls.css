@@ -17,9 +17,14 @@
    has two after its vendor, and a narrow card's table must not scroll sideways for the second */
 .dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
 .dtbl .calls-tg{width:24px;height:24px;margin:0 -2px}
-/* a call's attempts, in the row under it */
-.dtbl .calls-atts{margin:0;padding:6px 20px 8px 52px;list-style:none;background:var(--well)}
+/* a call's attempts, in the row under it. A line starts where the call's row starts: its mark under the row's
+   status icon and its words under the row's name, and a line that wraps goes on under the name. Those two places
+   are the kit's, and not the same on a page, beside an open call and on a phone, so no number of them is written
+   here: CallAttempts (columns.tsx) reads both from the row and gives them as --row-icon and --row-name. The mark
+   is 14px to the icon's 16px, so it stands 1px in; with the line's 10px gap that is the 25px its margin leaves. */
+.dtbl .calls-atts{margin:0;padding:6px 20px 8px var(--row-name,0px);list-style:none;background:var(--well)}
 .dtbl .calls-att{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:32px;font-size:12.5px;color:var(--text-2)}
+.dtbl .calls-att > :first-child{flex:none;margin-left:calc(var(--row-icon,0px) - var(--row-name,0px) + 1px);margin-right:max(0px,calc(var(--row-name,0px) - var(--row-icon,0px) - 25px))}
 .dtbl .calls-att:hover{color:var(--text)}
 .dtbl .calls-att-n{min-width:72px;color:var(--muted)}
 /* the call list keeps its cells on one line with its columns' own nowrap (the kit's dtbl-nw), and scrolls
@@ -33,7 +38,7 @@
 }
 @media (max-width:767px){
   .dtbl .calls-name > :first-child{max-width:100%}
-  .dtbl .calls-atts{padding:6px 16px 8px}
+  .dtbl .calls-atts{padding-right:16px}
   /* a chip's cell shows no label on a phone, so one with no value would be a dash that says nothing: a failed
      call's line is its duration and its vendor */
   .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
@@ -76,15 +81,11 @@
 .sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
 .sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .sd .sd-meta > .sd-st{margin-right:4px;overflow:visible}
-/* the records the step ran for, as linked tags on a line of their own under the measures */
+/* the records the step ran for, as linked tags on a line of their own under the measures, then what kind of step
+   it is, as plain chips of the same line (traces/TreeRow.tsx, StepKind). The line wraps: a chip that does not fit
+   starts the next one, whole */
 .sd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:2px 0 6px}
 .sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
-/* what kind of step it is, as plain chips after the linked tags (traces/TreeRow.tsx, StepKind). They take the room
-   the tags' last line has left and never a line of their own: a chip that does not fit goes to a second line that
-   is not shown, whole or absent, as a tree row's chips, and the header's icon says the kind then (its tooltip).
-   The box takes back the line's gap, so with no room left it still ends that line; each chip brings its gap. */
-.sd-tags > .sd-kinds{display:flex;flex:1 1 0;flex-wrap:wrap;align-content:flex-start;height:22px;margin-left:-6px}
-.sd-kinds > *{margin-left:6px}
 /* the tabs stay at the top of what scrolls the step while its sections scroll under them, on the color of what
    holds the step: the page's surface, or --sd-bg where the holder says so (the call's side panel here, the
    span's in traces.css, whose surface is the sheet's). They stick under the padding of the box that scrolls: the
@@ -135,7 +136,6 @@
 .sd .sd-think .fsec-h h3{font-size:12.5px;font-weight:400}
 .sd .sd-think .fsec-tg{color:var(--muted)}
 .sd .sd-think .fsec-body > div{color:var(--muted);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.sd-sub{margin:16px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
 /* a call's detail has a root of its own, so its rules reach it on any screen that draws a call; the root is no
    box: the step's frame is laid out by what holds it */
 .sd-call{display:contents}
