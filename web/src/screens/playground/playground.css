@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The playground. Every rule sits under .pg, the screen's root, so nothing reaches the other
-   screens; the call picker floats in a panel, under .pg-panel. The editor hosts (.pr-code) and
+   screens; the call picker is a sheet, under .pg-load. The editor hosts (.pr-code) and
    the save dialog (.pr-dialog) are styled by prompts.css. */
 .pg{display:flex;flex:1;min-height:0;flex-direction:column}
 .pg .pg-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -10,11 +10,14 @@
 .pg .pg-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .pg .pg-note{margin:0;font-size:13px;color:var(--muted)}
 .pg .pg-err{margin:0;font-size:13px;color:var(--red)}
-.pg .pg-pick{width:auto;max-width:200px;height:30px}
+.pg .pg-pick{width:auto;max-width:220px;height:30px}
+/* why Run or Add column is off, in words beside them */
+.pg .pg-why{min-width:0;font-size:12.5px;color:var(--muted)}
 
 /* messages */
-.pg .pg-msg{display:grid;grid-template-columns:120px minmax(0,1fr) 30px;gap:8px;align-items:start}
-.pg .pg-msg textarea{resize:vertical;min-height:34px}
+.pg .pg-msg{display:grid;grid-template-columns:128px minmax(0,1fr) 30px;gap:8px;align-items:start}
+.pg .pg-msg .ibtn:disabled{opacity:.4;cursor:default}
+.pg .pg-msg .ibtn:disabled:hover{background:transparent;color:var(--muted)}
 
 /* a chat draft's rows: the prompt editor's ChatRows, whose own rules sit under .pe. In a narrow
    column a row's role or tag takes its own line, over its Up, Down and Remove. */
@@ -50,23 +53,13 @@
 .pg .pg-res.err{background:var(--well);border-radius:0 0 10px 10px}
 .pg .pg-res-t{margin:0;font-size:13.5px;font-weight:600;color:var(--red)}
 .pg .pg-res-m{margin:0;font-size:13px;overflow-wrap:anywhere}
-.pg .pg-answer{margin:0;font-family:var(--sans);font-size:13.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 /* the tags and chips of a result: the wrapper lays them out, the kit draws them */
 .pg .pg-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .pg .pg-call{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .pg .pg-req{display:flex;flex-direction:column;gap:8px}
-.pg .pg-req pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--well);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 
-/* the call picker */
-.pg-panel .pg-note{margin:0 0 12px;font-size:13px;color:var(--muted)}
-.pg-panel .pg-err{margin:12px 0 0;font-size:13px;color:var(--red)}
-.pg-panel .pg-calls{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
-/* each call is one row of fixed columns: when, model via vendor, the id's last 8 characters */
-.pg-panel .pg-callpick{display:grid;grid-template-columns:76px minmax(0,1fr) auto;width:100%;gap:12px;align-items:baseline;padding:8px 10px;border:0;border-radius:8px;background:var(--well);color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
-.pg-panel .pg-callpick:hover{background:var(--hover)}
-.pg-panel .pg-callpick span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pg-panel .pg-callpick .pg-when{color:var(--muted);font-variant-numeric:tabular-nums}
-.pg-panel .pg-callpick .mono{font-size:12px;color:var(--muted)}
+/* the call picker: a sheet with the kit's list of calls; what a pick could not read is said in its footer */
+.pg-load .pg-err{margin:0;font-size:13px;color:var(--red)}
 
 /* on a narrow screen everything stacks */
 @media (max-width:1100px){
@@ -81,4 +74,6 @@
   .pg .pg-varh h2{flex-basis:100%}
   .pg .pg-varh .sp{display:none}
   .pg .pg-varh .pg-pick{flex:1;min-width:0;max-width:none}
+  /* the header has no room for the reason beside Run: it takes the line above the buttons */
+  .pg .pg-why{flex-basis:100%;text-align:right}
 }

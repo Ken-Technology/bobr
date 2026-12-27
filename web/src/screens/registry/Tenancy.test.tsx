@@ -11,6 +11,14 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { ADAPTERS } from './fixtures';
 
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
+
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
 });
@@ -242,7 +250,8 @@ describe('tenancy: the operation card', () => {
     expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
     expect(keys.querySelector('.mono')).toBeNull();
-    expect(within(keys).getByText('Not set: use')).toBeTruthy();
+    // What calls do with no level set, as the privacy form says it: a whole phrase, not a word cut off.
+    expect(within(keys).getByText("Not set: use a tenant's own key first")).toBeTruthy();
     expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
@@ -308,11 +317,12 @@ describe('tenancy: the operation card', () => {
     renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
     const met = await within(c).findByText(/met by/);
-    expect(met.textContent).toBe('operation support.private: zdr, met by no vendor');
-    expect(met.querySelector('span.mono:not(.ent)')?.textContent).toBe('zdr'); // the stored requirement, quoted
+    // The requirement in words, as the card's Requires row says it.
+    expect(met.textContent).toBe('operation support.private: zero data retention, met by no vendor');
+    expect(met.querySelector('span.mono:not(.ent)')).toBeNull();
     expect(met.classList.contains('rg-warn')).toBe(true);
-    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for region eu.');
     expect(unmet.querySelector('li')).toBeNull();
   });
@@ -335,13 +345,13 @@ describe('tenancy: the operation card', () => {
     const { calls, user } = renderWithApp({ routes: [check, ...routes([], { ...OBJECTS, override: [override] })], hash: '#/operations/support.private' });
     const c = await card();
     const met = await within(c).findByText(/met by/);
-    expect(met.textContent).toBe('operation support.private: zdr, met by fake-z');
+    expect(met.textContent).toBe('operation support.private: zero data retention, met by fake-z');
     expect(within(met).getByRole('link', { name: 'fake-z' }).getAttribute('href')).toBe('#/vendors/fake-z');
     // An operation's name is a name: a plain linked name, not the code font.
     const scope = within(met).getByRole('link', { name: 'support.private' });
     expect([scope.getAttribute('href'), scope.className]).toEqual(['#/operations/support.private', 'ent']);
-    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
     expect(within(unmet).getByText('eu-tenant').classList.contains('mono')).toBe(true);
     expect(within(unmet).getAllByRole('listitem').map((li) => li.textContent))
@@ -369,8 +379,8 @@ describe('tenancy: the operation card', () => {
     };
     renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
-    const unmet = (await within(c).findByText(/^No vendor on the route meets what/)).closest('.rg-unmet') as HTMLElement;
-    expect(unmet.querySelector('.rg-unmet-h')?.textContent)
+    const unmet = (await within(c).findByText(/^No vendor on the route meets what/)).closest('.op-unmet') as HTMLElement;
+    expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets what support.private asks for, so its calls are refused. It asks for zero data retention.');
     expect(within(unmet).getByRole('listitem').textContent).toBe('fake-a has not declared zero data retention.');
     expect(within(unmet).queryByRole('button', { name: 'Edit override' })).toBeNull();
@@ -605,7 +615,7 @@ describe('tenancy: overrides', () => {
     };
     renderWithApp({ routes: routes([], withOverride), hash: '#/operations/support.private' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
-    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    const rows = [...document.querySelectorAll('.ov-row')].map(rowText);
     expect(rows).toEqual(['Tenant t-eu for every operationrequires region euEdit']);
   });
 });

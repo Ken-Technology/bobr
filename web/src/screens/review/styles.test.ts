@@ -12,37 +12,45 @@ beforeAll(async () => {
 });
 
 describe('review stylesheet', () => {
-  it('sizes the buttons column to the longest accept button beside Reject, the same on every row', () => {
-    expect(css).toMatch(/\.rv \.rv-row\{display:grid;grid-template-columns:128px minmax\(0,1fr\) 72px 200px;/);
-    expect(css).toMatch(/\.rv \.rv-btns\{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end\}/);
+  const wide = () => css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)'));
+  const phone = () => css.slice(css.indexOf('@media (max-width:767px)'));
+
+  it('draws a row as the inbox draws an item: a regular sentence, muted lines, the buttons at the right end', () => {
+    expect(css).toMatch(/\.rv \.rv-what\{min-width:0;font-weight:400\}/);
+    expect(css).toMatch(/\.rv \.rv-sentence\{color:var\(--text\);line-height:1\.5;overflow-wrap:anywhere\}/);
+    expect(css).toMatch(/\.rv \.rv-sub\{margin-top:2px;font-size:12\.5px;line-height:1\.5;color:var\(--muted\);overflow-wrap:anywhere\}/);
+    expect(css).toMatch(/\.rv \.rv-acts\{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap\}/);
+    // No grid of its own, no pill and no color of its own: the table lays the row out and the kit colors it.
+    expect(css).not.toMatch(/grid-template-columns:128px/);
+    expect(css).not.toMatch(/rv-kind|rv-red|rv-err|rv-item|rv-btns/);
+    expect(css).not.toMatch(/var\(--(red|amber|green|violet)/);
   });
 
-  it('draws failing test calls red, on the kit\'s neutral pill', () => {
-    expect(css).toMatch(/\.rv \.rv-kind\.rv-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
+  it('sets sentences and their lines in proportional figures, so a hyphen takes its own width', () => {
+    expect(css).toMatch(/\.rv \.rv-sentence,\.rv \.rv-line,\.rv \.rv-sub\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
   });
 
-  it('sets sentences and labels in proportional figures, so a hyphen takes its own width', () => {
-    expect(css).toMatch(/\.rv \.rv-sentence,\.rv \.rv-subject\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
+  it('counts the Show switch in the look of the inbox\'s count', () => {
+    expect(css).toMatch(/\.rv \.rv-n\{margin-left:6px;font-size:12\.5px;font-weight:400;color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
+    expect(css).toMatch(/\.rv \.seg button\.on \.rv-n\{color:var\(--muted\)\}/);
   });
 
-  it('puts the shared-catalog mark on the id line', () => {
-    expect(css).toMatch(/\.rv \.rv-idline\{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0\}/);
+  it('reads a wide row from its first line: the mark and the buttons sit on the sentence\'s first line', () => {
+    expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row > th,\.rv \.rv-list \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);
+    expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row > \.dtbl-ic\{padding-top:12px\}/);
+    expect(wide()).toMatch(/\.rv \.rv-list \.dtbl-row \.rv-acts\{margin-top:-4px\}/);
   });
 
-  it('keeps the queue one card with hairline rows on a phone', () => {
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).not.toMatch(/\.rv \.rv-list\{/);
-    expect(phone).not.toMatch(/\.rv \.rv-item\{/);
-    expect(css).toMatch(/\.rv \.rv-item\{border-top:1px solid var\(--line\)\}/);
+  it('starts the form under a row at the sentence\'s left edge, and ends it with its buttons at the right', () => {
+    expect(css).toMatch(/\.rv \.rv-form\{display:flex;flex-direction:column;gap:14px;padding:4px 20px 16px 46px\}/);
+    expect(css).toMatch(/\.rv \.rv-ends\{display:flex;justify-content:flex-end;gap:8px\}/);
+    expect(phone()).toMatch(/\.rv \.rv-form\{padding:2px 16px 14px\}/);
+    expect(phone()).toMatch(/\.rv \.rv-fields\{grid-template-columns:1fr\}/);
   });
 
-  it('pushes Reject to the right end of its row on a phone', () => {
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.rv \.rv-btns > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
-  });
-
-  it('draws a quiet button with no side padding on a phone, as the inbox draws Dismiss', () => {
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toMatch(/\.rv \.rv-btns \.btn\.gh\{padding-left:0;padding-right:0\}/);
+  it('wraps a row\'s buttons from the sentence\'s left edge on a phone, and keeps the day a model retires', () => {
+    expect(phone()).toMatch(/\.rv \.rv-acts\{flex-wrap:wrap;justify-content:flex-start\}/);
+    expect(phone()).not.toMatch(/rv-date/);
+    expect(phone()).not.toMatch(/display:none/);
   });
 });

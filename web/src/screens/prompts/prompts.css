@@ -8,16 +8,13 @@
 .pr .pr-stack{display:flex;flex-direction:column;gap:16px}
 .pr .pr-plain{margin:0;font-size:13.5px}
 .pr .pr-err{font-size:12.5px;color:var(--red)}
-.pr .pr-warn{margin:0;font-size:13px;color:var(--amber)}
 .pr .pr-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 /* what a prompt's header says beside the name: the version shown, the type and the labels */
 .pr .pr-hstate{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .pr .pr-acts{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 
-/* the list: the kit's table, edge to edge in the box it scrolls in, and the bulk bar under it; the prompt page's
-   label rows use .pr-tr */
-.pr .pr-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
+/* the list: the kit's table, edge to edge in the box it scrolls in, and the bulk bar under it */
 .pr .pr-box{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
 /* a prompt's name: one line, cut with an ellipsis (its tooltip holds all of it) */
 .pr .pr-cell-name{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
@@ -32,8 +29,10 @@
 .pr .pr-ptabs{height:40px;margin-left:0}
 .pr .pr-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start}
 .pr .pr-view > .cb{padding:4px 16px 16px}
-.pr .cb .pr-table :is(th,td):first-child{padding-left:0}
-.pr .cb .pr-table :is(th,td):last-child{padding-right:0}
+/* the line under a version's tables: what its calls measured in the last 7 days */
+.pr .pr-vstats{padding:12px 16px 16px;border-top:1px solid var(--line)}
+/* a chat prompt's messages: the kit's cards, and a placeholder as the slot it is */
+.pr .pr-msgs{display:flex;flex-direction:column;gap:10px}
 .pr .pr-vlist{display:flex;flex-direction:column}
 .pr .pr-ver{display:flex;flex-direction:column;gap:3px;padding:10px 16px;border-top:1px solid var(--line);font-size:13px;color:inherit}
 .pr a.pr-ver:hover{background:var(--hover)}
@@ -45,20 +44,11 @@
 .pr .pr-vr{overflow-wrap:anywhere}
 .pr .pr-va{font-size:12.5px}
 .pr .pr-more{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line)}
-.pr .pr-role{margin:0 0 4px;font-size:12px;color:var(--muted)}
-.pr .pr-ph{padding:8px 10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted)}
-.pr .pr-label{grid-template-columns:minmax(0,1fr) 72px auto}
-.pr .pr-vblocks{display:flex;flex-direction:column;margin:0;padding:0;list-style:none;font-size:13px}
-.pr .pr-vblocks li{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--line)}
-.pr .pr-vbh{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
-.pr .pr-vbn{font-weight:500;overflow-wrap:anywhere}
-.pr .pr-vbd{overflow-wrap:anywhere}
-.pr .pr-table{width:100%;border-collapse:collapse;font-size:13px}
-.pr .pr-table th{height:32px;padding:0 10px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
-.pr .pr-table td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:top}
+.pr .pr-ph{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;font-size:13px}
+.pr .pr-ph-t{font-size:12px;font-weight:500;color:var(--text-2)}
 .pr .pr-picks{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px 16px}
 .pr .pr-picks .field{min-width:96px}
-.pr .pr-vardiff{display:flex;gap:20px;margin:0 0 6px;font-size:13px}
+.pr .pr-vardiff{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 6px;font-size:13px}
 .pr .pr-vardiff div{display:flex;gap:6px}
 .pr .pr-vardiff dt{color:var(--muted)}
 .pr .pr-vardiff dd{margin:0}
@@ -66,17 +56,17 @@
 .pr .pr-dcard{overflow:hidden}
 .pr .pr-dhead{display:grid;grid-template-columns:1fr 1fr;padding:8px 10px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
 
-/* dialogs */
-.pr-dialog .pr-form{display:flex;flex-direction:column;gap:14px}
+/* Move a label: the kit's sheet. Its checks are a list of lines, each the status mark with its word, the check's
+   name and what it found; the foot says why Move is held, or what the server answered */
 .pr-dialog .pr-plain{margin:0;font-size:13.5px}
-.pr-dialog .pr-acts{display:flex;gap:8px}
-.pr-dialog .pr-answer,.pr-dialog .pr-err{margin:0;font-size:13px;color:var(--red)}
+.pr-dialog .pr-err{margin:0;font-size:13px;color:var(--red)}
 .pr-dialog .pr-warn{margin:0;font-size:13px;color:var(--amber)}
-.pr-dialog .pr-checks{display:flex;flex-direction:column;gap:8px}
-.pr-dialog .pr-checklist{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
-/* a check: the status mark, its name, what it found */
-.pr-dialog .pr-check{display:grid;grid-template-columns:14px 80px minmax(0,1fr);align-items:start;gap:8px;font-size:13px}
-.pr-dialog .pr-check-i{margin-top:2px}
+.pr-dialog .pr-foot{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pr-dialog .pr-checks{display:flex;flex-direction:column;gap:10px}
+.pr-dialog .pr-checklist{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.pr-dialog .pr-check{display:grid;grid-template-columns:96px 104px minmax(0,1fr);align-items:baseline;gap:4px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.pr-dialog .pr-check-n{min-width:0;overflow-wrap:anywhere}
+.pr-dialog .pr-check-m{min-width:0;overflow-wrap:anywhere}
 
 /* editor hosts: the editor itself lives in each host's shadow root */
 .pr-code,.pr-merge{display:block;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
@@ -89,4 +79,7 @@
 @media (max-width:767px){
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
   .pr .pr-cell-name{max-width:100%}
+  /* a check on a phone: the word and the name on the first line, what it found on the second */
+  .pr-dialog .pr-check{grid-template-columns:auto minmax(0,1fr)}
+  .pr-dialog .pr-check-m{grid-column:1 / -1}
 }

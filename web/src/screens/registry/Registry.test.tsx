@@ -13,6 +13,14 @@ import { describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
 import { SettingsRows } from './Settings';
 
+// rowText is a table row as a person reads it on a wide screen: its cells' text, without the column name a cell
+// carries for a phone and a screen reader.
+const rowText = (r: Element) => {
+  const row = r.cloneNode(true) as Element;
+  row.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return row.textContent;
+};
+
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
 });
@@ -164,12 +172,12 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
     // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
     await showColumns(user, 'Thinking', 'Type');
-    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
-    // A muted row heads each group, then its operations by name.
-    expect(table.querySelector('tr.dtbl-band .dtbl-band-l')?.textContent).toBe('support');
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    // A row heads each group, then its operations by name.
+    expect(table.querySelector('tr.dtbl-band .rg-band-n')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
@@ -178,7 +186,8 @@ describe('registry', () => {
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
     await showColumns(user, 'Thinking', 'Type');
-    expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
+    // The type in the words the operation's page and form use.
+    expect(within(row('support.reply')).getByText('Chat')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
@@ -878,7 +887,7 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], overrides), hash: '#/operations/support.reply' });
     expect(await screen.findByText('Overrides')).toBeTruthy();
-    const rows = [...document.querySelectorAll('.rg-ov')].map((r) => r.textContent);
+    const rows = [...document.querySelectorAll('.ov-row')].map(rowText);
     expect(rows).toEqual(['Tenant tenant-7thinking lowEdit', 'entity ticket-7 for group supportmax tokens 256Edit']);
     expect(screen.getByRole('button', { name: 'New override' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
@@ -1074,7 +1083,7 @@ describe('registry: changes', () => {
 
   it('shows an unknown operation as an empty state with a way back', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/nope.op' });
-    expect(await screen.findByText('No operation named nope.op.')).toBeTruthy();
+    expect(await screen.findByText('No operation named nope.op')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All operations' }).getAttribute('href')).toBe('#/operations');
   });
 
@@ -1193,7 +1202,7 @@ describe('registry: editing', () => {
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '1024');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     const before = OBJECTS.operation[1].spec as { settings: Record<string, unknown> };
     const after = { ...before, settings: { ...before.settings, max_tokens: 1024 } };
@@ -1220,8 +1229,7 @@ describe('registry: editing', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations' });
     await user.click(await screen.findByRole('button', { name: 'New operation' }));
     // New operation opens on its templates: the scratch card opens the form.
-    const scratch = within(await screen.findByRole('dialog', { name: 'New operation' })).queryByRole('button', { name: 'Empty operation' });
-    if (scratch) await user.click(scratch);
+    await user.click(within(await screen.findByRole('dialog', { name: 'New operation' })).getByRole('button', { name: 'Empty operation' }));
     const drawer = await screen.findByRole('dialog', { name: 'New operation' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Spec')).toBeNull();
@@ -1229,13 +1237,13 @@ describe('registry: editing', () => {
     await user.click(within(drawer).getByRole('combobox', { name: 'Group' }));
     await user.click(await within(drawer).findByRole('option', { name: /^support/ }));
     await user.type(within(drawer).getByLabelText('Name'), 'Bad Name');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     // The name's problem shows under the field and in the footer.
     expect((await within(drawer).findAllByText(/A name is 1 to 128 characters/)).length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
     await user.clear(within(drawer).getByLabelText('Name'));
     await user.type(within(drawer).getByLabelText('Name'), 'support.summarize');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     await within(drawer).findByText(/dry run/);
     expect(writes[0].path).toBe('/admin/v1/objects/operation/support.summarize');
     expect(writes[0].query.get('dry_run')).toBe('true');
@@ -1339,7 +1347,7 @@ describe('registry: demo fixtures', () => {
     const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
     unfold(drawer);
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '777');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Set the max tokens to 777.']);
@@ -1367,7 +1375,7 @@ describe('registry: demo fixtures', () => {
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '2048');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     const after = JSON.parse(calls.filter((c) => c.method === 'PUT').at(-1)!.body!).spec;
     const before = { ...after, settings: { ...after.settings, max_tokens: 1024 } };

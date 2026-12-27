@@ -28,7 +28,7 @@ const PINS: [string, string[]][] = [
   ['Inbox', ['Inbox']],
   ['Agents', ['Agents', 'API keys', 'People']],
   ['Operations', ['Operations', 'Prompts', 'Experiments']],
-  ['Models', ['Models', 'Vendors', 'Catalog']],
+  ['Models', ['Models', 'Vendors', 'Catalog', 'Families', 'Review']],
   ['Calls', ['Calls', 'Traces', 'Batch', 'Cache']],
   ['Monitoring', ['Dashboards', 'Alerts']],
   ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],

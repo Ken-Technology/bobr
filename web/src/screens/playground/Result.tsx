@@ -1,13 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One column's answer: its text, its model and vendor as tags that open their pages, the measures of the
-// call (tokens in and out, cost, duration, the prompt version) as chips, or its refusal.
+// One column's answer: its text as the kit's message card, its model and vendor as tags that open their pages,
+// the measures of the call (tokens in and out, cost, duration, the prompt version) as chips, or its refusal. The
+// request the call was sent with opens under it, a message card per message.
 import { useState } from 'react';
 import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button } from '../../ui/kit';
+import { MessageCard } from '../../ui/MessageCard';
 import type { ColumnResult } from './run';
 
 type Part = { type: string; text?: string };
@@ -35,7 +37,7 @@ export function Result({ result }: { result: ColumnResult }) {
   const v = result.prompt?.version;
   return (
     <div className="pg-res">
-      <pre className="pg-answer">{textOf(result.response?.content)}</pre>
+      <MessageCard role="assistant" text={textOf(result.response?.content)} aria-label="Answer" />
       <div className="pg-meta">
         {result.model && <EntityLink kind="model" name={result.model} variant="tag" />}
         {result.vendor && <EntityLink kind="vendor" name={result.vendor} variant="tag" />}
@@ -52,10 +54,10 @@ export function Result({ result }: { result: ColumnResult }) {
         {call}
       </div>
       {open && result.request && (
-        <div className="pg-req">
-          {result.request.system?.length ? <pre><b>system</b>{'\n' + textOf(result.request.system)}</pre> : null}
+        <div className="pg-req" role="group" aria-label="Request">
+          {result.request.system?.length ? <MessageCard role="system" text={textOf(result.request.system)} format="code" /> : null}
           {result.request.messages.map((m, i) => (
-            <pre key={i}><b>{m.role}</b>{'\n' + textOf(m.content)}</pre>
+            <MessageCard key={i} role={m.role} text={textOf(m.content)} format="code" />
           ))}
         </div>
       )}

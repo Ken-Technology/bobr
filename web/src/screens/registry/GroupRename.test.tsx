@@ -98,7 +98,7 @@ describe('operations: renaming a group', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(drawer).findByRole('button', { name: /^Apply \d+ changes$/ }));
 
-    expect((await toastNow()).textContent).toContain('Renamed group support to help.');
+    expect((await toastNow()).textContent).toContain('Renamed the group support to help.');
     await waitFor(() => lineOf('help'));
     expect(screen.getByRole('link', { name: 'support.reply' })).toBeTruthy();
     expect(location.hash).toBe('#/operations?group=help&q=support');
@@ -119,7 +119,7 @@ describe('operations: renaming a group', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const done = await toastNow();
-    expect(done.textContent).toContain('Renamed group agents to planning.');
+    expect(done.textContent).toContain('Renamed the group agents to planning.');
     expect(within(done).getByText('planning').className).toContain('mono');
     expect(within(done).getByRole('button', { name: /^Undo all/ })).toBeTruthy();
     // The filter follows the new name and keeps the rest, so the group stays on screen.
@@ -138,7 +138,7 @@ describe('operations: renaming a group', () => {
     await user.type(field, 'helpdesk');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(drawer).findByRole('button', { name: /^Apply \d+ changes$/ }));
-    expect((await toastNow()).textContent).toContain('Renamed group help to helpdesk.');
+    expect((await toastNow()).textContent).toContain('Renamed the group help to helpdesk.');
     await waitFor(() => lineOf('helpdesk'));
     await user.click(screen.getByRole('checkbox', { name: 'Select support.reply' }));
     await user.click(within(screen.getByRole('group', { name: 'Selected operations' })).getByRole('button', { name: 'Move to group' }));

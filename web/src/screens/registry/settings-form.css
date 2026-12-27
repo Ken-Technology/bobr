@@ -51,7 +51,7 @@
 .sf .sf-pick > .swt-row{flex:0 1 auto}
 .sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
 
-@media (max-width:640px){
+@media (max-width:767px){
   .sf .sf-by{flex-basis:100%;width:100%}
   .sf .sf-sub{padding-left:10px}
 }

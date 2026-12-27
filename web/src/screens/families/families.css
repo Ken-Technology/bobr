@@ -1,13 +1,14 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The families screens. Every rule sits under .fm, the screens' root, so nothing reaches the other screens. */
+/* The families screens. Every rule sits under .fm, the screens' root, so nothing reaches the other screens; the one
+   rule that starts elsewhere is for the write dialogs, which the kit draws outside .fm. The header, the toolbar,
+   the table, the key and value rows, the notes and the errors are the kit's and bring their own looks. */
 .fm{display:flex;flex:1;min-height:0;flex-direction:column}
 .fm .fm-gap{margin-top:16px}
 .fm .fm-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .fm .fm-line > .fm-note{padding-left:0;padding-right:0}
-.fm .fm-bad{color:var(--red)}
-.fm .fm-note.fm-bad{color:var(--red)}
+.fm .fm-note.field-err{color:var(--red)}
 .fm .card-h h2 .mono{font-weight:500}
 
 /* the list is the kit's table. The word a reader sees in place of the Follow switch */
@@ -16,12 +17,10 @@
 /* the family page's header: the state as its mark and its words */
 .fm .fm-state{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
 
-/* the Now card */
-.fm .fm-kv{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px 16px;align-items:baseline;margin:0;padding:4px 16px 16px;font-size:13.5px}
-.fm .fm-kv > div{display:contents}
-.fm .fm-kv dt{color:var(--muted)}
-.fm .fm-kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.fm .fm-kv .seg{vertical-align:middle}
+/* the Now card: the kit's key and value rows, inset as the card's head is */
+.fm .fm-now{padding:0 16px 8px}
+.fm .fm-now > dd{white-space:normal}
+.fm .fm-now .seg{vertical-align:middle}
 .fm .fm-sub{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 .fm .fm-ids{display:flex;flex-wrap:wrap;gap:4px 12px}
 .fm .fm-wait{display:inline-flex;align-items:center;gap:6px}
@@ -42,26 +41,19 @@
 .fm .fm-before > .fm-m:first-child{margin-top:0}
 .fm .fm-more{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line);font-size:12.5px}
 
-/* the panels */
-.fm .fm-form{display:flex;flex-direction:column;gap:14px}
-.fm .fm-lead{margin:0;font-size:13.5px}
-.fm .fm-lead.muted{font-size:12.5px}
-.fm .fm-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.fm .fm-warn p{margin:0}
-.fm .fm-warn ul{margin:6px 0 0;padding-left:18px}
-.fm .fm-acts{display:flex;align-items:center;gap:8px}
-.fm .fm-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.fm .fm-answer.fm-bad{background:var(--red-bg);box-shadow:none}
+/* the write dialogs (the kit's Dialog, drawn outside .fm): the list inside the amber note */
+.dlg.fm-dlg .fm-levels{margin:6px 0 0;padding-left:18px}
 
-/* on a phone the family page's cards are tighter */
+/* on a phone the family page's cards are tighter, and a list row's mark sits on its name's line: the Follow
+   switch at the row's end makes that line as high as the switch */
 @media (max-width:767px){
   .fm .fm-page-hdr .tabs{display:none}
   .fm .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .fm .fm-note{padding:4px 14px 14px}
   .fm .fm-state-w{display:none}
-  .fm .fm-kv{grid-template-columns:1fr;gap:2px;padding:4px 14px 14px}
-  .fm .fm-kv dd{margin-bottom:10px}
+  .fm .fm-now{padding:0 14px 6px}
   .fm .fm-line{padding:0 14px 4px}
   .fm .fm-before{padding:0 14px 14px}
   .fm .fm-more{padding:8px 14px 12px}
+  .fm .dtbl .dtbl-row:has(> .dtbl-aside .seg) > .dtbl-ic{height:36px}
 }

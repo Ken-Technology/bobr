@@ -36,6 +36,16 @@ const runs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &&
 // short is how the call picker prints a call id: its last 8 characters.
 const short = (id: string) => id.replace(/-/g, '').slice(-8);
 const formNames = () => [...document.querySelectorAll<HTMLInputElement>('.pr-varform input')].map((i) => i.getAttribute('aria-label'));
+// fillVariables gives every variable of the form that has no value one: Run asks for the required ones first.
+async function fillVariables(user: UserEvent) {
+  for (const input of document.querySelectorAll<HTMLInputElement>('.pr-varform input')) if (!input.value) await user.type(input, 'x');
+}
+// cellsOf is the text of a kit table's cells, row by row, without the label each cell carries for a phone.
+const cellsOf = (table: HTMLElement) => within(table).getAllByRole('row').map((r) => [...r.querySelectorAll('th,td')].map((c) => {
+  const copy = c.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+  return copy.textContent;
+}));
 
 // editorOf is the view of the editor labelled label inside inside, once CodeMirror has loaded;
 // editors live in their host's shadow root.
@@ -70,8 +80,8 @@ async function opened(routes: FixtureRoute[], hash = REPLY) {
 // loadFromCall opens Load from call and picks the call with a capture.
 async function loadFromCall(user: UserEvent) {
   await user.click(button('Load from call'));
-  const panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-  await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
+  const panel = await screen.findByRole('dialog', { name: 'Load from a call of support.reply' });
+  await user.click(await within(panel).findByText(CAPTURED));
   await waitFor(() => expect(field('customer_name').value).toBe('Ana'));
 }
 
@@ -108,7 +118,7 @@ function failingOnce(routes: FixtureRoute[], version: string): FixtureRoute[] {
 // saveDraft saves column n's draft as the next version, with message.
 async function saveDraft(user: UserEvent, n: number, next: number, message: string) {
   await user.click(button('Save as version', column(n)));
-  const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v${next}` });
+  const dialog = await screen.findByRole('dialog', { name: `Save ${NAME} as v${next}?` });
   await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(button('Save', dialog));
 }
@@ -164,67 +174,126 @@ describe('playground', () => {
     expect(button('None', col).getAttribute('aria-pressed')).toBe('true');
     expect(within(col).queryByLabelText('Prompt')).toBeNull();
     expect(screen.getByText('No column declares a variable.')).toBeTruthy();
-    expect(button('Load from call').disabled).toBe(true);
+  });
+
+  // The button was off with its reason in a tooltip: now it opens, and the sheet says what is missing.
+  it('says in the sheet that Load from call needs an operation', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: '#/playground' });
+    await screen.findByRole('region', { name: 'Column 1' });
+    expect(button('Load from call').disabled).toBe(false);
+    expect(button('Load from call').title).toBe('');
+    await user.click(button('Load from call'));
+    const sheet = await screen.findByRole('dialog', { name: 'Load from a call' });
+    expect(within(sheet).getByText('Set an operation first').closest('.empty')!.textContent)
+      .toContain('Set the Operation of column 1, then load the variables of one of its calls.');
+    expect(calls.some((c) => c.path === '/admin/v1/calls')).toBe(false);
+    await user.click(button('Close', sheet));
+    expect(screen.queryByRole('dialog', { name: 'Load from a call' })).toBeNull();
   });
 
   it('loads variables from a call', async () => {
     const { user, calls } = await opened(playgroundFixtures());
     await user.click(button('Load from call'));
-    const panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-    // Only the call with a capture: the sensitive one has none.
-    const items = await within(panel).findAllByRole('listitem');
-    expect(items).toHaveLength(1);
-    // A row is its time, model and vendor, and the id's last 8 characters, the whole id in its title.
-    const cells = [...items[0].querySelectorAll('button > span')].map((c) => c.textContent);
-    expect(cells).toEqual(['2 h ago', 'large-1 via fake-a', short(CAPTURED)]);
-    expect(within(items[0]).getByRole('button').title).toBe(CAPTURED);
+    // The kit's sheet: a dialog whose bar closes it, with no filled button, since a row is the pick.
+    const panel = await screen.findByRole('dialog', { name: 'Load from a call of support.reply' });
+    expect(panel.classList.contains('sht')).toBe(true);
+    expect([...panel.querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Close']);
+    // Only the call with a capture: the sensitive one has none. A row is the kit table's: its time, model,
+    // vendor and the whole id as text, where a tooltip held it.
+    const table = await within(panel).findByRole('table', { name: 'Calls' });
+    expect(cellsOf(table)).toEqual([['When', 'Model', 'Vendor', 'Call'], ['2 h ago', 'large-1', 'fake-a', CAPTURED]]);
     expect(panel.textContent).not.toContain(short(SENSITIVE));
     // A sensitive call is never offered, even when its row claims a capture.
     expect(panel.textContent).not.toContain(short(SENSITIVE_CAPTURED));
+    expect(within(panel).getByText('1 call with a capture')).toBeTruthy();
     const list = calls.find((c) => c.path === '/admin/v1/calls')!;
     expect(Object.fromEntries(list.query)).toEqual({ operation: 'support.reply', limit: '20' });
 
-    await user.click(within(items[0]).getByRole('button'));
+    // The row is pressed with the keyboard too.
+    const row = within(table).getAllByRole('row')[1];
+    row.focus();
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(field('customer_name').value).toBe('Ana'));
     expect(field('product').value).toBe('Widget');
     expect(calls.some((c) => c.path === `/admin/v1/calls/${CAPTURED}/capture`)).toBe(true);
-    expect(screen.queryByRole('complementary', { name: /^Load from a call/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^Load from a call/ })).toBeNull();
   });
 
   it('says when no call has a capture, or a capture has no variables', async () => {
     const capture = (body: unknown): FixtureRoute => ({ method: 'GET', path: /\/capture$/, reply: () => ({ body }) });
     const { user } = await opened([capture({ request: '{"format": "native", "messages": []}', response: '', truncated: false }), ...playgroundFixtures()]);
     await user.click(button('Load from call'));
-    let panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-    await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
-    expect(await within(panel).findByText("This call's capture holds no variables.")).toBeTruthy();
+    let panel = await screen.findByRole('dialog', { name: 'Load from a call of support.reply' });
+    await user.click(await within(panel).findByText(CAPTURED));
+    // The sheet's footer says it, where it stays in view.
+    expect((await within(panel).findByText("This call's capture holds no variables.")).closest('.sht-foot')).toBeTruthy();
     expect(field('product').value).toBe('');
     await user.click(button('Close', panel));
 
     // A call of an operation with no capture.
+    // Operation is the kit's picker of operations, and takes a name its list does not hold.
+    expect(field('Operation', column(1)).getAttribute('role')).toBe('combobox');
     await user.clear(field('Operation', column(1)));
     await user.type(field('Operation', column(1)), 'support.other');
     await user.click(button('Load from call'));
-    panel = await screen.findByRole('complementary', { name: 'Load from a call of support.other' });
-    expect(await within(panel).findByText('No recent call of support.other has a capture. Calls of a sensitive or zero-retention operation keep no capture.')).toBeTruthy();
+    panel = await screen.findByRole('dialog', { name: 'Load from a call of support.other' });
+    const none = (await within(panel).findByText('No recent call of support.other has a capture')).closest('.empty')!;
+    expect(none.textContent).toContain('Calls of a sensitive or zero-retention operation keep no capture.');
   });
 
   it('says when a capture was cut short', async () => {
     const cut = { request: '{"format": "native", "variables": {"customer_na', response: '', truncated: true };
     const { user } = await opened([{ method: 'GET', path: /\/capture$/, reply: () => ({ body: cut }) }, ...playgroundFixtures()]);
     await user.click(button('Load from call'));
-    const panel = await screen.findByRole('complementary', { name: 'Load from a call of support.reply' });
-    await user.click(await within(panel).findByRole('button', { name: new RegExp(short(CAPTURED)) }));
+    const panel = await screen.findByRole('dialog', { name: 'Load from a call of support.reply' });
+    await user.click(await within(panel).findByText(CAPTURED));
     expect(await within(panel).findByText("This call's capture was cut short.")).toBeTruthy();
   });
 
   it('fills from an example', async () => {
     const { user } = await opened(playgroundFixtures());
     const pick = field<HTMLSelectElement>('Fill from example');
+    // The kit's select. While it is off it says why in itself.
+    expect(pick.classList.contains('sel-in')).toBe(true);
     await waitFor(() => expect(pick.disabled).toBe(false));
+    expect(pick.selectedOptions[0].text).toBe('Fill from example');
     await user.selectOptions(pick, 'ana');
     expect(field('customer_name').value).toBe('Ana');
     expect(field('product').value).toBe('Widget');
+    // It keeps no value of its own: the next pick starts from the same words.
+    expect(pick.selectedOptions[0].text).toBe('Fill from example');
+  });
+
+  it('says in the select that there is no example to fill from', async () => {
+    renderWithApp({ routes: playgroundFixtures(), hash: '#/playground' });
+    await screen.findByRole('region', { name: 'Column 1' });
+    const pick = field<HTMLSelectElement>('Fill from example');
+    expect(pick.disabled).toBe(true);
+    expect(pick.selectedOptions[0].text).toBe('No example to fill from');
+  });
+
+  // The audit found it: Run went ahead with required variables empty, and every column answered with a refusal.
+  it('asks for the required variables before it runs', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await user.click(button('Run'));
+    expect(runs(calls)).toHaveLength(0);
+    // Each empty required field says so under itself, and the focus is in the first.
+    for (const name of ['product', 'customer_name']) {
+      expect(field(name).getAttribute('aria-invalid')).toBe('true');
+      expect(field(name).closest('.field')!.querySelector('.field-err')?.textContent).toBe('The prompt needs a value here');
+    }
+    expect(document.activeElement).toBe(field('product'));
+    // A field with a value says nothing more; the other still does.
+    await user.type(field('product'), 'Widget');
+    expect(field('product').getAttribute('aria-invalid')).toBeNull();
+    expect(field('customer_name').getAttribute('aria-invalid')).toBe('true');
+    await user.click(button('Run'));
+    expect(runs(calls)).toHaveLength(0);
+    expect(document.activeElement).toBe(field('customer_name'));
+    await user.type(field('customer_name'), 'Ana');
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    expect((JSON.parse(runs(calls)[0].body!) as RunRequest).variables).toEqual({ product: 'Widget', customer_name: 'Ana' });
   });
 
   it('runs two versions side by side', async () => {
@@ -262,9 +331,12 @@ describe('playground', () => {
       expect(within(col).getByTitle('12 tokens in')).toBeTruthy();
       expect(within(col).getByRole('link', { name: `0193f0b7-2a10-7e55-8c3d-00000000000${n}` }).getAttribute('href')).toBe(`#/calls/0193f0b7-2a10-7e55-8c3d-00000000000${n}`);
     }
-    // The request after the fill.
+    // The answer is the kit's message card, and so is each message of the request after the fill.
+    expect(within(column(1)).getByText('Answer from v1.').closest('.msg')).toBeTruthy();
     await user.click(button('Request', column(1)));
-    expect(within(column(1)).getByText(/You answer for Widget\. The customer is Ana\./)).toBeTruthy();
+    const request = within(column(1)).getByRole('group', { name: 'Request' });
+    expect(within(request).getByText(/You answer for Widget\. The customer is Ana\./).closest('.msg')).toBeTruthy();
+    expect(request.querySelector('pre:not(.msg pre)')).toBeNull();
     // The run tag opens its calls.
     expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}`);
     // It is a linked id in the text's color.
@@ -276,6 +348,7 @@ describe('playground', () => {
     // The shell's main box hides what overflows it: only a .scroll box inside it scrolls.
     const { user } = await opened(playgroundFixtures());
     await user.type(field('Message 1'), 'Hi');
+    await fillVariables(user);
     await user.click(button('Run'));
     const answer = await within(column(1)).findByText('Answer from v1.');
     expect(answer.closest('.scroll')).not.toBeNull();
@@ -286,12 +359,21 @@ describe('playground', () => {
     const { user, calls } = await opened(playgroundFixtures());
     const col = column(1);
     // A version column with no version would run the production label.
+    // Version, Max tokens and Temperature are the kit's number fields.
+    for (const name of ['Version', 'Max tokens', 'Temperature']) expect(field(name, col).closest('.numf')).toBeTruthy();
     await user.clear(field('Version', col));
     expect(within(col).getByText('Set a version')).toBeTruthy();
     expect(button('Run').disabled).toBe(true);
+    // Why Run is off is text beside it, which names the column: the field says it too.
+    const why = () => screen.queryByText(/^Column 1: /);
+    expect(why()!.textContent).toBe('Column 1: Set a version');
+    expect(why()!.closest('.acts')).toBe(button('Run').closest('.acts'));
+    expect(button('Run').getAttribute('aria-describedby')).toBe(why()!.id);
+    expect(button('Run').title).toBe('');
     await setVersion(user, 1, '2');
     expect(within(col).queryByText('Set a version')).toBeNull();
     expect(button('Run').disabled).toBe(false);
+    expect(why()).toBeNull();
 
     await user.type(field('Max tokens', col), '0');
     expect(within(col).getByText('Set a whole number above 0')).toBeTruthy();
@@ -313,6 +395,7 @@ describe('playground', () => {
 
   it('disables Run while a run is in flight', async () => {
     const { user, calls } = await opened([never('POST', '/admin/v1/playground/runs'), ...playgroundFixtures()]);
+    await fillVariables(user);
     await user.click(button('Run'));
     const running = button('Running');
     expect(running.disabled).toBe(true);
@@ -326,6 +409,7 @@ describe('playground', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'running the playground needs the change or admin role' } } }),
     };
     const { user } = await opened([forbidden, ...playgroundFixtures()]);
+    await fillVariables(user);
     await user.click(button('Run'));
     expect((await screen.findByRole('alert')).textContent).toBe('running the playground needs the change or admin role');
     expect(within(column(1)).queryByText(/Answer from/)).toBeNull();
@@ -345,6 +429,7 @@ describe('playground', () => {
     const { user, calls } = await opened(playgroundFixtures({ refuse: { 1: BUDGET } }));
     await user.click(button('Add column'));
     await setVersion(user, 2, '2');
+    await fillVariables(user);
     await user.click(button('Run'));
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
 
@@ -358,6 +443,7 @@ describe('playground', () => {
 
   it('shows another column error with its status and code', async () => {
     const { user } = await opened(playgroundFixtures({ refuse: { 0: { status: 404, code: 'not_found', message: 'operation support.reply does not exist' } } }));
+    await fillVariables(user);
     await user.click(button('Run'));
     expect(await within(column(1)).findByText('404 not_found')).toBeTruthy();
     expect(within(column(1)).getByText('operation support.reply does not exist')).toBeTruthy();
@@ -373,6 +459,7 @@ describe('playground', () => {
     const changed = V2.replace('reply', 'write back');
     act(() => view.dispatch({ changes: { from: 4, to: 9, insert: 'write back' } }));
 
+    await fillVariables(user);
     await user.click(button('Run'));
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
     const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
@@ -381,7 +468,7 @@ describe('playground', () => {
     expect(within(column(2)).getByText('draft').classList.contains('chip')).toBe(true);
 
     await user.click(button('Save as version', column(2)));
-    const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v3` });
+    const dialog = await screen.findByRole('dialog', { name: `Save ${NAME} as v3?` });
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say write back');
     await user.click(button('Save', dialog));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
@@ -435,6 +522,7 @@ describe('playground', () => {
     expect(second.state.doc.toString()).toBe('{{message}}');
     act(() => second.dispatch({ changes: { from: second.state.doc.length, insert: ' Thanks.' } }));
 
+    await fillVariables(user);
     await user.click(button('Run'));
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
     const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
@@ -466,6 +554,7 @@ describe('playground', () => {
     await user.selectOptions(field<HTMLSelectElement>('Message 1 role', column(2)), 'assistant');
     act(() => copy.dispatch({ changes: { from: copy.state.doc.length, insert: ' Bye.' } }));
 
+    await fillVariables(user);
     await user.click(button('Run'));
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
     const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
@@ -488,7 +577,7 @@ describe('playground', () => {
 
     // Saved, the edited messages are v2.
     await user.click(button('Save as version', column(1)));
-    const dialog = await screen.findByRole('complementary', { name: `Save ${TRIAGE} as v2` });
+    const dialog = await screen.findByRole('dialog', { name: `Save ${TRIAGE} as v2?` });
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say thanks');
     await user.click(button('Save', dialog));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
@@ -503,6 +592,23 @@ describe('playground', () => {
     await waitFor(() => expect(editorText('Message 2', column(1))).toBe('{{message}}'));
   });
 
+  it("draws the run's messages with the kit's select and text area, and keeps the focus when one is removed", async () => {
+    const { user } = await opened(playgroundFixtures());
+    const box = screen.getByRole('group', { name: 'Messages' });
+    expect(field<HTMLSelectElement>('Message 1 role', box).classList.contains('sel-in')).toBe(true);
+    expect(field('Message 1', box).tagName).toBe('TEXTAREA');
+    expect(button('Remove message 1', box).disabled).toBe(true);
+    await user.click(button('Add message', box));
+    await user.click(button('Add message', box));
+    expect(field<HTMLSelectElement>('Message 2 role', box).value).toBe('assistant');
+    expect(field<HTMLSelectElement>('Message 3 role', box).value).toBe('user');
+    await user.click(button('Remove message 2', box));
+    expect(document.activeElement).toBe(button('Remove message 2', box));
+    await user.click(button('Remove message 2', box));
+    // One message is left, whose Remove is off: the focus goes to Add message.
+    expect(document.activeElement).toBe(button('Add message', box));
+  });
+
   it('keeps one template editor for a text draft', async () => {
     const { user } = await opened(playgroundFixtures());
     await user.click(button('Draft', column(1)));
@@ -515,9 +621,10 @@ describe('playground', () => {
     const { user, calls } = await opened([signedInAs('read'), ...playgroundFixtures()]);
     const run = button('Run');
     expect(run.disabled).toBe(true);
-    // The reason is the button's tooltip and a line of the row under the inputs.
-    expect(run.title).toBe(NO_ROLE);
-    expect(screen.getByText(NO_ROLE).closest('.pg-run')).toBeTruthy();
+    // The reason is text beside the button, which the button names as its description: no tooltip holds it.
+    expect(run.title).toBe('');
+    expect(screen.getByText(NO_ROLE).closest('.acts')).toBe(run.closest('.acts'));
+    expect(run.getAttribute('aria-describedby')).toBe(screen.getByText(NO_ROLE).id);
     await user.click(run);
     expect(runs(calls)).toHaveLength(0);
   });
@@ -541,7 +648,10 @@ describe('playground', () => {
     for (let i = 0; i < 3; i++) await user.click(button('Add column'));
     expect(screen.getAllByRole('region', { name: /^Column \d$/ })).toHaveLength(4);
     expect(button('Add column').disabled).toBe(true);
+    // The button that is off says why beside it.
+    expect(button('Add column').getAttribute('aria-describedby')).toBe(screen.getByText('4 columns at most').id);
     await user.click(button('Remove column 2'));
+    expect(screen.queryByText('4 columns at most')).toBeNull();
     expect(screen.getAllByRole('region', { name: /^Column \d$/ })).toHaveLength(3);
     expect(button('Add column').disabled).toBe(false);
   });

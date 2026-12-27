@@ -18,7 +18,7 @@ import { operationRefusals, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { NOT_SET, NumberField, Section, Select, Switch } from '../../ui/form';
-import { Button, Field, IconButton } from '../../ui/kit';
+import { Button, Field, Icon, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
@@ -265,7 +265,7 @@ function VariantTable({ r, draft, set, ctx, admin, refused }: {
 // Settings cards.
 // A new operation with no fixed name starts on the template step: a card picks the template the form opens filled
 // from (in group, else in unsorted, where an operation needs no group object), and Empty operation opens it empty.
-// A template's form says beside its title which one it came from. Review and create waits for a group and a type,
+// A template's form says beside its title which one it came from, and its note under its first fields. Review and create waits for a group and a type,
 // which every template brings.
 export function OperationEditor(p: {
   r: Registry;
@@ -366,6 +366,8 @@ export function OperationEditor(p: {
                     onChange={(t) => set(patch(draft, { type: t }))} />
                 </Field>
               </div>
+              {/* What the template's card had no room to say. */}
+              {template?.note && <p className="note"><Icon name="info" size={14} />{template.note}</p>}
             </Section>
             {/* The settings: what the calls run on stays open, the blocks most operations leave alone fold. */}
             <SettingsForm fold about="Each field set here wins over the group and the project defaults."

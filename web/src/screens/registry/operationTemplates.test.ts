@@ -65,16 +65,26 @@ describe('operation templates', () => {
     }
   });
 
-  it('says one short sentence or two on each card', () => {
+  // A card is as high as its hint, so every hint is one sentence that fits two lines of the narrowest card.
+  it('says one short sentence on each card, so the cards are even in height', () => {
     for (const t of OPERATION_TEMPLATES) {
       expect(t.hint.endsWith('.'), t.title).toBe(true);
-      expect(t.hint.length, t.title).toBeLessThanOrEqual(90);
+      expect(t.hint.slice(0, -1), t.title).not.toContain('.');
+      expect(t.hint.length, t.title).toBeLessThanOrEqual(44);
     }
   });
 
-  it('names, on Extraction, the suite template that checks its shape', () => {
+  it('gives each card an icon of its own: braces for JSON, a hash for a vector, a list for an order', () => {
+    expect(OPERATION_TEMPLATES.map((t) => [t.key, t.icon])).toEqual([
+      ['chat', 'prompt'], ['classifier', 'label'], ['extraction', 'braces'], ['embedding', 'hash'], ['rerank', 'tree'],
+      ['agent-step', 'graph'], ['judge', 'scale'],
+    ]);
+  });
+
+  it('names, in the note of Extraction\'s form, the suite template that checks its shape', () => {
     const extraction = OPERATION_TEMPLATES.find((t) => t.key === 'extraction')!;
-    expect(extraction.hint).toContain('Structured output');
+    expect(extraction.note).toContain('Structured output');
     expect(SUITE_TEMPLATES.map((t) => t.title)).toContain('Structured output');
+    expect(OPERATION_TEMPLATES.filter((t) => t.note).map((t) => t.key)).toEqual(['extraction']);
   });
 });
