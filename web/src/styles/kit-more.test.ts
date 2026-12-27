@@ -46,6 +46,35 @@ describe('kit-more.css', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hdr-facts{padding:0 8px 10px 16px}');
   });
+
+  it("keeps a header's facts 8px clear of the underline of the tabs over them, on a phone too", async () => {
+    const css = await sheet('kit-more.css');
+    // The tab that is on draws its underline at the bar's bottom edge, where the chips began. The rule names the
+    // header that has tabs in its bar, so it outweighs the line's own padding in either block of the sheet.
+    expect(css).toContain('.hdr:has(> .hdr-bar > .tabs) > .hdr-facts{padding-top:8px}');
+    expect(css.indexOf('.hdr:has(> .hdr-bar > .tabs) > .hdr-facts{')).toBeLessThan(css.indexOf('@media (max-width:767px)'));
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).not.toContain('padding-top');
+  });
+  it("draws a phone header's status without its word when the bar says so, and with it otherwise", async () => {
+    const css = await sheet('kit-more.css');
+    const rules = css.slice(css.indexOf('@media (max-width:767px)'));
+    // A StatusMark with its word and a Status hold the word as text: with no font size it is not drawn, and the
+    // icon or the dot, sized in pixels, is.
+    expect(rules).toContain('.hdr-bar[data-word="off"] > :is(.si-w,.st),.hdr-bar[data-word="off"] > :not(.title,.tabs,.acts) :is(.si-w,.st){gap:0;font-size:0}');
+    expect(await sheet('chip.css')).toContain('.si{position:relative;display:inline-block;width:16px;height:16px;');
+    // A StatusIcon that carries the name has its word in a span after it: not drawn in a bar that dropped the
+    // word, and drawn in one that did not, whatever a screen's own sheet says of it on a phone.
+    expect(rules).toContain('header.hdr .hdr-bar[data-word="off"] .si[role="img"] + span[aria-hidden="true"]{display:none}');
+    expect(rules).toContain('header.hdr .hdr-bar:not([data-word="off"]) .si[role="img"] + span[aria-hidden="true"]{display:inline}');
+    // The rules are in this sheet and not in kit.css: the status icon is chip.css's, and a first sheet that
+    // names it would clash with it (classClash.test.ts).
+    expect(await sheet('kit.css')).not.toMatch(/\.si(-w)?[^a-z-]/);
+    // The same shapes ui/kit.tsx reads as a status's word.
+    const kit = await sheet('../ui/kit.tsx');
+    expect(kit).toContain("const NAMED = '.si-w, .st';");
+    expect(kit).toContain('const WORDS = `${NAMED}, .si[role="img"] + span[aria-hidden="true"]`;');
+  });
+
   it('draws a failing note as the red tint with a red icon and its word in red, the sentence in the text color', async () => {
     const css = await sheet('kit-more.css');
     // A purge or a download that failed: red is for failing only, and the color is never the one thing that says

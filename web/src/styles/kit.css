@@ -46,8 +46,15 @@
 /* the page header: a line of crumbs, then the bar with the title, the tabs and the actions */
 .hdr{flex:none;border-bottom:1px solid var(--line);min-width:0}
 .hdr-crumbs{display:flex;align-items:center;gap:6px;height:30px;padding:10px 14px 0 20px;font-size:12.5px;color:var(--muted);white-space:nowrap;min-width:0}
-.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.hdr-crumbs a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.hdr-crumbs > a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hdr-crumbs > a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+/* On a phone a line of more than three parts keeps its last two and folds the ones before them into this control
+   (PageHeader): a small grey box with three dots, first in the line, that opens them as a menu of links. A tap
+   lands 7px above and below it, as on a crumb. The rules above name the line's own links, so a link in that menu
+   is a menu row and nothing else. */
+.crumb-more{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;padding:0;border:0;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.crumb-more:hover,.crumb-more[aria-expanded="true"]{background:var(--sel);color:var(--text)}
+.crumb-more::after{content:"";position:absolute;inset:-7px -4px}
 .hdr .sep{flex:none;color:var(--faint)}
 /* the page's own name ends the line as text (PageHeader); it is in the title below too, so in a line too long for
    its box it is cut before a crumb is; it keeps a few letters, so the line never ends in a slash */
@@ -71,6 +78,11 @@
 @media (min-width:1440px){
   .hdr-bar > .idchip.mid{max-width:100%}
 }
+/* a page header's id chip is a tag beside the title, as the version chip there is (chip.css's .chip.ol): a
+   hairline box with no fill, grey under the pointer. An id chip anywhere else keeps its grey ground. */
+.hdr-bar > .idchip{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+.hdr-bar > .idchip:hover{background:var(--hover);color:var(--text)}
+.hdr-bar > .idchip svg{color:var(--muted)}
 /* a quiet link: beside an empty state's button, under a card */
 .qlink{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;font-weight:500}
 .qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
@@ -224,6 +236,12 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
      a bar of title (an id chip, a row of buttons) goes to the next line, as above. */
   .hdr-bar > .title{flex:999 1 min(calc(var(--title-ch,12) * .55em),50%);min-width:2.5em;max-width:max-content}
   .hdr-bar > svg{flex:none}
+  /* A long title never leaves one button alone on a line under it: when no fold brings it up, PageHeader marks
+     the bar and the title counts as 4em at most when the bar decides what fits, then takes what the line has
+     left. So it is never cut to less than a few letters, and a button too wide for that keeps its own line. */
+  .hdr-bar[data-title="tight"] > .title{flex-basis:min(calc(var(--title-ch,12) * .55em),4em)}
+  /* The status keeps its word while it fits on the title's line, and is drawn without it in a bar PageHeader
+     marked data-word="off": those rules name the status icon, which is chip.css's, so they are in kit-more.css. */
   /* Actions that would leave the title's line, or cut the title, fold (PageHeader measures and marks the bar).
      data-acts="more": the plain buttons, an outline or ghost button the page put straight in the actions, are
      not drawn, and the More button that lists them is, before the filled one. Its menu opens from the bar's
@@ -237,7 +255,7 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr-bar[data-acts="icons"] > .acts > .btn.pri.sm:has(> svg:first-child){width:32px}
   /* a finger needs more than a 19px line: a crumb and a quiet link take a tap 7px above and below and 4px beside,
      without moving the layout. A crumb cuts its text, which would cut a pseudo-element too, so its own box grows. */
-  .hdr-crumbs a{margin:-7px -4px;padding:7px 4px}
+  .hdr-crumbs > a{margin:-7px -4px;padding:7px 4px}
   .qlink{position:relative}
   .qlink::after{content:"";position:absolute;inset:-7px -4px}
   /* an icon button takes a tap as far around it, drawn as large as before */
