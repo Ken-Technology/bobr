@@ -200,8 +200,7 @@ export function FamilyPage({ name }: { name: string }) {
         A move shows here when the family follows a new release or someone moves it.
       </EmptyState>
     );
-  }
-  else timeline = list.map((m, i) => <MoveEntry key={m.id} m={m} current={i === 0 && m.status === 'moved'} notices={grouped.of.get(m.id) ?? []} />);
+  } else timeline = list.map((m, i) => <MoveEntry key={m.id} m={m} current={i === 0 && m.status === 'moved'} notices={grouped.of.get(m.id) ?? []} />);
 
   return (
     <>
