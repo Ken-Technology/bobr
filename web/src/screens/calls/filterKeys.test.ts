@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, withSearch } from './filterKeys';
+import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, withSearch } from './filterKeys';
 
 describe('the call filter keys', () => {
   it('offers the common keys first, each once, named in sentence case', () => {
@@ -42,6 +42,13 @@ describe('the call filter keys', () => {
     expect(searchOf('operation:supp*', 'model')).toBe('');
     expect(isSearchTerm(parseTerm('operation:supp*'), 'operation')).toBe(true);
     expect(isSearchTerm(parseTerm('operation:support.reply'), 'operation')).toBe(false);
+  });
+
+  it('knows the place of the one term the search field shows: the first of its shape', () => {
+    expect(searchPlace('status:error operation:supp* operation:zzz*', 'operation')).toBe(1);
+    expect(searchPlace('operation:support.reply operation:zzz*', 'operation')).toBe(1); // an exact term is a filter
+    expect(searchPlace('operation:supp*', 'model')).toBe(-1);
+    expect(searchPlace('', 'operation')).toBe(-1);
   });
 
   it('opens the field on the key the filter searches', () => {

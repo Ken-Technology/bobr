@@ -106,6 +106,27 @@ describe('users', () => {
       .toEqual([['Show the last 30 days', '#/traces/users?range=30d']]);
   });
 
+  it('another range whose first page fails takes the rows of the range before away, and says what went wrong', async () => {
+    let fail = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/users',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'The trace store is not reachable.' } } } : { body: { users: [U7, U8] } }),
+    };
+    const { user } = renderWithApp({ routes: [flaky], hash: '#/traces/users' });
+    await screen.findByRole('table', { name: 'Users' });
+    fail = true;
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last hour' }));
+    const down = await screen.findByRole('alert');
+    expect(down.querySelector('.empty-t')?.textContent).toBe('Users did not load');
+    expect(down.textContent).toContain('The trace store is not reachable.');
+    expect(screen.queryByRole('table', { name: 'Users' })).toBeNull();
+    expect(document.querySelector('.lbody-foot')).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('table', { name: 'Users' })).toBeTruthy();
+  });
+
   it('a user shows totals and sessions and links to their traces', async () => {
     renderWithApp({ routes, hash: '#/traces/users/user-7' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
