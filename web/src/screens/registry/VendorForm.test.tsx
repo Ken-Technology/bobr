@@ -120,6 +120,7 @@ const said = (before: unknown, after: unknown) => describeChange('vendor', befor
 
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click((await screen.findAllByRole('button', { name: 'New vendor' }))[0]);
+  await user.click(await screen.findByRole('button', { name: 'Empty vendor' }));
   const drawer = await screen.findByRole('dialog', { name: 'New vendor' });
   await within(drawer).findByLabelText('Adapter');
   return drawer;
@@ -133,9 +134,9 @@ async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
   return drawer;
 }
 
-// openSection opens a section that starts closed.
+// openSection opens a section that starts closed: its title is the fold's button.
 async function openSection(user: UserEvent, drawer: HTMLElement, title: string) {
-  await user.click(button(drawer, `Show ${title}`));
+  await user.click(button(drawer, title));
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
@@ -186,6 +187,19 @@ describe('vendor form', () => {
     expect(JSON.parse(put.body!)).toEqual({ spec: { adapter: 'openai', base_url: 'https://api.example.com/v1' }, expected_version: 0 });
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New vendor' })).toBeNull());
+  });
+
+  it('holds Review and create until a new vendor has a name and a base URL', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    const drawer = await openNew(user);
+    const review = () => within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    expect(review().disabled).toBe(true);
+    await user.type(within(drawer).getByLabelText('Name'), 'fake-new');
+    // A name alone is not enough: the server refuses a vendor with no base URL.
+    expect(review().disabled).toBe(true);
+    expect(review().title).toBe('Fill in the required fields first.');
+    await user.type(within(drawer).getByLabelText('Base URL'), 'https://api.example.com/v1');
+    expect(review().disabled).toBe(false);
   });
 
   it('edits a vendor and keeps every field the form does not show', async () => {
@@ -305,7 +319,7 @@ describe('vendor form', () => {
     expect(select('Image options').value).toBe('top_level');
     expect(select('Image API').value).toBe('images');
     expect(select('Image inputs').value).toBe('image_url');
-    expect([...select('Fast mode').options].map((o) => o.textContent)).toEqual(['None: the host has no fast mode (default)', 'In providerOptions.gateway']);
+    expect([...select('Fast mode').options].map((o) => o.textContent)).toEqual(['Not set: the host has no fast mode (default)', 'In providerOptions.gateway']);
     expect(drawer.textContent).not.toMatch(/reasoning_effort|include_usage|top_level/);
 
     await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'anthropic');
@@ -392,7 +406,7 @@ describe('vendor form', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
     const drawer = await openEdit(user, 'fake-t');
-    expect(within(drawer).queryByLabelText('Rows per batch')).toBeNull(); // the section starts closed
+    expect(within(drawer).getByLabelText('Rows per batch').closest('[hidden]')).not.toBeNull(); // the section starts closed
     await openSection(user, drawer, 'Batch');
     const takes = within(drawer).getByRole('switch', { name: 'Takes batch jobs' });
     expect(takes.getAttribute('aria-checked')).toBe('true');
@@ -576,8 +590,9 @@ describe('vendor form', () => {
     const drawer = await openEdit(user, 'fake-t');
     await openSection(user, drawer, 'Batch');
     await user.type(within(drawer).getByLabelText('Completion window'), '200');
-    await user.click(button(drawer, 'Hide Batch'));
-    expect(within(drawer).queryByLabelText('Completion window')).toBeNull();
+    await user.click(button(drawer, 'Batch'));
+    // A closed fold keeps its fields drawn, hidden, so they keep what was typed.
+    expect(within(drawer).getByLabelText('Completion window').closest('[hidden]')).not.toBeNull();
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     const window = await within(drawer).findByLabelText('Completion window');
     await waitFor(() => expect(document.activeElement).toBe(window));

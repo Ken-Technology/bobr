@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
+import type { Session } from '../session/session';
 import { redirectFor } from './redirects';
 import { parseHash } from './route';
 import { allScreens, findScreen } from './screens';
-import { ALL_SECTIONS, phoneBar, SECTIONS, SETTINGS, sectionOf } from './sections';
+import { ALL_SECTIONS, phoneBar, SECTIONS, SETTINGS, sectionOf, visibleTabs } from './sections';
 
 // OLD is every address the app had before the sections, one of each shape.
 const OLD = [
@@ -25,7 +26,7 @@ const tabPaths = ALL_SECTIONS.flatMap((s) => s.tabs.map((t) => t.path));
 const PINS: [string, string[]][] = [
   ['Home', ['Home']],
   ['Inbox', ['Inbox']],
-  ['Agents', ['API keys']],
+  ['Agents', ['Agents', 'API keys', 'People']],
   ['Operations', ['Operations', 'Prompts', 'Experiments']],
   ['Models', ['Models', 'Vendors', 'Catalog']],
   ['Calls', ['Calls', 'Traces', 'Batch', 'Cache']],
@@ -65,6 +66,12 @@ describe('sections', () => {
 
   it('hold their tabs in order', () => {
     expect(ALL_SECTIONS.map((s) => [s.label, s.tabs.map((t) => t.label)])).toEqual(PINS);
+  });
+
+  it('shows API keys and People to an admin only', () => {
+    const tabs = (role: 'read' | 'admin') => visibleTabs(sectionOf('agents')!, { status: 'signed-in', mode: 'oidc', principal: { project: 'demo', name: 'a', kind: 'user', role } } as Session).map((t) => t.path);
+    expect(tabs('admin')).toEqual(['agents', 'keys', 'people']);
+    expect(tabs('read')).toEqual(['agents']);
   });
 
   it("draw Inbox with the inbox icon, and give a tab an icon of its own where the palette shows one", () => {

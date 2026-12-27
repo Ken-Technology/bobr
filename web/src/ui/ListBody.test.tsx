@@ -86,13 +86,53 @@ describe('ListBody', () => {
     expect(screen.getByText('Could not load traces: socket hang up.')).toBeTruthy();
     expect(screen.queryByText('Something went wrong.')).toBeNull();
     // Its own full stop is kept, not doubled; a list with no label is "the list".
-    rerender(<ListBody label="API keys" error={new TypeError('Failed to fetch.')}>{ROWS}</ListBody>);
-    expect(screen.getByText('Could not load API keys: Failed to fetch.')).toBeTruthy();
+    rerender(<ListBody label="API keys" error={new Error('The gateway did not answer.')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Could not load API keys: The gateway did not answer.')).toBeTruthy();
     rerender(<ListBody error={new Error('socket hang up')}>{ROWS}</ListBody>);
     expect(screen.getByText('Could not load the list: socket hang up.')).toBeTruthy();
+    // Words that end in a colon or a comma end in one full stop: never ":." after them.
+    rerender(<ListBody label="Traces" error={new Error('read timed out:')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Could not load traces: read timed out.')).toBeTruthy();
+    rerender(<ListBody label="Traces" error={new Error('read timed out: ,')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Could not load traces: read timed out.')).toBeTruthy();
     // The same words in the footer when a later page failed.
     rerender(<ListBody label="Traces" count={30} error={new Error('socket hang up')}>{ROWS}</ListBody>);
     expect(container.querySelector('.lbody-foot [role="alert"]')!.textContent).toBe('Could not load traces: socket hang up.');
+  });
+
+  it('never shows a program error raw: it says what did not load, and for a network failure what to do', () => {
+    const said = (error: unknown, label: string | undefined = 'Traces') => {
+      const { container, unmount } = render(<ListBody label={label} error={error}>{ROWS}</ListBody>);
+      const text = container.querySelector('.empty-b')!.textContent;
+      unmount();
+      return text;
+    };
+    // The page's own bug is no sentence for a person.
+    expect(said(new TypeError("Cannot read properties of undefined (reading 'map')"))).toBe('Could not load traces.');
+    expect(said(new ReferenceError('rows is not defined'))).toBe('Could not load traces.');
+    expect(said(new RangeError('Invalid array length'))).toBe('Could not load traces.');
+    expect(said(new SyntaxError('Unexpected token < in JSON at position 0'))).toBe('Could not load traces.');
+    // Told by its words too, when it was wrapped in a plain Error.
+    expect(said(new Error("Cannot read properties of null (reading 'length')"))).toBe('Could not load traces.');
+    expect(said(new Error('x.map is not a function'))).toBe('Could not load traces.');
+    // The network: each browser's own words for a request that got no answer.
+    for (const words of ['Failed to fetch', 'Failed to fetch:', 'Failed to fetch.', 'NetworkError when attempting to fetch resource.', 'Load failed']) {
+      expect(said(new TypeError(words)), words).toBe('Could not load traces. Check your connection and try again.');
+    }
+    expect(said(new Error('Failed to fetch'))).toBe('Could not load traces. Check your connection and try again.');
+    expect(said(new TypeError('Failed to fetch'), 'API keys')).toBe('Could not load API keys. Check your connection and try again.');
+    expect(said(new TypeError('Failed to fetch'), '')).toBe('Could not load the list. Check your connection and try again.');
+    // A server's own sentence is still shown, whatever it says.
+    expect(said(new ApiError(500, 'internal', 'Cannot read properties of the trace store right now.'))).toBe('Cannot read properties of the trace store right now.');
+    expect(said('Failed to fetch the index: full-text search is off.')).toBe('Failed to fetch the index: full-text search is off.');
+  });
+
+  it('says a later page that failed for a program error the same way, in the footer', () => {
+    const { container, rerender } = render(<ListBody label="Traces" count={30} error={new TypeError('Failed to fetch')}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="alert"]')!.textContent;
+    expect(said()).toBe('Could not load traces. Check your connection and try again.');
+    rerender(<ListBody label="Traces" count={30} error={new TypeError("Cannot read properties of undefined (reading 'map')")}>{ROWS}</ListBody>);
+    expect(said()).toBe('Could not load traces.');
   });
 
   it('draws the empty state when no row is loaded: an icon, a title, one sentence and one action', () => {
@@ -168,14 +208,87 @@ describe('ListBody', () => {
     expect(said()).toBe('1 status');
     rerender(<ListBody label="People" noun={['person', 'people']} count={1} total={1}>{ROWS}</ListBody>);
     expect(said()).toBe('1 person');
-    // one string for both is the caller's word
-    rerender(<ListBody label="Traces" noun="traces" count={1} total={1}>{ROWS}</ListBody>);
-    expect(said()).toBe('1 traces');
     // The total was counted before the last rows came: the rows on screen are what there is.
     rerender(<ListBody label="Traces" count={5} total={3}>{ROWS}</ListBody>);
     expect(said()).toBe('5 traces');
     rerender(<ListBody label="Traces" count={1} total={0}>{ROWS}</ListBody>);
     expect(said()).toBe('1 trace');
+  });
+
+  it('reads the common English endings of a label: one cache, one status, one analysis, one size', () => {
+    const { container, rerender } = render(<ListBody label="Traces" count={1} total={1}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    const cases: [label: string, one: string][] = [
+      // what read "1 cach", "1 statuse", "1 siz" and "1 analyse"
+      ['Caches', '1 cache'], ['Statuses', '1 status'], ['Sizes', '1 size'], ['Analyses', '1 analysis'],
+      // -ches, -shes, -xes, -sses, -zzes drop "es"; a word whose own e comes before the s keeps it
+      ['Searches', '1 search'], ['Branches', '1 branch'], ['Hashes', '1 hash'], ['Prefixes', '1 prefix'], ['Classes', '1 class'],
+      ['Addresses', '1 address'], ['Niches', '1 niche'], ['Prizes', '1 prize'], ['Quizzes', '1 quiz'],
+      // -ses: the word's own e stays, and a word that ends in s loses "es"
+      ['Cases', '1 case'], ['Responses', '1 response'], ['Databases', '1 database'], ['Releases', '1 release'], ['Uses', '1 use'],
+      ['Causes', '1 cause'], ['Buses', '1 bus'], ['Viruses', '1 virus'], ['Bonuses', '1 bonus'], ['Lenses', '1 lens'], ['Biases', '1 bias'],
+      ['Canvases', '1 canvas'], ['Hypotheses', '1 hypothesis'], ['Diagnoses', '1 diagnosis'], ['Crises', '1 crisis'],
+      // -ies is -y after a consonant, and a few words keep their -ie
+      ['Policies', '1 policy'], ['Retries', '1 retry'], ['Cookies', '1 cookie'], ['Time series', '1 time series'],
+      // -oes, -ves, and plurals with no s
+      ['Heroes', '1 hero'], ['Shoes', '1 shoe'], ['Archives', '1 archive'], ['Shelves', '1 shelf'], ['Indices', '1 index'],
+      ['Matrices', '1 matrix'], ['Criteria', '1 criterion'], ['Children', '1 child'],
+      // plain -s, also after an upper-case word
+      ['Schemas', '1 schema'], ['Videos', '1 video'], ['URLs', '1 URL'], ['Step types', '1 step type'], ['Sub-statuses', '1 sub-status'],
+    ];
+    for (const [label, one] of cases) {
+      rerender(<ListBody label={label} count={1} total={1}>{ROWS}</ListBody>);
+      expect(said(), label).toBe(one);
+    }
+    // A word it cannot tell stays as given: one that is no plural, or is the same for one and many.
+    for (const same of ['Status', 'Access', 'Analysis', 'Analytics', 'News', 'Data', 'Alias', 'Chaos', 'DNS', 'iOS', 'Gas']) {
+      rerender(<ListBody label={same} count={1} total={1}>{ROWS}</ListBody>);
+      expect(said(), same).toBe(`1 ${same === 'DNS' || same === 'iOS' ? same : same.toLowerCase()}`);
+    }
+  });
+
+  it('changes only the last word before a preposition: "1 call in the last 24 hours"', () => {
+    const { container, rerender } = render(<ListBody label="Calls in the last 24 hours" count={1} total={1}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    // what read "1 calls in the last 24 hour"
+    expect(said()).toBe('1 call in the last 24 hours');
+    rerender(<ListBody label="Calls in the last 24 hours" count={7} total={7}>{ROWS}</ListBody>);
+    expect(said()).toBe('7 calls in the last 24 hours');
+    const cases: [label: string, one: string][] = [
+      ['Runs of this suite', '1 run of this suite'], ['API keys for agents', '1 API key for agents'], ['Batch jobs by status', '1 batch job by status'],
+      ['Traces with errors', '1 trace with errors'], ['Calls per tenant', '1 call per tenant'], ['Caches on two vendors', '1 cache on two vendors'],
+      ['Steps since Dec 5', '1 step since Dec 5'], ['Spans, 7 d', '1 span, 7 d'], ['Models (retired)', '1 model (retired)'],
+      // a word that only starts like a preposition is no break
+      ['Input tokens', '1 input token'], ['Online agents', '1 online agent'],
+    ];
+    for (const [label, one] of cases) {
+      rerender(<ListBody label={label} count={1} total={1}>{ROWS}</ListBody>);
+      expect(said(), label).toBe(one);
+    }
+    // Two kinds of row in one label: which one this is cannot be told, so the words stay.
+    rerender(<ListBody label="Keys and agents" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 keys and agents');
+  });
+
+  it('reads a noun given as one string as the word for many, and says one of it by the same rules', () => {
+    const { container, rerender } = render(<ListBody label="Traces" noun="traces" count={1} total={1}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    // what read "1 traces", and "1 traces in the last 24 hours"
+    expect(said()).toBe('1 trace');
+    rerender(<ListBody label="Traces" noun="traces in the last 24 hours" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 trace in the last 24 hours');
+    rerender(<ListBody label="Traces" noun="traces in the last 24 hours" count={3} total={8}>{ROWS}</ListBody>);
+    expect(said()).toBe('3 of 8 traces in the last 24 hours');
+    // Many is the word as given, never a guess: a word for both stays the word for both.
+    rerender(<ListBody label="Traces" noun="trace" count={5} total={5}>{ROWS}</ListBody>);
+    expect(said()).toBe('5 trace');
+    rerender(<ListBody label="Traces" noun="status" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 status');
+    rerender(<ListBody label="Traces" noun="loaded" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 loaded');
+    // The pair is still the caller's two words, untouched.
+    rerender(<ListBody label="Traces" noun={['traces', 'traces']} count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 traces');
   });
 
   it('keeps the count on one line in a narrow footer: the reason beside it is what wraps', async () => {

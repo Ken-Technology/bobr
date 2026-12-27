@@ -44,6 +44,14 @@ async function sheet(): Promise<string> {
   return fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
+// tokens reads tokens.css as it is.
+async function tokens(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/tokens.css`, 'utf8');
+}
+
 // PEEK is a table beside an open peek that has a kept column; HIDE is what the stylesheet hides in it, and TOP the
 // header cells it gives the top line back to. The tests below run the selectors themselves against a drawn table.
 const PEEK = '.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep])';
@@ -785,6 +793,33 @@ describe('DataTable, the refreshed row', () => {
     expect(phone).toContain('.dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;');
     // no card of label and value lines any more
     expect(phone).not.toContain('grid-template-columns');
+  });
+
+  it('draws a phone label in the text font on the first line of its value, also in a mono column and beside a value of several lines', async () => {
+    // jsdom lays nothing out and applies no sheet: the label is a child of the cell, and the cell's class is the column's.
+    const cols: Column<Op>[] = [COLUMNS[0], v('folder', { mono: true }), v('quota', { cell: () => <><i className="bar" /><span>12 of 40</span></> })];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
+    const [, folder, quota] = container.querySelector('tbody tr')!.children;
+    expect(folder.className).toBe('mono dtbl-named');
+    expect(folder.firstElementChild!.className).toBe('dtbl-lbl');
+    expect(quota.querySelector('.dtbl-lbl')!.nextElementSibling!.className).toBe('dtbl-v');
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    const label = /\.dtbl \.dtbl-named > \.dtbl-lbl\{([^}]*)\}/.exec(phone)![1];
+    // "Folder" and "Newest" took the code font of td.mono beside "Labels" in the text font: the label names its
+    // own face, spacing, weight and figures, whatever its cell's are.
+    expect(label).toContain('font-family:var(--sans)');
+    expect(label).toContain('letter-spacing:normal');
+    expect(label).toContain('font-weight:400');
+    expect(label).toContain('font-variant-numeric:normal');
+    // .mono's rule is as heavy as one class; the label's rule outweighs it wherever the sheets load.
+    expect((await tokens()).replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.mono{font-family:var(--mono);font-size:.93em;letter-spacing:-.01em;font-variant-numeric:normal}');
+    // "Quota" sat between the bar and its text, "Created" between "Dec 5" and "by ana@...": a cell that shows its
+    // label lines the label up with the value's first line of text, where every other cell centres.
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-named{align-items:baseline}');
+    expect(phone.indexOf('.dtbl .dtbl-row > .dtbl-named{align-items:baseline}')).toBeGreaterThan(phone.indexOf('.dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;align-items:center;'));
+    // brief hides the label again, so its one line stays centred.
+    expect(phone).toContain('.dtbl.brief .dtbl-row > .dtbl-named{align-items:center}');
   });
 
   it('gives the title line one end cell: the first column that asks, by phone or by the older phoneAside', () => {

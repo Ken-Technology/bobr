@@ -102,15 +102,17 @@ describe('the key column', () => {
   it('is never wider than 220px, and a long key and a long value both wrap', async () => {
     // A 165-character attribute key took the whole row and pushed its value out of view.
     const css = await sheet();
-    expect(css).toContain('.vr{display:grid;grid-template-columns:fit-content(220px) minmax(0,1fr);gap:4px 14px;margin:0}');
+    expect(css).toContain('.vr{display:grid;grid-template-columns:fit-content(min(220px,40%)) minmax(0,1fr);gap:4px 14px;margin:0}');
     expect(css).toContain('.vr dt{min-width:0;color:var(--muted);overflow-wrap:anywhere}');
     expect(css).toContain('.vr-text{white-space:pre-wrap;overflow-wrap:anywhere}');
     expect(css).not.toContain('max-content)');
   });
 
-  it('takes at most two fifths of the row on a phone, so a long key leaves the value most of a narrow card', async () => {
+  it('takes at most two fifths of its own box, whatever the window: a long key leaves the value most of a narrow card', async () => {
+    // The two fifths were a phone's rule, so a 200px box on a wide screen gave a long key all of it.
     const css = await sheet();
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.vr{grid-template-columns:fit-content(40%) minmax(0,1fr)}');
+    expect(css).toContain('fit-content(min(220px,40%))');
+    expect(css).not.toContain('@media');
   });
 });
 
@@ -142,10 +144,15 @@ describe('KeyValues', () => {
     expect(container.querySelector('dl')!.className).toBe('kv plain mine');
   });
 
-  it('caps the key column at 220px and wraps both sides; on a phone the keys take two fifths', async () => {
+  it('sizes the key column by its own box, not the window: two fifths of it and 220px at most, and both sides wrap', async () => {
     const css = await sheet();
-    expect(css).toContain('.kv{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr);margin:0;font-size:13px;line-height:1.5}');
+    // The keys had 120px at least, and two fifths only under 768px of window: in a step's 168px box on a wide
+    // screen the value was left 48px. A percentage in a grid's columns is of the grid itself, so the same rule
+    // gives a phone's card its two fifths, a narrow box on a wide screen the same, and a wide page its 220px.
+    expect(css).toContain('.kv{display:grid;grid-template-columns:minmax(0,min(220px,40%)) minmax(0,1fr);margin:0;font-size:13px;line-height:1.5}');
     expect(css).toContain('.kv > *{min-width:0;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}');
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.kv{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}');
+    // No rule of the sheet asks the window, and none keeps a least width for the keys.
+    expect(css).not.toContain('@media');
+    expect(css).not.toMatch(/\.kv\{[^}]*minmax\(120px/);
   });
 });

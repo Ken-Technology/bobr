@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { unfold } from '../../test/unfold';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
@@ -70,6 +71,14 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
 
 // said is what the review and the history say for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
+// showColumns ticks columns of the operations list that start hidden (Thinking, Type) in its columns menu.
+async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^Columns/ }));
+  const menu = await screen.findByRole('dialog', { name: 'Columns' });
+  for (const c of columns) await user.click(within(menu).getByRole('checkbox', { name: c }));
+  await user.keyboard('{Escape}');
+}
+
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
   describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
 
@@ -150,21 +159,24 @@ describe('registry', () => {
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 
-  it('labels the columns of each group, so a thinking level reads as one', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
-    const table = await screen.findByRole('table', { name: 'Operations in support' });
-    const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads.slice(-6)).toEqual(['Operation', 'Type', 'Model', 'Vendors', 'Thinking', '']);
-    expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
-    // Operation and Vendors take the room the others leave; Thinking keeps "Max sent as High" on one line.
-    expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
-      .toEqual(['', '100px', '170px', '', '160px', '110px']);
+  it('labels the columns of the list, so a thinking level reads as one', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const table = await screen.findByRole('table', { name: 'Operations' });
+    const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
+    await showColumns(user, 'Thinking', 'Type');
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // A muted row heads each group, then its operations by name.
+    expect(table.querySelector('tr.dtbl-band .dtbl-band-l')?.textContent).toBe('support');
+    expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking', 'Type');
     expect(within(row('support.reply')).getByText('chat')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
@@ -177,7 +189,7 @@ describe('registry', () => {
     const reply = (await screen.findByRole('link', { name: 'support.reply' })).closest('tr') as HTMLElement;
     const model = within(reply).getByRole('link', { name: 'large-1' });
     expect(model.getAttribute('href')).toBe('#/models/large-1');
-    expect(model.className).toBe('ent mono');
+    expect(model.className).toBe('chip ol');
     const classify = screen.getByRole('link', { name: 'support.classify' }).closest('tr') as HTMLElement;
     expect(within(classify).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(classify.querySelector('.rg-src a')).toBeNull();
@@ -193,8 +205,9 @@ describe('registry', () => {
       ],
       group: [obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } })],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     // small-1 has no thinking control: the group's low is not sent, nor support.own's own high.
@@ -225,8 +238,9 @@ describe('registry', () => {
         obj('group', 'unsorted', { settings: { model: 'small-1' } }),
       ],
     };
-    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    const { user } = renderWithApp({ routes: routes([], levels), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.solo' });
+    await showColumns(user, 'Thinking');
     const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
     const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
     expect(row('support.solo').getByText('Low')).toBeTruthy();
@@ -241,11 +255,13 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations?model=small-1' });
     expect(await screen.findByRole('link', { name: 'support.classify' })).toBeTruthy(); // small-1 from its group
     expect(screen.queryByRole('link', { name: 'support.reply' })).toBeNull();
-    await user.clear(screen.getByLabelText('Filter operations'));
-    await user.type(screen.getByLabelText('Filter operations'), 'reply{Enter}');
+    // The model is a chip of the toolbar's filter: a search keeps it, its own button takes it away.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Model is small-1' }));
     expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull();
-    expect(window.location.hash).toContain('q=reply');
+    await user.type(screen.getByRole('textbox', { name: 'Search operations' }), 'reply{Enter}');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/operations?q=reply');
   });
 });
 
@@ -353,7 +369,7 @@ describe('registry: screens', () => {
     expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
     expect(screen.queryByText('Members')).toBeNull(); // they are on Settings > Access
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
-    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
+    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set: off');
     expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('ThinkingLow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
@@ -870,25 +886,26 @@ describe('registry: screens', () => {
     expect(screen.queryByText('No overrides.')).toBeNull();
   });
 
-  it('shows a card for a group that has no group object, and a way to clear a filter that matches nothing', async () => {
+  it('shows the line of a group that has no group object, and a way to clear a filter that matches nothing', async () => {
     const searchOps: Objects = {
       ...OBJECTS,
       operation: [...OBJECTS.operation, obj('operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'small-1' } })],
     };
-    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
-    const card = (await screen.findByRole('link', { name: 'search.embed' })).closest('.card') as HTMLElement;
-    expect(within(card).getByText('No group object')).toBeTruthy();
-    const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
-    expect(within(support).queryByText('No group object')).toBeNull();
-    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
-    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
+    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations?group=search' });
+    await screen.findByRole('link', { name: 'search.embed' });
+    const line = screen.getByRole('group', { name: 'Group search' });
+    expect(within(line).getByText('No group object')).toBeTruthy();
+    await user.click(within(line).getByRole('button', { name: 'Edit group' }));
     expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
+    window.location.hash = '#/operations?group=support';
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Group support' })).queryByText('No group object')).toBeNull());
 
     window.location.hash = '#/operations?q=nothing';
-    expect(await screen.findByText('No operations match.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/operations');
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
   });
 
   it('moves operations only to a group that has a group object, as the server refuses any other', async () => {
@@ -1171,6 +1188,7 @@ describe('registry: editing', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/operations/support.reply' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    unfold(drawer);
     expectFormFirst(drawer);
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
@@ -1319,6 +1337,7 @@ describe('registry: demo fixtures', () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.classify/changes' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    unfold(drawer);
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '777');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
@@ -1344,6 +1363,7 @@ describe('registry: demo fixtures', () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/operations/support.reply/changes' });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.reply' });
+    unfold(drawer);
     const max = within(drawer).getByRole('spinbutton', { name: 'Max tokens' });
     await user.clear(max);
     await user.type(max, '2048');

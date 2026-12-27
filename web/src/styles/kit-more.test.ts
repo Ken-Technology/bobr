@@ -46,4 +46,23 @@ describe('kit-more.css', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hdr-facts{padding:0 8px 10px 16px}');
   });
+  it('draws a note line, and a warning as the amber tint with an amber icon and its words in the text color', async () => {
+    const css = await sheet('kit-more.css');
+    // One sentence beside a step's fields, its icon on the first line of a sentence that wraps.
+    expect(css).toContain('.note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}');
+    expect(css).toContain('.note > svg{flex:none;margin-top:2px;color:var(--muted)}');
+    // The quickstart's key step and a trace's stale line drew this by hand, one with amber words and one with
+    // muted ones: the icon says warning, and the sentence reads in the text's own color.
+    expect(css).toContain('.note.warn{background:var(--amber-bg);box-shadow:none;color:var(--text)}');
+    expect(css).toContain('.note.warn > svg{color:var(--amber)}');
+    // Amber is the only warning color, and no note is violet, red or green.
+    expect(css).not.toMatch(/\.note[^{]*\{[^}]*var\(--(violet|red|green)/);
+    // The sheet's own class: no other sheet draws a .note.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string): string[] };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.css') && f !== 'kit-more.css')) {
+      expect(fs.readFileSync(`${dir}/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), name).not.toMatch(/(^|[\s,>+~(}])\.note(?![\w-])/);
+    }
+  });
 });

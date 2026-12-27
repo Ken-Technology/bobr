@@ -4,21 +4,34 @@
 // TracePeek is one trace beside the trace list: its steps at the left, as a tree, a timeline or the
 // agent graph, and the picked step at the right. The list's address holds the trace (peek), the step
 // (span) and the step's tab; the peek only says what was pressed. Its header keeps what the list's row
-// said about the trace (its status, its id to copy, when it started, its user and session), moves through
-// the list's rows, copies a link to the trace and links to its full page.
+// said about the trace (its id to copy, when it started, its user and session), moves through the list's
+// rows, copies a link to the trace and links to its full page. Its status is the trace's one status, the
+// root step's (traceStatus). When it started, the user and the session are three facts of the bar: a full
+// bar drops the session first, then the user, and the time last (traces.css). The user and the session are
+// also rows of the bar's More menu, so the one the bar dropped is a press away. A phone draws the facts on
+// lines of their own, all of them, and its More menu is the kit's.
 // A step is a place in the trace, not a page: picking one replaces the address, so Back closes the trace
 // and never replays every step a person looked at.
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { type FocusEvent, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { utcWhen } from '../../lib/format';
-import { href, replaceHash, useRoute } from '../../shell/route';
+import { usePhone } from '../../lib/usePhone';
+import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { EmptyState, ErrorState, IdChip } from '../../ui/kit';
+import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
 import { listHref, listParams } from './list';
-import { copyLink, TraceBody, type TraceLayout } from './TraceBody';
+import { copyLink, TraceBody, type TraceLayout, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
+
+// A fact the bar dropped is on a line of the bar that is not shown. The focus still reaches its link and brings
+// that line into view; when the focus leaves, the first line is back.
+const firstLine = (e: FocusEvent<HTMLElement>) => {
+  const line = e.currentTarget.closest<HTMLElement>('.pk-meta');
+  if (line) line.scrollTop = 0;
+};
 
 export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClose, onStep, onTab }: {
   traceId: string;
@@ -76,17 +89,26 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
   const named = !!span && (!detail || detail.spans.some((s) => s.span_id === span) || detail.calls.some((c) => c.node_id === span || c.call_id === span));
   const full = `${href('traces', 't', traceId)}${named ? `?span=${encodeURIComponent(span)}` : ''}`;
   const t = detail?.trace;
+  const status = useMemo(() => detail && traceStatus(detail), [detail]);
+  const phone = usePhone();
+  const user = t?.user_id ? href('traces', 'users', t.user_id) : undefined;
+  const session = t?.session_id ? href('traces', 'sessions', t.session_id) : undefined;
+  const more: MoreItem[] = [
+    ...(user ? [{ key: 'user', label: 'Open user', hint: t!.user_id, icon: 'user' as const, run: () => navigate(user) }] : []),
+    ...(session ? [{ key: 'session', label: 'Open session', hint: t!.session_id, icon: 'hist' as const, run: () => navigate(session) }] : []),
+  ];
   return (
     <Peek className="flush trp" size="wide" title={t?.name || traceId} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} expandHref={full}
-      status={t && <StatusMark value={t.status} ended />}
+      status={status && <StatusMark {...status} />}
       idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
       meta={t && (
         <>
-          <span title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
-          {t.user_id && <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a>}
-          {t.session_id && <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a>}
+          <span className="trp-fact" title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
+          {user && <a className="ent trp-fact" href={user} onBlur={firstLine}>{t.user_id}</a>}
+          {session && <a className="ent trp-fact" href={session} onBlur={firstLine}>{t.session_id}</a>}
         </>
       )}
+      actions={!phone && more.length > 0 && <MoreMenu items={more} />}
       onCopyLink={copyLink}>
       {body}
     </Peek>
