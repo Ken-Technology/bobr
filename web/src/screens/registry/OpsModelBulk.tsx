@@ -9,6 +9,7 @@ import { type ReactElement, useCallback, useState } from 'react';
 import type { ApiObject, ModelSpec, ThinkingLevels, Variant } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
 import { andList, code } from '../../lib/describeChange';
+import { lookup } from '../../lib/lookup';
 import { levelLabels, nearestLevel, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import type { ActionProps } from '../../ui/BulkBar';
@@ -120,7 +121,7 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
       {model && levels && lacks.map((l) => (
         <Remap key={l.key} text={lackText(l, model, labels, levels, blankOf.get(l.op))} options={options}
           label={l.variant ? `Level for ${l.op} variant ${l.variant}` : `Level for ${l.op}`}
-          value={picks[l.key] ?? l.nearest ?? ''} onChange={(x) => setPicks({ ...picks, [l.key]: x })} />
+          value={lookup(picks, l.key) ?? l.nearest ?? ''} onChange={(x) => setPicks({ ...picks, [l.key]: x })} />
       ))}
       {model && dropped.length > 0 && (
         <p className="om-say muted">
@@ -177,7 +178,7 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
     : [];
   const writes = mode === 'clear'
     ? picked.map((v) => levelWrite(v, null, undefined))
-    : level ? picked.map((v) => levelWrite(v, level, of(v)?.levels, picks[v.name])) : [];
+    : level ? picked.map((v) => levelWrite(v, level, of(v)?.levels, lookup(picks, v.name))) : [];
   let problem: string | undefined;
   if (mode === 'set') {
     // The level picker already says the model has no thinking control.
@@ -210,7 +211,7 @@ export function SetThinkingDrawer({ picked, onClose, onApplied }: ActionProps<Op
             const labels = levelLabels(m);
             return (
               <Remap key={v.name} text={runsText(v.name, m.name, labels, m.levels, blankLevel(v))} options={optionsOf(m.levels, labels)}
-                label={`Level for ${v.name}`} value={picks[v.name] ?? nearestLevel(m.levels, level!) ?? ''}
+                label={`Level for ${v.name}`} value={lookup(picks, v.name) ?? nearestLevel(m.levels, level!) ?? ''}
                 onChange={(x) => setPicks({ ...picks, [v.name]: x })} />
             );
           })}

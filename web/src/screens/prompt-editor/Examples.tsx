@@ -5,6 +5,7 @@
 // variable. An empty value is left out of the example. With no example yet the card says what one is
 // and offers the first; after that "Add example" sits under the table.
 import { useEffect, useRef } from 'react';
+import { lookup } from '../../lib/lookup';
 import { Button, EmptyState } from '../../ui/kit';
 import { declaredOrInferred } from '../prompts/shared/template';
 import type { PromptExample, PromptSpec } from '../prompts/shared/types';
@@ -96,7 +97,7 @@ export function Examples({ spec, onChange }: {
                         <input
                           className="input mono"
                           aria-label={`Example ${n} ${name}`}
-                          value={e.variables[name] ?? ''}
+                          value={lookup(e.variables, name) ?? ''}
                           autoComplete="off"
                           spellCheck={false}
                           onChange={(ev) => setValue(i, name, ev.target.value)}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { lookup } from '../lib/lookup';
 import { type Facet, type Filters, filterTokens, formatFilter, parseFilter } from './filter';
 import { Button, Icon } from './kit';
 
@@ -17,7 +18,7 @@ function suggestions(text: string, facets: Facet[]): { label: string; text: stri
   if (colon > 0) {
     const f = facets.find((x) => x.key === last.slice(0, colon));
     const typed = last.slice(colon + 1).replace(/^"/, '');
-    const word = (v: string) => f?.words?.[v];
+    const word = (v: string) => lookup(f?.words, v);
     // A word "A or B" is found by either part too, as parseFilter takes either.
     const byWord = (v: string) => {
       const w = word(v)?.toLowerCase();

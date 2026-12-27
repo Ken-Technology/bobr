@@ -19,6 +19,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import { count, money, NONE, percent } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useSelection } from '../../lib/selection';
 import { type LevelSource, levelShown } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
@@ -235,7 +236,7 @@ const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b 
 // ordered is the rows as the table draws them: the groups by name, and inside a group by the sorted column, a row
 // with no value last and equal rows by name. A sort never mixes two groups, so each has one row over it.
 function ordered(rows: OpView[], sort: Sort, use: OpsUse): OpView[] {
-  const valueOf = SORT_VALUE[sort.key] ?? SORT_VALUE.name;
+  const valueOf = lookup(SORT_VALUE, sort.key) ?? SORT_VALUE.name;
   const sign = sort.dir === 'desc' ? -1 : 1;
   return [...rows].sort((a, b) => {
     const byGroup = compare(a.spec.group, b.spec.group);
