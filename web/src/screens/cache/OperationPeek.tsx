@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One operation beside the list: its calls by cache status for each UTC day of the range, its bypass
-// reasons, a warning when every tenant shares its answers, and Purge for the change role.
+// One operation beside the list: its calls by cache status for each UTC day of the range (the newest 30 of a
+// longer one, which the chart then says), its bypass reasons, a warning when every tenant shares its answers,
+// and Purge for the change role.
 import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, money, NONE, percent } from '../../lib/format';
@@ -16,17 +17,10 @@ import { Button, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { Peek } from '../../ui/Peek';
 import { toast } from '../../ui/Toast';
-import { type CrDay, crDays, type CrRow, entries, knownReason, type Mix, mixOf, reasonWords } from './data';
+import { crCut, type CrDay, crDays, type CrRow, entries, knownReason, type Mix, mixOf, reasonWords } from './data';
 import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from './types';
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
-
-// copyLink puts the address of the page, which holds the open operation, on the clipboard and answers the
-// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink). Both
-// cache peeks use it.
-export function copyLink(): Promise<void> {
-  return navigator.clipboard.writeText(location.href);
-}
 
 export function OperationPeek({ operation, range, row, loaded, position, onPrev, onNext, onClose, onPurged, actions }: {
   operation: string;
@@ -46,11 +40,12 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   // A failed resolve says nothing: the warning shows only when the answer says project.
   const resolved = useApi<Resolved>('/admin/v1/resolve', { operation, fallback: true });
   const shared = resolved.data?.settings?.cache?.scope === 'project';
+  const days = crDays(range.since, range.until);
 
   return (
     // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
     // button with words there would take the room of the position ("2 of 5") in a 452px bar.
-    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} link
       expandHref={entityHref('operation', operation)}>
       {shared && <p className="note warn cr-shared"><Icon name="warn" size={14} /><span>{SHARED}</span></p>}
       <p className="cr-sum">
@@ -58,7 +53,7 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
           ? `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`
           : loaded && 'No call of this operation in this range.'}
       </p>
-      <Days operation={operation} days={crDays(range.since, range.until)} row={row} actions={actions} />
+      <Days operation={operation} days={days} cut={crCut(range.since, days)} actions={actions} />
       <Section className="cr-after" title="Bypass reasons">
         {/* Nothing is counted until the range's stats answer, and nothing when they fail: say nothing then. */}
         {loaded && (row?.reasons.length ? (
@@ -100,8 +95,10 @@ const PARTS: { key: keyof Omit<Mix, 'calls'>; label: string; tone?: 'other' }[] 
 const ZERO: Mix = { calls: 0, hits: 0, misses: 0, bypasses: 0, refreshes: 0, partials: 0, others: 0 };
 
 // Days asks for each day's stats at once and draws one stacked bar per day in a chart card, the range chip in
-// its head. Each legend entry holds the part's total over the range, from the list's row.
-function Days({ operation, days, row, actions }: { operation: string; days: CrDay[]; row?: CrRow; actions?: ReactNode }) {
+// its head. Each legend entry holds its part's total over the days drawn, summed from the same answers as the
+// bars, so the two always agree. cut says the days are the newest 30 of a longer range: the card says so under
+// its title, as its bars and its legend are then less than the range's line above it.
+function Days({ operation, days, cut, actions }: { operation: string; days: CrDay[]; cut: boolean; actions?: ReactNode }) {
   const key = JSON.stringify([operation, days]);
   const [tick, setTick] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; mixes?: Mix[]; error?: unknown }>();
@@ -128,9 +125,12 @@ function Days({ operation, days, row, actions }: { operation: string; days: CrDa
     setTick((t) => t + 1);
   };
   return (
-    <ChartCard title="Daily status mix" actions={actions} loading={!current} error={current?.error} onRetry={again}>
+    <ChartCard title="Daily status mix" subtitle={cut ? 'Newest 30 days' : undefined} actions={actions} loading={!current} error={current?.error} onRetry={again}>
       <BarChart label="Daily status mix" buckets={days.map((d) => d.label)} format={count}
-        series={PARTS.map((p) => ({ key: p.key, label: p.label, tone: p.tone, points: mixes.map((m) => m[p.key]), value: row && count(row[p.key]) }))} />
+        series={PARTS.map((p) => {
+          const points = mixes.map((m) => m[p.key]);
+          return { key: p.key, label: p.label, tone: p.tone, points, value: current?.mixes && count(points.reduce((a, b) => a + b, 0)) };
+        })} />
     </ChartCard>
   );
 }

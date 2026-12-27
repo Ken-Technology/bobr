@@ -127,6 +127,31 @@ describe('shell', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('copies the project name by a field nobody sees where the browser gives the page no clipboard, as on plain http', async () => {
+    const { user } = renderWithApp();
+    const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const copied: string[] = [];
+    (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+      copied.push((document.activeElement as HTMLTextAreaElement).value);
+      return true;
+    });
+    try {
+      const button = within(await screen.findByRole('complementary')).getByRole('button', { name: 'Project demo' });
+      await user.click(button);
+      await user.click(within(screen.getByRole('menu', { name: 'Project' })).getByRole('menuitem', { name: 'Copy project name' }));
+      expect(copied).toEqual(['demo']);
+      expect(await screen.findByText('Copied the project name.')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    } finally {
+      if (own) Object.defineProperty(navigator, 'clipboard', own);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      (document as { execCommand?: unknown }).execCommand = exec;
+    }
+  });
+
   it('opens the palette from Search and from Ctrl+K, and a picked page opens', async () => {
     const { user } = renderWithApp();
     const side = await screen.findByRole('complementary');
@@ -236,12 +261,30 @@ describe('shell', () => {
       location.hash = '#/operations/support.reply';
     });
     await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.reply', '#/operations/support.classify']));
-    // The rename's page sends itself to the new name, in place of the old address.
-    act(() => replaceHash('#/operations/support.answer'));
+    // The rename's page sends itself to the new name, in place of the old address, and says it is a rename.
+    act(() => replaceHash('#/operations/support.answer', { renamed: true }));
     await screen.findByText('support.answer');
     expect(recent('demo', ANA).map((r) => [r.href, r.label])).toEqual([
       ['#/operations/support.answer', 'support.answer'], ['#/operations/support.classify', 'support.classify'],
     ]);
+  });
+
+  it('leaves a recently viewed page where it is when its address is replaced by another object\'s: a peek stepping to the next alert renames nothing', async () => {
+    function Named() {
+      const h = useContext(HeaderRoot);
+      const name = decodeURIComponent(location.hash.split('/')[2] ?? '');
+      useEffect(() => h?.viewed?.({ href: location.hash, label: name }), [h, name]);
+      return <p>{name}</p>;
+    }
+    found.screen = { path: 'alerts', render: () => <Named /> };
+    renderWithApp({ hash: '#/alerts/cost-spike' });
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/alerts/cost-spike']));
+    // Next, in the peek: the address is replaced, one word from the old one, and names another alert.
+    act(() => replaceHash('#/alerts/support-errors'));
+    await screen.findByText('support-errors');
+    await waitFor(() => expect(recent('demo', ANA).map((r) => [r.href, r.label])).toEqual([
+      ['#/alerts/support-errors', 'support-errors'], ['#/alerts/cost-spike', 'cost-spike'],
+    ]));
   });
 
   it('drops a page whose empty state is marked gone, whatever words it says it in, and not one whose empty state is not', async () => {
@@ -322,28 +365,33 @@ describe('shell', () => {
     await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.classify']));
   });
 
-  it("drops a page that shows the server's 404, and keeps one that shows another error or only says a name is not there", async () => {
-    const page = { error: undefined as unknown, words: false };
+  it("drops a page whose own read answers the server's 404, and keeps one that shows another error, a card's 404 or only says a name is not there", async () => {
+    const page = { error: undefined as unknown, own: false, words: false };
     function Maybe() {
       const h = useContext(HeaderRoot);
       const [, draw] = useState(0);
       const at = location.hash;
       useEffect(() => h?.viewed?.({ href: at, label: decodeURIComponent(at.split(/[/?]/)[2]) }));
-      const to = (error: unknown, words = false) => () => {
+      const to = (error: unknown, own = false, words = false) => () => {
         page.error = error;
+        page.own = own;
         page.words = words;
         draw((n) => n + 1);
       };
       return (
         <>
           <header className="hdr">
-            <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'))}>Fail</button>
-            <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'))}>Miss</button>
-            <button type="button" onClick={to(undefined, true)}>Words</button>
+            <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'), true)}>Fail</button>
+            <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'), true)}>Miss</button>
+            <button type="button" onClick={to(new ApiError(404, 'not_found', 'no such query'))}>Card</button>
+            <button type="button" onClick={to(undefined, false, true)}>Words</button>
           </header>
-          {page.error !== undefined && <ErrorState error={page.error} onRetry={() => undefined} />}
+          {/* The page's first card is the first thing under its header: a read of something else that found nothing. */}
+          {page.error !== undefined && !page.own && <div className="card"><ErrorState className="sm" error={page.error} onRetry={() => undefined} /></div>}
+          {page.error !== undefined && page.own && <ErrorState own error={page.error} onRetry={() => undefined} />}
           {/* The words alone are no mark: the shell reads the mark, never a page's sentence. */}
           {page.words && <EmptyState title="No session named s-1" />}
+          {page.error !== undefined && !page.own && <div className="card"><p>Traces of the session</p></div>}
         </>
       );
     }
@@ -360,7 +408,12 @@ describe('shell', () => {
     await screen.findByText('No session named s-1');
     await act(async () => {});
     expect(kept()).toEqual(['#/sessions/s-1']);
-    // The server's 404: there is no such session, so its page goes and stays out.
+    // A 404 in the page's first card, with nothing of the page before it but the header: the session is there.
+    await user.click(screen.getByRole('button', { name: 'Card' }));
+    await screen.findByText('no such query');
+    await act(async () => {});
+    expect(kept()).toEqual(['#/sessions/s-1']);
+    // The server's 404 to the read of the session itself: there is no such session, so its page goes and stays out.
     await user.click(screen.getByRole('button', { name: 'Miss' }));
     await screen.findByText('no session s-1');
     await waitFor(() => expect(kept()).toEqual([]));
@@ -370,6 +423,44 @@ describe('shell', () => {
     await screen.findByText('no session s-1');
     await act(async () => {});
     expect(kept()).toEqual([]);
+  });
+
+  it('keeps a page that answered 404 once it loads, under the name its header reported, with no new report', async () => {
+    const page = { error: undefined as unknown };
+    const reports: string[] = [];
+    function Maybe() {
+      const h = useContext(HeaderRoot);
+      const [, draw] = useState(0);
+      const at = location.hash;
+      // As a header does: one report for a label, none when the page draws again under the same one.
+      useEffect(() => {
+        reports.push(at);
+        h?.viewed?.({ href: at, label: 'support.reply' });
+      }, [h, at]);
+      const to = (error: unknown) => () => {
+        page.error = error;
+        draw((n) => n + 1);
+      };
+      return (
+        <>
+          <header className="hdr"><button type="button" onClick={to(new ApiError(404, 'not_found', 'no operation support.reply'))}>Miss</button></header>
+          {page.error !== undefined ? <ErrorState own error={page.error} onRetry={to(undefined)} /> : <p>Route of support.reply</p>}
+        </>
+      );
+    }
+    found.screen = { path: 'operations', render: () => <Maybe /> };
+    const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    const kept = () => recent('demo', ANA).map((r) => [r.href, r.label]);
+    await waitFor(() => expect(kept()).toEqual([['#/operations/support.reply', 'support.reply']]));
+    // The object was made elsewhere a moment ago and this read did not find it yet.
+    await user.click(screen.getByRole('button', { name: 'Miss' }));
+    await screen.findByText('no operation support.reply');
+    await waitFor(() => expect(kept()).toEqual([]));
+    // Try again finds it: the page is there, so it is a page to come back to.
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Route of support.reply');
+    await waitFor(() => expect(kept()).toEqual([['#/operations/support.reply', 'support.reply']]));
+    expect(reports).toEqual(['#/operations/support.reply']);
   });
 
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {

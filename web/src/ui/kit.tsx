@@ -615,7 +615,8 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
 // the one button (action) and at most one quiet link beside it. className "sm" is the small form for a card. A link
 // that leaves the app (the docs) says newTab: it opens in a new tab and ends in the arrow that says so. gone is for
 // the page of an object that is not there (an id the server does not have, an address that names nothing): it looks
-// the same, and the shell reads the mark and keeps the page out of Recently viewed.
+// the same, and the shell reads the mark and keeps the page out of Recently viewed. Only the state of the page's own
+// object takes it: a part of a page that is there (a card, a step) says what is missing without it.
 export function EmptyState({ icon, title, children, action, link, gone, className, ...rest }: {
   icon?: IconName;
   title: string;
@@ -644,12 +645,14 @@ export function EmptyState({ icon, title, children, action, link, gone, classNam
   );
 }
 
-// ErrorState says what went wrong with a request, with a retry button when onRetry is set. The server's 404 says
-// what was asked for is not there, so that state is marked gone, as an empty state that says so is; no other
-// answer is: a request that failed says nothing about the object.
-export function ErrorState({ error, onRetry, ...rest }: { error: unknown; onRetry?: () => void } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
+// ErrorState says what went wrong with a request, with a retry button when onRetry is set. own says the request was
+// the read of the page's own object (the operation of an operation's page): the server's 404 to it says that object
+// is not there, so that state is marked gone, as an empty state that says so is. No other answer to it is: a
+// request that failed says nothing about the object. Without own no answer is, a 404 neither: a card of a page
+// that is there may read something that is not.
+export function ErrorState({ error, onRetry, own, ...rest }: { error: unknown; onRetry?: () => void; own?: boolean } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   const title = error instanceof ApiError ? error.message : 'Something went wrong.';
-  const gone = error instanceof ApiError && error.status === 404;
+  const gone = !!own && error instanceof ApiError && error.status === 404;
   return <EmptyState {...rest} gone={gone} title={title} action={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>} />;
 }
 

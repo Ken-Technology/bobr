@@ -748,6 +748,48 @@ describe('calls: the toolbar', () => {
     expect(window.location.hash).toBe('#/calls');
   });
 
+  it('says a range the server refuses in the list\'s place, with a way to reset it: never the first-run state', async () => {
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => (req.query.get('since') === 'yesterday' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { calls: [A2, A1, B1], next_cursor: '' } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [strict], hash: '#/calls?since=yesterday' });
+    const state = (await screen.findByText('This range was refused')).closest('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    // Not a project with no call: no "No calls yet", no "Send a call" in the list's place, and no look for a
+    // call of any time. The header keeps its button.
+    expect(screen.queryByText('No calls yet')).toBeNull();
+    expect(within(state as HTMLElement).queryByRole('link', { name: 'Send a call' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Send a call' })).toHaveLength(1);
+    expect(calls.filter(isProbe)).toHaveLength(0);
+    // The sentence is said once, in the list's place: the search holds nothing that is wrong.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search().hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    expect(within(bar()).getByRole('button', { name: 'Time range: Since yesterday UTC' })).toBeTruthy();
+
+    await user.click(within(state as HTMLElement).getByRole('button', { name: 'Reset the range' }));
+    expect(window.location.hash).toBe('#/calls');
+    await rowOf(/support\.reply/);
+    expect(screen.queryByText('This range was refused')).toBeNull();
+  });
+
+  it('a refused range with a filter beside it keeps the filter through the reset, and errors only is no "No errors"', async () => {
+    const message = 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => (req.query.get('until') === 'soon' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { calls: [A2, A1, B1], next_cursor: '' } }),
+    };
+    const { user } = renderWithApp({ routes: [strict], hash: '#/calls?q=vendor%3Afake-a&until=soon&outcome=failed' });
+    const state = (await screen.findByText('This list was refused')).closest('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByText('No errors')).toBeNull();
+    expect(screen.queryByText('No calls match')).toBeNull();
+    await user.click(within(state as HTMLElement).getByRole('button', { name: 'Reset the range' }));
+    expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a&outcome=failed');
+  });
+
   it('searches for a typed word with a colon that is no filter key: no error, no chip', async () => {
     const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
@@ -817,6 +859,62 @@ describe('calls: the toolbar', () => {
     await user.keyboard('{Enter}');
     expect(window.location.hash).toBe('#/calls?q=vendor%3Afake-a');
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Vendor is fake-a' })).toBeTruthy();
+    expect(search().value).toBe('');
+  });
+
+  it('refuses a key left with its colon and no value: said under the field, nothing applied, nothing written to the address', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    const asked = lists(calls).length;
+    const steps = history.length;
+    const unchanged = () => {
+      expect(window.location.hash).toBe('#/calls');
+      expect(history.length).toBe(steps);
+      expect(lists(calls)).toHaveLength(asked);
+      expect(screen.queryByText('No calls match')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
+    };
+    const pickKey = async (name: RegExp) => {
+      await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+      await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name }));
+    };
+    // Picked from the key menu, then Enter.
+    await pickKey(/^Status/);
+    expect(search().value).toBe('status:');
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Status needs a value.');
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    expect(search().value).toBe('status:');
+    unchanged();
+    // Typing takes the line away; leaving the field with the key alone says it again.
+    await user.clear(search());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pickKey(/^Vendor/);
+    await user.tab();
+    expect((await screen.findByRole('alert')).textContent).toBe('Vendor needs a value.');
+    expect(search().value).toBe('vendor:');
+    unchanged();
+    // Opening the key menu again leaves the field too: it is no search for "operation:vendor:*".
+    await user.click(search());
+    await user.clear(search());
+    await pickKey(/^Model/);
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Model needs a value.');
+    unchanged();
+    await user.keyboard('{Escape}');
+    // A key that is only typed, a key the page reads itself, and a key to leave out: the same.
+    for (const [typed, says] of [['op:', 'Operation needs a value.'], ['since:', 'Since needs a value.'], ['-vendor:', 'Vendor needs a value.'], ['billing status:', 'Status needs a value.']]) {
+      await user.clear(search());
+      await settle(user, typed);
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(search().value).toBe(typed);
+      unchanged();
+    }
+    // With its value the term is a filter like any other.
+    await user.clear(search());
+    await settle(user, 'status:error');
+    expect(window.location.hash).toBe('#/calls?q=status%3Aerror');
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(search().value).toBe('');
   });
 

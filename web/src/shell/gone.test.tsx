@@ -88,8 +88,9 @@ describe('Recently viewed, on the real pages', () => {
   it('keeps a trace whose step is gone, and drops a trace that is gone itself', async () => {
     const id = await firstTrace();
     await renderSettled({ routes: [noStep, ...demo()], hash: `#/traces/t/${id}` });
-    // The step's own read answered 404, and its state says so inside the trace's page.
-    expect((await screen.findByText('This step is not stored.')).closest('.empty')!.hasAttribute('data-gone')).toBe(true);
+    // The step's own read answered 404. Its state says so inside the trace's page and carries no mark: the read
+    // was not of the page's object.
+    expect((await screen.findByText('This step is not stored.')).closest('.empty')!.hasAttribute('data-gone')).toBe(false);
     await settle();
     expect(await kept()).toEqual([`#/traces/t/${id}`]);
     cleanup();
@@ -98,6 +99,19 @@ describe('Recently viewed, on the real pages', () => {
     await renderSettled({ routes: demo(), hash: `#/traces/t/${none}` });
     await screen.findByText('This trace is not stored');
     await waitFor(async () => expect(await kept()).toEqual([]));
+  }, SLOW);
+
+  it("keeps an agent whose tiles' read answers 404: the first card under the header is not the page's object", async () => {
+    const noQuery: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'No such query here.' } } }),
+    };
+    await renderSettled({ routes: [noQuery, ...demo()], hash: '#/agents/support-bot' });
+    // The tiles are the first thing the page draws under its header, and their read found nothing.
+    const said = await screen.findAllByText('No such query here.');
+    expect(said[0].closest('.card')).toBeTruthy();
+    expect(document.querySelector('.view [data-gone]')).toBeNull();
+    await settle();
+    expect(await kept()).toEqual(['#/agents/support-bot']);
   }, SLOW);
 
   // Every page that marks its missing object today, at an address the demo has no object for.

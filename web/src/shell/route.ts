@@ -250,18 +250,21 @@ export function navigate(to: string): void {
 
 // replaceHash goes to to without a new history entry, so Back skips the address it replaces. It is the
 // app's own move (an old address sent to its new place), not the person's: the entry the app is on
-// keeps its stamp and takes the new address, no guard is asked, and screens draw it at once.
-export function replaceHash(to: string): void {
+// keeps its stamp and takes the new address, no guard is asked, and screens draw it at once. how.renamed
+// says to is the same object under the name it has now (its page renamed it, or was opened under a former
+// name): only the page knows that, since a peek stepping to the next object replaces its address the same way.
+export function replaceHash(to: string, how?: { renamed?: boolean }): void {
   const from = location.hash;
   settle(stampHere(here, to));
-  for (const fn of [...replaced]) fn(from, to);
+  for (const fn of [...replaced]) fn(from, to, how?.renamed === true);
   draw();
 }
 
-// onReplaced hears each address replaceHash put in place of another, before screens draw it: what was kept under
-// the old address (a page viewed lately) can follow it. It answers what stops the listening.
-const replaced = new Set<(from: string, to: string) => void>();
-export function onReplaced(fn: (from: string, to: string) => void): () => void {
+// onReplaced hears each address replaceHash put in place of another, before screens draw it, and whether the page
+// said the object was renamed: only then can what was kept under the old address (a page viewed lately) follow
+// it. It answers what stops the listening.
+const replaced = new Set<(from: string, to: string, renamed: boolean) => void>();
+export function onReplaced(fn: (from: string, to: string, renamed: boolean) => void): () => void {
   replaced.add(fn);
   return () => {
     replaced.delete(fn);

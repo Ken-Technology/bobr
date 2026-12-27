@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,8 +113,13 @@ func TestViewsPersonal(t *testing.T) {
 	resp, body = viewsAs(t, srv, bob, "DELETE", "/admin/v1/views/errs", "")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "view errs not found")
 
+	// The delete answers the name and the view as it was stored.
 	resp, body = viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/errs", "")
-	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"name":"errs","deleted":true}`) {
+	stored, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || !sameJSON(t, decode(t, body), `{"name":"errs","deleted":true,"view":`+string(stored)+`}`) {
 		t.Fatalf("DELETE errs: %d %s", resp.StatusCode, body)
 	}
 	if got, want := viewsList(t, srv, ana), presetNames(); !reflect.DeepEqual(got, want) {
@@ -758,5 +764,203 @@ func TestViewsKindsDoNotReplaceEachOther(t *testing.T) {
 	res := mcpTool(t, srv, "view_save", map[string]any{"name": "team-board", "measure": "calls", "shared": true})
 	if res["isError"] != true || !strings.Contains(mcpText(res), isBoard) {
 		t.Fatalf("the MCP tool view_save over a dashboard answered %v", res)
+	}
+}
+
+// A PUT with expected_absent only creates. A page that read the list before someone else stored a dashboard under
+// the name, and then makes a new one there, gets 409 and the other person's charts stay: a view has no change row
+// to bring them back from. A PUT that names neither precondition still replaces whatever is stored.
+func TestViewsExpectedAbsent(t *testing.T) {
+	srv := servertest.Start(t)
+	a, b := viewsKey(t, srv, "a", core.RoleChange), viewsKey(t, srv, "b", core.RoleChange)
+	const path = "/admin/v1/views/team-board?shared=true"
+	const chart = `{"title":"Calls","type":"line","query":{"measures":["calls"]},"span":1}`
+	const exists = "view team-board exists already: a write with expected_absent only creates; read the view, or pick another name"
+
+	// B stores the shared dashboard with two charts; A's page still holds the list from before.
+	theirs := viewDo(t, srv, b, "PUT", path, `{"page":"dashboard","charts":[`+chart+`,`+chart+`],"expected_absent":true}`)
+	if len(theirs.Charts) != 2 || theirs.UpdatedBy != "b" {
+		t.Fatalf("B's new dashboard answered %+v", theirs)
+	}
+	resp, body := viewsAs(t, srv, a, "PUT", path, `{"page":"dashboard","charts":[],"expected_absent":true}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", exists)
+	// A view of one query under the name is refused the same way.
+	resp, body = viewsAs(t, srv, a, "PUT", path, `{"page":"analytics","query":{"measures":["calls"]},"expected_absent":true}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", exists)
+	if got := viewDo(t, srv, a, "GET", path, ""); len(got.Charts) != 2 || !got.UpdatedAt.Equal(theirs.UpdatedAt) || got.UpdatedBy != "b" {
+		t.Fatalf("after the refused creates the dashboard is %+v, want B's", got)
+	}
+
+	// Its own view of the name is another view: A creates it, once.
+	own := viewDo(t, srv, a, "PUT", "/admin/v1/views/team-board", `{"page":"dashboard","expected_absent":true}`)
+	if own.Owner != "a" {
+		t.Fatalf("A's own dashboard answered %+v", own)
+	}
+	resp, body = viewsAs(t, srv, a, "PUT", "/admin/v1/views/team-board", `{"page":"dashboard","expected_absent":true}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", exists)
+
+	// false and null are no precondition: the write replaces what is stored, as one that sends neither field does.
+	for _, absent := range []string{`,"expected_absent":false`, `,"expected_absent":null`, ``} {
+		if v := viewDo(t, srv, a, "PUT", path, `{"page":"dashboard","charts":[`+chart+`]`+absent+`}`); len(v.Charts) != 1 || v.UpdatedBy != "a" {
+			t.Fatalf("a write with %q answered %+v", absent, v)
+		}
+	}
+
+	// A write names the view it read or says there is none, not both; and the field is true or false.
+	at, err := json.Marshal(theirs.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = viewsAs(t, srv, a, "PUT", path, `{"page":"dashboard","expected_absent":true,"expected_updated_at":`+string(at)+`}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "send expected_updated_at or expected_absent, not both")
+	resp, body = viewsAs(t, srv, a, "PUT", path, `{"page":"dashboard","expected_absent":"yes"}`)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), `"invalid"`) {
+		t.Fatalf("expected_absent that is no boolean: %d %s", resp.StatusCode, body)
+	}
+
+	// A deleted view is put back with it, unless someone made one under the name meanwhile.
+	if resp, body := viewsAs(t, srv, a, "DELETE", path, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d %s", resp.StatusCode, body)
+	}
+	if v := viewDo(t, srv, a, "PUT", path, `{"page":"dashboard","charts":[`+chart+`],"expected_absent":true}`); len(v.Charts) != 1 {
+		t.Fatalf("the put-back answered %+v", v)
+	}
+}
+
+// DELETE answers the view as it was stored, and with expected_updated_at deletes only the view that was read. So a
+// page that deletes a dashboard and then puts it back restores what was stored, and never drops a chart a
+// colleague added after the page read it.
+func TestViewsDeleteExpectedUpdatedAt(t *testing.T) {
+	srv := servertest.Start(t)
+	a, b := viewsKey(t, srv, "a", core.RoleChange), viewsKey(t, srv, "b", core.RoleChange)
+	const path = "/admin/v1/views/team-board?shared=true"
+	chart := func(title string) string {
+		return `{"title":"` + title + `","type":"line","query":{"measures":["calls"]},"span":1}`
+	}
+	expected := func(at time.Time) string {
+		return "&expected_updated_at=" + url.QueryEscape(at.Format(time.RFC3339Nano))
+	}
+	type deleted struct {
+		Name    string     `json:"name"`
+		Deleted bool       `json:"deleted"`
+		View    *core.View `json:"view"`
+	}
+	del := func(key, path string) deleted {
+		t.Helper()
+		resp, body := viewsAs(t, srv, key, "DELETE", path, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("DELETE %s: %d %s", path, resp.StatusCode, body)
+		}
+		var out deleted
+		if err := json.Unmarshal(body, &out); err != nil || out.View == nil {
+			t.Fatalf("DELETE %s: %v: %s, want the deleted view", path, err, body)
+		}
+		return out
+	}
+
+	// A's page holds [One]; B adds X.
+	read := viewDo(t, srv, a, "PUT", path, `{"page":"dashboard","charts":[`+chart("One")+`]}`)
+	at, err := json.Marshal(read.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterB := viewDo(t, srv, b, "PUT", path, `{"page":"dashboard","charts":[`+chart("One")+`,`+chart("X")+`],"expected_updated_at":`+string(at)+`}`)
+
+	// A's delete names what its page read: refused, and the dashboard stays with both charts.
+	resp, body := viewsAs(t, srv, a, "DELETE", path+expected(read.UpdatedAt), "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view team-board was changed by another write since it was read")
+	if got := viewDo(t, srv, a, "GET", path, ""); len(got.Charts) != 2 || !got.UpdatedAt.Equal(afterB.UpdatedAt) {
+		t.Fatalf("after the refused delete the dashboard is %+v, want B's", got)
+	}
+	// A reads again and deletes: the answer is the view as stored, B's chart with it, so an Undo restores both.
+	out := del(a, path+expected(afterB.UpdatedAt))
+	if out.Name != "team-board" || !out.Deleted || !reflect.DeepEqual(*out.View, afterB) {
+		t.Fatalf("the delete answered %+v, want the stored view %+v", out, afterB)
+	}
+	resp, body = viewsAs(t, srv, a, "GET", path, "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view team-board not found")
+	// Gone, the view is not found, whatever updated_at the delete names.
+	resp, body = viewsAs(t, srv, a, "DELETE", path+expected(afterB.UpdatedAt), "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view team-board not found")
+
+	// Without expected_updated_at the delete removes whatever is stored, as before, and still answers it.
+	own := viewDo(t, srv, a, "PUT", "/admin/v1/views/errs", `{"page":"analytics","query":{"measures":["errors"],"window":"24h"}}`)
+	if out := del(a, "/admin/v1/views/errs"); !reflect.DeepEqual(*out.View, own) {
+		t.Fatalf("a delete with no precondition answered %+v, want %+v", out.View, own)
+	}
+	// A precondition that is no time is refused before anything is deleted.
+	viewDo(t, srv, a, "PUT", "/admin/v1/views/errs", `{"page":"analytics","query":{"measures":["errors"]}}`)
+	resp, body = viewsAs(t, srv, a, "DELETE", "/admin/v1/views/errs?expected_updated_at=yesterday", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "expected_updated_at must be an RFC 3339 time, like 2026-11-24T10:20:00Z")
+	if v := viewDo(t, srv, a, "GET", "/admin/v1/views/errs", ""); v.Owner != "a" {
+		t.Fatalf("after the refused delete: %+v", v)
+	}
+	// A preset still cannot be deleted, with or without it.
+	resp, body = viewsAs(t, srv, a, "DELETE", "/admin/v1/views/cost-by-operation?shared=true"+expected(read.UpdatedAt), "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+
+	// bobr view delete prints what it always printed.
+	srv.MustCLI(t, "view", "save", "cli-view", "--measure", "calls")
+	if out := srv.MustCLI(t, "view", "delete", "cli-view"); out != "deleted view cli-view\n" {
+		t.Fatalf("view delete printed %q", out)
+	}
+}
+
+// GET at the address without shared answers the project's shared view when the caller has none of the name. A PUT
+// to that address with the updated_at it read finds no view of the caller's: the 409 says the view is the project's
+// and needs shared=true, not that it was deleted, which it was not. bobr view save and the MCP tool view_save print
+// that sentence, and the write with shared=true goes through.
+func TestViewsSharedViewWrittenAtThePersonalAddress(t *testing.T) {
+	srv := servertest.Start(t)
+	const isShared = "view team-board is the project's shared view, not your own: send the write with shared=true"
+	const plain = `{"page":"analytics","query":{"measures":["calls"]}`
+	if resp, body := srv.Do(t, "PUT", "/admin/v1/views/team-board?shared=true", plain+`}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("save the shared view: %d %s", resp.StatusCode, body)
+	}
+	var read core.View
+	resp, body := srv.Do(t, "GET", "/admin/v1/views/team-board", "")
+	if err := json.Unmarshal(body, &read); err != nil || resp.StatusCode != http.StatusOK || read.Owner != "" {
+		t.Fatalf("GET at the personal address: %d %s, want the shared view", resp.StatusCode, body)
+	}
+	at, err := json.Marshal(read.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body = srv.Do(t, "PUT", "/admin/v1/views/team-board", plain+`,"expected_updated_at":`+string(at)+`}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", isShared)
+
+	// The CLI reads the view with view show and saves it with the updated_at it printed.
+	var shown core.View
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "view", "show", "team-board", "--json")), &shown); err != nil || shown.Owner != "" {
+		t.Fatalf("view show team-board: %v %+v, want the shared view", err, shown)
+	}
+	readAt := shown.UpdatedAt.Format(time.RFC3339Nano)
+	out, errOut, code := srv.CLI(t, "view", "save", "team-board", "--measure", "errors", "--expected-updated-at", readAt)
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, isShared) {
+		t.Fatalf("view save at the personal address: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	res := mcpTool(t, srv, "view_save", map[string]any{"name": "team-board", "measure": "errors", "expected-updated-at": readAt})
+	if res["isError"] != true || !strings.Contains(mcpText(res), isShared) {
+		t.Fatalf("the MCP tool view_save at the personal address answered %v", res)
+	}
+	// Nothing was written: no view of the caller's own, and the shared one as it was.
+	stored, err := srv.Store.ListViews(context.Background(), "demo", "admin")
+	if err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], read) {
+		t.Fatalf("after the refused writes: %+v %v, want only the shared view as read", stored, err)
+	}
+
+	// With --shared, as the sentence says, the same write is made on the view that was read.
+	if out := srv.MustCLI(t, "view", "save", "team-board", "--measure", "errors", "--expected-updated-at", readAt, "--shared"); out != "saved view team-board (shared)\n" {
+		t.Fatalf("view save --shared printed %q", out)
+	}
+	// The updated_at that was read is stale now: the CLI prints the server's refusal of the second write.
+	out, errOut, code = srv.CLI(t, "view", "save", "team-board", "--measure", "calls", "--expected-updated-at", readAt, "--shared")
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, "view team-board was changed by another write since it was read") {
+		t.Fatalf("view save with a stale --expected-updated-at: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	// A value that is no time is refused before anything is sent.
+	_, errOut, code = srv.CLI(t, "view", "save", "team-board", "--measure", "calls", "--expected-updated-at", "yesterday")
+	if code != cli.ExitUsage || !strings.Contains(errOut, "--expected-updated-at takes the updated_at of the view as bobr view show --json prints it") {
+		t.Fatalf("view save --expected-updated-at yesterday: exit %d, stderr %q", code, errOut)
 	}
 }
