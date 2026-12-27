@@ -154,11 +154,17 @@ describe('experiment list', () => {
     expect(window.location.hash).toBe('#/experiments');
   });
 
-  it('says under the search field why a state the address names is none, and filters nothing', async () => {
-    const { calls } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=bogus' });
+  it('shows no experiment for a state the address names that is none, and says why when it is typed in the search', async () => {
+    // An old link, or one written by hand: the list is the filtered one with no row, never every experiment.
+    const { calls, user } = renderWithApp({ routes: listFixtures, hash: '#/experiments?state=bogus' });
+    expect(await screen.findByText('No experiments match')).toBeTruthy();
+    const search = () => screen.getByLabelText('Search experiments') as HTMLInputElement;
+    expect(search().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     await screen.findByRole('link', { name: 'draft-concise' });
-    expect(screen.getByText('State takes Draft, Running, Stopped or Concluded.')).toBeTruthy();
-    expect((screen.getByLabelText('Search experiments') as HTMLInputElement).value).toBe('state:bogus');
+    await user.type(search(), 'state:bogus{Enter}');
+    expect(await screen.findByText('State takes Draft, Running, Stopped or Concluded.')).toBeTruthy();
+    expect(search().value).toBe('state:bogus');
     expect(names()).toEqual(['reply-thinking', 'draft-concise', 'classify-small']);
     for (const c of listCalls(calls)) expect(c.query.has('state')).toBe(false);
   });
