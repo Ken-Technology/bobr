@@ -37,10 +37,6 @@ import { Channels, type ChannelTypes, Scope, useChannelTypes, Value } from './ce
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-// copyLink puts the page's address, which holds the open alert and the list's filter, on the clipboard and answers
-// the clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
-const copyLink = () => navigator.clipboard.writeText(location.href);
-
 // State is the alert's state as its mark and its words, "Firing, muted" while it is muted: the state is said once,
 // in plain words beside its mark, and no pill repeats it. The words are printed, so StatusMark hides the mark from
 // a screen reader.
@@ -108,7 +104,9 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
 
   return (
     <>
-      <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel" onCopyLink={copyLink}
+      <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel"
+        // The peek copies the page's address, which holds the open alert and the list's filter, and says so.
+        link
         status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}
         // Edit is the peek's own action, in its bar: the body's buttons are the quick ones, mute and disable.
         actions={changer && alert && <Button size="sm" onClick={() => setWanted(true)}>Edit</Button>}>
