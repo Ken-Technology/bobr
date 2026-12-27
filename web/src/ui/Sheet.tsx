@@ -9,7 +9,7 @@
 // .sheet is the phone's More sheet.
 import { type HTMLAttributes, type ReactElement, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { usePhone } from '../lib/usePhone';
-import { Button, Panel } from './kit';
+import { Button, Icon, Panel } from './kit';
 import '../styles/sheet.css';
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -41,10 +41,24 @@ function cx(...names: (string | false | undefined)[]): string {
 // scrolls by itself when it is taller. A layer a field opens (a filter's panel, a date range, a menu) is
 // therefore cut only where the sheet ends, and draws over the preview.
 //
-// On a phone the bar has room for the buttons and little else. The buttons are never cut: the title has what
-// they leave, on two lines, and one that does not fit there (a word wider than that room, or a third line) is
-// drawn on its own line under the buttons, whole. The sheet measures it: the panel then carries
-// data-title="under", and sheet.css draws the second row.
+// On a phone the bar has room for the buttons and little else, and the title stays on one line. The sheet
+// measures it. A title that fits beside the buttons as they are is left there. One that does not gets the
+// room the buttons can give: Cancel is drawn as its icon in a square (the cross, or the arrow back when it
+// goes back a step; its name stays), and a button drops the words it marked with SheetExtra ("Review and
+// create" reads "Review"): the panel then carries data-bar="short". A title that does not fit beside those
+// either (an object's long name) is drawn on its own line under the bar, whole, and the buttons have their
+// words back: data-title="under". sheet.css draws both.
+
+// SheetExtra marks the words of a bar button that a phone leaves out when the title needs their room:
+// <Button variant="primary">Review <SheetExtra>and create</SheetExtra></Button>, the space before the mark.
+// What is left must say what the button does. On a wide screen, and wherever the title fits, the words are
+// drawn.
+export function SheetExtra({ children }: { children: ReactNode }): ReactElement {
+  return <span className="sht-x">{children}</span>;
+}
+
+type Bar = 'full' | 'short' | 'under';
+
 export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCancel, done, more, sub, preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
@@ -66,31 +80,40 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
   // closeNamed: the bar's button is named as the chevron is and does what it does.
   const closeNamed = done ? done === 'Close' : cancelLabel === 'Close' && !onCancel;
   const head = useRef<HTMLHeadingElement>(null);
-  const [under, setUnder] = useState(false);
-  // measured is the title's text and the sheet's width at the last reading: a draw that changes neither (a
-  // key typed in a field) measures nothing.
+  const [bar, setBar] = useState<Bar>('full');
+  // measured is the sheet's width, the title's text and the buttons' words at the last reading: a draw that
+  // changes none of them (a key typed in a field) measures nothing.
   const measured = useRef('');
-  // fits measures the title as it is drawn beside the buttons, so it takes the mark off for the reading and
-  // puts it back: nothing is painted in between.
+  // fits measures the title on its one line beside the buttons, whole and then short, so it takes the marks off
+  // for the reading and puts them back: nothing is painted in between.
   const fits = useRef((again?: boolean) => {
     const t = head.current;
     const panel = t?.closest<HTMLElement>('.panel');
     if (!t || !panel) return;
-    const now = `${panel.clientWidth} ${t.textContent}`;
+    const now = `${panel.clientWidth} ${t.textContent} ${panel.querySelector('.ph-acts')?.textContent ?? ''}`;
     if (!again && now === measured.current) return;
     measured.current = now;
-    const was = panel.getAttribute('data-title');
+    const was = { title: panel.getAttribute('data-title'), bar: panel.getAttribute('data-bar') };
+    const cut = () => t.scrollWidth > t.clientWidth + 1;
     panel.removeAttribute('data-title');
-    const cut = t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1;
-    if (was !== null) panel.setAttribute('data-title', was);
-    setUnder(cut);
+    panel.removeAttribute('data-bar');
+    let next: Bar = 'full';
+    if (cut()) {
+      panel.setAttribute('data-bar', 'short');
+      next = cut() ? 'under' : 'short';
+      panel.removeAttribute('data-bar');
+    }
+    if (was.title !== null) panel.setAttribute('data-title', was.title);
+    if (was.bar !== null) panel.setAttribute('data-bar', was.bar);
+    setBar(next);
   });
-  // After a draw: the title changes with the step (the review's is short) and with the object.
+  // After a draw: the title changes with the step (the review's is short) and with the object, and the
+  // buttons' words with the step.
   useLayoutEffect(() => {
     if (phone) fits.current();
     else {
       measured.current = '';
-      setUnder(false);
+      setBar('full');
     }
   });
   // And when the screen turns, or the title's own box changes (its font arrives).
@@ -107,7 +130,8 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
     <Panel
       {...rest}
       aria-labelledby={rest['aria-labelledby'] ?? titleId}
-      data-title={under ? 'under' : undefined}
+      data-title={bar === 'under' ? 'under' : undefined}
+      data-bar={bar === 'short' ? 'short' : undefined}
       modal
       actionsLast
       closeNamed={closeNamed}
@@ -126,7 +150,11 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
           {more}
           {done ? <Button variant="primary" onClick={onClose}>{done}</Button> : (
             <>
-              <Button onClick={() => (onCancel ?? onClose)()}>{cancelLabel}</Button>
+              {/* The icon is drawn in place of the word only on a phone whose title needs the room (sheet.css). */}
+              <Button aria-label={cancelLabel} onClick={() => (onCancel ?? onClose)()}>
+                <Icon className="sht-ci" name={onCancel ? 'arrowl' : 'x'} size={16} />
+                <span className="sht-lbl">{cancelLabel}</span>
+              </Button>
               {primary}
             </>
           )}

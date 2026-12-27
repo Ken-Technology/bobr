@@ -23,7 +23,7 @@ import { ChangeLine } from './ChangeLine';
 import { Button, Icon } from './kit';
 import { NoteField } from './NoteField';
 import { useBehalf } from './ObjectEditor';
-import { Sheet } from './Sheet';
+import { Sheet, SheetExtra } from './Sheet';
 import { landFocus } from './Toast';
 import '../styles/form.css';
 import '../styles/bulk.css';
@@ -218,7 +218,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
       onClick={() => void run({ dryRun: true, onBehalfOf: behalf.value ?? behalf.dry }, (r) => {
         refocus.current = true;
         setReview(r);
-      })}>Review changes</Button>
+      })}>Review <SheetExtra>changes</SheetExtra></Button>
   ) : (
     <Button variant="primary" className={p.danger ? 'danger' : undefined} disabled={!n || noteProblem !== undefined} held={busy}
       onClick={apply}>{n ? (p.applyLabel ?? applyText)(n) : 'Nothing to apply'}</Button>
