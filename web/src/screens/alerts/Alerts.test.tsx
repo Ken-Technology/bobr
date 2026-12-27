@@ -204,7 +204,7 @@ describe('alerts table', () => {
     expect(side.getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
     const tabs = within(screen.getByRole('navigation', { name: 'Monitoring' }));
     expect(tabs.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
-    expect(tabs.getByRole('link', { name: 'Dashboards' }).getAttribute('href')).toBe('#/analytics');
+    expect(tabs.getByRole('link', { name: 'Dashboards' }).getAttribute('href')).toBe('#/dashboards');
     // The channels are Settings > Notifications now: no row of parts under the header.
     expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
   });

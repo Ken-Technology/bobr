@@ -21,6 +21,14 @@ import {
   TextArea,
 } from './form';
 
+// jsdom lays nothing out, so a layout rule is read from its stylesheet, without the comments.
+async function sheetCss(name: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 describe('Switch', () => {
   it('toggles by click, by its label and by Space', async () => {
     const user = userEvent.setup();
@@ -263,6 +271,33 @@ describe('NumberField', () => {
     await user.keyboard('{ArrowDown}{ArrowDown}');
     expect(seen.at(-1)).toBe(0.3);
   });
+  it('draws a prefix inside the field before the number, and says it with the unit', () => {
+    render(<Field label="Monthly quota"><NumberField value={5000} prefix="$" unit="a month" onChange={() => undefined} /></Field>);
+    const input = screen.getByRole('spinbutton', { name: 'Monthly quota' });
+    const box = input.closest('.numf')!;
+    // The mock's order: [ $ | 5000 | a month ].
+    expect([...box.children].map((el) => (el === input ? 'input' : `${el.className}:${el.textContent}`))).toEqual(['numf-u pre:$', 'input', 'numf-u:a month']);
+    expect(input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent)).toEqual(['$', 'a month']);
+  });
+
+  it('draws no prefix when none is given', () => {
+    render(<Field label="Limit"><NumberField value={5} unit="USD" onChange={() => undefined} /></Field>);
+    expect(document.querySelector('.numf-u.pre')).toBeNull();
+  });
+
+  it('only shows its value when readOnly: the text can be selected, no key changes it', async () => {
+    const user = userEvent.setup();
+    const seen: (number | null)[] = [];
+    render(<Harness seen={seen} start={5} readOnly />);
+    const input = screen.getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement;
+    expect(input.readOnly).toBe(true);
+    expect(input.disabled).toBe(false);
+    expect(input.closest('.numf')!.classList.contains('ro')).toBe(true);
+    await user.click(input);
+    await user.keyboard('9{ArrowUp}{ArrowDown}{ArrowDown}');
+    expect(input.value).toBe('5');
+    expect(seen).toEqual([]);
+  });
 });
 
 describe('TextArea', () => {
@@ -356,6 +391,91 @@ describe('Section', () => {
     const region = screen.getByRole('region', { name: 'Limits' });
     expect(within(region).queryByRole('button')).toBeNull();
     expect(region.className).toBe('fsec');
+  });
+  it('takes a node as its title, and is still named by its text', () => {
+    render(<Section title={<>Model <code>large-1</code></>}><p>fields</p></Section>);
+    const region = screen.getByRole('region', { name: 'Model large-1' });
+    expect(within(region).getByRole('heading', { name: 'Model large-1' }).querySelector('code')!.textContent).toBe('large-1');
+  });
+
+  it('numbers a step with a CSS counter: no digit is written into the page', async () => {
+    render(<><Section number title="How you call"><p>one</p></Section><Section number title="Key"><p>two</p></Section></>);
+    const regions = screen.getAllByRole('region');
+    expect(regions.map((r) => r.className)).toEqual(['fsec numbered', 'fsec numbered']);
+    // The heading holds the title only: the stylesheet counts.
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['How you call', 'Key']);
+    const css = await sheetCss('form.css');
+    expect(css).toContain('.fsec.numbered{counter-increment:fsec-n}');
+    expect(css).toMatch(/\.fsec\.numbered > \.fsec-h h3::before\{content:counter\(fsec-n\);[^}]*width:20px;height:20px;[^}]*border-radius:99px;background:var\(--hover\)/);
+    // The count starts over in each box that holds steps: a dialog's body, a drawer's and a sheet's (both are a
+    // panel's body), a page's own wrapper.
+    expect(css).toContain('.dlg-b,.pbody,.fsec-steps{counter-reset:fsec-n}');
+  });
+
+  it('says what a closed fold holds in a small chip after its title, which describes the button and is not its name', async () => {
+    const user = userEvent.setup();
+    render(<Section fold defaultOpen={false} title="Cache" foldNote="2 set"><p>fields</p></Section>);
+    const toggle = screen.getByRole('button', { name: 'Cache' });
+    const note = screen.getByText('2 set');
+    expect(note.className).toBe('chip sm fsec-note');
+    expect(toggle.getAttribute('aria-describedby')).toBe(note.id);
+    // After the title, before whatever sits at the right of the line.
+    expect(toggle.closest('h3')!.nextElementSibling).toBe(note);
+    expect(screen.getByRole('heading', { name: 'Cache' })).toBeTruthy();
+    // Open, the fields say it themselves.
+    await user.click(toggle);
+    expect(screen.queryByText('2 set')).toBeNull();
+    expect(toggle.hasAttribute('aria-describedby')).toBe(false);
+    await user.click(toggle);
+    expect(screen.getByText('2 set')).toBeTruthy();
+  });
+
+  it('draws no chip for a fold with nothing to say, or for a section that does not fold', () => {
+    render(<><Section fold defaultOpen={false} title="Cache" foldNote=""><p>a</p></Section><Section title="Limits" foldNote="2 set"><p>b</p></Section></>);
+    expect(document.querySelector('.fsec-note')).toBeNull();
+  });
+
+  it('opens inside a read-only form: a disabled fieldset turns its fields off, never the fold that shows them', () => {
+    render(
+      <fieldset disabled>
+        <Section fold defaultOpen={false} title="Privacy" hint="What is kept."><input aria-label="Days" defaultValue="30" /></Section>
+      </fieldset>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Privacy' });
+    // A button in a disabled fieldset is off, whatever it is for: here the title is a button by role.
+    expect(toggle.matches(':disabled')).toBe(false);
+    expect(toggle.className).toBe('fsec-tg');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // A browser sends this click: a fieldset disables form controls only. (user-event sends none inside one.)
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('What is kept.').hasAttribute('hidden')).toBe(false);
+    // The field inside stays off.
+    expect((screen.getByLabelText('Days') as HTMLInputElement).matches(':disabled')).toBe(true);
+    // By keyboard too: Tab reaches it, Enter and Space press it, and Space does not scroll the form.
+    expect(toggle.tabIndex).toBe(0);
+    fireEvent.keyDown(toggle, { key: 'Enter' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(fireEvent.keyDown(toggle, { key: ' ' })).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(toggle, { key: 'a' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('stays a real button in a form that can be edited', () => {
+    render(<fieldset><Section fold title="Privacy"><p>fields</p></Section></fieldset>);
+    expect(screen.getByRole('button', { name: 'Privacy' }).tagName).toBe('BUTTON');
+  });
+
+  it('takes the design\'s 8px above and below when closed in a sheet, not the 22px of a section with fields', async () => {
+    const css = await sheetCss('sheet.css');
+    expect(css).toContain('.panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}');
+    // One row, so no gap is kept for the hint's; the title's button is not pulled up, so the line is 44px.
+    expect(css).toContain('.panel.sht .fsec.fold.closed{grid-template-rows:auto;padding:8px 0}');
+    expect(css).toContain('.panel.sht .fsec.fold.closed .fsec-tg{margin-top:0}');
+    // On a phone too: the rule outranks the phone's 18px.
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).not.toMatch(/\.fsec\.fold\.closed\{[^}]*padding:18px/);
   });
 });
 
@@ -890,6 +1010,26 @@ describe('form.css', () => {
     expect(at(':root :is(.input,')).toBeLessThan(at(':root :is(.input:focus,'));
     expect(at(':root :is(.input:focus,')).toBeLessThan(at(':root :is(.input[aria-invalid="true"],'));
     expect(at(':root :is(.input[aria-invalid="true"],')).toBeLessThan(at(':root :is(.input[aria-invalid="true"]:focus,'));
+  });
+
+  it('draws a field that only shows a value on the well, with the hairline, and keeps the focus ring on it', async () => {
+    const css = await formCss();
+    expect(css).toContain(':root .input[readonly]{background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}');
+    expect(css).toContain(':root .numf.ro{background:var(--well)}');
+    expect(css).toContain(':root .numf.ro::after{box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain(':root .numf.ro input{color:var(--text-2)}');
+    // After the rule at rest and before the focus and the problem, so those two still draw over it.
+    const at = (text: string) => css.indexOf(text);
+    expect(at(':root :is(.input,')).toBeLessThan(at(':root .input[readonly]'));
+    expect(at(':root .input[readonly]')).toBeLessThan(at(':root :is(.input:focus,'));
+    expect(at(':root .numf.ro::after')).toBeLessThan(at(':root .numf:focus-within::after'));
+    // Nothing changes under the pointer, and nothing stops the text being selected.
+    expect(css).not.toMatch(/\[readonly\][^{}]*:hover/);
+    expect(css).not.toMatch(/(\[readonly\]|\.numf\.ro)[^{}]*\{[^}]*user-select:none/);
+  });
+
+  it('draws a number field\'s prefix as its unit, with the dividing line on the other side', async () => {
+    expect(await formCss()).toContain('.numf-u.pre{border-left:0;border-right:1px solid var(--line)}');
   });
 
   it('clips the drawer box, so only its body scrolls, whatever asks to scroll it', async () => {

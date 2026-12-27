@@ -3,7 +3,8 @@
 
 // The kit page's entries for the object editor on a sheet and for the bulk toast. The editor is drawn once in
 // each state a person meets: a new record, whose filled button waits for a name; a stored one with a change;
-// the review step; and a new one beside its preview, on the wider split sheet. An entry waits for its button;
+// the review step; and a new one beside its preview, on the wider split sheet, with a line beside its title that
+// says which template it came from. An entry waits for its button;
 // `?open=<key>` at the end of the address opens one by itself, so a screenshot shows it:
 // #/kit/editor?open=editor, ?open=editor-edit, ?open=editor-review, ?open=editor-preview, ?open=bulk-toast.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -91,6 +92,8 @@ function EditorDemo({ state }: { state: State }) {
       {open && (
         <ObjectEditor<Spec> kind="budget" noun="budget" object={stored ? STORED : undefined} initial={{ limit: state === 'preview' ? 100 : null }}
           suggestedName={state === 'preview' ? 'support-cap' : undefined} nameHint="Lowercase letters, digits and dashes. It shows in every list."
+          // A new record that came from a template says so beside its title.
+          sub={state === 'preview' ? 'From the template Support cap' : undefined}
           // Nothing to preview until there is a limit: the sheet stays whole, and splits when one is typed.
           preview={state === 'preview' ? (d) => d.limit !== null && (
             <>
