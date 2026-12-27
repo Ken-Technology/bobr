@@ -335,7 +335,9 @@ describe('tenancy: the operation card', () => {
     const met = await within(c).findByText(/met by/);
     expect(met.textContent).toBe('operation support.private: zdr, met by fake-z');
     expect(within(met).getByRole('link', { name: 'fake-z' }).getAttribute('href')).toBe('#/vendors/fake-z');
-    expect(within(met).getByRole('link', { name: 'support.private' }).getAttribute('href')).toBe('#/operations/support.private');
+    // An operation's name is a name: a plain linked name, not the code font.
+    const scope = within(met).getByRole('link', { name: 'support.private' });
+    expect([scope.getAttribute('href'), scope.className]).toEqual(['#/operations/support.private', 'ent']);
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
     expect(unmet.querySelector('.rg-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
@@ -346,6 +348,8 @@ describe('tenancy: the operation card', () => {
     expect(within(c).queryByText('No requirement to check.')).toBeNull();
     const asked = calls.find((x) => x.path === '/admin/v1/privacy/check')!;
     expect(asked.query.get('operation')).toBe('support.private');
+    // Edit override is a small outline button: violet is not the color of a link.
+    expect(within(unmet).getByRole('button', { name: 'Edit override' }).className).toBe('btn out xs op-unmet-a');
     await user.click(within(unmet).getByRole('button', { name: 'Edit override' }));
     expect(await screen.findByRole('dialog', { name: 'override eu-tenant' })).toBeTruthy();
   });

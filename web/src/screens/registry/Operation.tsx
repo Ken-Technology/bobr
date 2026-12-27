@@ -12,6 +12,7 @@ import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
+import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
@@ -37,6 +38,7 @@ import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import './operation-page.css';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -54,7 +56,7 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   if (!list.length) return null;
   const links = list.map((e) => (
     <span key={e.name} className="rg-exp">
-      Experiment <a className="ent mono" href={href('experiments', e.name)} aria-label={`Experiment ${e.name}`}>{e.name}</a>
+      Experiment <EntityLink kind="experiment" name={e.name} preview={false} aria-label={`Experiment ${e.name}`} />
     </span>
   ));
   return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
@@ -108,11 +110,11 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
           <div className="model">
             {run.family ? (
               <span>
-                Family <a className="ent mono" href={href('families', run.family)}>{run.family}</a>, on{' '}
-                <a className="ent mono" href={href('models', name)}>{name}</a>
+                Family <EntityLink kind="family" name={run.family} preview={false} />, on{' '}
+                <EntityLink kind="model" name={name} preview={false} />
               </span>
             ) : (
-              <a className="ent mono" href={href('models', name)}>{name}</a>
+              <EntityLink kind="model" name={name} preview={false} />
             )}
             {m && <FromNote source={m.source} group={v.spec.group} />}
           </div>
@@ -123,7 +125,7 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
         {model && !missing && by && (
           <div className="foot">
             {model.family && !run.family
-              ? <>Family <a className="ent mono" href={href('families', model.family)}>{model.family}</a>, served</>
+              ? <>Family <EntityLink kind="family" name={model.family} preview={false} />, served</>
               : 'Served'}
             {' by '}
             {tiers.map((t, i) => (
@@ -252,7 +254,7 @@ function PickNames({ model, policy }: { model: string | undefined; policy: PickP
 function ScopeName({ scope }: { scope: string }) {
   const m = /^(operation|variant) (([^/\s]+)(\/\S+)?)$/.exec(scope);
   if (!m) return <>{scope}</>;
-  return <>{m[1]} <a className="ent mono" href={href('operations', m[3])}>{m[2]}</a></>;
+  return <>{m[1]} <EntityLink kind="operation" name={m[3]} preview={false}>{m[2]}</EntityLink></>;
 }
 
 // CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
@@ -287,7 +289,7 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
               <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
             )}
             {u.override && onEditOverride && (
-              <button type="button" className="link rg-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</button>
+              <Button size="xs" className="op-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</Button>
             )}
           </div>
         </div>
@@ -453,7 +455,7 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
       {name && run.spec && (
         <p className="rg-order">
           Set on <EntityLink kind="model" name={name} preview={false} />
-          {run.family && <>, the current model of family <a className="ent mono" href={href('families', run.family)}>{run.family}</a></>}
+          {run.family && <>, the current model of family <EntityLink kind="family" name={run.family} preview={false} /></>}
         </p>
       )}
       {run.spec ? (
@@ -531,19 +533,28 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
+  // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
+  // chip that opens the Changes tab, the tabs, and for an editor Rename and the page's one filled button, Edit.
   const header = (
     <PageHeader
       icon="ops"
       crumbs={[{ label: 'Operations', href: href('operations') }]}
-      title={<span className="mono">{name}</span>}
-      tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
+      title={name}
+      label={name}
+      status={o && (
+        <Chip mono href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
+          title={`Version ${o.version}, open its changes`}>
+          v{o.version}
+        </Chip>
+      )}
+      tabs={o && <Tabs value={tab} tabs={tabs} />}
       actions={o && canEdit && (
         <>
           <Button size="sm" onClick={() => {
             setSaid('');
             setRenaming(true);
           }}>Rename</Button>
-          <Button size="sm" onClick={() => openEditor()}>Edit</Button>
+          <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
     />
@@ -554,7 +565,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     return (
       <>
         {header}
-        <EmptyState title={`No operation named ${name}.`} action={<a className="link" href={href('operations')}>All operations</a>} />
+        <EmptyState icon="ops" title={`No operation named ${name}.`}
+          action={<Button variant="primary" href={href('operations')}>All operations</Button>}>
+          It may have been deleted, or the address is mistyped.
+        </EmptyState>
       </>
     );
   }
@@ -562,7 +576,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   return (
     <>
       {header}
-      <Tabs className="subtabs" value={tab} tabs={tabs} />
       <div className="scroll">
         <div className="content">
           <p className="rg-done" role="status">{said}</p>
