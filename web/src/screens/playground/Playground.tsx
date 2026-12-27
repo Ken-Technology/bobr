@@ -161,9 +161,22 @@ export function Playground({ query }: { query: URLSearchParams }) {
 
   return (
     <>
-      <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title="Playground" />
+      <PageHeader
+        icon="prompt"
+        crumbs={[{ label: 'Prompts', href: href('prompts') }]}
+        title="Playground"
+        actions={(
+          <>
+            <Button size="sm" disabled={entries.length >= MAX_COLUMNS} onClick={addColumn}>Add column</Button>
+            <Button size="sm" variant="primary" disabled={!allowed || busy || !ready} title={allowed ? undefined : NO_ROLE} onClick={() => void runAll()}>
+              {busy ? 'Running' : 'Run'}
+            </Button>
+          </>
+        )}
+      />
       <div className="scroll">
-        <div className="content pg-wide">
+        {/* A bench of up to four columns: it runs the page's width, as the lists of its sibling tabs do. */}
+        <div className="content wide">
           <div className="pg-top">
             <Card>
               <CardHeader title="Variables" className="pg-varh">
@@ -209,21 +222,18 @@ export function Playground({ query }: { query: URLSearchParams }) {
             </Card>
           </div>
 
-          <div className="pg-run">
-            <div className="pg-acts">
-              <Button variant="primary" disabled={!allowed || busy || !ready} title={allowed ? undefined : NO_ROLE} onClick={() => void runAll()}>
-                {busy ? 'Running' : 'Run'}
-              </Button>
-              <Button disabled={entries.length >= MAX_COLUMNS} onClick={addColumn}>Add column</Button>
-              {!allowed && <span className="pg-note">{NO_ROLE}</span>}
+          {/* What the header's Run has to say: who may not run, the run it sent, why it failed. */}
+          {(!allowed || run || runError) && (
+            <div className="pg-run">
+              {!allowed && <p className="pg-note">{NO_ROLE}</p>}
+              {run && (
+                <p className="pg-note">
+                  Run <a className="ent mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}` }).toString()}>{run}</a>, counted as test spend
+                </p>
+              )}
+              {runError && <p className="pg-err" role="alert">{runError}</p>}
             </div>
-            {run && (
-              <p className="pg-note">
-                Run <a className="mono" href={'#/calls?' + new URLSearchParams({ q: `run:${run}` }).toString()}>{run}</a>, counted as test spend
-              </p>
-            )}
-            {runError && <p className="pg-err" role="alert">{runError}</p>}
-          </div>
+          )}
 
           <div className="pg-cols" data-n={entries.length}>
             {entries.map((e, i) => (

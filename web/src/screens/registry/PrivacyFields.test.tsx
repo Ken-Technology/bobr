@@ -140,7 +140,7 @@ describe('privacy block', () => {
     expect(seen.at(-1)).toEqual({ model: 'large-1' });
   });
 
-  it('writes picks: {models: []} for This list with no rows, and Inherit removes picks', async () => {
+  it('writes picks: {models: []} for This list with no rows, and Not set removes picks', async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
     render(<Harness seen={seen} level="operation" inherited={{}} admin />);
@@ -209,7 +209,7 @@ describe('privacy block', () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
     render(<Harness seen={seen} level="operation" inherited={{}} admin />);
-    expect([...sel('Tenant keys').options].map((o) => o.textContent)).toEqual(['Inherit', 'Use', 'Required', 'Off']);
+    expect([...sel('Tenant keys').options].map((o) => o.textContent)).toEqual(['Not set', 'Use', 'Required', 'Off']);
     expect(screen.getByText("A tenant's own key first; when it fails, the operator's key serves unless that key is exclusive.")).toBeTruthy();
     expect(sourceOf('tenant_keys')).toBe("Not set: use a tenant's own key first");
     await user.selectOptions(sel('Tenant keys'), 'required');
@@ -250,7 +250,7 @@ describe('privacy block', () => {
     expect(held()).toEqual(['eu_west is not a region: use lowercase letters, digits and single dashes, like eu or eu-west-1.']);
     await user.click(screen.getByRole('button', { name: 'Remove eu_west' }));
     await user.selectOptions(sel('Flex lane first'), 'set');
-    expect(held()).toEqual(['Enter how long a call must be able to wait for the flex lane, or pick Inherit.']);
+    expect(held()).toEqual(['Enter how long a call must be able to wait for the flex lane, or pick Not set.']);
   });
 
   it('holds every problem at once, each under its field by its full path', async () => {
@@ -263,7 +263,7 @@ describe('privacy block', () => {
     expect(held()).toHaveLength(3);
     expect(errorOf('privacy.regions')?.textContent).toBe('eu_west is not a region: use lowercase letters, digits and single dashes, like eu or eu-west-1.');
     expect(errorOf('picks')?.textContent).toBe('Pick a model in each row of the models callers may pick, or remove the row.');
-    expect(errorOf('flex')?.textContent).toBe('Enter how long a call must be able to wait for the flex lane, or pick Inherit.');
+    expect(errorOf('flex')?.textContent).toBe('Enter how long a call must be able to wait for the flex lane, or pick Not set.');
     expect(screen.getByRole('spinbutton', { name: 'Calls that can wait at least' }).getAttribute('aria-describedby')?.split(' ')).toContain(errorOf('flex')!.id);
   });
 

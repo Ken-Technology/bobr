@@ -12,11 +12,16 @@
 // lines of their own, all of them, and its More menu is the kit's.
 // A step is a place in the trace, not a page: picking one replaces the address, so Back closes the trace
 // and never replays every step a person looked at.
+// A trace the server does not have (404) is a state of its own: the bar says "Trace not found" and keeps the id
+// as its chip, the body says why in the app's words, and the one action goes back to the list. Asking again
+// would answer the same, and the trace has no page and no link worth copying, so the bar offers neither. Any
+// other error says what the server said and offers "Try again".
 import { type FocusEvent, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { utcWhen } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
-import { EmptyState, ErrorState, IdChip } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, IdChip } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -70,8 +75,16 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
     onStep(id);
   };
 
+  // Not stored: it is older than the project keeps traces, or the address has a wrong id.
+  const missing = current?.error instanceof ApiError && current.error.status === 404;
   let body: ReactNode;
-  if (current?.error !== undefined) body = <ErrorState className="tp-state" error={current.error} onRetry={() => setTick((t) => t + 1)} />;
+  if (missing) {
+    body = (
+      <EmptyState className="tp-state" icon="trace" title="This trace is not stored." action={<Button size="sm" onClick={onClose}>Back to traces</Button>}>
+        It is older than the kept period, or the id is wrong.
+      </EmptyState>
+    );
+  } else if (current?.error !== undefined) body = <ErrorState className="tp-state" error={current.error} onRetry={() => setTick((t) => t + 1)} />;
   else if (!detail) body = <div className="tp-state" aria-busy="true" aria-label="Loading" />;
   else if (!steps) body = <EmptyState className="tp-state" title="This trace has no steps." />;
   else {
@@ -98,7 +111,8 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
     ...(session ? [{ key: 'session', label: 'Open session', hint: t!.session_id, icon: 'hist' as const, run: () => navigate(session) }] : []),
   ];
   return (
-    <Peek className="flush trp" size="wide" title={t?.name || traceId} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} expandHref={full}
+    <Peek className="flush trp" size="wide" title={missing ? 'Trace not found' : t?.name || traceId} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose}
+      expandHref={missing ? undefined : full}
       status={status && <StatusMark {...status} />}
       idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
       meta={t && (
@@ -109,7 +123,7 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
         </>
       )}
       actions={!phone && more.length > 0 && <MoreMenu items={more} />}
-      onCopyLink={copyLink}>
+      onCopyLink={missing ? undefined : copyLink}>
       {body}
     </Peek>
   );

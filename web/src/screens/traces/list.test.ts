@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byFor, dayOf, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams,
-  viewPath, viewQuery } from './list';
+import { byFor, dayOf, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, summaryStatus, timeOf, type TraceSummary, traceDrillHref, traceTokens,
+  viewParams, viewPath, viewQuery } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -20,6 +20,21 @@ describe('trace list', () => {
   it('traceTokens sums the five counts', () => {
     const t = { input_tokens: 1000, cache_read_tokens: 200, cache_write_tokens: 30, reasoning_tokens: 4, output_tokens: 500 } as TraceSummary;
     expect(traceTokens(t)).toBe(1734);
+  });
+
+  it('summaryStatus reads a failed trace that did not fail itself as recovered', () => {
+    const row = (over: Partial<TraceSummary>) => ({ name: 'invoke_agent support-bot', status: 'error', failed_steps: [], ...over }) as TraceSummary;
+    // A step under the trace failed and the trace went on: its own name is not among the failed steps.
+    expect(summaryStatus(row({ failed_steps: ['execute_tool refund'] }))).toBe('recovered');
+    expect(summaryStatus(row({ failed_steps: ['chat', 'execute_tool refund'] }))).toBe('recovered');
+    // The trace failed itself: its name is a failed step, alone or with the steps under it.
+    expect(summaryStatus(row({ failed_steps: ['invoke_agent support-bot'] }))).toBe('error');
+    expect(summaryStatus(row({ failed_steps: ['execute_tool refund', 'invoke_agent support-bot'] }))).toBe('error');
+    // A failed trace that names no failed step gives no reason to say it recovered.
+    expect(summaryStatus(row({ failed_steps: [] }))).toBe('error');
+    // A trace that passed is what the server says, whatever else the row holds.
+    expect(summaryStatus(row({ status: 'ok' }))).toBe('ok');
+    expect(summaryStatus(row({ status: 'ok', failed_steps: ['execute_tool refund'] }))).toBe('ok');
   });
 
   it('listQuery reads the URL', () => {

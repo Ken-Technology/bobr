@@ -407,6 +407,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="an error: what the server said, and Try again (onRetry)">
             <ListBody label="Traces" error="The server answered 503. Nothing was changed." onRetry={() => undefined} />
           </It>
+          <It note="a request that got no answer: what did not load and what to do, never the browser's own words (Failed to fetch)">
+            <ListBody label="Traces" error={new TypeError('Failed to fetch')} onRetry={() => undefined} />
+          </It>
+          <It note="the page's own bug: only what did not load, never the program's words (Cannot read properties of undefined)">
+            <ListBody label="Traces" error={new TypeError("Cannot read properties of undefined (reading 'map')")} onRetry={() => undefined} />
+          </It>
         </div>
       </>
     ),

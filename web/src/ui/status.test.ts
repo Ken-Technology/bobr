@@ -117,6 +117,23 @@ describe('statusOf', () => {
     expect(read('closed')).toBe('off: Closed');
   });
 
+  it('reads an experiment\'s result and its split check as the Experiments screen draws them', () => {
+    // Each read as an empty ring, where the screen draws three of them red and one green.
+    expect(['too_few', 'mismatch', 'leak'].map((s) => read(s))).toEqual(['none: Too few units yet', 'fail: Shares off plan', 'fail: Units leaked']);
+    expect(['better', 'worse', 'equivalent', 'undecided'].map((s) => read(s))).toEqual(['ok: Better', 'fail: Worse', 'none: Equivalent', 'warn: Undecided']);
+    // What overrules a verdict: a failed split check, a broken guardrail.
+    expect(['untrustworthy', 'guardrail'].map((s) => read(s))).toEqual(['fail: Untrustworthy', 'fail: Guardrail broken']);
+    // A split check that passed says so in its own words; a call's ok is still Success.
+    expect(statusOf('ok', { of: 'split' })).toEqual({ tone: 'ok', word: 'Split as planned' });
+    expect(statusOf('leak', { of: 'split' })).toEqual({ tone: 'fail', word: 'Units leaked' });
+    expect(read('ok')).toBe('ok: Success');
+  });
+
+  it('reads a judge\'s status as its page says it: trusted, not trusted yet, not calibrated', () => {
+    expect(['gate', 'advisory', 'uncalibrated'].map((s) => read(s))).toEqual(['ok: Trusted', 'warn: Not trusted yet', 'none: Not calibrated']);
+    expect(read(' Gate ')).toBe('ok: Trusted');
+  });
+
   it('lists every tone once with its word, for the kit', () => {
     expect(STATUS_TONES.map((s) => `${s.tone}: ${s.word}`))
       .toEqual(['ok: Success', 'fail: Error', 'warn: Warning', 'run: Running', 'off: Off', 'none: No status']);

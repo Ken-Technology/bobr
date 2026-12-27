@@ -9,7 +9,11 @@
 // Back leaves the trace; a run opened from the graph adds an entry, so Back returns to the graph.
 // Before the split the view was tab= (timeline, steps, graph) and a span= always opened the tree: such an
 // address still opens what it did.
+// A trace the server does not have (404) is a page of its own: "Trace not found" as its name, the id as the
+// chip that copies it, why in the app's words, and the way back to the list. Asking again would answer the
+// same, so it has no "Try again"; any other error says what the server said and has one.
 import { useEffect, useMemo, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { count } from '../../lib/format';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -99,8 +103,16 @@ export function TraceView({ traceId }: { traceId: string }) {
   const tab = stepTabOf(query.get('tab'));
   const again = () => setTick((t) => t + 1);
 
+  // Not stored: it is older than the project keeps traces, or the address has a wrong id.
+  const missing = current?.error instanceof ApiError && current.error.status === 404;
   let body;
-  if (current?.error) {
+  if (missing) {
+    body = (
+      <EmptyState icon="trace" title="This trace is not stored." action={<Button size="sm" href={href('traces')}>Back to traces</Button>}>
+        It is older than the kept period, or the id is wrong.
+      </EmptyState>
+    );
+  } else if (current?.error) {
     body = <ErrorState error={current.error} onRetry={again} />;
   } else if (!current?.data) {
     body = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
@@ -122,7 +134,8 @@ export function TraceView({ traceId }: { traceId: string }) {
   }
   return (
     <div className="traces-page tv-page">
-      <PageHeader className="tv-hdr" icon="trace" title={trace?.name || traceId} crumbs={CRUMBS} idChip={trace?.name ? trace.trace_id : undefined}
+      <PageHeader className="tv-hdr" icon="trace" title={missing ? 'Trace not found' : trace?.name || traceId} crumbs={CRUMBS}
+        idChip={missing ? traceId : trace?.name ? trace.trace_id : undefined}
         status={status && <StatusMark value={status.value} ended={status.ended} word title={status.label} />}
         actions={trace && (
           <>

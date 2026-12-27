@@ -14,7 +14,9 @@ import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } f
 import { MessageCard } from './MessageCard';
 import { MoreMenu } from './MoreMenu';
 import { Peek, PeekLayout } from './Peek';
+import { Popover } from './Popover';
 import { RadioCards } from './RadioCards';
+import { RangeChip } from './RangeChip';
 import { SearchField } from './SearchField';
 import { Sheet } from './Sheet';
 import { Snippet } from './Snippet';
@@ -111,6 +113,61 @@ function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: b
       <PeekLayout peek={peek} toolbar={toolbar}>
         <DataTable label="Traces" rows={TRACES} columns={COLUMNS} rowKey={(t) => t.id}
           activeKey={row?.id} onRowClick={(t) => setAt(TRACES.indexOf(t))} />
+      </PeekLayout>
+    </div>
+  );
+}
+
+// PeekWithLayers is a peek whose body holds a toolbar with a range and a filter, and a menu at its foot. Each
+// layer is placed in the peek's own body, the box that scrolls it, not in the window: the filter's panel is as
+// wide as the body lets it be, and the menu at the foot opens above its button. A screenshot cannot click, so
+// the address says which to open: ?open=peek-filter, ?open=peek-range or ?open=peek-menu.
+const STEP_RANGES = [['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days']].map(([value, label]) => ({ value, label }));
+const LAYERS: Record<string, string> = { 'peek-filter': 'Add filter', 'peek-range': 'Time range', 'peek-menu': 'Sort steps' };
+function PeekWithLayers() {
+  const box = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState('status:error');
+  const [range, setRange] = useState('24h');
+  const [sort, setSort] = useState('Slowest first');
+  // The demo runs in StrictMode, which runs an effect twice on mount: a second click would close the layer again.
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    const name = Object.entries(LAYERS).find(([key]) => opened(key))?.[1];
+    if (!name) return;
+    // Once the peek has slid in: a layer measures where its button is, and the button moves until then.
+    window.setTimeout(() => {
+      const buttons = [...(box.current?.querySelectorAll<HTMLElement>('.panel.peek [aria-haspopup]') ?? [])];
+      buttons.find((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').startsWith(name))?.click();
+    }, 320);
+  }, []);
+  const row = TRACES[2];
+  return (
+    <div ref={box} className="kit-frame" style={{ display: 'flex', height: 400 }}>
+      <PeekLayout peek={(
+        <Peek title={row.name} status={<StatusMark value={row.status} />} idChip={row.id} onClose={() => undefined}>
+          <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
+            <Toolbar label="Steps of the trace" style={{ padding: '0 0 12px' }}>
+              <RangeChip value={range} options={STEP_RANGES} onChange={setRange} />
+              <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+            </Toolbar>
+            <KeyValues plain rows={[['Model', <span className="mono">{row.model}</span>], ['Vendor', <span className="mono">{row.vendor}</span>], ['Took', duration(row.ms)]]} />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 'auto', paddingTop: 16 }}>
+              <span className="muted" style={{ fontSize: 12.5 }}>{sort}</span>
+              <Popover label="Sort steps" align="end" button={(b) => <Button {...b} aria-label="Sort steps">Sort</Button>}>
+                {(close) => ['Slowest first', 'Newest first', 'Most tokens first', 'Highest cost first', 'By name'].map((word) => (
+                  <button key={word} type="button" className={word === sort ? 'menu-row on' : 'menu-row'} role="menuitemradio" aria-checked={word === sort}
+                    data-autofocus={word === sort ? '' : undefined} onClick={() => { close(); setSort(word); }}>
+                    <span className="pop-t">{word}</span>
+                  </button>
+                ))}
+              </Popover>
+            </div>
+          </div>
+        </Peek>
+      )}>
+        <DataTable label="Traces with a peek that holds layers" rows={TRACES} columns={COLUMNS} rowKey={(t) => t.id} activeKey={row.id} />
       </PeekLayout>
     </div>
   );
@@ -353,6 +410,20 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'Peek that holds a filter builder and menus: each layer is placed in the peek\'s body, not the window',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <PeekWithLayers />
+          <small>
+            Add filter&apos;s panel is as wide as the body less 8px a side and never cut at the peek&apos;s edge; Sort, at the foot, opens above its
+            button (open: ?open=peek-filter, ?open=peek-range, ?open=peek-menu)
+          </small>
+        </div>
+      </div>
+    ),
+  },
+  {
     title: 'A toolbar in a PeekLayout, peek closed and open: the layout marks itself data-peek, so the parts marked pk-hide fold',
     render: () => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -431,6 +502,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
             ]} />
           </div>
           <small>KeyValues: a step's attributes, ruled</small>
+        </div>
+        <div className="kit-it">
+          <div className="kit-frame pad" style={{ width: 200, paddingTop: 4, paddingBottom: 4 }}>
+            <KeyValues rows={[['gen_ai.request.model', <span className="mono">large-1</span>], ['http.status', '200'], ['retries', '2 of 3 allowed']]} />
+          </div>
+          <small>KeyValues in a narrow box on a wide screen: the keys take two fifths of the box, not 120px of it</small>
         </div>
       </div>
     ),

@@ -12,7 +12,9 @@
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, the name, then chips for one trace's measures. Columns say
 //                  what stays beside a peek (keep) and where a cell goes on a phone (phone). Beside a peek the
-//                  list is the status, the name over the step it failed in, and the time.
+//                  list is the status, the name over the step it failed in, and the time. The mark is the
+//                  status the opened trace has (summaryStatus): amber "Recovered" when a step under the trace
+//                  failed and the trace went on, red "Error" when it failed itself.
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
 // trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
@@ -41,7 +43,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
-import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, type TraceSummary,
+import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus, type TraceSummary,
   traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import { TracePeek } from './TracePeek';
 import './list.css';
@@ -170,8 +172,8 @@ function Matches({ t }: { t: TraceSummary }) {
   );
 }
 
-// Failed is the step a failed trace failed in, as a red chip after its name, and under it beside an open trace;
-// "+N" when more than one failed.
+// Failed is the step a trace failed in, as a red chip after its name, and under it beside an open trace; "+N"
+// when more than one failed. A trace that recovered keeps it: it is why the trace is not a plain success.
 function Failed({ steps }: { steps: string[] }) {
   if (!steps.length) return null;
   return (
@@ -299,7 +301,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const columns: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
-      cell: (t) => <StatusMark value={t.status} /> },
+      cell: (t) => <StatusMark value={summaryStatus(t)} /> },
     { key: 'name', header: 'Name', keep: true, hideable: false,
       cell: (t) => (
         <>

@@ -250,9 +250,16 @@ describe('playground', () => {
     for (const n of [1, 2]) {
       const col = column(n);
       expect(await within(col).findByText(`Answer from v${n}.`)).toBeTruthy();
+      // The model and the vendor are tags that open their pages.
+      expect(within(col).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+      expect(within(col).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
       // Only a variant other than default is named.
-      const model = n === 1 ? 'large-1 via fake-a' : 'large-1 via fake-a, variant b';
-      for (const text of [model, '12 in', '5 out', '$0.000022', '840 ms', `v${n}`]) expect(within(col).getByText(text)).toBeTruthy();
+      if (n === 2) expect(within(col).getByText('variant b').classList.contains('chip')).toBe(true);
+      else expect(within(col).queryByText(/^variant /)).toBeNull();
+      // The measures of the call are chips; a token count says which way it went.
+      const chips = [...col.querySelectorAll('.pg-meta > .chip:not(a)')].map((c) => c.textContent);
+      expect(chips).toEqual([...(n === 2 ? ['variant b'] : []), '12 tokens in', '5 tokens out', '$0.000022', '840 ms', `v${n}`]);
+      expect(within(col).getByTitle('12 tokens in')).toBeTruthy();
       expect(within(col).getByRole('link', { name: `0193f0b7-2a10-7e55-8c3d-00000000000${n}` }).getAttribute('href')).toBe(`#/calls/0193f0b7-2a10-7e55-8c3d-00000000000${n}`);
     }
     // The request after the fill.
@@ -260,6 +267,8 @@ describe('playground', () => {
     expect(within(column(1)).getByText(/You answer for Widget\. The customer is Ana\./)).toBeTruthy();
     // The run tag opens its calls.
     expect(screen.getByRole('link', { name: RUN_TAG }).getAttribute('href')).toBe(`#/calls?q=run%3A${RUN_TAG}`);
+    // It is a linked id in the text's color.
+    expect(screen.getByRole('link', { name: RUN_TAG }).className).toBe('ent mono');
     expect(stored).not.toHaveBeenCalled();
   });
 
@@ -369,7 +378,7 @@ describe('playground', () => {
     const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
     expect(body.columns[1]).toEqual({ operation: 'support.reply', prompt: { name: NAME }, draft: expect.objectContaining({ type: 'text', text: changed }) });
     expect(await within(column(2)).findByText('Answer from the draft.')).toBeTruthy();
-    expect(within(column(2)).getByText('draft')).toBeTruthy();
+    expect(within(column(2)).getByText('draft').classList.contains('chip')).toBe(true);
 
     await user.click(button('Save as version', column(2)));
     const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v3` });
@@ -382,6 +391,8 @@ describe('playground', () => {
     const saved = JSON.parse(put.body!) as { spec: { text: string }; expected_version: number };
     expect(saved.expected_version).toBe(2);
     expect(saved.spec.text).toBe(changed);
+    // SaveVersion says it, on the page the column stays on.
+    expect((await screen.findByText(`Saved version 3 of ${NAME}.`)).closest('.toasts .toast')).toBeTruthy();
 
     await waitFor(() => expect(button('Version', column(2)).getAttribute('aria-pressed')).toBe('true'));
     expect(field('Version', column(2)).value).toBe('3');
@@ -504,9 +515,24 @@ describe('playground', () => {
     const { user, calls } = await opened([signedInAs('read'), ...playgroundFixtures()]);
     const run = button('Run');
     expect(run.disabled).toBe(true);
-    expect(screen.getByText(NO_ROLE)).toBeTruthy();
+    // The reason is the button's tooltip and a line of the row under the inputs.
+    expect(run.title).toBe(NO_ROLE);
+    expect(screen.getByText(NO_ROLE).closest('.pg-run')).toBeTruthy();
     await user.click(run);
     expect(runs(calls)).toHaveLength(0);
+  });
+
+  it('keeps Run and Add column in the header, Run the one filled button', async () => {
+    await opened(playgroundFixtures());
+    const head = screen.getByRole('heading', { level: 1, name: 'Playground' }).closest('header')!;
+    expect(within(head).getAllByRole('button').filter((b) => b.classList.contains('btn')).map((b) => b.textContent)).toEqual(['Add column', 'Run']);
+    expect([...document.querySelectorAll('.pg .btn.pri')].map((b) => b.textContent)).toEqual(['Run']);
+    expect(screen.getAllByRole('button', { name: 'Run' })).toHaveLength(1);
+    // The row under the inputs is there only when it has something to say.
+    expect(document.querySelector('.pg-run')).toBeNull();
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Playground');
   });
 
   it('limits columns', async () => {

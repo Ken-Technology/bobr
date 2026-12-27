@@ -28,24 +28,79 @@ function cx(...names: (string | false | undefined)[]): string {
 // TITLES are the widths of a skeleton row's name, so the rows do not read as one block.
 const TITLES = [150, 110, 170, 130, 190, 120, 160, 140];
 
+// NETWORK is how each browser words a request that got no answer; PROGRAM is the page's own bug, by the error's
+// kind or, when it was wrapped in a plain Error, by its words.
+const NETWORK = /^(failed to fetch|networkerror|load failed|network request failed|the network connection was lost|the internet connection appears to be offline)/i;
+const PROGRAM_KINDS = ['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'EvalError', 'URIError'];
+const PROGRAM = /^cannot (read|set) propert|^cannot destructure|^cannot convert undefined|^can't access property|before initialization$|\bis not (a function|defined|iterable|a constructor)$|^(undefined|null) is not |^unexpected (token|end of)|^maximum call stack/i;
+
 // messageOf is an error as a person reads it: the server's own message, text given as it is, and for another
-// error what it could not do and the error's own words, "Could not load traces: socket hang up." With no words
-// of its own (a thrown object) it is one plain line.
+// error what it could not do and the error's own words, "Could not load traces: socket hang up." A program
+// error is never shown raw (a TypeError, a ReferenceError, "Cannot read properties of undefined"): the line
+// says only what did not load, "Could not load traces.", and for a request that got no answer what to do,
+// "Check your connection and try again." Words that end in a colon end in one full stop. With no words of
+// its own (a thrown object) it is one plain line.
 function messageOf(error: unknown, things: string): string {
   if (error instanceof ApiError) return error.message;
   if (typeof error === 'string' && error) return error;
-  const own = error instanceof Error ? error.message.trim() : '';
+  const own = error instanceof Error ? error.message.trim().replace(/[\s:;,]+$/, '') : '';
   if (!own) return 'Something went wrong.';
-  return `Could not load ${things || 'the list'}: ${own}${/[.!?]$/.test(own) ? '' : '.'}`;
+  const could = `Could not load ${things || 'the list'}`;
+  if (NETWORK.test(own)) return `${could}. Check your connection and try again.`;
+  if (PROGRAM_KINDS.includes((error as Error).name) || PROGRAM.test(own)) return `${could}.`;
+  return `${could}: ${own}${/[.!?]$/.test(own) ? '' : '.'}`;
 }
 
-// oneOf is the word for one row, from the list's label in the plural: "traces" is "trace", "API keys" is "API
-// key", "batches" is "batch", "queries" is "query", "aliases" is "alias". A word it cannot tell is left as it
-// is ("status"): a list with such a word passes noun as [one, many].
+// The words oneOf needs a list for. SAME reads the same for one and many, or is no plural though it ends in s.
+// ODD has its own word for one. PLAIN_S is a plural of a word that ends in u or i, which otherwise reads as
+// "status" or "analysis" do. KEEPS_E ends in -ches, -ies or -oes and keeps the e: "caches" is "cache".
+const SAME = new Set(['series', 'species', 'news', 'analytics', 'lens', 'alias', 'bias', 'canvas', 'gas', 'atlas', 'chaos', 'kudos', 'means', 'yes', 'logistics', 'headquarters']);
+const ODD: Record<string, string> = {
+  people: 'person', children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth', mice: 'mouse', geese: 'goose',
+  indices: 'index', matrices: 'matrix', vertices: 'vertex', appendices: 'appendix', criteria: 'criterion', phenomena: 'phenomenon', axes: 'axis',
+  quizzes: 'quiz', shelves: 'shelf', halves: 'half', leaves: 'leaf', knives: 'knife', wolves: 'wolf', thieves: 'thief', selves: 'self',
+};
+const PLAIN_S = new Set(['menus', 'gurus', 'haikus', 'bureaus', 'plateaus', 'skis', 'taxis', 'emojis', 'wikis', 'kiwis', 'alibis']);
+const KEEPS_E = /^(?:.*(?:cach|nich|avalanch|headach|quich|stach)|ach|cooki|movi|zombi|calori|selfi|rooki|hoodi|newbi|geni|browni|smoothi|freebi|indi|t|p|d|l)es$/;
+// A word in -ses or -oes that loses "es": its own word for one ends in s or o.
+const ENDS_S = /(?:ss|ias|status|virus|bonus|campus|census|focus|corpus|chorus|apparatus|surplus|consensus|syllabus|hiatus|prospectus|radius|terminus|sinus|cactus|octopus|canvas|gas|atlas|lens|iris)es$|^(?:bus|plus|minus|opus|locus|genus|yes)es$/;
+const ENDS_O = /(?:hero|echo|potato|tomato|veto|torpedo|embargo|cargo|mosquito|volcano|tornado|domino|mango|zero)es$/;
+// Where the row's own word ends in a label: before a preposition ("calls in the last 24 hours"), a comma or a
+// colon, a bracket or a dash. TWO is a label that names two kinds of row, which no one word is one of.
+const AFTER = /[,:;]\s|\s+(?:[([·|–—-]|(?:in|of|for|from|by|on|at|with|without|within|per|to|into|over|under|across|since|during|after|before|between|through|about|against|near|than|that|which|where|when|while|not)\s)/i;
+const TWO = /\s(?:and|or|&)\s/i;
+
+// oneWord is one plural word as the word for one of them, in the common English endings: "traces" is "trace",
+// "batches" is "batch" and "caches" is "cache", "queries" is "query", "statuses" is "status", "analyses" is
+// "analysis", "sizes" is "size", "URLs" is "URL". A word it cannot tell stays as given: one that is no plural
+// ("status", "access", "analysis", "DNS") or reads the same for one and many ("series").
+function oneWord(word: string): string {
+  const w = word.toLowerCase();
+  if (SAME.has(w)) return word;
+  if (Object.hasOwn(ODD, w)) return word[0] === w[0] ? ODD[w] : ODD[w][0].toUpperCase() + ODD[w].slice(1);
+  if (!word.endsWith('s')) return word;
+  const less = (letters: number) => word.slice(0, -letters);
+  // an acronym's s: URLs, IDs, CPUs
+  if (/^[A-Z0-9]{2,}s$/.test(word) || PLAIN_S.has(w)) return less(1);
+  if (/(?:ss|us|is)$/.test(w)) return word;
+  if (/(?:lyses|theses|gnoses|crises|emphases|synopses)$/.test(w)) return `${less(2)}is`;
+  if (KEEPS_E.test(w)) return less(1);
+  if (/[^aeiou]ies$/.test(w)) return `${less(3)}y`;
+  if (/(?:ch|sh|x|zz|tz)es$/.test(w) || ENDS_S.test(w) || ENDS_O.test(w)) return less(2);
+  return less(1);
+}
+
+// oneOf is the word for one row, from the list's words in the plural: "traces" is "trace", "API keys" is "API
+// key", "batch jobs" is "batch job". Only the row's own word changes, the last one before a preposition:
+// "calls in the last 24 hours" is "call in the last 24 hours". In a word with a hyphen it is the last part
+// ("sub-statuses" is "sub-status"). Words it cannot tell stay as given, and so does a label of two kinds of
+// row ("keys and agents"): a list with such words passes noun as [one, many].
 function oneOf(many: string): string {
-  if (/[^aeiou]ies$/i.test(many)) return `${many.slice(0, -3)}y`;
-  if (/(ch|sh|ss|x|z|ias)es$/i.test(many)) return many.slice(0, -2);
-  return /[^siu]s$/i.test(many) ? many.slice(0, -1) : many;
+  const cut = AFTER.exec(many);
+  const head = cut && cut.index > 0 ? many.slice(0, cut.index) : many;
+  if (TWO.test(head)) return many;
+  const at = Math.max(head.lastIndexOf(' '), head.lastIndexOf('-')) + 1;
+  return head.slice(0, at) + oneWord(head.slice(at)) + many.slice(head.length);
 }
 
 // focusable is what in a row takes the focus when the row itself does not: its link, as a rule.
@@ -64,8 +119,9 @@ const drawn = (v: ReactNode): boolean => !(v === undefined || v === null || type
 // label names the list as its DataTable does ("Traces"): it words the states ("Traces did not load", "No traces
 // match") and the count. errorTitle, filteredTitle and filteredHint replace those words for a list that has
 // better ones ("No runs in this suite", "Pick another suite, or clear the filters."). The footer says "14 of 32
-// traces" when total is known and "1 trace" for one; noun replaces the label's word there, as one string or as
-// [one, many]. With more rows than the total (it was counted before the last rows came) it says the rows there
+// traces" when total is known and "1 trace" for one; noun replaces the label's word there, as [one, many] or as
+// one string, the word for many ("traces in the last 24 hours"), whose word for one is read from it as from a
+// label. With more rows than the total (it was counted before the last rows came) it says the rows there
 // are. Without a total it says the rows with their word, "9 runs", and "9 loaded" only while more can be loaded
 // (onMore, or a later page that failed), or when the rows have no word at all. footer is the page's own part,
 // drawn after the count: totals, a count per state ("2 firing, 1 paused"). onMore adds the "Load more" button
@@ -165,7 +221,7 @@ export function ListBody(p: {
     );
   }
 
-  const [one, many] = typeof p.noun === 'string' ? [p.noun, p.noun] : (p.noun ?? [oneOf(things), things]);
+  const [one, many] = typeof p.noun === 'string' ? [oneOf(p.noun), p.noun] : (p.noun ?? [oneOf(things), things]);
   const word = (of: number) => (of === 1 ? one : many);
   let said = '';
   if (p.count !== undefined) {

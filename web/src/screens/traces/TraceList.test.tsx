@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { statusOf } from '../../ui/status';
 import type { SavedView } from '../analytics/analytics';
-import { matcher, summary } from './fixtures_list';
+import { fixtures as demoFixtures } from './fixtures';
+import { matcher, summary, TRACES } from './fixtures_list';
 import type { TraceSummary } from './list';
+import { traceStatus } from './TraceBody';
+import type { TraceDetail } from './traces';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -127,10 +131,10 @@ describe('trace list', () => {
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Steps', 'Calls', 'User', 'Session', 'Tags', 'Environment']);
     const [r1, r2] = rows();
-    // The one status mark of the app, with the word ui/status.ts gives.
-    expect(within(r1).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
+    // The one status mark of the app, with the word ui/status.ts gives. T1 went on after a step under it failed.
+    expect(within(r1).getByRole('img', { name: 'Recovered' }).getAttribute('data-tone')).toBe('warn');
     expect(within(r2).getByRole('img', { name: 'Success' }).getAttribute('data-tone')).toBe('ok');
-    expect(within(r1).getByRole('img', { name: 'Error' }).classList.contains('si')).toBe(true);
+    expect(within(r1).getByRole('img', { name: 'Recovered' }).classList.contains('si')).toBe(true);
     // The name is the row's header: a plain link, not in the code font.
     const name = within(within(r1).getByRole('rowheader')).getByRole('link', { name: 'invoke_agent support-bot' });
     expect(name.getAttribute('href')).toBe(`#/traces?peek=${T1.trace_id}`);
@@ -143,7 +147,7 @@ describe('trace list', () => {
     expect(within(r1).getByText('2.4 s').classList.contains('fail')).toBe(false); // under five seconds
     // A tag is an outlined chip.
     expect(within(r1).getByText('beta').className).toBe('chip sm ol');
-    // A failed trace names its failing step in a red chip after its name; the status icon says the rest, so no
+    // A trace with a failed step names it in a red chip after its name; the status icon says the rest, so no
     // column counts the errors.
     const why = within(within(r1).getByRole('rowheader')).getByText('execute_tool refund');
     expect(why.className).toBe('chip fail sm tl-why');
@@ -151,6 +155,39 @@ describe('trace list', () => {
     expect(within(r2).getByRole('link', { name: 'user-8' }).getAttribute('href')).toBe('#/traces/users/user-8');
     expect(within(r2).getByRole('link', { name: 'sess-50' }).getAttribute('href')).toBe('#/traces/sessions/sess-50');
     expect(screen.queryByRole('list', { name: 'Trace cards' })).toBeNull(); // the table draws the phone's cards itself
+  });
+
+  it('a row has the status its opened trace has: recovered in amber when a step under it failed, an error in red when it failed itself', async () => {
+    const own = summary(4, { name: 'invoke_agent billing-bot', started_at: '2026-11-24T09:30:00Z', status: 'error', errors: 2,
+      failed_steps: ['execute_tool charge', 'invoke_agent billing-bot'] });
+    const bare = summary(5, { name: 'support.reply', started_at: '2026-11-24T09:20:00Z', status: 'error', errors: 1, failed_steps: [] });
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [T1, own, bare, T2] } }) }, viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const mark = (r: HTMLElement) => {
+      const m = within(r).getByRole('img');
+      return [m.getAttribute('aria-label'), m.getAttribute('data-tone'), m.getAttribute('title')];
+    };
+    const [recovered, failed, unnamed, passed] = rows();
+    // A step under the trace failed and the trace went on: the amber mark and the word, and the step stays as the reason.
+    expect(mark(recovered)).toEqual(['Recovered', 'warn', 'Recovered']);
+    expect(within(recovered).getByText('execute_tool refund').className).toBe('chip fail sm tl-why');
+    expect(within(recovered).queryByRole('img', { name: 'Error' })).toBeNull();
+    // The trace's own name is among its failed steps: it failed itself, and stays red.
+    expect(mark(failed)).toEqual(['Error', 'fail', 'Error']);
+    expect(within(failed).getByText('execute_tool charge +1').classList.contains('tl-why')).toBe(true);
+    // A failed trace that names no failed step has no reason to read as recovered.
+    expect(mark(unnamed)).toEqual(['Error', 'fail', 'Error']);
+    expect(mark(passed)).toEqual(['Success', 'ok', 'Success']);
+  });
+
+  it('the Status is Error filter keeps the server\'s meaning: it asks status:error and shows what answers, recovered rows too', async () => {
+    const { calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(asked(calls).at(-1)!.get('q')).toBe('status:error');
+    expect(names()).toEqual(['invoke_agent support-bot']);
+    expect(within(rows()[0]).getByRole('img', { name: 'Recovered' })).toBeTruthy();
+    // The footer counts the rows, as before: it never said how many failed.
+    expect(screen.getByRole('status').textContent).toBe('1 trace');
   });
 
   it('writes Started as a time under a row that names the day', async () => {
@@ -1132,5 +1169,27 @@ describe('trace list', () => {
     expect(field()).toBe('text');
     window.location.hash = '#/traces';
     await waitFor(() => expect(search().value).toBe(''));
+  });
+});
+
+// The demo's fixtures place their traces by the real clock, so this runs outside the fixed time above.
+describe('trace list: one status per trace', () => {
+  it('every demo trace has in its row the status it has when opened', async () => {
+    renderWithApp({ routes: demoFixtures, hash: '#/traces?range=7d' });
+    await waitFor(() => expect(rows()).toHaveLength(TRACES.length));
+    const open = fixtureTransport(demoFixtures);
+    const seen: Record<string, number> = {};
+    for (const r of rows()) {
+      const id = new URLSearchParams(r.querySelector('a.ent')!.getAttribute('href')!.split('?')[1]).get('peek')!;
+      const answer = await open({ method: 'GET', path: `/admin/v1/traces/${id}`, query: new URLSearchParams(), headers: {} });
+      // The opened trace's one status, as its bar and its header read it (statusOf gives the mark and the word).
+      const opened = traceStatus(JSON.parse(answer.body) as TraceDetail);
+      const want = statusOf(opened.value, { ended: opened.ended });
+      const mark = within(r).getByRole('img');
+      expect([mark.getAttribute('aria-label'), mark.getAttribute('data-tone')], id).toEqual([want.word, want.tone]);
+      seen[want.word] = (seen[want.word] ?? 0) + 1;
+    }
+    // Every fifth run kept its failed refund and went on: none of the demo's traces failed itself.
+    expect(seen).toEqual({ Recovered: 6, Success: 24 });
   });
 });

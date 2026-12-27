@@ -385,12 +385,66 @@ describe('trace peek', () => {
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
   });
 
-  it('says so when the trace is not stored, and still closes', async () => {
-    const { user } = renderWithApp({ routes, hash: '#/traces?peek=1af7651916cd43dd8448eb211c80319c' });
-    const p = await screen.findByRole('complementary', { name: '1af7651916cd43dd8448eb211c80319c' });
-    expect(await within(p).findByText('trace 1af7651916cd43dd8448eb211c80319c is not stored')).toBeTruthy();
-    expect(within(p).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    await user.click(within(p).getByRole('button', { name: 'Close' }));
+  it('an unknown trace id is a not-found state: the id in its chip, why, and the way back, with no retry and no server sentence', async () => {
+    const id = 'ffffffffffffffffffffffffffffffff';
+    const { user } = renderWithApp({ routes, hash: `#/traces?range=7d&peek=${id}` });
+    // The bar's title says what happened; the id is the chip that copies it, not the title.
+    const p = await screen.findByRole('complementary', { name: 'Trace not found' });
+    const bar = p.querySelector<HTMLElement>('.ph')!;
+    expect(bar.querySelector('.pk-t')!.textContent).toBe('Trace not found');
+    expect(bar.textContent).not.toContain(`${id}${id}`);
+    await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${id}` }));
+    expect(await navigator.clipboard.readText()).toBe(id);
+    expect(within(p).getByText('This trace is not stored.')).toBeTruthy();
+    expect(within(p).getByText('It is older than the kept period, or the id is wrong.')).toBeTruthy();
+    // Asking again would answer the same, and the server's own sentence is not for a person.
+    expect(within(p).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(p.textContent).not.toContain(`trace ${id}`);
+    // Neither a link to the trace nor its full page leads anywhere: the one action is the way back.
+    expect(within(p).queryByRole('link', { name: 'Open full page' })).toBeNull();
+    expect(within(p).queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(within(p).getByRole('button', { name: 'Close' })).toBeTruthy();
+    await user.click(within(p).getByRole('button', { name: 'Back to traces' }));
+    // The list it was opened beside stays as it was.
+    await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Trace not found' })).toBeNull());
+    expect(await table()).toBeTruthy();
+  });
+
+  it('a row whose trace is gone says the same, and the rows around it are still a key away', async () => {
+    const gone: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `trace ${AGENT_TRACE} is not stored` } } }),
+    };
+    const { user } = renderWithApp({ routes: [gone, ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await screen.findByRole('complementary', { name: 'Trace not found' });
+    expect(within(p).getByText(/^1 of \d+$/)).toBeTruthy();
+    const next = rowIds(await table())[1];
+    await user.click(within(p).getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(hashQuery().get('peek')).toBe(next));
+    // The next row's trace is stored: its steps, and the state is gone.
+    expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
+    expect(screen.queryByText('This trace is not stored.')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Trace not found' })).toBeNull();
+  });
+
+  it('any other error keeps the error state: what the server said, and Try again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => (fail ? { status: 503, body: { error: { code: 'unavailable', message: 'The trace store is not reachable.' } } } : { body: AGENT_DETAIL }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await screen.findByRole('complementary', { name: AGENT_TRACE });
+    expect(await within(p).findByText('The trace store is not reachable.')).toBeTruthy();
+    expect(within(p).queryByText('This trace is not stored.')).toBeNull();
+    expect(within(p).queryByRole('button', { name: 'Back to traces' })).toBeNull();
+    // The trace may be there: its full page and its link stay.
+    expect(within(p).getByRole('link', { name: 'Open full page' })).toBeTruthy();
+    fail = false;
+    await user.click(within(p).getByRole('button', { name: 'Try again' }));
+    expect(await steps()).toBeTruthy();
+    await user.click(within(await peek()).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 });

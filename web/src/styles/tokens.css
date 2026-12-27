@@ -86,10 +86,14 @@ body{font-family:var(--sans);font-size:14px;line-height:1.5;background:var(--can
 /* Numerals are proportional by default: tabular figures also make Inter's hyphen a fixed, wide cell (support-bot,
    sign-on). Tabular where numbers line up in a column or tick over: every cell of a table, a screen's own or a
    DataTable's (and the value of its cell where it is drawn as a card, on a phone), a number cell, a count, a number
-   field, a time. Not a chip, and not the value beside a key (.kv dd), which is often a URL or a name. A newer part
+   field, a time. Not a chip, not a name (the rule after this one), and not the value beside a key (.kv dd), which
+   is often a URL or a name. A newer part
    says so in its own sheet (a stat tile and a chart card's total in cards.css, a chart's axes and values in
    charts.css). */
 .num,[class*="-num"],table td,table th,.dtbl .r,.dtbl-v,.dtbl-aside,.nv .count,.bulk-n,.numf,time{font-variant-numeric:tabular-nums}
+/* Numbers, not names: a row's name in a table (a DataTable's title cell) and a pill in a cell keep the
+   proportional figures and the narrow hyphen (support-bot, v2-beta). */
+table .dtbl-title,table .pill{font-variant-numeric:normal}
 /* A few older screens draw a table as a grid of boxes, and their figures as boxes of their own, so no rule above
    reaches them: the number cells of the Calls list, the Spend breakdown, the Cache list and a tenant's tables,
    their figures, and the axis of a plot that is not a kit chart. A row's first cell, its name, keeps its own

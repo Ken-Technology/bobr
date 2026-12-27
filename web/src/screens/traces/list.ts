@@ -32,6 +32,16 @@ export function traceTokens(t: TraceSummary): number {
   return t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
 }
 
+// summaryStatus is a trace's one status as its list row can tell it, so the row and the opened trace never say
+// two things. The opened trace reads it from its steps (traceStatus, TraceBody.tsx): it recovered when no top
+// step failed itself and a step under them did. A summary has no depths, only the names of the steps that
+// failed, so the row reads the same from those: a failed trace whose own name is not among its failed steps
+// went on after them. One whose name is among them, or that names no failed step, failed itself. This is the
+// row's mark only: the server's status, which the filter and the counts ask, still calls both an error.
+export function summaryStatus(t: Pick<TraceSummary, 'status' | 'name' | 'failed_steps'>): string {
+  return t.status === 'error' && t.failed_steps.length > 0 && !t.failed_steps.includes(t.name) ? 'recovered' : t.status;
+}
+
 export const RANGES = [
   { value: '1h', label: '1 hour', hours: 1 }, { value: '24h', label: '24 hours', hours: 24 },
   { value: '7d', label: '7 days', hours: 168 }, { value: '30d', label: '30 days', hours: 720 },

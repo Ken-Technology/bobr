@@ -62,6 +62,20 @@ const READ: Record<string, StatusRead> = {
   reused: { tone: 'ok', word: 'Reused' },
   skipped: { tone: 'off', word: 'Skipped' },
   grader_error: { tone: 'warn', word: 'Grader error' },
+  // an experiment's result, and what overrules it: a split check that failed, a guardrail an arm broke
+  better: { tone: 'ok', word: 'Better' },
+  worse: { tone: 'fail', word: 'Worse' },
+  equivalent: { tone: 'none', word: 'Equivalent' },
+  untrustworthy: { tone: 'fail', word: 'Untrustworthy' },
+  guardrail: { tone: 'fail', word: 'Guardrail broken' },
+  // an experiment's split check: the units each arm got against its weight
+  too_few: { tone: 'none', word: 'Too few units yet' },
+  mismatch: { tone: 'fail', word: 'Shares off plan' },
+  leak: { tone: 'fail', word: 'Units leaked' },
+  // a judge: at gate its scores count, advisory is calibrated and under the bar, uncalibrated was never checked
+  gate: { tone: 'ok', word: 'Trusted' },
+  advisory: { tone: 'warn', word: 'Not trusted yet' },
+  uncalibrated: { tone: 'none', word: 'Not calibrated' },
   // a budget: red only while it blocks calls. within and near are how the home page says ok and alert.
   blocking: { tone: 'fail', word: 'Blocking' },
   over: { tone: 'warn', word: 'Over' },
@@ -123,19 +137,21 @@ const READ: Record<string, StatusRead> = {
 
 // StatusKind is what a status is the status of, where a word reads differently there than for a call. An
 // alert that is not firing and a budget inside its limit are "OK", not "Success", and an alert with no
-// series to judge has "No data". The review queue closes an item itself: "Closed by bobr".
-export type StatusKind = 'alert' | 'budget' | 'review';
+// series to judge has "No data". The review queue closes an item itself: "Closed by bobr". An experiment's
+// split check that passed is "Split as planned".
+export type StatusKind = 'alert' | 'budget' | 'review' | 'split';
 
 const READ_OF: Record<StatusKind, Record<string, StatusRead>> = {
   alert: { ok: { tone: 'ok', word: 'OK' }, none: { tone: 'none', word: 'No data' } },
   budget: { ok: { tone: 'ok', word: 'OK' } },
   review: { closed: { tone: 'off', word: 'Closed by bobr' } },
+  split: { ok: { tone: 'ok', word: 'Split as planned' } },
 };
 
 // The values that say no status was set: a span's "unset", an empty string, nothing.
 const UNSET = new Set(['', 'unset', 'none', 'unknown']);
 
-// sentence is a word the table does not know, as a person reads it: "dry_run" is "Dry run".
+// sentence is a word the table does not know, as a person reads it: "half_open" is "Half open".
 function sentence(value: string): string {
   const words = value.replace(/[_-]+/g, ' ');
   return words[0].toUpperCase() + words.slice(1);
