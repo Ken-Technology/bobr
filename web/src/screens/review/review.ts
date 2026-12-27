@@ -59,9 +59,6 @@ export const REOPEN_NOTE = 'Reopening puts this id back in the queue as an open 
 // ALIAS is the line under a moving alias, which the sentence does not tell apart from any unmatched id.
 export const ALIAS = 'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.';
 
-// STATUS_WORDS says how a decided item ended.
-export const STATUS_WORDS: Record<string, string> = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed by bobr' };
-
 const KIND_WORDS: Record<string, string> = {
   unmatched: 'No catalog match', conflict: 'Sources disagree', tie: 'Versions tie', hold: 'Family held', probe: 'Test calls fail',
   guard: 'Source to check',

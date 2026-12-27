@@ -94,13 +94,15 @@ describe('the quickstart sheet', () => {
     expect(within(s).getByText('Stay on this sheet. The call shows here when it lands.')).toBeTruthy();
   });
 
-  it('has the bar of a sheet a person reads: the title, two ways named Close and the one filled button', async () => {
+  it('has the bar of a sheet a person reads: the title, one button named Close and the one filled button', async () => {
     await renderSettled({ routes: world().routes, hash: QUICKSTART });
     const s = await sheet();
     expect(within(s).getByRole('heading', { level: 2 }).textContent).toBe('Send your first call');
-    // The outline button comes first in the page, the sheet's chevron after it.
+    // The outline button is the one named Close. The sheet's chevron is still drawn after it, for the pointer:
+    // a screen reader and the Tab key do not get a second Close.
     const closes = within(s).getAllByRole('button', { name: 'Close' });
-    expect(closes.map((b) => b.classList.contains('out'))).toEqual([true, false]);
+    expect(closes.map((b) => b.classList.contains('out'))).toEqual([true]);
+    expect(s.querySelector('.ph-x')!.getAttribute('aria-hidden')).toBe('true');
     const filled = [...s.querySelectorAll('.btn.pri')];
     expect(filled.map((b) => b.textContent)).toEqual(['Copy snippet']);
     expect(within(s).queryByRole('button', { name: 'Open the call' })).toBeNull();
