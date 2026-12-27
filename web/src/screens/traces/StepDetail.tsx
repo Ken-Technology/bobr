@@ -123,7 +123,7 @@ function Attributes({ d }: { d: SpanDetail }) {
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && (
         <>
-          <h4 className="sd-sub">Span attributes</h4>
+          <h4 className="sd-sub">Step attributes</h4>
           <KeyValues className="tv-attrs" rows={attrRows(s.attributes)} />
         </>
       )}
