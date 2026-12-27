@@ -27,12 +27,13 @@
 /* a trace's text matches: a line of chips under its name, wrapping within the name's column */
 .tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;max-width:440px;margin-top:4px}
 .tl .tl-matches a{display:inline-flex}
-/* the trace list's cells stay on one line, as the sessions' and users' do; a table wider than the page scrolls sideways */
+/* the trace list's table, by its name, so no other table of these pages is reached. Its cells stay on one line,
+   as the sessions' and users' do; a table wider than the page scrolls sideways */
 @media (min-width:768px){
-  .tl .dtbl :is(th,td){white-space:nowrap}
+  .tl .dtbl[aria-label="Traces"] :is(th,td){white-space:nowrap}
   /* thirteen columns: 8px between them, not the table's 10px, so all of them fit a 1280px window */
-  .tl .dtbl :is(th,td):not(:first-child){padding-left:8px}
-  .tl .dtbl :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
+  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:8px}
+  .tl .dtbl[aria-label="Traces"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:8px}
 }
 /* the status column's header: read, not drawn, so the column is as narrow as its icon */
 .tl .tl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
