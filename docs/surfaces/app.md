@@ -96,7 +96,7 @@ Home (`#/home`) is one page of what to look at first:
 
 ## Send your first call
 
-Send your first call is a sheet over the Calls page (`#/quickstart`). It opens from the step on Home, from Send a call in the header of Calls and Traces, from the same button in those lists while they are empty, and from an empty Spend page.
+Send your first call is a sheet over the Calls page (`#/quickstart`). It opens from the step on Home, from Send a call in the header of Calls and Traces, from the same button in those lists while they are empty, and from an empty Spend page. In a project that already has calls the sheet is titled Send a call, and its last step is The call.
 
 1. **How you call**: curl, an SDK or a framework, or an agent. An agent goes to Connect an agent instead.
 2. **Key**: an admin makes a key here (Create a key), and sees it once to copy. Anyone else is told to ask an admin for one and set it as `$BOBR_KEY`.
