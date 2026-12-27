@@ -41,7 +41,8 @@ describe('adding a model from the Models list', () => {
     // The toolbar stays over an empty project: the list is the same list.
     const tb = screen.getByRole('toolbar', { name: 'Models' });
     expect(within(tb).getByRole('textbox', { name: 'Search models' })).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'Types' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All 0']);
+    // The type switch would hold All alone, which picks nothing, so it is not drawn.
+    expect(screen.queryByRole('group', { name: 'Types' })).toBeNull();
   });
 
   it('says the same under a filtered address: with no model there is nothing to match', async () => {

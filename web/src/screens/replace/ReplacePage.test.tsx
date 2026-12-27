@@ -621,7 +621,9 @@ describe('Replace page: the header, the empty states and the toast', () => {
     const empty = emptyOf('No model named nope-9');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted, or the address is mistyped.');
-    expect(within(empty).getByRole('link', { name: 'Open Models' }).className).toBe('btn out');
+    // The same way out as the model page's own missing state.
+    const all = within(empty).getByRole('link', { name: 'All models' });
+    expect([all.getAttribute('href'), all.className]).toEqual(['#/models', 'btn out']);
   });
 
   it('tells a reader who may replace the model', async () => {

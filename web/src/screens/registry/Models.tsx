@@ -239,14 +239,17 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         actions={canEdit ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
       <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <Segmented label="Types" className="mb-types" value={type} onChange={setType}
-          options={[
-            { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
-            ...types.map((t) => ({
-              value: t,
-              label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
-            })),
-          ]} />
+        {/* A switch with All alone picks nothing: a project with no model has none. */}
+        {types.length > 0 && (
+          <Segmented label="Types" className="mb-types" value={type} onChange={setType}
+            options={[
+              { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
+              ...types.map((t) => ({
+                value: t,
+                label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
+              })),
+            ]} />
+        )}
         <SearchField {...tools.search} placeholder="Search models" help />
         <FilterBuilder {...tools.builder} inSearch={isType} />
       </Toolbar>
