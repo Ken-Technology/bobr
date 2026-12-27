@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filterRows, readListText } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, formatValue, lastChange, lastHourOpen, measureTitle,
-  minutesOf, minutesWords, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord, valueText, windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, firedRuns, firedWords, formatValue, lastChange, lastHourOpen,
+  measureTitle, minutesOf, minutesWords, scopeOf, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord, valueText,
+  windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -251,6 +252,22 @@ describe('the list filter', () => {
     }
   });
 
+  it('reads a scope one way: the whole project, one record, a pattern of them, or the filter as written', () => {
+    expect(scopeOf(undefined)).toBeUndefined();
+    expect(scopeOf('  ')).toBeUndefined();
+    // One record: its kind in a word, and the name the list links.
+    expect(scopeOf('operation:support.reply')).toEqual({ noun: 'Operation', kind: 'operation', name: 'support.reply' });
+    expect(scopeOf('vendor:fake-a')).toEqual({ noun: 'Vendor', kind: 'vendor', name: 'fake-a' });
+    expect(scopeOf('model:large-1')).toEqual({ noun: 'Model', kind: 'model', name: 'large-1' });
+    // A pattern is the same words in the plural, the pattern as it is written.
+    expect(scopeOf('operation:legacy.*')).toEqual({ noun: 'Operations', pattern: 'legacy.*' });
+    expect(scopeOf('vendor:fake-*')).toEqual({ noun: 'Vendors', pattern: 'fake-*' });
+    // Anything else is the filter as written.
+    for (const where of ['-operation:a', 'operation:a,b', 'operation:a.*,b.*', 'operation:a vendor:b', 'tenant:acme', 'operation:', '-operation:legacy.*']) {
+      expect(scopeOf(where)).toEqual({ noun: 'Filter', filter: where });
+    }
+  });
+
   it('counts the states the footer names as the marks show them, leaving out the ones no alert is in', () => {
     // Two rows carry the firing mark, one of them muted: the footer counts both and says so.
     expect(all.filter((a) => stateOf(a, NOW).status === 'firing').map((a) => a.name)).toEqual(['Shop-Errors', 'cost-spike']);
@@ -267,5 +284,45 @@ describe('the list filter', () => {
   it('says each state in the kit\'s words', () => {
     expect(['ok', 'pending', 'firing', 'resolved', 'none', 'off', 'bad_filter'].map(stateWord)).toEqual(['OK', 'Pending', 'Firing', 'Resolved', 'No data', 'Off', 'Bad filter']);
     for (const s of ['ok', 'pending', 'firing', 'off', 'bad_filter', 'muted']) expect(stateWord(s)).toBe(statusOf(s, { of: 'alert' }).word);
+  });
+});
+
+describe('firedRuns', () => {
+  const HOURS = ['2026-11-25T06:00:00Z', '2026-11-25T07:00:00Z', '2026-11-25T08:00:00Z', '2026-11-25T09:00:00Z', '2026-11-25T10:00:00Z', '2026-11-25T11:00:00Z'];
+  const line = (key: string, values: (number | null)[]) => ({ key, values });
+
+  it('counts each run of hours the condition holds in, per series, with its peak', () => {
+    const runs = firedRuns([line('fake-a', [0.1, 0.3, 0.42, 0.1, 0.25, 0.1]), line('fake-b', [0, 0, 0, 0, 0, 0.5])], HOURS, { op: '>', value: 0.2 });
+    expect(runs).toEqual([
+      { key: 'fake-a', from: 1, to: 2, peak: 0.42, peakAt: 2 },
+      { key: 'fake-a', from: 4, to: 4, peak: 0.25, peakAt: 4 },
+      { key: 'fake-b', from: 5, to: 5, peak: 0.5, peakAt: 5 },
+    ]);
+  });
+
+  it('reads every comparison, and an hour with no value ends a run', () => {
+    // Under: the peak is the lowest value.
+    expect(firedRuns([line('', [3, 0, 0.5, 4, null, 0])], HOURS, { op: '<', value: 1 })).toEqual([
+      { key: '', from: 1, to: 2, peak: 0, peakAt: 1 },
+      { key: '', from: 5, to: 5, peak: 0, peakAt: 5 },
+    ]);
+    expect(firedRuns([line('', [1, 2, 1, 1, 1, 1])], HOURS, { op: '>=', value: 2 })).toHaveLength(1);
+    expect(firedRuns([line('', [1, 2, 1, 1, 1, 1])], HOURS, { op: '>', value: 2 })).toEqual([]);
+    expect(firedRuns([line('', [1, 2, 3, 3, 3, 3])], HOURS, { op: '<=', value: 1 })).toEqual([{ key: '', from: 0, to: 0, peak: 1, peakAt: 0 }]);
+    // An op the rule does not take holds nowhere.
+    expect(firedRuns([line('', [9, 9, 9, 9, 9, 9])], HOURS, { op: '==', value: 9 })).toEqual([]);
+  });
+
+  it('leaves out the hours past last: an hour still running holds only part of a sum', () => {
+    expect(firedRuns([line('', [0, 0, 0, 0, 9, 9])], HOURS, { op: '>', value: 5 }, 5)).toEqual([{ key: '', from: 4, to: 4, peak: 9, peakAt: 4 }]);
+    expect(firedRuns([line('', [0, 0, 0, 0, 0, 9])], HOURS, { op: '>', value: 5 }, 5)).toEqual([]);
+  });
+
+  it('says how often in words', () => {
+    expect(firedWords(0)).toBe('Would not have fired');
+    expect(firedWords(1)).toBe('Would have fired once');
+    expect(firedWords(2)).toBe('Would have fired twice');
+    expect(firedWords(3)).toBe('Would have fired 3 times');
+    expect(firedWords(1204)).toBe('Would have fired 1,204 times');
   });
 });

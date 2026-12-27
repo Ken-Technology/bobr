@@ -283,6 +283,33 @@ export function scopeOne(where: string | undefined): { kind: ScopeKind; name: st
   return kind ? { kind, name: f.values[0] } : undefined;
 }
 
+// Scope is what an alert watches, read from its filter: one record (its kind in a word and its name, which has a
+// page), a pattern of them (the kind in the plural and the pattern as written, "legacy.*"), or any other filter as
+// it is written. The whole project is no scope.
+export type Scope =
+  | { noun: string; kind: ScopeKind; name: string }
+  | { noun: string; pattern: string }
+  | { noun: string; filter: string };
+
+const SCOPE_NOUNS: Record<ScopeKind, [one: string, many: string]> = {
+  operation: ['Operation', 'Operations'], model: ['Model', 'Models'], vendor: ['Vendor', 'Vendors'],
+};
+
+// scopeOf reads a filter as a scope: undefined for none (the whole project), the one record scopeOne finds
+// ("operation:support.reply"), one prefix on an operation, a model or a vendor ("operation:legacy.*"), and the
+// filter as written for anything else. The list and the opened alert draw it one way (cells.tsx).
+export function scopeOf(where: string | undefined): Scope | undefined {
+  const text = where?.trim();
+  if (!text) return undefined;
+  const one = scopeOne(text);
+  if (one) return { noun: SCOPE_NOUNS[one.kind][0], ...one };
+  const terms = splitTerms(text);
+  const f = terms.length === 1 ? parseTerm(terms[0]) : undefined;
+  const kind = f && !f.negate && f.op === 'prefix' && f.values.length === 1 ? SCOPE_KINDS.find((k) => k === f.key) : undefined;
+  if (f && kind) return { noun: SCOPE_NOUNS[kind][1], pattern: `${f.values[0]}*` };
+  return { noun: 'Filter', filter: text };
+}
+
 // iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".
 export function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -347,6 +374,55 @@ export function seriesFrom(res: QueryResult, hours: string[]): Line[] {
     if (i !== undefined && v !== null && v !== undefined) line[i] = v;
   }
   return [...lines].map(([key, values]) => ({ key, values }));
+}
+
+// HOLDS is each comparison a condition takes, as a test of one value.
+const HOLDS: Record<string, (v: number, t: number) => boolean> = {
+  '>': (v, t) => v > t, '>=': (v, t) => v >= t, '<': (v, t) => v < t, '<=': (v, t) => v <= t,
+};
+
+// FiredRun is one time a rule would have fired, read from the chart: the series, the first and the last hour the
+// condition held in (places in the chart's hours), and the value furthest past the threshold with its hour.
+export interface FiredRun { key: string; from: number; to: number; peak: number; peakAt: number }
+
+// firedRuns reads the chart's lines against the condition: each unbroken run of hours a series' value holds it in
+// is one time the rule would have fired, in the order of the lines and then of the hours. An hour with no value
+// ends a run. last is how many of the hours count: one fewer while the last hour still runs and the measure adds
+// up, as that hour holds only part of its sum. It reads the hours the chart draws, so a rule that counts a
+// shorter window, holds for a time or asks for a minimum of calls may fire more or less often.
+export function firedRuns(lines: Line[], hours: string[], condition: { op: string; value: number }, last: number = hours.length): FiredRun[] {
+  const holds = Object.hasOwn(HOLDS, condition.op) ? HOLDS[condition.op] : undefined;
+  if (!holds) return [];
+  const under = condition.op.startsWith('<');
+  const runs: FiredRun[] = [];
+  for (const line of lines) {
+    let run: FiredRun | undefined;
+    for (let i = 0; i < Math.min(last, hours.length); i++) {
+      const v = line.values[i] ?? null;
+      if (v === null || !holds(v, condition.value)) {
+        run = undefined;
+        continue;
+      }
+      if (!run) {
+        run = { key: line.key, from: i, to: i, peak: v, peakAt: i };
+        runs.push(run);
+        continue;
+      }
+      run.to = i;
+      if (under ? v < run.peak : v > run.peak) {
+        run.peak = v;
+        run.peakAt = i;
+      }
+    }
+  }
+  return runs;
+}
+
+// firedWords is how often the rule would have fired, as the preview's heading: "Would have fired once", "Would
+// have fired 3 times", "Would not have fired".
+export function firedWords(n: number): string {
+  if (n === 0) return 'Would not have fired';
+  return `Would have fired ${n === 1 ? 'once' : n === 2 ? 'twice' : `${count(n)} times`}`;
 }
 
 const STEPS = [1, 2, 2.5, 4, 5, 10];
