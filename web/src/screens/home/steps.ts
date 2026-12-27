@@ -9,8 +9,8 @@ import { href } from '../../shell/route';
 import type { ChecklistStep } from '../../ui/Checklist';
 import type { BudgetList } from '../budgets/budgets';
 import type { RunList } from '../evals/evals';
+import { agentKeys } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
-import { agentKeys } from './summary';
 
 // What the row read. A list is undefined when its read failed or was not made (the keys, for a person who
 // is no admin): its step is left out.
@@ -39,8 +39,8 @@ export function stepsOf(r: StartReads, now: Date): ChecklistStep[] {
   if (r.keys) {
     // The step is done once an agent someone connected has called: a key made for a client. The project's own
     // admin key is none: every request of the app is signed with it, so the server marks it used a minute after
-    // sign-in. The fact is how many agents the Agents tab lists (agentKeys), which also lists a key with a role
-    // and no client: Home never says "1 agent" over a tab that counts 2.
+    // sign-in. The fact is how many agents the Agents tab lists (keys/spenders agentKeys), which also lists a key
+    // with a role and no client: Home never says "1 agent" over a tab that counts 2.
     const called = r.keys.some((k) => !k.revoked_at && !!k.client && !!k.last_used_at);
     steps.push({ key: 'agent', title: 'Connect an agent', hint: 'Give an agent its own key and quota.', href: called ? href('agents') : CONNECT,
       done: called, fact: many(agentKeys(r.keys).length, 'agent') });
