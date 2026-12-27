@@ -90,10 +90,12 @@ describe('make it the default', () => {
     expect(posts()[1].query.get('dry_run')).toBeNull();
     expect(posts()[1].headers['X-Bobr-On-Behalf-Of']).toBe('OPS-142');
     expect(JSON.parse(posts()[1].body ?? '{}')).toEqual(JSON.parse(posts()[0].body ?? '{}'));
-    const done = await within(result).findByRole('status');
-    expect(done.textContent).toContain('Done: every call of support.reply now runs variant:concise.');
-    expect(within(done).getByRole('link', { name: 'See the change' }).getAttribute('href')).toBe('#/operations/support.reply/changes');
+    // A toast says so and stays, with the way to the change; the result holds no line of its own.
+    const said = (await screen.findByText('Made variant:concise the default of support.reply.')).closest('.toast') as HTMLElement;
+    expect(within(result).queryByRole('status')).toBeNull();
     expect(within(result).queryByRole('button', { name: 'Make it the default' })).toBeNull();
+    await user.click(within(said).getByRole('button', { name: 'See the change' }));
+    expect(window.location.hash).toBe('#/operations/support.reply/changes');
   });
 
   it('refuses while an experiment runs on the operation', async () => {
@@ -134,6 +136,7 @@ describe('make it the default', () => {
     await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
     expect((await within(drawer).findByRole('alert')).textContent).toContain(
       'operation support.reply is at version 8; the write expected version 7. Someone changed it after this page read it.');
+    expect(screen.queryByText(/^Made variant:concise the default/)).toBeNull();
     expect(screen.getByRole('dialog')).toBe(drawer);
     expect(within(result).queryByRole('status')).toBeNull();
   });

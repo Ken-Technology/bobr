@@ -162,6 +162,7 @@ const PATHS: Path[] = [
   // Eval suites: web/src/screens/evals.
   { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
   { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
+  { screen: 'evals', name: 'start a run', route: '#/evals', open: (u) => pressThen(u, 'Start a run', 'Start a run') },
 
   // Judges: web/src/screens/judges (JudgeEditor).
   { screen: 'judges', name: 'new judge', route: '#/judges', open: (u) => editor(u, 'New judge', /^New judge/) },

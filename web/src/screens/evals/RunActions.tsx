@@ -5,7 +5,8 @@
 // run (POST /admin/v1/eval/runs/{id}/stop) after a confirm; the answers and scores it has are kept. Run again
 // opens Start a run on a finished run's suite. None takes a note: a run is not a config change. Rescore, on a
 // done or stopped run, previews a rescore of the run (POST .../rescore?dry_run=true), then starts what it
-// previewed and opens the new run.
+// previewed and opens the new run. A stop, a new run and a rescore each say so in a toast, once the server
+// applied it and, for a new run, on the new run's page; a refusal stays in its dialog or sheet.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -13,6 +14,7 @@ import { navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
 import { ConfirmDialog, Dialog, NumberField, Switch } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { type EvalRun, type EvalRunDetail, plural } from './evals';
 import { runHref } from './RunState';
 import { TestedCard } from './RunTested';
@@ -67,7 +69,9 @@ export function RunActions({ run, onChanged }: { run: EvalRunDetail; onChanged()
         <StartRun suite={run.suite} onClose={() => setOpen(null)}
           onStarted={(next) => {
             setOpen(null);
+            // The address first: a toast belongs to the screen the address names when it is said.
             navigate(runHref(next.id));
+            toast(`Started the run ${next.id}.`);
           }} />
       )}
     </>
@@ -82,6 +86,7 @@ function StopDialog({ run, onClose, onStopped }: { run: EvalRunDetail; onClose()
     setError(undefined);
     try {
       await api.send<unknown>('POST', `${runPath(run.id)}/stop`);
+      toast(`Stopped the run ${run.id}.`);
       onStopped();
     } catch (err) {
       setError(messageOf(err));
@@ -103,7 +108,13 @@ export function RescoreButton({ run }: { run: EvalRunDetail }): ReactElement {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>Rescore</Button>
-      {open && <RescoreDialog run={run} onClose={() => setOpen(false)} onStarted={(next) => navigate(runHref(next.id))} />}
+      {open && (
+        <RescoreDialog run={run} onClose={() => setOpen(false)}
+          onStarted={(next) => {
+            navigate(runHref(next.id));
+            toast(`Started the run ${next.id}, a rescore of ${run.id}.`);
+          }} />
+      )}
     </>
   );
 }

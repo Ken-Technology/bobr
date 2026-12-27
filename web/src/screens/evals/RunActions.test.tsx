@@ -30,6 +30,7 @@ describe('a run: stop', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/runs/run-q3/stop')).toHaveLength(1);
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(await screen.findByText('Stopped the run run-q3.')).toBeTruthy();
   });
 
   it("shows the server's refusal in the confirm", async () => {
@@ -42,6 +43,7 @@ describe('a run: stop', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Stop run run-q3?' });
     await user.click(within(confirm).getByRole('button', { name: 'Stop run' }));
     expect((await within(confirm).findByRole('alert')).textContent).toBe('run run-q3 is already stopped');
+    expect(screen.queryByText(/^Stopped the run /)).toBeNull();
   });
 });
 
@@ -107,6 +109,7 @@ describe('a run: rescore', () => {
     expect(posts(calls)).toHaveLength(2);
     expect(posts(calls)[1].query.get('dry_run')).toBeNull();
     expect(JSON.parse(posts(calls)[1].body ?? '{}')).toEqual({ cap_usd: 2 });
+    expect(await screen.findByText('Started the run run-q0, a rescore of run-q2.')).toBeTruthy();
   });
 
   it('clears the preview on a change, and says when every judge is asked again', async () => {
@@ -142,6 +145,7 @@ describe('a run: rescore', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
     await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('run run-q2 has no kept outputs to re-score');
+    expect(screen.queryByText(/^Started the run /)).toBeNull();
   });
 
   it('draws Rescore on a finished run only, for the role change', async () => {
