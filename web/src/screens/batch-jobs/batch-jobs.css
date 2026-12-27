@@ -4,13 +4,10 @@
 /* The batch jobs list and job page. Every rule sits under .bj, the screen's root, so nothing reaches another screen. */
 .bj{display:flex;flex-direction:column;flex:1;min-height:0}
 
-.bj .bj-content{max-width:1200px}
-.bj .bj-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
 .bj .bj-card{margin:0 0 16px}
 .bj .bj-cb{padding:4px 16px 14px}
 .bj .bj-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .bj .bj-unbuilt{padding:12px 0 16px}
-.bj .bj-more{display:flex;justify-content:center;margin:0 0 16px}
 
 /* the tables, edge to edge */
 .bj .bj-wrap{overflow-x:auto}
@@ -22,29 +19,32 @@
 .bj .bj-table tbody tr:last-child > :first-child{border-radius:0 0 0 10px}
 .bj .bj-table tbody tr:last-child > :last-child{border-radius:0 0 10px 0}
 .bj .bj-table a.mono{font-weight:500}
-.bj .bj-op{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .bj .bj-events td{vertical-align:top}
 .bj .bj-events .bj-detail{white-space:normal;overflow-wrap:anywhere;color:var(--text-2);min-width:240px}
 .bj .bj-nowrap{white-space:nowrap}
 
-/* a phone's lists in place of the tables: a job as a card row, an event as two lines */
+/* a phone's lists in place of the tables: an event as two lines */
 .bj .bj-list{margin:0;padding:0;list-style:none}
 .bj .bj-list > li + li{border-top:1px solid var(--line)}
-.bj .bj-item{display:flex;flex-direction:column;gap:3px;padding:10px 16px;color:var(--text);text-decoration:none}
-.bj .bj-item:active{background:var(--hover)}
-.bj .bj-l1{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
-.bj .bj-id{color:var(--violet);font-weight:500}
-.bj .bj-l2{font-size:13px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bj .bj-l3{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .bj .bj-ev{padding:10px 16px}
 .bj .bj-ev1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px}
 .bj .bj-ev2{margin-top:3px;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
 
-/* the done bar */
-.bj .bj-done{display:flex;align-items:center;gap:8px;min-width:150px}
+/* the kit's table: above a phone's width a job stays on one line */
+@media (min-width:768px){
+  .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *{white-space:nowrap}
+}
+
+/* the done bar: the mock's progress bar, a neutral fill on the track */
+.bj .bj-done{display:flex;align-items:center;gap:8px;min-width:130px}
 .bj .bj-track{flex:1;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
-.bj .bj-fill{height:100%;border-radius:6px;background:var(--violet)}
-.bj .bj-done-t{font-size:12.5px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bj .bj-fill{height:100%;border-radius:6px;background:var(--text-2)}
+.bj .bj-done-t{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+/* a phone row's second line says "Done 38 of 100": the count is enough there */
+@media (max-width:767px){
+  .bj .dtbl .bj-done{min-width:0}
+  .bj .dtbl .bj-track{display:none}
+}
 
 /* rows per lane */
 .bj .bj-lanes{display:inline-flex;gap:10px}

@@ -12,7 +12,7 @@ import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { doneOf, etaOf, eventWords, type Explain, type Job, type JobEvent, shortId, timelineOf, when } from './batch';
-import { DoneBar, JobState, Lanes } from './BatchJobs';
+import { DoneBar, Lanes } from './BatchJobs';
 import { Timeline } from './Timeline';
 
 // notBuilt is the 404 a server answers for a part it has not built: "... is not built yet".
@@ -185,7 +185,6 @@ export function BatchJob({ id }: { id: string }) {
       <div className="content bj-content">
         <div className="bj-info">
           <span className="mono bj-strong">{j.operation}</span>
-          <JobState state={j.state} />
           <Lanes job={j} />
           {j.deadline_at && <span>Deadline {when(j.deadline_at, now)}</span>}
           {eta && <span>Done in {eta}</span>}

@@ -7,6 +7,7 @@ import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, timeOfDay } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
+import { statusOf } from '../../ui/status';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
 
@@ -43,21 +44,46 @@ describe('batch jobs', () => {
 
     const running = (await screen.findByText('38 of 100')).closest('tr')!;
     const [run, esc] = d.jobs;
+    const cellOf = (tr: HTMLElement, i: number) => tr.children[i].querySelector('.dtbl-v')!.textContent;
+    // The short id is the row's header cell and its link; the state is the kit's mark, named by statusOf's word.
+    expect(within(running).getByRole('rowheader').textContent).toBe('8c0f5a17');
     expect(within(running).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${run.id}`);
-    for (const text of ['catalog.tag', 'running', 'sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd),
-      timeOfDay(run.deadline_at!).slice(0, 5), 'about 16 min']) {
+    expect(within(running).getByRole('img', { name: statusOf('running').word }).getAttribute('data-tone')).toBe(statusOf('running').tone);
+    // The operation is a tag that opens the operation; the ETA is the short form.
+    expect(within(running).getByRole('link', { name: 'catalog.tag' }).className).toContain('chip');
+    expect(cellOf(running, 9)).toBe('16 min');
+    for (const text of ['sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd), timeOfDay(run.deadline_at!).slice(0, 5)]) {
       expect(running.textContent).toContain(text);
     }
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
     const escalated = screen.getByText('support.reply').closest('tr')!;
-    for (const text of ['completed', '50 of 50', money(esc.cost_usd), money(esc.savings_usd), money(esc.superseded_usd)]) {
+    expect(within(escalated).getByRole('img', { name: statusOf('completed').word }).getAttribute('data-tone')).toBe(statusOf('completed').tone);
+    for (const text of ['50 of 50', money(esc.cost_usd), money(esc.savings_usd), money(esc.superseded_usd)]) {
       expect(escalated.textContent).toContain(text);
     }
-    for (const head of ['Job', 'Operation', 'State', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline', 'ETA']) {
+    for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline', 'ETA']) {
       expect(screen.getByRole('columnheader', { name: head })).toBeTruthy();
     }
-    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('#/batch');
-    expect(screen.getByRole('link', { name: 'Targets' }).getAttribute('href')).toBe('#/batch-targets');
+    const bar = within(screen.getByRole('toolbar', { name: 'Batch jobs' }));
+    expect(bar.getByRole('textbox', { name: 'Search jobs' })).toBeTruthy();
+    expect(bar.getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(bar.getByRole('button', { name: 'Columns' })).toBeTruthy();
+    expect(bar.getByRole('button', { name: /^Row height/ })).toBeTruthy();
+    // Two of three jobs are in: the count says so, beside Load more.
+    expect(screen.getByText('2 batch jobs loaded')).toBeTruthy();
+    // Nothing can be created here, so no button is the filled one.
+    expect(document.querySelector('.btn.pri')).toBeNull();
+  });
+
+  it('the scope switch opens the targets, and no second row of tabs is left', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    const scope = within(screen.getByRole('group', { name: 'Scope' }));
+    expect(scope.getByRole('button', { name: 'Jobs' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('link', { name: 'Targets' })).toBeNull(); // the sub-tabs row is gone
+    expect(screen.queryByRole('group', { name: 'State' })).toBeNull(); // and so is the state switch
+    await user.click(scope.getByRole('button', { name: 'Targets' }));
+    expect(window.location.hash).toBe('#/batch-targets');
   });
 
   it('the state filter asks the list route', async () => {
@@ -65,12 +91,93 @@ describe('batch jobs', () => {
     await screen.findByText('38 of 100');
     expect(listCalls(calls)[0].query.get('state')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Running' }));
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Add filter' }));
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Field' }), 'state');
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Value' }), 'running');
+    await user.click(panel.getByRole('button', { name: 'Add' }));
     expect(window.location.hash).toBe('#/batch?state=running');
     await vi.waitFor(() => expect(listCalls(calls).some((c) => c.query.get('state') === 'running')).toBe(true));
     await vi.waitFor(() => expect(screen.queryByText('support.reply')).toBeNull());
+    expect(await screen.findByText('catalog.tag')).toBeTruthy();
+    expect(screen.getByText('1 batch job')).toBeTruthy();
+
+    // The filter is a chip; removing it shows every job again.
+    const chip = `Remove filter: State is ${statusOf('running').word}`;
+    await user.click(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: chip }));
+    expect(window.location.hash).toBe('#/batch');
+    expect(await screen.findByText('support.reply')).toBeTruthy();
+  });
+
+  it('an old link with a state opens filtered; a state the field does not offer filters nothing and says why', async () => {
+    const { calls } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?state=completed' });
+    await screen.findByText('50 of 50');
+    expect(listCalls(calls)[0].query.get('state')).toBe('completed');
+    expect(screen.getByRole('button', { name: `Remove filter: State is ${statusOf('completed').word}` })).toBeTruthy();
+    cleanup();
+
+    const again = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?state=bogus' });
+    await screen.findByText('38 of 100');
+    expect(listCalls(again.calls)[0].query.get('state')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+    expect((screen.getByRole('textbox', { name: 'Search jobs' }) as HTMLInputElement).value).toBe('state:bogus');
+    expect(screen.getByRole('alert').textContent).toMatch(/^State takes /);
+  });
+
+  it('the operation filter asks the list route, also when it is typed into the search field', async () => {
+    const { calls, user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    await user.type(screen.getByRole('textbox', { name: 'Search jobs' }), 'operation:support.reply{Enter}');
+    expect(window.location.hash).toBe('#/batch?operation=support.reply');
+    await vi.waitFor(() => expect(listCalls(calls).at(-1)!.query.get('operation')).toBe('support.reply'));
+    await vi.waitFor(() => expect(screen.queryByText('catalog.tag')).toBeNull());
+    expect(await screen.findByText('50 of 50')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove filter: Operation is support.reply' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Search jobs' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('the search narrows the loaded jobs, stays in the address and is not sent to the server', async () => {
+    const { calls, user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    await user.type(screen.getByRole('textbox', { name: 'Search jobs' }), 'catalog');
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/batch?q=catalog'));
+    await vi.waitFor(() => expect(screen.queryByText('support.reply')).toBeNull());
     expect(screen.getByText('catalog.tag')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Running' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('1 of 2 batch jobs loaded')).toBeTruthy();
+    expect(listCalls(calls).every((c) => c.query.get('q') === null)).toBe(true);
+  });
+
+  it('a search that matches no loaded job offers the next page', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?q=docs' });
+    const box = (await screen.findByText('No job matches yet')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Only the newest 2 are loaded, so an older job may still match.');
+    expect(within(box).getByRole('link', { name: 'Clear filters' }).getAttribute('href')).toBe('#/batch');
+    await user.click(within(box).getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('docs.summarize')).toBeTruthy();
+    expect(screen.queryByText('catalog.tag')).toBeNull();
+    expect(screen.getByText('1 of 3 batch jobs')).toBeTruthy();
+  });
+
+  it('a filter that matches nothing offers to clear it', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?state=draft' });
+    const box = (await screen.findByText('No batch jobs match')).closest('.empty') as HTMLElement;
+    expect(screen.queryByRole('table', { name: 'Batch jobs' })).toBeNull();
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/batch');
+    expect(await screen.findByText('38 of 100')).toBeTruthy();
+  });
+
+  it('the columns menu hides a column and remembers it; the state and the job always show', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const hedge = await screen.findByRole('checkbox', { name: 'Hedge tax' });
+    expect((screen.getByRole('checkbox', { name: 'State' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Job' }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(hedge);
+    expect(screen.queryByRole('columnheader', { name: 'Hedge tax' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:batch-jobs')).toContain('hedge');
+    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
   });
 
   it('load more passes the cursor', async () => {
@@ -128,19 +235,15 @@ describe('batch jobs', () => {
     expect(kinds).toEqual(['created', 'started', 'planned', 'submitted', 'cancel_ahead', 'escalated', 'ingested', 'completed']);
   });
 
-  it('a phone shows each job as a card row, not the wide table', async () => {
+  it('a phone keeps the one table, which the kit draws as two-line rows', async () => {
     phone();
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: '#/batch' });
-    const list = within(await screen.findByRole('list', { name: 'Batch jobs' }));
-    expect(screen.queryByRole('table', { name: 'Batch jobs' })).toBeNull();
-    const [run, esc] = d.jobs;
-    const item = list.getByRole('link', { name: /8c0f5a17/ });
-    expect(item.getAttribute('href')).toBe(`#/batch/${run.id}`);
-    expect(item.textContent).toContain('running');
-    expect(item.textContent).toContain('catalog.tag');
-    expect(item.textContent).toContain(`38 of 100 done · ${money(run.cost_usd)} · due ${timeOfDay(run.deadline_at!).slice(0, 5)}`);
-    expect(list.getByRole('link', { name: /7d2e6b05/ }).textContent).toContain(`50 of 50 done · ${money(esc.cost_usd)} · due`);
+    const table = await screen.findByRole('table', { name: 'Batch jobs' });
+    expect(screen.queryByRole('list', { name: 'Batch jobs' })).toBeNull();
+    expect(within(table).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${d.jobs[0].id}`);
+    // The row keeps what the old phone card held; these four are left to a wider screen.
+    expect([...table.querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Lanes', 'Savings', 'Hedge tax', 'ETA']);
   });
 
   it('a phone stacks each event: time and kind, then its detail', async () => {
@@ -215,11 +318,14 @@ describe('batch jobs', () => {
     expect(screen.queryByRole('table', { name: 'Events' })).toBeNull();
   });
 
-  it('an empty list says how jobs are made', async () => {
+  it('an empty list says how jobs are made and links the batch guide', async () => {
     const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/batch/jobs', reply: () => ({ body: { jobs: [] } }) };
     renderWithApp({ routes: [empty], hash: '#/batch' });
-    const box = (await screen.findByText('No batch jobs yet')).closest('.empty')!;
+    const box = (await screen.findByText('No batch jobs yet')).closest('.empty') as HTMLElement;
     expect(box.textContent).toContain('Jobs are created with bobr batch submit, the API or an SDK.');
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(within(box).getByRole('link', { name: 'Read how to send a batch' }).getAttribute('href')).toMatch(/docs\/batch\.md$/);
+    expect(within(box).queryAllByRole('button')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 });
