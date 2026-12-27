@@ -45,7 +45,8 @@ function Choices({ choices, failed, retry, empty, act, close }: {
   return (
     <>
       {!choices && failed === undefined && <div className="ev-wait" aria-busy="true" aria-label="Loading" />}
-      {!choices && failed !== undefined && <ErrorState error={failed} onRetry={retry} />}
+      {/* The small form: the popover is a menu's size. */}
+      {!choices && failed !== undefined && <ErrorState className="sm" role="alert" error={failed} onRetry={retry} />}
       {choices && !choices.length && <p className="muted ev-none">{empty}</p>}
       {choices?.map((c) => (
         <button key={c.name} type="button" className="menu-row" disabled={state.busy} onClick={() => void run(c.name)}>
@@ -53,7 +54,7 @@ function Choices({ choices, failed, retry, empty, act, close }: {
           {c.note && <span className="muted">{c.note}</span>}
         </button>
       ))}
-      {state.error !== undefined && <ErrorState error={state.error} />}
+      {state.error !== undefined && <ErrorState className="sm" error={state.error} />}
     </>
   );
 }
