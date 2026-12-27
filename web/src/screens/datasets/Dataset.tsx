@@ -179,7 +179,8 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
   const first = useApi<CasePage>(casesPath(name), query);
   // more holds the pages after the first; it counts only while base is the first page it followed.
   const [more, setMore] = useState<{ base?: CasePage; cases: Case[]; next?: string }>({ cases: [] });
-  const [moreError, setMoreError] = useState<unknown>();
+  // moreError is why a later page did not load; like more, it counts only for the first page it followed.
+  const [moreError, setMoreError] = useState<{ base: CasePage; error: unknown }>();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const { reload } = first;
@@ -200,11 +201,12 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
       const page = await api.get<CasePage>(casesPath(name), { ...query, cursor: next });
       setMore((m) => ({ base, cases: [...(m.base === base ? m.cases : []), ...page.cases], next: page.next_cursor }));
     } catch (e) {
-      setMoreError(e);
+      setMoreError({ base, error: e });
     } finally {
       setBusy(false);
     }
   };
+  const failedMore = moreError && moreError.base === base ? moreError.error : undefined;
 
   const toggle = useCallback((id: string) => setOpen((was) => {
     const now = new Set(was);
@@ -246,7 +248,7 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
         <Segmented<Side> label="Side" value={side} options={sides} onChange={setSide} />
       </Toolbar>
       <ListBody label="Cases" className="ds-cases" noun={CASE_NOUN} loading={first.loading && !base}
-        error={first.error ?? moreError} onRetry={first.error ? first.reload : () => void loadMore()}
+        error={first.error ?? failedMore} onRetry={first.error ? first.reload : () => void loadMore()}
         count={base ? rows.length : undefined} total={total} filtered={side !== 'all'} onClear={() => setSide('all')}
         empty={{
           icon: 'table', title: 'No cases here', body: 'Cases added from a file, from a call or with bobr dataset add show here.',

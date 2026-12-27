@@ -71,7 +71,7 @@ export function Datasets() {
   const tools = useListTools({ path: 'datasets', rows: list, fields, text, noun: NOUN });
   const sel = useSelection(tools.scope, tools.rows.map((d) => d.name));
   const picked = tools.rows.filter((d) => sel.selected.has(d.name));
-  const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload });
+  const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload, dock: 'foot' });
   const cols = useColumns('datasets', COLUMNS);
   const [density, setDensity] = useDensity('datasets');
   // One filled button on the page: the header's while the list has rows, the empty state's when it has none.
@@ -100,7 +100,7 @@ export function Datasets() {
         <DataTable label="Datasets" rows={tools.rows} columns={cols.columns} rowKey={(d) => d.name} rowHref={(d) => href('datasets', d.name)}
           stickyHeader density={density} selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
       </ListBody>
-      {/* The bar of the ticked rows is docked under the list, as the mock docks it. */}
+      {/* The bar of the ticked rows is docked under the list (useBulk's dock), as the mock docks it. */}
       {changer && bulk.bar}
       {bulk.banner}{bulk.drawer}
       {creating && <NewDataset taken={(list ?? []).map((d) => d.name)} onClose={() => setCreating(false)} />}

@@ -6,9 +6,6 @@
    .content; a dataset's page keeps the kit's detail column. */
 .ds{display:flex;flex:1;min-height:0;flex-direction:column}
 
-/* the list's bulk bar is docked under the list: it keeps its height, and its line is at its top */
-.ds > .bulk-bar{flex:none;border-top:1px solid var(--line);border-bottom:0}
-
 /* a dataset's page: its facts and counts, and the card of its cases (the toolbar, the table, the footer) */
 .ds .ds-facts{display:flex;flex-direction:column;gap:10px;padding:16px;margin-bottom:16px}
 .ds .ds-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:13px}
