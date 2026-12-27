@@ -383,17 +383,22 @@ describe('budget form', () => {
   it('explains the words it uses, and labels the note once', async () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openEdit(user, 'fake-a-monthly');
-    const rc = within(drawer).getAllByText('Recounts when changed');
-    expect(rc.length).toBeGreaterThan(0);
-    for (const t of rc) expect(t.getAttribute('aria-describedby')).toBeTruthy();
+    // A section whose fields start a recount says so in its hint, a plain sentence: no word with a dotted underline.
+    const hints = [...drawer.querySelectorAll('.fsec-d')].map((h) => h.textContent ?? '');
+    expect(hints.filter((h) => h.endsWith(' A change here recounts the window.'))).toHaveLength(3);
+    expect(within(drawer).queryByText('Recounts when changed')).toBeNull();
+    expect(drawer.querySelector('.term')).toBeNull();
     expect(within(drawer).getByRole('textbox', { name: 'Note' })).toBeTruthy();
     expect([...drawer.querySelectorAll('label')].filter((l) => l.textContent === 'Note')).toHaveLength(0);
     // Every section is a field now: no hint sends the person to JSON.
     expect(within(drawer).queryByText(/Not in the form yet/)).toBeNull();
     expect(within(drawer).queryByText(/as JSON (above|tab)/)).toBeNull();
     // A link in a hint looks like one (form.test reads the rule that underlines it).
-    expect(within(drawer).getByRole('link', { name: 'Observability' }).closest('.field-hint')).not.toBeNull();
-    expect(within(drawer).getByRole('link', { name: 'Observability' }).getAttribute('href')).toBe('#/observability/channels');
+    // Channels are named where they are set now: under Settings > Notifications > Channels.
+    const channels = within(drawer).getByRole('link', { name: 'Channels' });
+    expect(channels.closest('.field-hint')!.textContent).toBe('With none, alerts show only in bobr. Channels (Slack or a webhook) are set under Settings > Notifications > Channels.');
+    expect(channels.getAttribute('href')).toBe('#/channels');
+    expect(within(drawer).queryByText(/Observability/)).toBeNull();
   });
 
   it('leaving Never removes starts_at', async () => {
@@ -505,7 +510,7 @@ describe('budget form', () => {
     await user.type(send, 'slak-ops');
     await user.keyboard('{Enter}');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    const message = 'No channel named slak-ops. Add it on Observability first.';
+    const message = 'No channel named slak-ops. Add it under Settings > Notifications > Channels first.';
     expect(within(footerOf(drawer)).getByText(message)).toBeTruthy();
     const field = drawer.querySelector('[data-field="notify"]') as HTMLElement;
     expect(within(field).getByText(message)).toBeTruthy();
@@ -701,8 +706,10 @@ describe('budget form', () => {
     // promo-1 ended in 2020; promo-2 and promo-3 run until 2099.
     expect((within(ex).getByLabelText('Until 1') as HTMLInputElement).value).toBe('2020-01-01');
     expect((within(ex).getByLabelText('Until 1') as HTMLInputElement).min).toBe('');
-    expect(within(ex).getByText('Ended')).toBeTruthy();
-    expect(within(ex).getByText('Active')).toBeTruthy();
+    // Each row's state is the kit's chip: the green of running while it is active, plain once it ended.
+    expect(within(ex).getByText('Ended').className).toBe('chip sm');
+    expect(within(ex).getByText('Active').className).toBe('chip run sm');
+    expect(ex.querySelector('.pill')).toBeNull();
     // The ended row's day moved, then put back as it was: the stored entry again, so it may keep a day that has begun.
     const until1 = within(ex).getByLabelText('Until 1') as HTMLInputElement;
     fireEvent.change(until1, { target: { value: nextMonth } });

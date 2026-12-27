@@ -19,7 +19,7 @@ export const releaseTitle = (it: InboxItem): string => `Release the ${it.subject
 export const releasedText = (it: InboxItem): string =>
   `Released the ${it.subject.name} source. Its guard items are accepted, and any held price that could not be written is closed.`;
 
-export function ReleaseAction({ item, notify, done }: ActionProps) {
+export function ReleaseAction({ item, notify, done, outline }: ActionProps) {
   const admin = can(useSession(), 'admin');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export function ReleaseAction({ item, notify, done }: ActionProps) {
   };
   return (
     <>
-      <Button size="sm" variant={item.actions[0] === 'release_source' ? 'primary' : 'outline'} onClick={show}>Release</Button>
+      <Button size="sm" variant={item.actions[0] === 'release_source' && !outline ? 'primary' : 'outline'} onClick={show}>Release</Button>
       {open && (
         <ConfirmDialog title={releaseTitle(item)} confirmLabel="Release" note busy={busy} error={error}
           onConfirm={(note) => void confirm(note)} onClose={close}>

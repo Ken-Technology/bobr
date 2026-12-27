@@ -29,8 +29,10 @@ const STALE_MS = 7 * 86_400_000;
 // page and Home's Agents table read. The API sends no status for a key: which state it is in is worked out from
 // its last use and whether a spent quota blocks it, here and nowhere else. The tone and the word of each state
 // are the kit's (statusOf); the label adds what the screen knows. last_used_at is the last request the key
-// authenticated, on any route and to about a minute, so the words say "used", not "called".
-export function stateOf(k: APIKey, blocked: boolean, now: Date): KeyState {
+// authenticated, on any route and to about a minute, so the words say "used", not "called". calls is how many
+// calls the screen counted for the key, when it counted them: the server counts a call at once and may write the
+// last use after it, so a key with calls and no last use has just made its first ones and is active, not unused.
+export function stateOf(k: APIKey, blocked: boolean, now: Date, calls?: number): KeyState {
   const as = (state: KeyStateName, more: (word: string) => string): KeyState => {
     const { tone, word } = statusOf(state);
     return { state, tone, label: more(word) };
@@ -38,6 +40,7 @@ export function stateOf(k: APIKey, blocked: boolean, now: Date): KeyState {
   if (k.revoked_at) return as('revoked', (w) => `${w} ${ago(k.revoked_at!, now)}`);
   if (blocked) return as('blocked', (w) => `${w}: its quota is used up`);
   const used = k.last_used_at;
+  if (!used && calls) return as('active', (w) => `${w}: made its first ${calls === 1 ? 'call' : 'calls'}`);
   if (!used) return as('unused', () => 'Not used yet');
   const since = now.getTime() - new Date(used).getTime();
   if (since <= ACTIVE_MS) return as('active', (w) => `${w}: used ${ago(used, now)}`);
@@ -45,8 +48,8 @@ export function stateOf(k: APIKey, blocked: boolean, now: Date): KeyState {
 }
 
 // keyState is stateOf for a screen that read the quotas: a quota that blocks and is used up blocks the key.
-export function keyState(k: APIKey, quota: Quota | undefined, now: Date): KeyState {
-  return stateOf(k, !!quota && quota.share >= 1 && quota.at_limit === 'block', now);
+export function keyState(k: APIKey, quota: Quota | undefined, now: Date, calls?: number): KeyState {
+  return stateOf(k, !!quota && quota.share >= 1 && quota.at_limit === 'block', now, calls);
 }
 
 export interface ErrorRate { calls: number; rate: number }

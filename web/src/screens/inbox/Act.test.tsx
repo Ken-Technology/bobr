@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { actSentence } from './ActAction';
+import { ItemActions } from './actions';
 import { inboxItems, inboxRoutes } from './fixtures';
 import type { InboxItem } from './types';
 import { byTitle, findTitle, queryTitle } from './testTitle';
@@ -52,11 +53,24 @@ describe('inbox actions', () => {
     expect(actSentence(price, 'undo')).toBe('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.');
   });
 
+  it("draws an item's first action filled, and as the kit's outline in a box that asks for outlines", () => {
+    const price = byId('price_change:large-1:fake-a:3f9a0c1b2d4e');
+    const props = { item: price, canChange: true, notify: () => undefined, done: () => undefined };
+    const classes = () => screen.getAllByRole('button').map((b) => [b.textContent, b.className]);
+    render(<ItemActions {...props} />);
+    expect(classes()).toEqual([['Use this price', 'btn pri sm'], ['Always follow', 'btn out sm'], ['Dismiss', 'btn gh sm']]);
+    cleanup();
+    // The box says outline to each action, which draws the outline button itself: no stylesheet repaints a filled one.
+    render(<ItemActions {...props} outline />);
+    expect(classes()).toEqual([['Use this price', 'btn out sm'], ['Always follow', 'btn out sm'], ['Dismiss', 'btn gh sm']]);
+  });
+
   it('applies a price after asking, then undoes it from the toast', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
     const apply = within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' });
-    expect(apply.classList.contains('pri')).toBe(true);
+    // The Inbox has no filled button: a row's first action is an outline like the one beside it.
+    expect(apply.classList.contains('out')).toBe(true);
     expect(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }).classList.contains('out')).toBe(true);
     await user.click(apply);
     const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });

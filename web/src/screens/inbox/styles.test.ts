@@ -48,15 +48,18 @@ describe('inbox stylesheet', () => {
     expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > \.dtbl-ck input\{margin-top:3px\}/);
   });
 
-  it("draws the actions of a box that asks for outlines as outline buttons, on any page: the kit's outline, at rest, on hover and held", () => {
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri\{background:var\(--surface\);box-shadow:inset 0 0 0 1px var\(--line\);color:var\(--text\)\}/);
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:hover\{background:var\(--hover\)\}/);
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:disabled:hover,\.ib-outline > \.btn\.pri\[aria-disabled="true"\]:hover\{background:var\(--surface\)\}/);
+  it('repaints no button: a box that asks for outlines gets outline buttons from its actions', () => {
+    expect(css).not.toMatch(/\.btn\b/);
+    expect(css).not.toContain('ib-outline');
   });
 
   it("leaves a count on the switch to the kit (Segmented's count), and a tab's count to the shell", () => {
     expect(css).not.toMatch(/\.ib-n\b|\.seg\b/);
     expect(css).not.toMatch(/\.tab\b/);
+  });
+
+  it("leaves why Apply is off to the kit's bar, which says it in words under its buttons", () => {
+    expect(css).not.toMatch(/\.ib-why\b|\.bulk-why\b|\.bulk-bar\b/);
   });
 
   it("sets a row's last line, its group and time, muted under its details", () => {
@@ -70,7 +73,7 @@ describe('inbox stylesheet', () => {
 
   it('starts every rule with a class of its own, or the dialog and the drawer its parts are drawn in', () => {
     const selectors = (css.match(/[^{}]+(?=\{)/g) ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter((s) => s && !s.startsWith('@'));
-    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.ib-outline > |\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
+    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
     expect(css).not.toMatch(/\.(chip|si|tb|srch|fbld|fchip|lbody|toast|pop|hc)\b/);
   });
 });

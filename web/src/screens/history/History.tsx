@@ -22,6 +22,7 @@ import { ReviewList } from '../../ui/BulkDrawer';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
 import { RevertChangeDialog } from './RevertChange';
@@ -82,6 +83,7 @@ function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onRever
         <RevertChangeDialog c={c} onClose={() => setReverting(false)}
           onReverted={() => {
             setReverting(false);
+            toast(`Reverted the change to the ${c.kind.replace(/_/g, ' ')} ${c.name}.`);
             onReverted();
           }} />
       )}
@@ -177,6 +179,9 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
         <UndoSetDialog id={set.id} title={set.title} onClose={() => setUndoing(false)}
           onUndone={(res) => {
             setUndoing(false);
+            // The kit's words for an undone set (ui/SetApplied.tsx).
+            const undid = `Undid ${howMany(res.changes.length, 'change')}.`;
+            toast(res.change_set ? `${undid} One entry in history.` : undid);
             onUndone(res);
           }} />
       )}
@@ -284,7 +289,13 @@ function AllChanges({ upstream }: { upstream: boolean }) {
 function OneSet({ id }: { id: number }) {
   const d = useApi<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
   const all = <a className="link" href={historyHref()}>All changes</a>;
-  if (d.error instanceof ApiError && d.error.status === 404) return <EmptyState title={`No change set ${id}.`} action={all} />;
+  if (d.error instanceof ApiError && d.error.status === 404) {
+    return (
+      <EmptyState icon="hist" title={`No change set ${id}`} action={<Button variant="primary" href={historyHref()}>All changes</Button>}>
+        The link may be old, or the set may belong to another project.
+      </EmptyState>
+    );
+  }
   const bar = <div className="hs-bar">{all}</div>;
   if (d.error !== undefined) return <>{bar}<ErrorState error={d.error} onRetry={d.reload} /></>;
   if (!d.data) return bar;

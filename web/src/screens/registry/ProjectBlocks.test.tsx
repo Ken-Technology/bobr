@@ -10,6 +10,7 @@ import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { SessionProvider } from '../../session/session';
 import { href } from '../../shell/route';
 import { expectFormFirst } from '../../test/formFirst';
+import { PROJECT_SHEET } from '../../test/projectSheet';
 import { renderWithApp } from '../../test/render';
 import { SetBy } from './ProjectBlocks';
 import { ProjectEditor } from './ProjectForm';
@@ -88,6 +89,8 @@ const expectWords = (lines: string[]) => {
   expect(lines.join(' ')).not.toMatch(/[{}[\]"]/);
 };
 
+// open opens the sheet with every section, on the tests' own screen (test/projectSheet.tsx): Settings > General
+// draws the same sections as a form on the page (../settings/General.test.tsx).
 async function open(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
   return screen.findByRole('dialog', { name: 'Project settings' });
@@ -113,7 +116,7 @@ async function type(user: UserEvent, input: HTMLInputElement, text: string) {
 describe('project settings blocks', () => {
   it('sets how many experiments run at once, keeps every other key, and clearing it removes the block', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     expectFormFirst(drawer);
     await type(user, num(section(drawer, 'A/B experiments'), 'Running at once'), '10');
@@ -137,7 +140,7 @@ describe('project settings blocks', () => {
 
   it('refuses a test spend cap above $1,000,000', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const tests = section(drawer, 'Tests and evals');
     const run = num(tests, 'Per run');
@@ -154,7 +157,7 @@ describe('project settings blocks', () => {
 
   it('keeps eval outputs and imported eval outputs as the server reads them: 0 is taken, and at most 36,500 days', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const tests = section(drawer, 'Tests and evals');
     const output = num(tests, 'Keep eval outputs for');
@@ -175,7 +178,7 @@ describe('project settings blocks', () => {
 
   it('opens a stored 0 for imported eval outputs as 0, unmarked, and clearing it removes the block', async () => {
     const { routes, writes } = serve({ ...STORED, tests: { imported_output_days: 0 } });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const imported = num(section(drawer, 'Tests and evals'), 'Keep imported eval outputs for');
     expect(imported.value).toBe('0');
@@ -187,7 +190,7 @@ describe('project settings blocks', () => {
 
   it('takes 36,500 days for both eval output settings, and refuses 40,000 imported days before any request', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const tests = section(drawer, 'Tests and evals');
     const imported = num(tests, 'Keep imported eval outputs for');
@@ -205,7 +208,7 @@ describe('project settings blocks', () => {
   it('opens a stored 0 the form would not offer, as for batch results, prompt shapes and Report every, unmarked, and keeps it', async () => {
     // The server reads 0 as the default for each: a spec set from the CLI may hold it.
     const { routes, writes } = serve({ ...STORED, ab: { report_every_seconds: 0 }, batch: { results_days: 0 }, cache_fingerprint_days: 0 });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const fields = [
       num(section(drawer, 'A/B experiments'), 'Report every'),
@@ -224,7 +227,7 @@ describe('project settings blocks', () => {
   it('keeps the catalog upstream rules, which no field here draws, when the probe changes', async () => {
     const upstream = { price: 'auto', new_model: 'ignore' };
     const { routes, writes } = serve({ ...STORED, catalog: { upstream } });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     await user.click(within(section(drawer, 'Model catalog')).getByRole('switch', { name: 'Send a probe call before a move' }));
     expectWords(await review(user, drawer));
@@ -233,7 +236,7 @@ describe('project settings blocks', () => {
 
   it('refuses batch results kept 31 days, and writes 2.5 GiB as bytes', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const batch = section(drawer, 'Batch jobs');
     const days = num(batch, 'Keep results for');
@@ -249,7 +252,7 @@ describe('project settings blocks', () => {
 
   it('turns the catalog probe off as false, sends the note typed, and on again removes it', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const probe = within(section(drawer, 'Model catalog')).getByRole('switch', { name: 'Send a probe call before a move' });
     expect(probe.getAttribute('aria-checked')).toBe('true');
@@ -267,7 +270,7 @@ describe('project settings blocks', () => {
 
   it('refuses latest and v2 as protected labels, and locks a prompt folder', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const prompts = section(drawer, 'Prompt rules');
     expect(within(prompts).getByText('Only an admin, or a key whose prompts grant covers them, may save these. End a name with / to lock a folder, like support/.')).toBeTruthy();
@@ -297,7 +300,7 @@ describe('project settings blocks', () => {
 
   it('refuses warm above the default hot share, writes hot as a share, and says a channel is not there yet', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const cache = section(drawer, 'Cache limits');
     const warm = num(cache, 'Warm from');
@@ -325,7 +328,7 @@ describe('project settings blocks', () => {
 
   it('writes a hot share with no float noise', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     await type(user, num(section(drawer, 'Cache limits'), 'Hot from'), '66.6');
     await review(user, drawer);
@@ -334,7 +337,7 @@ describe('project settings blocks', () => {
 
   it('sets the project default model in the defaults section', async () => {
     const { routes, writes } = serve({ ...STORED, defaults: { thinking: 'low' } });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const model = within(section(drawer, 'Defaults for every operation')).getByRole('combobox', { name: 'Model' });
     await user.click(model);
@@ -347,7 +350,7 @@ describe('project settings blocks', () => {
 
   it("says every block's problems at once, one on each field", async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const run = num(section(drawer, 'Tests and evals'), 'Per run');
     await type(user, run, '2000000');
@@ -369,7 +372,7 @@ describe('project settings blocks', () => {
 
   it('takes Report every in seconds from 10 up, the way the server does, with a unit choice beside it', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const ab = () => section(drawer, 'A/B experiments');
     const every = () => num(ab(), 'Report every');
@@ -396,7 +399,7 @@ describe('project settings blocks', () => {
 
   it('opens a stored Report every that is not whole minutes in seconds', async () => {
     const { routes, writes } = serve({ ...STORED, ab: { report_every_seconds: 30 } });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const ab = section(drawer, 'A/B experiments');
     const every = num(ab, 'Report every');
@@ -411,7 +414,7 @@ describe('project settings blocks', () => {
   it('keeps a value the server took that the form would not offer', async () => {
     // A report every 5 seconds an older server took: opening the form neither marks nor refuses it.
     const { routes, writes } = serve({ ...STORED, ab: { report_every_seconds: 5 } });
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const ab = section(drawer, 'A/B experiments');
     const every = num(ab, 'Report every');
@@ -427,7 +430,7 @@ describe('project settings blocks', () => {
     const failing = routes.map((r) => (r.path === '/admin/v1/prompts'
       ? { ...r, reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the prompt store is down' } } }) }
       : r));
-    const { user } = renderWithApp({ routes: failing, hash: '#/settings' });
+    const { user } = renderWithApp({ routes: failing, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const locked = within(section(drawer, 'Prompt rules')).getByRole('combobox', { name: 'Locked prompts' });
     await user.click(locked);

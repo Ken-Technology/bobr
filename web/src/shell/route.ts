@@ -252,8 +252,30 @@ export function navigate(to: string): void {
 // app's own move (an old address sent to its new place), not the person's: the entry the app is on
 // keeps its stamp and takes the new address, no guard is asked, and screens draw it at once.
 export function replaceHash(to: string): void {
+  const from = location.hash;
   settle(stampHere(here, to));
+  for (const fn of [...replaced]) fn(from, to);
   draw();
+}
+
+// onReplaced hears each address replaceHash put in place of another, before screens draw it: what was kept under
+// the old address (a page viewed lately) can follow it. It answers what stops the listening.
+const replaced = new Set<(from: string, to: string) => void>();
+export function onReplaced(fn: (from: string, to: string) => void): () => void {
+  replaced.add(fn);
+  return () => {
+    replaced.delete(fn);
+  };
+}
+
+// goBack closes a page that stands over the one the person came from, such as a sheet with an address of its own:
+// it goes back to that entry, so the person is where they opened it and the history is as it was before. An entry
+// the app stamped after its first has one of the app's before it. Without one (the address was opened from
+// outside, or in a new tab), it goes to fallback, a "#/..." link.
+export function goBack(fallback: string): void {
+  const s = stampOf(history.state);
+  if (s && s.pos > 0) history.back();
+  else navigate(fallback);
 }
 
 // href is the link to a path: href('operations', 'support.reply') is "#/operations/support.reply".
