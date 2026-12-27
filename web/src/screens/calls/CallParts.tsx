@@ -6,13 +6,14 @@
 // folding sections) and the Input and Output sections, which draw messages as cards with a Rendered or
 // JSON switch. The jump links are a nav, not tabs: every section stays on the page, and a link only brings its
 // section to the top of the one box that scrolls the step. Each carries the count of what its section holds, and
-// scrolling marks the link of the section being read. Text comes from an outside caller: it is only ever React
+// scrolling marks the link of the section being read. A frame that switches (switching) has real tabs in their
+// place: one section shows, and the picked tab is its title. Text comes from an outside caller: it is only ever React
 // text, never markup, a link or an image source. Rendered never shows JSON: an object is rows of keys and
 // values, and a key bobr knows is said in words ("Arguments", not gen_ai.tool.call.arguments). The JSON side is
 // MessageCard's and prints what was sent, with its own keys and nothing around it; nothing here indents JSON.
-import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { count } from '../../lib/format';
-import { Section } from '../../ui/form';
+import { ButtonTabs, Section } from '../../ui/form';
 import { Icon, IconButton, IdChip, type IconName, Segmented } from '../../ui/kit';
 import { MessageCard } from '../../ui/MessageCard';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
@@ -37,6 +38,8 @@ interface FrameState {
   setOpen(tab: StepTab, open: boolean): void;
   setCount(tab: StepTab, n: number | undefined): void;
   reveal(tab: StepTab): void;
+  // In a frame that switches: the tab that shows, and the id its tabs and panels are named from.
+  switching?: { at: StepTab; id: string };
 }
 const Frame = createContext<FrameState | null>(null);
 const DEFAULT_OPEN: StepTab[] = ['input', 'output'];
@@ -91,6 +94,8 @@ const QUIET_MS = 200;
 // gave (StepSection's count). With tab the caller keeps the picked section (in the address); without it the
 // frame does. While the step scrolls, the link of the section that has reached the links is the marked one
 // (aria-current), until the next press. open lists the sections that start open; the one tab names always does.
+// With switching the links are tabs: a press shows that section alone, with no title of its own, and open and the
+// scroll have no part in it. Every section stays mounted, so what it read, its counts and its format are kept.
 export function StepFrame(props: {
   icon: IconName;
   kind?: string; // the kind of step in words, for the icon's tooltip: "Model call, through bobr"
@@ -105,10 +110,12 @@ export function StepFrame(props: {
   tab?: StepTab;
   onTab?(tab: StepTab): void;
   open?: StepTab[];
+  switching?: boolean;
   children: ReactNode;
 }): ReactElement {
   const held = useContext(StepHolder);
-  const { header = true, tab, onTab, open = DEFAULT_OPEN, lead, children } = props;
+  const id = useId();
+  const { header = true, tab, onTab, open = DEFAULT_OPEN, switching = false, lead, children } = props;
   const icon = held?.icon ?? props.icon;
   const kind = held?.kind ?? props.kind;
   const title = held?.title ?? props.title;
@@ -131,11 +138,18 @@ export function StepFrame(props: {
   // A jump is one press of a tab, or a tab changed from outside: a new object each time, so the same tab
   // pressed twice jumps twice.
   const [jump, setJump] = useState<{ to: StepTab }>();
+  const told = useRef(onTab);
+  told.current = onTab;
   const reveal = useCallback((t: StepTab) => {
+    if (switching) {
+      setOwn(t);
+      told.current?.(t);
+      return;
+    }
     setShown((s) => (s[t] ? s : { ...s, [t]: true }));
     setSeen(undefined);
     setJump({ to: t });
-  }, []);
+  }, [switching]);
   // held is how far under the top of the box a section's title stops: the box's own padding and the tabs,
   // which stay there.
   const heldBy = (box: HTMLElement) => (parseFloat(getComputedStyle(box).paddingTop) || 0) + (root.current?.querySelector<HTMLElement>('.sd-tabs')?.offsetHeight ?? 0);
@@ -152,7 +166,7 @@ export function StepFrame(props: {
   // While the box scrolls, the marked tab is the last section whose title has reached the tabs; at the
   // very end of the box it is the last section, which may be too short to reach them.
   useEffect(() => {
-    const box = root.current && scroller(root.current);
+    const box = root.current && !switching && scroller(root.current);
     if (!box) return;
     const onScroll = () => {
       if (Date.now() < quiet.current) return;
@@ -167,18 +181,18 @@ export function StepFrame(props: {
     };
     box.addEventListener('scroll', onScroll, { passive: true });
     return () => box.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [switching]);
   // A tab that changes from outside (the address) opens its section too. Input is where a step starts.
   // pressed is the tab a press just jumped to, so the change that press causes does not jump again.
   const last = useRef<StepTab>('input');
   const pressed = useRef<StepTab | null>(null);
   useEffect(() => {
-    if (last.current === at) return;
+    if (switching || last.current === at) return;
     last.current = at;
     const done = pressed.current === at;
     pressed.current = null;
     if (!done) reveal(at);
-  }, [at, reveal]);
+  }, [at, reveal, switching]);
   const pick = (t: StepTab) => {
     pressed.current = t === at ? null : t;
     if (tab === undefined) setOwn(t);
@@ -188,7 +202,8 @@ export function StepFrame(props: {
   const marked = seen ?? at;
   const setOpen = useCallback((t: StepTab, o: boolean) => setShown((s) => ({ ...s, [t]: o })), []);
   const setCount = useCallback((t: StepTab, n: number | undefined) => setCounts((c) => (c[t] === n ? c : { ...c, [t]: n })), []);
-  const frame = useMemo(() => ({ open: shown, setOpen, setCount, reveal }), [shown, setOpen, setCount, reveal]);
+  const frame = useMemo(() => ({ open: shown, setOpen, setCount, reveal, switching: switching ? { at, id } : undefined }),
+    [shown, setOpen, setCount, reveal, switching, at, id]);
   return (
     <Frame.Provider value={frame}>
       <div className="sd" ref={root}>
@@ -207,16 +222,21 @@ export function StepFrame(props: {
           {held?.lead}
           {lead}
         </div>
-        {/* Jump links, not tabs: every section stays visible, so nothing here is a tab or selects one. */}
-        <nav className="tabs btabs sd-tabs" aria-label="Step sections">
-          {STEP_TABS.map((t) => (
-            <button key={t.value} type="button" aria-current={t.value === marked ? 'true' : undefined}
-              className={t.value === marked ? 'tab on' : 'tab'} onClick={() => pick(t.value)}>
-              {t.label}
-              {counts[t.value] !== undefined && <>{' '}<span className="n">{count(counts[t.value]!)}</span></>}
-            </button>
-          ))}
-        </nav>
+        {switching ? (
+          <ButtonTabs className="sd-tabs" label="Step sections" controls={id} value={at} onChange={reveal}
+            tabs={STEP_TABS.map((t) => ({ ...t, count: counts[t.value] }))} />
+        ) : (
+          /* Jump links, not tabs: every section stays visible, so nothing here is a tab or selects one. */
+          <nav className="tabs btabs sd-tabs" aria-label="Step sections">
+            {STEP_TABS.map((t) => (
+              <button key={t.value} type="button" aria-current={t.value === marked ? 'true' : undefined}
+                className={t.value === marked ? 'tab on' : 'tab'} onClick={() => pick(t.value)}>
+                {t.label}
+                {counts[t.value] !== undefined && <>{' '}<span className="n">{count(counts[t.value]!)}</span></>}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="sd-secs">{children}</div>
       </div>
     </Frame.Provider>
@@ -226,7 +246,9 @@ export function StepFrame(props: {
 // StepSection is one of a step's four sections. Inside a StepFrame the frame keeps it open or folded, so
 // a jump link can open it; alone it folds by itself. count is how many things it holds (messages, attributes,
 // scores): its link shows it, and so does its title line, in the words of countLine when given ("5
-// messages"). aside sits at the right of the title line: a format switch, a copy button, "Add feedback".
+// messages"). aside sits at the right of the title line: a format switch, a copy button, "Add feedback". In a
+// frame that switches it is the panel of its tab, which is its title: it draws none, and a line over what it holds
+// only for a countLine or an aside.
 export function StepSection({ tab, title, aside, count: n, countLine, children }: {
   tab: StepTab;
   title: string;
@@ -244,6 +266,15 @@ export function StepSection({ tab, title, aside, count: n, countLine, children }
   const held = frame ? { open: frame.open[tab], onOpenChange: (o: boolean) => frame.setOpen(tab, o) } : {};
   const line = countLine ?? (n === undefined ? undefined : count(n));
   const has = aside !== undefined && aside !== null && aside !== false;
+  if (frame?.switching) {
+    const { at, id } = frame.switching;
+    return (
+      <div role="tabpanel" className="sd-panel" id={`${id}-${tab}`} aria-labelledby={`${id}-${tab}-tab`} data-step={tab} hidden={at !== tab}>
+        {(countLine !== undefined || has) && <div className="sd-panel-h">{countLine !== undefined && <span className="sd-n">{countLine}</span>}<span className="sd-sp" />{aside}</div>}
+        {children}
+      </div>
+    );
+  }
   return (
     <Section fold className="sd-sec" data-step={tab} title={title} {...held}
       aside={(line !== undefined || has) && <>{line !== undefined && <span className="sd-n">{line}</span>}<span className="sd-sp" />{aside}</>}>
@@ -403,8 +434,8 @@ const FORMATS: { value: Format; label: string }[] = [{ value: 'rendered', label:
 // words (Value above); tool names the tool when the step is a tool's run. wait holds the place while the
 // text loads; note sits under the text (the server cut it); empty is what the section says with no text
 // to show ("No input text." by default; a caller whose read failed says that instead, once, and passes
-// what is true here). The format switch shows when there are messages or an object to switch; the copy
-// button beside it copies the whole section. The section counts its messages for its tab.
+// what is true here: a word, or the note itself). The format switch shows when there are messages or an object to
+// switch; the copy button beside it copies the whole section. The section counts its messages for its tab.
 export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty }: {
   tab: 'input' | 'output';
   parsed?: Parsed;
@@ -451,7 +482,7 @@ export function TextSection({ tab, parsed, sent, value, tool, wait, note, empty 
         </>
       );
     }
-  } else body = <p className="sd-empty">{empty ?? `No ${tab} text.`}</p>;
+  } else body = empty !== undefined && typeof empty !== 'string' ? empty : <p className="sd-empty">{empty ?? `No ${tab} text.`}</p>;
   // JSON is offered for messages and for an object or a list: text and a bare number read the same both ways.
   const switchable = !wait && (turns ? turns.length > 0 : !parsed && has && typeof value === 'object');
   return (

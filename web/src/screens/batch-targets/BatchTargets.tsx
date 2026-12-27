@@ -12,7 +12,6 @@ import { count, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -26,9 +25,10 @@ import { PeekLayout } from '../../ui/Peek';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { BatchScope, Lane } from '../batch-jobs/BatchJobs';
-import { InFlight, PRIORS, TargetPeek } from './TargetPeek';
+import { SendCall } from '../calls/SendCall';
+import { InFlight, PRIORS, Source, TargetPeek } from './TargetPeek';
 import {
-  busyRate, cancelMs, failRate, inFlight, num, sortTargets, sourceOf, span, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
+  busyRate, cancelMs, failRate, inFlight, num, sortTargets, span, TARGET_FIELDS, type Target, targetKey as key, type TargetList, TARGETS_PATH,
   targetName, targetText, times,
 } from './targets';
 
@@ -67,7 +67,7 @@ const COLUMNS: Col[] = ([
   { key: 'target', header: 'Target', mono: true, keep: true, cell: (t) => targetName(t) },
   { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, keep: true, cell: (t) => <EntityLink kind="model" name={t.model} variant="tag" /> },
   { key: 'vendor_model', header: 'Vendor model', mono: true, maxWidth: '180px', phone: 'hide', cell: (t) => t.target.vendor_model },
-  // The name holds the lane, so a phone leaves this out. A lane is its word in a neutral chip, as on the jobs.
+  // The name holds the lane, so a phone leaves this out. A lane is its word, as on the jobs.
   { key: 'lane', header: 'Lane', phone: 'hide', phoneLabel: false, cell: (t) => <Lane lane={t.target.lane} /> },
   { key: 'p50', header: tip('p50', `Turnaround p50. ${TURNAROUND}`), label: 'p50', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p50, cell: (t) => or(times(t).p50, span) },
   { key: 'p95', header: tip('p95', `Turnaround p95. ${TURNAROUND}`), label: 'p95', align: 'right', phone: 'line', keep: true, carries: (t) => times(t).p95, cell: (t) => or(times(t).p95, span) },
@@ -96,8 +96,7 @@ const COLUMNS: Col[] = ([
     cell: (t) => (inFlight(t) ? <InFlight t={t} /> : null),
   },
   { key: 'samples', header: tip('Samples', 'Ended batches or calls the numbers come from.'), label: 'Samples', align: 'right', phone: 'hide', carries: (t) => t.stats.samples, cell: (t) => or(num(t.stats.samples), count) },
-  // Where the numbers come from is a tag, not a status: a target has none.
-  { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Chip outline>{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</Chip> },
+  { key: 'source', header: 'Source', phone: 'end', phoneLabel: false, keep: true, cell: (t) => <Source t={t} /> },
   // Above a phone's width a target stays on one line: every column says so (the kit's nowrap).
 ] as Col[]).map((c) => ({ ...c, nowrap: true }));
 
@@ -140,7 +139,8 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="bt">
-      <SectionHeader tab="batch" />
+      {/* The header's "Send a call", as on Calls: not beside an empty state, which has a filled button of its own. */}
+      <SectionHeader tab="batch" actions={all?.length ? <SendCall header /> : undefined} />
       <PeekLayout toolbar={toolbar} peek={peek}>
         {notBuilt(res.error) ? (
           <EmptyState icon="gauge" title="Batch targets are not on this server yet" action={<Button variant="primary" href={href('batch')}>Open Batch jobs</Button>}>

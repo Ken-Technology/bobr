@@ -50,8 +50,9 @@ describe('batch jobs', () => {
     expect(within(running).getByRole('rowheader').textContent).toBe('8c0f5a17');
     expect(within(running).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${run.id}`);
     expect(within(running).getByRole('img', { name: statusOf('running').word }).getAttribute('data-tone')).toBe(statusOf('running').tone);
-    // The operation is a tag that opens the operation; the ETA is the short form.
-    expect(within(running).getByRole('link', { name: 'catalog.tag' }).className).toContain('chip');
+    // The operation is a plain name that opens the operation, as in every list; the ETA is the short form.
+    const op = within(running).getByRole('link', { name: 'catalog.tag' });
+    expect([op.className, op.getAttribute('href')]).toEqual(['ent', '#/operations/catalog.tag']);
     expect(cellOf(running, 9)).toBe('16 min');
     for (const text of ['sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd), utcTime(run.deadline_at!, false)]) {
       expect(running.textContent).toContain(text);
@@ -59,14 +60,20 @@ describe('batch jobs', () => {
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
     // The deadline is 3 h after a start at 10:20 UTC, and reads in UTC in any browser's zone.
     expect(cellOf(running, 8)).toBe('13:20');
-    // A lane is told by its word, in the kit's neutral chip: no class gives it a colour of its own.
-    for (const lane of ['sync 30', 'batch 70']) expect(within(running).getByText(lane).className).toMatch(/^chip\b/);
+    // The lanes are plain words, and the money plain numbers at the right: a job is no call, so no measure is a chip.
+    expect(within(running).getByText('sync 30 · batch 70')).toBeTruthy();
+    expect(running.querySelector('.chip')).toBeNull();
+    for (const i of [5, 6, 7]) expect(running.children[i].classList.contains('r'), String(i)).toBe(true);
     expect(document.querySelector('.bj [class*="lane-"]')).toBeNull();
     const escalated = screen.getByText('support.reply').closest('tr')!;
     expect(within(escalated).getByRole('img', { name: statusOf('completed').word }).getAttribute('data-tone')).toBe(statusOf('completed').tone);
-    for (const text of ['50 of 50', money(esc.cost_usd), money(esc.savings_usd), money(esc.superseded_usd)]) {
+    for (const text of ['50 of 50', money(esc.cost_usd), money(esc.superseded_usd)]) {
       expect(escalated.textContent).toContain(text);
     }
+    // A job that cost more than sync has a loss: a true minus sign, in the failing tone. A saving has neither.
+    const loss = within(escalated).getByText('−$0.11');
+    expect(loss.className).toBe('bj-loss');
+    expect(running.querySelector('.bj-loss')).toBeNull();
     for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline (UTC)', 'ETA']) {
       expect(screen.getByRole('columnheader', { name: head })).toBeTruthy();
     }
@@ -84,9 +91,11 @@ describe('batch jobs', () => {
     expect(bar.getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(bar.getByRole('button', { name: /^Row height/ })).toBeTruthy();
     // Two of three jobs are in: the count says so, beside Load more.
-    expect(screen.getByText('2 batch jobs loaded')).toBeTruthy();
-    // Nothing can be created here, so no button is the filled one.
-    expect(document.querySelector('.btn.pri')).toBeNull();
+    expect(screen.getByText('2 loaded')).toBeTruthy();
+    // The header's one filled button is the one Calls and Traces have.
+    const send = screen.getByRole('link', { name: 'Send a call' });
+    expect(send.closest('.hdr-bar .acts')).toBeTruthy();
+    expect([...document.querySelectorAll('.btn.pri')]).toEqual([send]);
   });
 
   it('the scope switch opens the targets, and no second row of tabs is left', async () => {
@@ -173,7 +182,7 @@ describe('batch jobs', () => {
     await vi.waitFor(() => expect(window.location.hash).toBe('#/batch?q=catalog'));
     await vi.waitFor(() => expect(screen.queryByText('support.reply')).toBeNull());
     expect(screen.getByText('catalog.tag')).toBeTruthy();
-    expect(screen.getByText('1 of 2 batch jobs loaded')).toBeTruthy();
+    expect(screen.getByText('1 of 2 loaded')).toBeTruthy();
     expect(listCalls(calls).every((c) => c.query.get('q') === null)).toBe(true);
   });
 
@@ -189,6 +198,7 @@ describe('batch jobs', () => {
     const more = within(box).getByRole('button', { name: 'Load more' });
     expect(more.className).toContain('pri');
     expect(box.querySelectorAll('.btn')).toHaveLength(1);
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);   // the header offers no second one
     await user.click(more);
     expect(await screen.findByText('docs.summarize')).toBeTruthy();
     expect(screen.queryByText('catalog.tag')).toBeNull();
@@ -234,9 +244,10 @@ describe('batch jobs', () => {
     const esc = d.escalated;
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${esc.job.id}` });
     const line = await screen.findByTestId('money-line');
-    for (const [label, usd] of [['Cost', 0.95], ['Sync equivalent', 0.84], ['Savings', -0.11], ['Hedge tax', 0.11]] as const) {
-      expect(within(line).getByText(label).parentElement!.textContent).toContain(money(usd));
+    for (const [label, usd] of [['Cost', money(0.95)], ['Sync equivalent', money(0.84)], ['Savings', '−$0.11'], ['Hedge tax', money(0.11)]] as const) {
+      expect(within(line).getByText(label).parentElement!.textContent).toContain(usd);
     }
+    expect(line.classList.contains('bj-lost')).toBe(true);           // the sheet draws the Savings number red
     // The four tiles are even: each says under its number what the number is.
     expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-d')?.textContent)).toEqual([
       'What the rows cost on the lanes they ran', 'What every row would have cost on sync', 'Sync equivalent minus cost', 'Paid for late answers that lost to a faster lane',
@@ -253,7 +264,10 @@ describe('batch jobs', () => {
     // The operation is a tag that opens the operation.
     expect(within(info).getByRole('link', { name: esc.job.operation }).className).toContain('chip');
     // The lane and the deadline, in UTC and said so: the job started at 10:00 UTC and had 6 minutes.
-    expect(within(info).getByText('sync 50').className).toMatch(/^chip\b/);
+    expect(info.textContent).toContain('Lanes sync 50');
+    expect(within(info).getByText('sync 50').className).toBe('bj-lanes');
+    // Who made it is a link, as a caller is everywhere.
+    expect(within(info).getByRole('link', { name: esc.job.created_by }).className).toBe('ent');
     expect(info.textContent).toContain('Deadline 10:06 UTC');
 
     const [batch, sync] = esc.chunks;
@@ -426,6 +440,37 @@ describe('batch jobs', () => {
     expect(card.querySelector('svg[role="img"]')).toBeNull();
   });
 
+  it('opens the timeline large, with its chunks as a table, and gives the focus back', async () => {
+    const d = data();
+    const { user } = renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
+    const card = await screen.findByRole('region', { name: 'Timeline' });
+    const expand = within(card).getByRole('button', { name: 'Expand Timeline' });
+    await user.click(expand);
+    const large = screen.getByRole('dialog', { name: 'Timeline' });
+    expect(within(large).getByRole('img', { name: 'Chunks over time, in UTC' })).toBeTruthy();
+    // What a bar says on hover is a row here: its target, the vendor's model, its rows, its start, its end and its marks.
+    const table = within(large).getByRole('table', { name: 'Chunks' });
+    expect(within(large).getAllByRole('table')).toHaveLength(1);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Target', 'Vendor model', 'Rows', 'Start (UTC)', 'End (UTC)', 'Marks']);
+    const cells = (tr: HTMLElement) => [...tr.children].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
+    const [batch, sync] = within(table).getAllByRole('row').slice(1).map(cells);
+    expect([batch[0], batch[2], batch[4], batch[5]]).toEqual(['fake-a@batch', '50', '10:03:00', 'Cancel point 10:03:00, Last moment 10:04:00']);
+    expect(sync[0]).toBe('fake-a@sync');
+    expect(within(large).getByText('Deadline 10:06:00 UTC')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Timeline' })).toBeNull();
+    expect(document.activeElement).toBe(expand);
+  });
+
+  it('a job with no chunk has no timeline to open', async () => {
+    const d = data();
+    const id = d.running.job.id;
+    const bare: FixtureRoute = { method: 'GET', path: `/admin/v1/batch/jobs/${id}/explain`, reply: () => ({ body: { ...d.running, chunks: [] } }) };
+    renderWithApp({ routes: [bare, ...batchRoutes(d)], hash: `#/batch/${id}` });
+    await screen.findByRole('region', { name: 'Timeline' });
+    expect(screen.queryByRole('button', { name: 'Expand Timeline' })).toBeNull();
+  });
+
   it('says why savings are below zero when the hedge tax was paid', async () => {
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
@@ -511,6 +556,7 @@ describe('batch jobs', () => {
     expect(guide.getAttribute('href')).toMatch(/docs\/batch\.md$/);
     expect(guide.className).toContain('pri');
     expect(box.querySelectorAll('.btn')).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: 'Send a call' })).toBeNull();
     expect(within(box).queryAllByRole('button')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });

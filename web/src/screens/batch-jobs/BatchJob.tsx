@@ -4,6 +4,7 @@
 // One batch job: what it cost against running every row on sync, how its chunks ran against the
 // deadline, its rows by state, its events, and a link to its calls. The job comes from the admin job
 // read; the chunks and events from the explain route, which a server may not have built yet.
+import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { count, money, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -16,9 +17,10 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } fr
 import { StatTile } from '../../ui/StatTile';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
-import { etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, shortId, timelineOf, when } from './batch';
-import { DoneBar, Lanes } from './BatchJobs';
-import { Timeline } from './Timeline';
+import { CallerLink } from '../calls/CallerLink';
+import { etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
+import { DoneBar, Lanes, savingText } from './BatchJobs';
+import { Timeline, TimelineLarge } from './Timeline';
 
 // notBuilt is the 404 a server answers for a part it has not built: "... is not built yet".
 function notBuilt(e: unknown): boolean {
@@ -30,15 +32,15 @@ function missing(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && !notBuilt(e);
 }
 
-// MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even; when the
-// hedge tax pushed savings below zero, a note says why.
+// MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even. A job that cost
+// more than sync has its Savings in the failing tone (bj-lost); when the hedge tax did it, a note says why.
 function MoneyLine({ job }: { job: Job }) {
   return (
     <>
-      <div className="tiles bj-money" data-testid="money-line">
+      <div className={job.savings_usd < 0 ? 'tiles bj-money bj-lost' : 'tiles bj-money'} data-testid="money-line">
         <StatTile label="Cost" value={money(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
         <StatTile label="Sync equivalent" value={money(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
-        <StatTile label="Savings" value={money(job.savings_usd)} hint="Sync equivalent minus cost" />
+        <StatTile label="Savings" value={savingText(job.savings_usd)} hint="Sync equivalent minus cost" />
         <StatTile label="Hedge tax" value={money(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (
@@ -110,20 +112,24 @@ function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onR
 }
 
 // Explained is the timeline and the events, or one note when the server has no explain part. The timeline is in
-// the kit's chart card, which also says that a job has no chunk yet.
+// the kit's chart card, which also says that a job has no chunk yet; its expand button opens it large.
 function Explained({ job, explain, now }: { job: Job; explain: { data?: Explain; error?: unknown; reload(): void }; now: Date }) {
+  const [large, setLarge] = useState(false);
   if (explain.error) {
     if (notBuilt(explain.error)) return <p className="note bj-says"><Icon name="info" size={14} />The timeline and the events are not on this server yet.</p>;
     return <ErrorState error={explain.error} onRetry={explain.reload} />;
   }
   if (!explain.data) return null;
   const chunks = explain.data.chunks ?? [];
+  const t = timelineOf(job, explain.data, now);
   return (
     <>
       <ChartCard className="bj-card" title="Timeline" subtitle="Each chunk from submit to end, in UTC"
+        onExpand={chunks.length > 0 ? () => setLarge(true) : undefined}
         empty={chunks.length === 0 && 'No chunks yet: the job has not sent any rows.'}>
-        <Timeline t={timelineOf(job, explain.data, now)} chunks={chunks} />
+        <Timeline t={t} chunks={chunks} />
       </ChartCard>
+      {large && <TimelineLarge t={t} chunks={chunks} onClose={() => setLarge(false)} />}
       <Events events={explain.data.events ?? []} now={now} onRefresh={explain.reload} />
     </>
   );
@@ -156,11 +162,11 @@ export function BatchJob({ id }: { id: string }) {
       <div className="content">
         <div className="bj-info">
           <EntityLink kind="operation" name={j.operation} variant="tag" />
-          <Lanes job={j} />
+          {lanesOf(j).length > 0 && <span>Lanes <Lanes job={j} /></span>}
           {j.deadline_at && <span>Deadline {when(j.deadline_at, now)} UTC</span>}
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
-          <span>By {j.created_by}</span>
+          {j.created_by && <span>By <CallerLink name={j.created_by} /></span>}
           {/* The link names its range, All time: the call list's own is the last 24 hours, where an older job has no call. */}
           <a className="link" href={filterHref('calls', { job_id: id, range: 'all' })}>Calls of this job</a>
         </div>

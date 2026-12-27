@@ -180,10 +180,10 @@ describe('prompt cache', () => {
       ['Operation', 'Vendor', 'Calls', 'Predicted', 'Achieved', '30 d error']);
     expect(within(t).getByRole('columnheader', { name: 'Operation' }).getAttribute('aria-sort')).toBe('ascending');
     expect(names()).toEqual(['support.reply', 'support.reply', 'support.classify', 'support.draft']);
-    // The footer counts the rows on screen, then says how many operations they are.
+    // The footer counts the rows on screen, then says how many operations they are and the range.
     const foot = document.querySelector('.lbody-foot')!;
     expect(within(foot as HTMLElement).getByRole('status').textContent).toBe('4 rows');
-    expect(foot.querySelector('.lbody-more')!.textContent).toBe('3 operations');
+    expect(foot.querySelector('.lbody-more')!.textContent).toBe('3 operations · In the last 7 days');
 
     // support.reply's variant a is hot and its variant b warm: each is a row under its own tier, and names
     // the variant, since the operation runs two.
@@ -193,8 +193,9 @@ describe('prompt cache', () => {
     expect(cells(rowIn('support.draft', 'Unknown')).slice(2, 4)).toEqual([NONE, NONE]);
     expect(nameIn('support.reply', 'Hot').getAttribute('href')).toBe('#/prompt-cache/support.reply/a/fake-a');
     expect(rowIn('support.reply', 'Hot').querySelector('th .mono')).toBeNull();            // a name is plain text
-    // The vendor is a tag that links to the vendor's page.
-    expect(within(rowIn('support.reply', 'Hot')).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    // The vendor is a plain name that links to the vendor's page, as in every list.
+    const vendor = within(rowIn('support.reply', 'Hot')).getByRole('link', { name: 'fake-a' });
+    expect([vendor.getAttribute('href'), vendor.className]).toEqual(['#/vendors/fake-a', 'ent']);
     expect(document.querySelector('.pc-bar, .pc-tier')).toBeNull();                        // no bar beside a share, no dot
 
     const asked = calls.find((c) => c.path === '/admin/v1/cache/report');
@@ -219,7 +220,7 @@ describe('prompt cache', () => {
     await loaded();
     expect(within(screen.getByRole('navigation', { name: 'Calls' })).getByRole('link', { name: 'Cache' }).getAttribute('aria-current')).toBe('page');
     expect(document.querySelector('.tabs.subnav')).toBeNull();
-    expect(document.querySelector('.btn.pri')).toBeNull();       // no filled button on this page
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Send a call']);   // the header's
     const scope = within(bar()).getByRole('group', { name: 'Scope' });
     expect(within(scope).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual(
       [['Responses', 'false'], ['Prompt cache', 'true']]);
@@ -592,7 +593,7 @@ describe('prompt cache', () => {
     expect(names()).toEqual(['support.classify']);
     expect(bands()).toEqual(['Cold · 1 operation · under 50%']);
     expect(screen.getByText('1 of 4 rows')).toBeTruthy();
-    expect(screen.getByText('1 of 3 operations')).toBeTruthy();
+    expect(screen.getByText('1 of 3 operations · In the last 7 days')).toBeTruthy();
     expect(param('q')).toBe('fake-b');
     await user.type(box, 'zz');
     expect(await screen.findByText('No operations match')).toBeTruthy();

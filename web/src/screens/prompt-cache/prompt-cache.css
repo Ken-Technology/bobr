@@ -6,7 +6,7 @@
 .pc .pc-empty{flex:1;min-height:240px}
 .pc .pc-side{flex:none;margin:12px 20px 0;padding:12px}
 
-/* the variant, when the operation runs several, then the vendor's tag */
+/* the variant, when the operation runs several, then the vendor */
 .pc .pc-who{display:inline-flex;align-items:center;gap:6px}
 /* a plan's levers, in a row of the list and in the peek's history */
 .pc .pc-chips{display:flex;flex-wrap:wrap;gap:4px 6px}

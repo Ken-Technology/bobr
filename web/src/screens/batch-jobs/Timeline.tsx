@@ -12,9 +12,11 @@
 // The kit's charts (LineChart, BarChart, BarList) draw a value per time bucket or per name. None draws a bar
 // from a start to an end on a time axis with a line and marks on it, so this plot is the screen's own SVG.
 import { useLayoutEffect, useRef, useState } from 'react';
-import { utcStamp, utcTime } from '../../lib/format';
+import { count, utcStamp, utcTime } from '../../lib/format';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Dialog } from '../../ui/form';
 import '../../styles/charts.css';
-import { type Chunk, type Mark, rowsOf, type Timeline as TimelineData } from './batch';
+import { type Bar, type Chunk, type Mark, rowsOf, type Timeline as TimelineData } from './batch';
 
 const WIDE = 1000; // the width before the box is measured, and where there is no ResizeObserver
 const PAD = 10; // room left and right for a mark at either end
@@ -42,7 +44,14 @@ function diamond(x: number, y: number): string {
 
 const MARK: Record<Mark['kind'], string> = { cancel_point: 'Cancel point', last_moment: 'Last moment' };
 
-export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
+// markText is a mark in words, "Cancel point 10:04:00".
+const markText = (m: Mark) => `${MARK[m.kind]} ${utcTime(iso(m.at))}`;
+// looseOf are the marks that name no chunk of the chart, for the line under a table of the chunks.
+const looseOf = (t: TimelineData) => t.marks.filter((m) => m.bar === undefined || !t.bars.some((b) => b.id === m.bar)).map(markText);
+
+// listed says the chunks stand in a table beside the plot (TimelineLarge), so it draws none of its own for a
+// screen reader.
+export function Timeline({ t, chunks, listed = false }: { t: TimelineData; chunks: Chunk[]; listed?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(WIDE);
   useLayoutEffect(() => {
@@ -75,8 +84,7 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
     const c = byId.get(id);
     return c ? `${c.vendor}@${c.lane}${c.vendor_model ? `, ${c.vendor_model}` : ''}` : lane;
   };
-  // The marks that name no chunk of the chart, for the table's last line.
-  const loose = t.marks.filter((m) => m.bar === undefined || !rowOf.has(m.bar)).map((m) => `${MARK[m.kind]} ${utcTime(iso(m.at))}`);
+  const loose = looseOf(t);
   // The legend names what is drawn here, and nothing else.
   const has = (kind: Mark['kind']) => t.marks.some((m) => m.kind === kind);
   const keys = [
@@ -141,7 +149,7 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
           {keys.map((k) => <li key={k.cls}><i className={k.cls} /><span>{k.label}</span></li>)}
         </ul>
       )}
-      <div className="sr">
+      {!listed && <div className="sr">
         <table>
           <caption>Chunks over time, in UTC</caption>
           <thead>
@@ -154,7 +162,7 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
                 <td>{rowsOf(b.rows)}</td>
                 <td>{utcTime(iso(b.start))}</td>
                 <td>{b.open ? 'Still running' : utcTime(iso(b.end))}</td>
-                <td>{t.marks.filter((m) => m.bar === b.id).map((m) => `${MARK[m.kind]} ${utcTime(iso(m.at))}`).join(', ')}</td>
+                <td>{t.marks.filter((m) => m.bar === b.id).map(markText).join(', ')}</td>
               </tr>
             ))}
           </tbody>
@@ -164,7 +172,31 @@ export function Timeline({ t, chunks }: { t: TimelineData; chunks: Chunk[] }) {
             </tfoot>
           )}
         </table>
-      </div>
+      </div>}
     </div>
+  );
+}
+
+// TimelineLarge is the timeline opened from its card: the plot at the width of the window, and under it what a bar
+// says on hover, a row a chunk.
+export function TimelineLarge({ t, chunks, onClose }: { t: TimelineData; chunks: Chunk[]; onClose(): void }) {
+  const byId = new Map(chunks.map((c) => [c.id, c]));
+  const vendor = (b: Bar) => byId.get(b.id);
+  const columns: Column<Bar>[] = [
+    { key: 'target', header: 'Target', mono: true, nowrap: true, cell: (b) => (vendor(b) ? `${vendor(b)!.vendor}@${b.lane}` : b.lane) },
+    { key: 'model', header: 'Vendor model', mono: true, nowrap: true, cell: (b) => vendor(b)?.vendor_model || null },
+    { key: 'rows', header: 'Rows', align: 'right', nowrap: true, cell: (b) => count(b.rows) },
+    { key: 'start', header: 'Start (UTC)', nowrap: true, cell: (b) => utcTime(iso(b.start)) },
+    { key: 'end', header: 'End (UTC)', nowrap: true, cell: (b) => (b.open ? 'Still running' : utcTime(iso(b.end))) },
+    { key: 'marks', header: 'Marks', cell: (b) => t.marks.filter((m) => m.bar === b.id).map(markText).join(', ') || null },
+  ];
+  const foot = [t.deadline !== undefined && `Deadline ${utcTime(iso(t.deadline))} UTC`, ...looseOf(t)].filter(Boolean).join(' · ');
+  return (
+    <Dialog className="bj-big" title="Timeline" onClose={onClose}>
+      <div className="bj">
+        <Timeline t={t} chunks={chunks} listed />
+        <DataTable brief label="Chunks" rows={t.bars} columns={columns} rowKey={(b) => b.id} footer={foot || undefined} />
+      </div>
+    </Dialog>
   );
 }

@@ -6,7 +6,7 @@ import { render, screen, within } from '@testing-library/react';
 import type { CallRow } from '../../api/types';
 import { DataTable } from '../../ui/DataTable';
 import { groupCalls } from './calls';
-import { cacheOf, callColumns, callDay, callId, callTokens, tierOf, ttftOf, whyOf } from './columns';
+import { cacheOf, callColumns, callDay, callId, callTokens, tierOf, triesOf, ttftOf, whyOf } from './columns';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
 
@@ -53,38 +53,49 @@ describe('the call columns, for any page that lists calls', () => {
     expect(whyOf(row({ status: 'error', error_kind: 'new_kind' as CallRow['error_kind'] }))?.text).toBe('new_kind');
   });
 
+  it('says a call did not end where it started: Fallback past the first tier, else which attempt it was', () => {
+    expect(triesOf(row({}))).toBeUndefined();
+    expect(triesOf(row({ attempt: undefined, tier: undefined }))).toBeUndefined();
+    expect(triesOf(row({ attempt: 2 }))).toEqual({ text: '2nd attempt', title: 'Tried 2 times in the first tier' });
+    expect([3, 4, 11, 21].map((attempt) => triesOf(row({ attempt }))!.text)).toEqual(['3rd attempt', '4th attempt', '11th attempt', '21st attempt']);
+    expect(triesOf(row({ attempt: 3, tier: 1 }))).toEqual({ text: 'Fallback', title: 'Fell back to tier 1 on its 3rd attempt' });
+    // The first tier left out what it could not serve: a fallback with one attempt.
+    expect(triesOf(row({ attempt: 1, tier: 1 }))).toEqual({ text: 'Fallback', title: 'Fell back to tier 1' });
+  });
+
   it('without day rows writes the date with the time, and without onToggle draws no attempts button', () => {
     const rows = groupCalls([row({ attempt: 2, id: 'a2' }), row({})]);
     const columns = callColumns({ now: NOW, href: (id) => `#/calls/${id}` });
     expect(columns.map((c) => c.key)).toEqual(['status', 'operation', 'started', 'duration', 'tokens', 'cost', 'model', 'vendor', 'caller', 'tier', 'attempt', 'cache', 'ttft']);
-    expect(columns.find((c) => c.key === 'attempt')!.hideable).toBeUndefined();   // nothing in it to lose
-    expect(columns.filter((c) => c.hidden).map((c) => c.key)).toEqual(['cache', 'ttft']);   // off until a person turns them on
+    expect(columns.find((c) => c.key === 'vendor')!.hideable).toBeUndefined();   // no button in it to lose
+    expect(columns.filter((c) => c.hidden).map((c) => c.key)).toEqual(['tier', 'attempt', 'cache', 'ttft']);   // off until a person turns them on
     render(<DataTable label="Calls" rows={rows} columns={columns} rowKey={callId} />);
     const table = screen.getByRole('table', { name: 'Calls' });
     expect(within(table).getByTitle('Nov 20, 14:03:27 UTC').textContent).toBe('Nov 20, 14:03:27');
     expect(within(table).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe(`#/calls/${A}`);
     expect(within(table).queryByRole('button', { name: 'Show attempts' })).toBeNull();
     // With it, the button is there and the column stays.
-    expect(callColumns({ now: NOW, href: () => '', onToggle: () => undefined }).find((c) => c.key === 'attempt')!.hideable).toBe(false);
+    const toggled = callColumns({ now: NOW, href: () => '', onToggle: () => undefined });
+    expect(toggled.filter((c) => c.hideable === false).map((c) => c.key)).toEqual(['status', 'operation', 'vendor']);
   });
 
   it("styles a call's cells under the table that holds them, not under the calls page", async () => {
     const css = await sheet();
-    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-tries', 'calls-atts', 'calls-att']) {
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who', 'calls-tg', 'calls-atts', 'calls-att']) {
       expect(css).toContain(`\n.dtbl .${cls}`);
       expect(css).not.toContain(`.calls-page .${cls}`);
     }
     // The cells need nothing around the table: drawn alone, they still carry the classes those rules name.
-    const rows = groupCalls([row({ sensitive: true })]);
+    const rows = groupCalls([row({ sensitive: true, caller: 'ci-bot' })]);
     render(<DataTable label="Calls behind this chart" rows={rows} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
     const table = screen.getByRole('table', { name: 'Calls behind this chart' });
     expect(table.classList.contains('dtbl')).toBe(true);
-    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-tries']) expect(table.querySelector(`.${cls}`)).toBeTruthy();
+    for (const cls of ['calls-name', 'calls-lk', 'calls-muted', 'calls-cell', 'calls-who']) expect(table.querySelector(`.${cls}`)).toBeTruthy();
   });
 
   it('lets the chips of a cell wrap under each other, and keeps the call list on one line', async () => {
     const css = await sheet();
-    // A call that failed and also fell back has two chips after its vendor: in a narrow card the second goes under
+    // A call that failed and was also tried again has two chips after its vendor: in a narrow card the second goes under
     // the first, so the table does not scroll sideways for it.
     expect(css).toContain('\n.dtbl .calls-cell{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}');
     // The call list's own table has the room, and scrolls: a row there is one line. The list asks for it with
@@ -96,7 +107,7 @@ describe('the call columns, for any page that lists calls', () => {
     const failed = row({ status: 'error', error_kind: 'timeout', attempt: 2 });
     render(<DataTable label="Calls" rows={groupCalls([failed])} columns={callColumns({ now: NOW, href: (id) => `#/calls/${id}` })} rowKey={callId} />);
     const cell = within(screen.getByRole('table', { name: 'Calls' })).getByText('Timeout').closest('.calls-cell')!;
-    expect([...cell.children].map((c) => c.textContent)).toEqual(['fake-a', 'Timeout', 'fallback']);
+    expect([...cell.children].map((c) => c.textContent)).toEqual(['fake-a', 'Timeout', '2nd attempt']);
   });
 });
 

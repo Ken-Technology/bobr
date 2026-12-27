@@ -38,8 +38,11 @@ const KEY_LIST = {
   next_cursor: '',
 };
 
-// meta is the panel's line of facts under its title.
-const meta = () => document.querySelector('.pmeta') as HTMLElement;
+// fact is a row of the open call's attributes: the value beside its label, null when the call has no such row.
+const fact = (label: string) => {
+  const rows = document.querySelector<HTMLElement>('.cpanel .pfacts')!;
+  return (within(rows).queryByText(label, { selector: 'dt' })?.nextElementSibling ?? null) as HTMLElement | null;
+};
 
 // why is the sentence a flag says on hover, focus and a press: the description of the mark its word sits in.
 const why = (word: HTMLElement) => document.getElementById(word.closest('.term')!.getAttribute('aria-describedby')!)!.textContent;
@@ -75,7 +78,7 @@ describe('calls: tenancy', () => {
     renderWithApp({ routes: [list([paid, stale, fresh])], hash: '#/calls' });
 
     const p = (await screen.findByRole('link', { name: /support\.paid/ })).closest('tr')!;
-    expect(within(p).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
+    expect(within(p).getByText('Tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
     expect(within(p).queryByText('Stale pick')).toBeNull();
     const s = screen.getByRole('link', { name: /support\.stale/ }).closest('tr')!;
     // The mark is the kit's flag, amber: its word is text in the row, and its sentence says which model ran.
@@ -83,10 +86,10 @@ describe('calls: tenancy', () => {
     expect(mark.className).toBe('flag-w');
     expect(mark.closest('.flag')!.className).toBe('term-w flag warn');
     expect(why(mark)).toBe('Picked alt-1; small-1 ran');
-    expect(within(s).queryByText('tenant key')).toBeNull();
+    expect(within(s).queryByText('Tenant key')).toBeNull();
     const f = screen.getByRole('link', { name: /support\.fresh/ }).closest('tr')!;
     expect(within(f).queryByText('Stale pick')).toBeNull();
-    expect(within(f).queryByText('tenant key')).toBeNull();
+    expect(within(f).queryByText('Tenant key')).toBeNull();
   });
 
   it('says what a stale pick is on the chip itself, with no line above the list', async () => {
@@ -103,13 +106,14 @@ describe('calls: tenancy', () => {
     });
     const { calls } = renderWithApp({ routes: [list([r]), detail(r), keys(KEY_LIST)], hash: `#/calls/${A}` });
     expect(await screen.findByText(`key ${KEY}, hint ...me-1`)).toBeTruthy();
-    const m = meta();
-    expect(m.textContent).toContain('Paid by tenant');
-    expect(within(m).getByText('zdr').parentElement?.textContent).toBe('Privacy zdr met');
-    expect(within(m).getByText('met')).toBeTruthy();
-    expect(within(m).getByText('alt-1').parentElement?.textContent).toBe('Picked alt-1');
-    expect(within(m).queryByText('Stale pick')).toBeNull();
-    expect(m.querySelector('.chip, .pill')).toBeNull();
+    expect(fact('Tenant')!.querySelector('a')!.getAttribute('href')).toBe('#/tenants/acme');
+    expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}, hint ...me-1`);
+    expect(fact('Privacy')!.textContent).toBe('zdr met');
+    expect(within(fact('Privacy')!).getByText('met')).toBeTruthy();
+    // The model a pick chose is a model like any other: its tag, which is its link.
+    expect(fact('Picked')!.textContent).toBe('alt-1');
+    expect(fact('Picked')!.querySelector('a.chip')!.getAttribute('href')).toBe('#/models/alt-1');
+    expect(within(fact('Picked')!).queryByText('Stale pick')).toBeNull();
     const asked = calls.find((c) => c.path === '/admin/v1/tenants/acme/keys')!;
     expect(asked.query.get('limit')).toBe('500');
   });
@@ -119,16 +123,15 @@ describe('calls: tenancy', () => {
     renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
     // The same flag as the list's row, with the list's sentence, and what it means in words beside it: no
     // tooltip alone says it.
-    const flag = await screen.findByText('Stale pick', { selector: '.pmeta .flag-w' });
+    const flag = await screen.findByText('Stale pick', { selector: '.pfacts .flag-w' });
     expect(flag.closest('.flag')!.className).toBe('term-w flag warn');
     expect(why(flag)).toBe('Picked alt-1; small-1 ran');
-    expect(meta().querySelector('.pill, .chip')).toBeNull();
-    // The line as read: the flag's word, then the sentence (the flag's own tip is not part of the line).
-    const line = within(meta()).getByText('alt-1').parentElement!.cloneNode(true) as HTMLElement;
+    // The row as read: the model, the flag's word, then the sentence (the flag's own tip is not part of it).
+    const line = fact('Picked')!.cloneNode(true) as HTMLElement;
     line.querySelector('[role="tooltip"]')!.remove();
-    expect(line.textContent).toBe('Picked alt-1 Stale pick small-1 ran: the pick is no longer allowed');
-    expect(meta().textContent).toContain('Paid by operator'); // the store writes operator for a row with no payer
-    expect(meta().textContent).not.toContain('Privacy');
+    expect(line.textContent).toBe('alt-1 Stale pick small-1 ran: the pick is no longer allowed');
+    expect(fact('Paid by')!.textContent).toBe('Operator'); // the store writes operator for a row with no payer
+    expect(fact('Privacy')).toBeNull();
   });
 
   it('step 2\'s call', async () => {
@@ -136,14 +139,13 @@ describe('calls: tenancy', () => {
       id: A, call_id: A, operation: 'support.private', tenant: 't1', payer: 'operator', privacy: 'zdr', privacy_met: true, sensitive: true, vendor: 'fake-z',
     });
     const { calls } = renderWithApp({ routes: [list([r]), detail(r)], hash: `#/calls/${A}` });
-    // The list's row says "Not stored" too, on its lock flag: this is the note that leads the open call.
-    expect(await screen.findByText('Not stored', { selector: '.note b' })).toBeTruthy();
+    // The list's row says "Not stored" too, on its lock flag: this is the note in the place of the open call's text.
+    const input = await screen.findByRole('tabpanel');
+    expect(within(input).getByText('Not stored', { selector: '.note b' })).toBeTruthy();
     expect(why(within(screen.getByRole('table', { name: 'Calls' })).getByText('Not stored'))).toBe('Text not stored: the call required zero retention');
-    const m = meta();
-    expect(m.textContent).toContain('Paid by operator');
-    expect(within(m).getByText('zdr').parentElement?.textContent).toBe('Privacy zdr met');
-    expect(within(m).getByText('met')).toBeTruthy();
-    expect(screen.getByText(/^This call required zero retention\./).textContent).toBe(
+    expect(fact('Paid by')!.textContent).toBe('Operator');
+    expect(fact('Privacy')!.textContent).toBe('zdr met');
+    expect(within(input).getByText(/^This call required zero retention\./).textContent).toBe(
       'This call required zero retention. bobr keeps tokens, cost and timing for it, but never the request or response text.',
     );
     expect(screen.queryByText(/is marked sensitive/)).toBeNull();
@@ -158,7 +160,7 @@ describe('calls: tenancy', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/tenants/acme/keys')).toBe(true));
     expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
     expect(screen.queryByText(/hint/)).toBeNull();
-    expect(meta().textContent).toContain('Paid by tenant');
+    expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}`);
     // In the panel: the list behind it has a Tokens column too.
     const panel = within(document.querySelector<HTMLElement>('.cpanel')!);
     expect(panel.getByText('Attempts')).toBeTruthy();
@@ -181,7 +183,7 @@ describe('calls: tenancy', () => {
       const r = row({ id: A, call_id: A, tenant, payer: 'tenant', tenant_key_id: KEY });
       const { calls } = renderWithApp({ routes: [browser, list([r]), detail(r)], hash: `#/calls/${A}` });
       expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
-      expect(meta().textContent).toContain('Paid by tenant');
+      expect(fact('Paid by')!.textContent).toBe(`Tenant key ${KEY}`);
       expect(calls.filter((c) => /\/keys(\/|$)/.test(new URL(c.path, 'http://h').pathname))).toEqual([]);
       expect(screen.queryByText(/hint/)).toBeNull();
     });
@@ -198,9 +200,8 @@ describe('calls: tenancy', () => {
     window.location.hash = `#/calls/${A}`;
     const ledger = await screen.findByRole('region', { name: 'Attempts' });
     expect(within(ledger).getByText('No vendor meets the privacy need').classList.contains('warn')).toBe(true);
-    const m = meta();
-    expect(within(m).getByText('region=eu').parentElement?.textContent).toBe('Privacy region=eu not met');
-    const notMet = within(m).getByText('not met');
+    expect(fact('Privacy')!.textContent).toBe('region=eu not met');
+    const notMet = within(fact('Privacy')!).getByText('not met');
     expect(notMet.classList.contains('fail')).toBe(true);
   });
 });
