@@ -172,10 +172,10 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
     await showColumns(user, 'Thinking', 'Type');
-    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // A row heads each group, then its operations by name.
     expect(table.querySelector('tr.dtbl-band .rg-band-n')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
@@ -700,6 +700,17 @@ describe('registry: screens', () => {
       .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices");
     expect(listPrice('large-1').getAttribute('title')).toBeNull();
     expect(listPrice('bare-1').getAttribute('title')).toBeNull();
+  });
+
+  // A phone has no Out column and no tooltip: its one sentence holds both prices, rounded as the columns round them.
+  it("prints a phone row's prices rounded to the cent, as the wide list's columns do", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
+    const phone = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-phone')!.textContent;
+    await screen.findByRole('link', { name: 'mid-1' });
+    expect(phone('mid-1')).toBe('$0.11 to $0.20 in, $0.45 to $0.80 out');
+    expect(phone('over-1')).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out');
+    expect(phone('large-1')).toBe('$3.00 in, $15.00 out');
+    expect(phone('bare-1')).toBe('No price');
   });
 
   it("prices a model with no price of its own from tier 0, says so, and gives each route vendor's price", async () => {

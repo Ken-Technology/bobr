@@ -64,10 +64,11 @@ describe('dashboards', () => {
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
-    expect(names('Cost')).toEqual(['Last 7 days', 'Previous 7 days']);
+    // The dashed step into the day that still runs is named beside it.
+    expect(names('Cost')).toEqual(['Last 7 days', 'Previous 7 days', 'Today so far']);
     expect(legend('Cost')[1].textContent).toMatch(/^Previous 7 days, \$[\d,.]+$/);
     expect(box('Cost').querySelector('path[data-series="_before"]')).toBeTruthy();
-    expect(names('Error rate')).toEqual(['Last 7 days', 'Previous 7 days']);
+    expect(names('Error rate')).toEqual(['Last 7 days', 'Previous 7 days', 'Today so far']);
     // The two measures of Tokens add up: stacked bars, each part named in the legend with its sum over the range.
     expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
     expect(names('Tokens')).toEqual(['Input tokens', 'Output tokens']);
@@ -94,7 +95,17 @@ describe('dashboards', () => {
     expect(cards()).toEqual(['Cost', 'Cost per call', 'Input tokens', 'Output tokens', 'Reasoning tokens', 'Wasted cost']);
     expect(queries(calls).map((q) => [q.grain, q.by, q.order, q.compare])).toEqual([['calls', ['operation'], '-cost_usd', undefined], [undefined, ['operation'], '-cost_usd', undefined]]);
     expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
-    expect(legend('Cost')).toHaveLength(9);
+    // Every card names the top 4 and counts the rest, whatever its measure: the legends are equally long, and a key
+    // that is zero over the whole range is in the count.
+    expect(names('Cost')).toEqual([...names('Input tokens').slice(0, 4), expect.stringMatching(/^\d+ others$/)]);
+    expect(names('Cost per call')).toEqual(names('Cost'));
+    expect(names('Cost')).toHaveLength(5);
+    const wasted = names('Wasted cost');
+    expect(wasted.length).toBeLessThanOrEqual(5);
+    expect(wasted.length - 1 + parseInt(wasted.at(-1)!, 10)).toBe(4 + parseInt(names('Cost').at(-1)!, 10));
+    // The others of a cost are one line, their sum; those of a cost per call are a line each.
+    expect(box('Cost').querySelectorAll('path.ch-other[data-series]')).toHaveLength(1);
+    expect(box('Cost per call').querySelectorAll('path.ch-other[data-series]')).toHaveLength(parseInt(names('Cost').at(-1)!, 10));
     // A split chart has no comparison line, and its legend names carry no value.
     expect(box('Cost').querySelector('path[data-series="_before"]')).toBeNull();
     // The total is the card's header value, a link to the calls behind the chart.
@@ -105,8 +116,8 @@ describe('dashboards', () => {
     const links = legend('Cost').map((li) => within(li).getByRole('link'));
     expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
     expect(links[0].getAttribute('href')).toContain(`until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
-    expect(links[8].textContent).toBe('Others');
-    expect(links[8].getAttribute('href')).toContain(encodeURIComponent('-operation:'));
+    expect(links[4].textContent).toMatch(/^\d+ others$/);
+    expect(links[4].getAttribute('href')).toContain(encodeURIComponent(`-operation:${links.slice(0, 4).map((a) => a.textContent).join(',')}`));
     // The reading of a bucket (opened here by keyboard: the plot is one stop, the arrows move the reading) leads to
     // that bucket's calls, and each of its rows to its key's calls in that bucket.
     fireEvent.keyDown(card('Cost').getByRole('img', { name: 'Cost' }), { key: 'ArrowRight' });
@@ -287,7 +298,7 @@ describe('dashboards', () => {
     // The bar names the grouping as the cards do: the callers here are the agents.
     expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
-    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support-bot']);
+    expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support-bot', 'Today so far']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,ci-deploy'));
   });

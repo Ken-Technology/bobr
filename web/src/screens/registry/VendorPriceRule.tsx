@@ -47,10 +47,11 @@ export function VendorPriceRule({ r, vendor }: { r: Registry; vendor: ApiObject 
     <div className="rg-rule">
       <div className="rg-rule-h">
         <span>
-          When <span className="mono">{vendor.name}</span> changes a price: <b>{none ? NOTHING : RULE_WORDS[own ?? project]}</b>
+          When {vendor.name} changes a price: <b>{none ? NOTHING : RULE_WORDS[own ?? project]}</b>
           {!none && !own && <span className="muted"> (the project's rule)</span>}
         </span>
-        {admin && spec.catalog && <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>Change</Button>}
+        {/* The outlined button an operation's page changes its model with: one control for one act. */}
+        {admin && spec.catalog && <Button size="xs" onClick={() => setEditing(true)}>Change</Button>}
       </div>
       <div className="muted">
         {none ? `${none.why}${admin ? ` ${spec.catalog ? BACK : BIND}` : ''} ` : 'A price set by hand is never changed without asking. '}

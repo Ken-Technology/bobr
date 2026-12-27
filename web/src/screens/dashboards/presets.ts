@@ -6,7 +6,9 @@
 // dashboard with the same plan and the same reader. The server stores none of these: their names are
 // reserved in the web app, and no stored dashboard may take one.
 import type { components } from '../../api/schema';
-import { measureLabel } from '../analytics/analytics';
+import type { Rest } from '../../ui/charts/fold';
+import { columnOf, labelFor, measureAt, measureLabel, OTHER, type QueryResult, type QueryRow } from '../analytics/analytics';
+import type { Request } from './plan';
 
 export type DashboardChart = components['schemas']['DashboardChart'];
 
@@ -75,4 +77,49 @@ export function presetNamed(name: string | undefined): Dashboard | undefined {
 // until the list is reordered.
 export function keyed(stored: DashboardChart[]): ChartDef[] {
   return stored.map((c, i) => ({ ...c, key: `c${i + 1}` }));
+}
+
+// TOP is how many keys a card's chart over time names: with the rest that is one row of its legend, so the plots
+// of the cards beside each other are equally high. EVERY is the most keys the server names in one answer.
+export const TOP = 4;
+export const EVERY = 50;
+
+// everyKey is the requests with each split chart asked for every key: a card folds what it does not name itself, so
+// it can say how many that is, and the chart opened large draws them all.
+export function everyKey(requests: Request[]): Request[] {
+  return requests.map((r) => (r.spec.interval && r.spec.by?.length ? { ...r, spec: { ...r.spec, limit: EVERY } } : r));
+}
+
+// cardOf is the answer a card draws its chart from, and what the chart says of its rest. A measure that adds up names
+// the first TOP keys that have a value over the range: a key at zero gives its place to the next, and every key not
+// named is summed into the answer's own Others, bucket by bucket. The rest of a rate or a percentile has no value to
+// be worked out from its keys', so its answer stays whole and the plot draws those keys apart. A chart that is not a
+// line, not split, or of several measures is drawn from the answer as it is, and has no rest.
+export function cardOf(c: ChartDef, res: QueryResult): { data: QueryResult; rest?: Rest } {
+  const measure = c.query.measures?.[0];
+  if (c.type !== 'line' || !measure || c.query.measures!.length > 1 || res.columns[0]?.kind !== 'key' || res.columns[1]?.kind !== 'time') return { data: res };
+  if (!columnOf(res, measure).additive) return { data: res, rest: { sums: false, top: TOP } };
+  const at = measureAt(res, measure);
+  const places = [...new Set(res.rows.map((r) => r.keys[0]))].filter((k) => k !== OTHER);
+  const live = places.filter((k) => res.rows.some((r) => r.keys[0] === k && r.values[at]));
+  // With no value anywhere the names are all the chart has.
+  const top = new Set((live.length ? live : places).slice(0, TOP));
+  const past = places.filter((k) => !top.has(k));
+  // The server names EVERY keys: past those it folds too, and nobody knows how many.
+  const names = res.rows.some((r) => r.keys[0] === OTHER) ? undefined : past.map(labelFor);
+  const rest: Rest = { sums: true, places, ...(names ? { names } : {}) };
+  if (!past.length) return { data: res, rest };
+  // Only this measure is summed: another chart may read the same answer for a rate.
+  const one = (r: QueryRow): QueryRow => ({ keys: r.keys, values: [r.values[at]], ...(r.previous ? { previous: [r.previous[at]] } : {}) });
+  const sums = new Map<string, number>();
+  for (const r of res.rows) if (!top.has(r.keys[0])) sums.set(r.keys[1], (sums.get(r.keys[1]) ?? 0) + (r.values[at] ?? 0));
+  return {
+    rest,
+    data: {
+      ...res,
+      columns: res.columns.filter((x) => x.kind !== 'measure' || x.name === measure),
+      rows: [...res.rows.filter((r) => top.has(r.keys[0])).map(one), ...[...sums].map(([t, v]) => ({ keys: [OTHER, t], values: [v] }))],
+      totals: one(res.totals),
+    },
+  };
 }

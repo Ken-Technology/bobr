@@ -34,10 +34,25 @@
 // zero line under the others, or is not drawn at all: those fold into a last "+N more", which names them in its
 // title. The selected series, one that says its value and a comparison are always named, and so is every
 // series of a chart where none has a value. A folded series is still drawn, read and in the hidden table.
+// A chart whose maker says what its rest holds (ChartRest, frame.ts) writes "5 others" in place of "Others" and of
+// "+N more". The rest of a rate or a percentile, which does not add up, is a thin gray line per series with one name
+// in the legend (fold.ts). Where its plot is ROW wide such a legend is one row, so the plots of two cards side by
+// side are equally high: the last name gives way first, each has its whole name in its title, and the count of the
+// others is never cut. A narrower one wraps, and keeps its names whole.
+//
+// With open the last bucket still runs: each line's step into it is dashed, and a bar there is lighter. Buckets
+// that are times say how long one is, so the reading names it: "Today so far, Nov 24", or an hour by its own time,
+// "Nov 24, 10:00, so far". A chart told by its strokes (one series, or one beside its comparison) names the dashed
+// step in its legend too: "Today so far", "This hour so far".
+//
+// A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
+// with tone warn: for a limit that warns and stops nothing.
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { roomOf } from '../Popover';
-import { ChartFrame } from './frame';
+import { foldRest } from './fold';
+import { ChartFrame, ChartRest } from './frame';
+import { isClear, labelY, type Run } from './place';
 import { axisTicks, niceMax } from './scale';
 import '../../styles/charts.css';
 
@@ -70,7 +85,7 @@ export interface PlotProps {
   series: LineSeries[];
   buckets: string[];
   format(v: number): string;
-  threshold?: { value: number; label: string };
+  threshold?: { value: number; label: string; tone?: 'fail' | 'warn' };
   height?: number;
   label: string;
   axis?(v: number): string;
@@ -111,6 +126,13 @@ const GAP = 16;
 const TIP_TOP = 6;
 const TIP_ROWS = 12;
 const EDGE = 8;
+// The legend's swatch of a dashed step: the line's own color, dashed as a comparison's swatch is.
+const DASHED: CSSProperties = { width: 14, borderRadius: 0, background: 'repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)' };
+// The width from which a legend with a rest is one row, and what makes it one: its items on a line, 9px apart, the
+// last 8px of them over the card's padding.
+const ROW = 420;
+const IN_ROW: CSSProperties = { flexWrap: 'nowrap', columnGap: 9, marginRight: -8 };
+const NAME: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // How long a tooltip with links waits for the pointer on its way to it.
 const HOLD = 160;
 // What a character of an 11px label takes, about.
@@ -171,6 +193,13 @@ function ribbon(ends: ([number, number] | null)[], x: (i: number) => number, y: 
   return out;
 }
 
+// runsOf is a line's unbroken stretches as they are drawn, for what must keep clear of them.
+function runsOf(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): Run[] {
+  const out: Run[] = [[]];
+  values.forEach((v, i) => (v === null ? out.push([]) : out[out.length - 1].push([x(i), y(v)])));
+  return out;
+}
+
 // lone is the places of the values with no value on either side: a line cannot show them, so each is a dot.
 function lone(values: (number | null)[]): number[] {
   return values.flatMap((v, i) => (v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? [i] : []));
@@ -182,12 +211,21 @@ function cut(text: string, width: number): string {
   return text.length > room ? `${text.slice(0, room - 1)}…` : text;
 }
 
+// nowOf names the bucket that still runs, by how far apart the last two buckets are: undefined when they are no
+// times, or no hour, day or week apart.
+const TIME = /^\d{4}-\d\d-\d\dT/;
+const LASTS: Record<number, string> = { 1: 'This hour', 24: 'Today', 168: 'This week' };
+function nowOf(buckets: string[]): string | undefined {
+  const [a, b] = buckets.slice(-2);
+  return b !== undefined && TIME.test(a) && TIME.test(b) ? LASTS[(Date.parse(b) - Date.parse(a)) / 3_600_000] : undefined;
+}
+
 // One chart shows a pinned or keyboard reading at a time, the chart touched last: latest clears that chart's reading
 // when another is touched.
 let latest: (() => void) | null = null;
 
 export function Plot({
-  marks, series, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true,
+  marks, series: given, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true,
   tooltipHref, tooltipLabel, table, links: linked = true, band: zone, flags, bandsLabel,
 }: PlotProps & { marks: 'lines' | 'bars'; band?: ChartBand; flags?: ChartMark[] }): ReactElement | null {
   const root = useRef<HTMLDivElement>(null);
@@ -198,22 +236,26 @@ export function Plot({
   const [width, setWidth] = useState(720);
   // In a chart card the plot takes the height the card gives it, never less than it asked for, so two cards in a
   // row end their legends on one line.
-  const [given, setGiven] = useState(0);
+  const [room, setRoom] = useState(0);
   // The bucket read, and what reads it: a pointer (the tooltip), a finger (pinned under the plot) or the keys.
   const [read, setRead] = useState<{ at: number; by: 'pointer' | 'touch' | 'keys' } | null>(null);
   const framed = useContext(ChartFrame);
-  const empty = !series.length || !buckets.length;
+  const empty = !given.length || !buckets.length;
+  // What the chart's maker knows of its rest, and the series with that rest folded.
+  const rest = useContext(ChartRest)(label);
+  const fold = rest && foldRest(given, rest, selected);
+  const series = fold?.series ?? given;
 
   // The plot's box exists only while there is something to draw, so the observer follows it.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     if (el.clientWidth) setWidth(el.clientWidth);
-    if (framed && el.clientHeight) setGiven(el.clientHeight);
+    if (framed && el.clientHeight) setRoom(el.clientHeight);
     const ro = new ResizeObserver(([e]) => {
       const [w, h] = [Math.round(e.contentRect.width), Math.round(e.contentRect.height)];
       if (w > 0) setWidth(w);
-      if (framed && h > 0) setGiven(h);
+      if (framed && h > 0) setRoom(h);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -264,17 +306,17 @@ export function Plot({
     el.style.removeProperty('translate');
     if (!el.classList.contains('on')) return;
     const r = el.getBoundingClientRect();
-    const room = roomOf(el);
-    const up = Math.min(r.bottom - (room.bottom - EDGE), r.top - (room.top + EDGE));
-    if (r.height > 0 && up > 0 && r.top < room.bottom) el.style.setProperty('translate', `0px -${Math.round(up)}px`);
-  }, [read?.at, by, series, buckets, width, given, height]);
+    const space = roomOf(el);
+    const up = Math.min(r.bottom - (space.bottom - EDGE), r.top - (space.top + EDGE));
+    if (r.height > 0 && up > 0 && r.top < space.bottom) el.style.setProperty('translate', `0px -${Math.round(up)}px`);
+  }, [read?.at, by, given, buckets, width, room, height]);
 
   if (empty) return null;
 
   const W = width;
   const narrow = W < 520;
   const asked = height ?? (narrow ? 190 : 236);
-  const H = framed ? Math.max(asked, given) : asked;
+  const H = framed ? Math.max(asked, room) : asked;
   const n = buckets.length;
   const bars = marks === 'bars';
   // A value that is no number is a gap, and a point past the last bucket is not drawn. A bar has no depth under zero.
@@ -315,10 +357,18 @@ export function Plot({
   const x = (i: number) => (bars || n === 1 ? L + band * (i + 0.5) : L + (i * (W - L - R)) / span);
   const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
   const floor = H - B;
-  // The band's label sits over its top edge, or inside it at the top of the plot. The threshold's sits over its
-  // line; both end at the plot's right edge, so one within a line's height of the other goes under its line.
-  const bandY = shade ? (y(shade.hi) - 5 >= T + 8 ? y(shade.hi) - 5 : y(shade.hi) + 13) : undefined;
-  const thrY = threshold ? (bandY !== undefined && Math.abs(y(threshold.value) - 4 - bandY) < 12 ? y(threshold.value) + 13 : y(threshold.value) - 4) : 0;
+  // The threshold's label sits over the end of its line, clear of the series. The band's sits over the band's top
+  // edge at the right, or inside the edge: at the top of the plot, and where the threshold's line or label is. A
+  // series that crosses it there moves it to the left end, when that is clear.
+  const thrText = threshold && cut(threshold.label, W - L - R);
+  const runs = bars ? [] : pts.flatMap((p) => runsOf(p, x, y));
+  const thrY = threshold && labelY(y(threshold.value), W - R - thrText!.length * CHAR, W - R, runs);
+  const zoneText = shade && cut(shade.label, W - L - R);
+  const over = shade ? y(shade.hi) - 5 : 0;
+  const met = thrY !== undefined && (Math.abs(thrY - over) < 12 || Math.abs(y(threshold!.value) - 4 - over) < 12);
+  const bandY = shade ? (over >= T + 8 && !met ? over : y(shade.hi) + 13) : 0;
+  const zoneW = zoneText ? zoneText.length * CHAR : 0;
+  const atLeft = met && !isClear(bandY, W - R - 4 - zoneW, W - R - 4, runs) && isClear(bandY, L + 4, L + 4 + zoneW, runs);
   const thick = Math.max(2, Math.min(band * 0.56, 44));
 
   // The x labels sit an even number of buckets apart, five at most, the last bucket labeled too when it has
@@ -333,8 +383,9 @@ export function Plot({
 
   const ranked = series.map((s, i) => ({ s, cls: seriesClass(s, i), p: pts[i], ends: ends[i] }));
   const has = selected !== undefined && series.some((s) => s.key === selected);
-  // The selected line is drawn last, so it sits on top.
-  const drawn = has && !bars ? [...ranked.filter((r) => r.s.key !== selected), ...ranked.filter((r) => r.s.key === selected)] : ranked;
+  // The selected line is drawn last, so it sits on top; a rest the chart folded itself lies under what it names.
+  const onTop = ({ s }: { s: LineSeries }) => (has && s.key === selected ? 2 : fold && s.tone === 'other' ? 0 : 1);
+  const drawn = bars ? ranked : [...ranked].sort((a, b) => onTop(a) - onTop(b));
   const classOf = (key: string, cls: string, mark = 'ch-line') => `${mark} ${cls}${has ? (key === selected ? ' ch-selected' : ' ch-faded') : ''}`;
   // With the last bucket open, each line is solid up to the bucket before it and dashed from there.
   const tail = open && n > 1 ? n - 1 : n;
@@ -345,8 +396,15 @@ export function Plot({
   // "+N more", unless it is the selected one, says its value or is a comparison. With no series over zero
   // nothing folds: the legend is then all that names the chart.
   const flat = ranked.filter((r) => r.p.every((v) => v === null || v === 0));
-  const folded = flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
-  const named = ranked.filter((r) => !folded.includes(r));
+  const folded = rest || flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
+  const named = ranked.filter((r) => !folded.includes(r) && !(fold?.apart && r.s.tone === 'other'));
+  // In a legend of one row the last name gives way first, down to 52px, and the count of the rest never does.
+  const row = fold !== undefined && W >= ROW;
+  const last = named.filter((r) => r.s.tone !== 'other').at(-1);
+  const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
+  // The bucket that still runs, by name, and the line whose dashed step into it the legend explains.
+  const now = open ? nowOf(buckets) : undefined;
+  const stepped = strokes && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
 
   const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -371,7 +429,9 @@ export function Plot({
   // A comparison follows the series it is compared with, and the folded rest is last, whatever their values.
   const late = (r: { s: LineSeries }) => (r.s.tone === 'other' ? 2 : r.s.tone === 'compare' ? 1 : 0);
   if (!bars) rows.sort((a, b) => late(a) - late(b) || b.v - a.v);
-  const heading = at === null ? '' : `${when(buckets[at])}${open && at === n - 1 ? ', so far' : ''}`;
+  // The day or the week that still runs is read by its name; an hour by its own time, which says it better.
+  const running = at !== null && open && at === n - 1;
+  const heading = at === null ? '' : !running ? when(buckets[at]) : now === undefined || now === LASTS[1] ? `${when(buckets[at])}, so far` : `${now} so far, ${when(buckets[at])}`;
   const all = at === null || !linked ? undefined : tooltipHref?.({ bucket: buckets[at], index: at });
   const allText = at === null || all === undefined ? '' : tooltipLabel?.({ bucket: buckets[at], index: at }) ?? 'View calls';
   const links = all !== undefined || rows.some((r) => r.href !== undefined);
@@ -380,7 +440,7 @@ export function Plot({
   const notes = at === null ? [] : flagged.filter((f) => f.i === at).map((f) => f.label);
   // The tooltip lists every series, whatever the plot's height. Past TIP_ROWS lines the last one says how many
   // series are left out; the selected series and the folded rest are never among those.
-  const kept = rows.filter((r) => r.s.tone === 'other' || (has && r.s.key === selected));
+  const kept = rows.filter((r) => (r.s.tone === 'other' && !fold?.apart) || (has && r.s.key === selected));
   const top = rows.filter((r) => !kept.includes(r)).slice(0, Math.max(0, TIP_ROWS - 1 - kept.length));
   const listed = pinned || rows.length <= TIP_ROWS ? rows : rows.filter((r) => kept.includes(r) || top.includes(r));
   const more = rows.length - listed.length;
@@ -513,9 +573,7 @@ export function Plot({
           {shade && (
             <g className="ch-zone">
               <rect className="ch-band" x={L} width={Math.max(0, W - L - R)} y={y(shade.hi)} height={Math.max(0, y(shade.lo) - y(shade.hi))} aria-label={shade.label} />
-              {/* At the right end, over the band's top edge, where a line inside the band does not cross it; inside
-                  the edge when the band reaches the top of the plot. */}
-              <text className="ch-band-t" x={W - R - 4} y={bandY} textAnchor="end">{cut(shade.label, W - L - R)}</text>
+              <text className="ch-band-t" x={atLeft ? L + 4 : W - R - 4} y={bandY} textAnchor={atLeft ? 'start' : 'end'}>{zoneText}</text>
             </g>
           )}
           {bars ? ranked.map(({ s, cls, p }) => {
@@ -556,10 +614,8 @@ export function Plot({
           )}
           {threshold && (
             <g className="ch-thr">
-              <line x1={L} x2={W - R} y1={y(threshold.value)} y2={y(threshold.value)} aria-label={threshold.label} />
-              {/* Over the right end of its line, where the line ends, ringed in the color under the chart so a
-                  series that crosses it does not strike it through; under its line when a band's label is there. */}
-              <text x={W - R} y={thrY} textAnchor="end">{cut(threshold.label, W - L - R)}</text>
+              <line x1={L} x2={W - R} y1={y(threshold.value)} y2={y(threshold.value)} aria-label={threshold.label} style={threshold.tone === 'warn' ? { stroke: 'var(--amber-dot)' } : undefined} />
+              <text x={W - R} y={thrY} textAnchor="end" style={threshold.tone === 'warn' ? { fill: 'var(--amber)' } : undefined}>{thrText}</text>
             </g>
           )}
           {flagged.map((f) => <circle key={`${f.x} ${f.series ?? ''} ${f.label}`} className="ch-flag" data-flag={f.x} aria-label={f.label} cx={x(f.i)} cy={y(f.v)} r={5} />)}
@@ -597,14 +653,16 @@ export function Plot({
       </div>
       {pinned && <div className="ch-pin">{reading}</div>}
       {legend && (
-        <ul className="ch-legend" aria-label="Legend">
+        <ul className="ch-legend" aria-label="Legend" style={row ? IN_ROW : undefined}>
           {named.map((r) => (
-            <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined}>
+            <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
               <i className={swatch(r)} />
-              <span>{linked && r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+              <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
             </li>
           ))}
           {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
+          {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
+          {stepped && <li className="ch-key" style={row ? { flex: 'none' } : undefined}><i className={`${stepped.cls} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
           {banded && bandsLabel && <li className="ch-key"><i className="ch-rib-k" /><span>{bandsLabel}</span></li>}
         </ul>
       )}
