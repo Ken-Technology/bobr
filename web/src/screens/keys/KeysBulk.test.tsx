@@ -166,7 +166,7 @@ describe('agents, API keys and people in bulk', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await user.click(action('Change role'));
-    const dialog = screen.getByRole('dialog', { name: 'Change role · 1 key' });
+    const dialog = screen.getByRole('dialog', { name: 'Change role · ci-deploy' });
     await user.selectOptions(within(dialog).getByLabelText('New role'), 'admin');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });

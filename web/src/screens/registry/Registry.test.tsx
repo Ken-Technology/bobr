@@ -916,7 +916,7 @@ describe('registry: screens', () => {
     const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
     await user.click(await screen.findByRole('checkbox', { name: 'Select search.embed' }));
     await user.click(within(screen.getByRole('group', { name: 'Selected operations' })).getByRole('button', { name: 'Move to group' }));
-    const group = within(screen.getByRole('dialog', { name: 'Move to group · 1 operation' })).getByLabelText('Group') as HTMLSelectElement;
+    const group = within(screen.getByRole('dialog', { name: 'Move to group · search.embed' })).getByLabelText('Group') as HTMLSelectElement;
     expect([...group.options].filter((o) => !o.hidden).map((o) => o.text)).toEqual(['support', 'No group']);
   });
 

@@ -142,7 +142,7 @@ describe('operations: renaming a group', () => {
     await waitFor(() => lineOf('helpdesk'));
     await user.click(screen.getByRole('checkbox', { name: 'Select support.reply' }));
     await user.click(within(screen.getByRole('group', { name: 'Selected operations' })).getByRole('button', { name: 'Move to group' }));
-    await screen.findByRole('dialog', { name: 'Move to group · 1 operation' });
+    await screen.findByRole('dialog', { name: 'Move to group · support.reply' });
     expect(document.querySelector('.toasts [role="status"]')).toBeNull();
   });
 });

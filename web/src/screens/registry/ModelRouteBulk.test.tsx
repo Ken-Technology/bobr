@@ -62,7 +62,8 @@ const bar = () => screen.getByRole('group', { name: 'Selected models' });
 async function open(user: UserEvent, action: string, ...names: string[]) {
   for (const n of names) await user.click(await screen.findByRole('checkbox', { name: `Select ${n}` }));
   await user.click(within(bar()).getByRole('button', { name: action }));
-  return screen.getByRole('dialog', { name: `${action} · ${names.length} model${names.length === 1 ? '' : 's'}` });
+  // One model is titled by its name, several by their count.
+  return screen.getByRole('dialog', { name: `${action} · ${names.length === 1 ? names[0] : `${names.length} models`}` });
 }
 async function review(user: UserEvent, dialog: HTMLElement) {
   await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));

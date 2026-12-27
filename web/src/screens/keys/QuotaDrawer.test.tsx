@@ -118,7 +118,7 @@ describe('quotas on agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · ci-deploy' });
     await user.type(within(dialog).getByLabelText('Quota'), '0.0001');
     const hold = () => dialog.querySelector('.qt-hold');
     await waitFor(() => expect(hold()).not.toBeNull());
@@ -136,7 +136,7 @@ describe('quotas on agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'support-bot');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
     expect((within(dialog).getByLabelText('Quota') as HTMLInputElement).value).toBe('3000');
     expect(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }).getAttribute('aria-pressed')).toBe('true');
     expect((within(dialog).getByRole('combobox', { name: 'Switch to' }) as HTMLInputElement).value).toContain('small-1');
@@ -146,7 +146,7 @@ describe('quotas on agents, API keys and people', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/people' });
     await tick(user, 'ana@example.com', 'People');
     await user.click(within(bar('people')).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · ana@example.com' });
     await user.clear(within(dialog).getByLabelText('Quota'));
     await user.type(within(dialog).getByLabelText('Quota'), '20');
     await user.click(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }));

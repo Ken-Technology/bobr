@@ -16,6 +16,7 @@
 import { type ReactElement, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { BulkResult } from '../lib/changeSets';
 import { count } from '../lib/format';
+import { BulkOne } from './BulkDrawer';
 import { Button, type IconName } from './kit';
 import { dismissApplied, SetApplied } from './SetApplied';
 import '../styles/bulk.css';
@@ -95,6 +96,13 @@ export interface ListAction<T> {
   Drawer(p: ActionProps<T>): ReactElement | null;
 }
 
+// ownName is a row's name where the list says none: the row itself when it is text, else its name when that is.
+function ownName(row: unknown): string | undefined {
+  if (typeof row === 'string') return row || undefined;
+  const name = typeof row === 'object' && row !== null ? (row as { name?: unknown }).name : undefined;
+  return typeof name === 'string' && name ? name : undefined;
+}
+
 // useBulk keeps the action and the rows as they were at the click, Drawer included: a factory such as
 // opsActions(r) makes new action objects on every render, and the drawer must not be remounted (and lose
 // what the person typed) when the list renders again. Closing a drawer, applied or not, reads the list
@@ -102,7 +110,13 @@ export interface ListAction<T> {
 // drawer starts from the versions the server has. An apply also clears the ticks and says so in a toast (SetApplied),
 // and an undo from that toast reads the list again too. A new action takes the last toast away as its drawer
 // opens (dismissApplied): the last answer does not lie over the new drawer, and its undo is in History.
-export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void; dock?: 'foot' }): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
+//
+// A drawer opened on one row is titled by that row's name ("Revoke support-bot"): nameOf reads it off the row,
+// and without it a row that is text is its own name and a row with a name in text has that one. A row with
+// neither keeps the count the drawer was given ("Revoke · 1 key").
+export function useBulk<T>(o: {
+  noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void; dock?: 'foot'; nameOf?(row: T): string | undefined;
+}): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
   const [open, setOpen] = useState<{ action: ListAction<T>; picked: T[] }>();
   const [done, setDone] = useState<{ message: string; result: BulkResult }>();
   const bar = (
@@ -117,17 +131,19 @@ export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: 
   );
   const Drawer = open?.action.Drawer;
   const drawer = open && Drawer ? (
-    <Drawer picked={open.picked}
-      onClose={() => {
-        setOpen(undefined);
-        o.reload?.();
-      }}
-      onApplied={(result, message) => {
-        setOpen(undefined);
-        setDone({ result, message });
-        o.onClear();
-        o.reload?.();
-      }} />
+    <BulkOne.Provider value={open.picked.length === 1 ? (o.nameOf ?? ownName)(open.picked[0]) : undefined}>
+      <Drawer picked={open.picked}
+        onClose={() => {
+          setOpen(undefined);
+          o.reload?.();
+        }}
+        onApplied={(result, message) => {
+          setOpen(undefined);
+          setDone({ result, message });
+          o.onClear();
+          o.reload?.();
+        }} />
+    </BulkOne.Provider>
   ) : null;
   const banner = done ? <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={() => o.reload?.()} /> : null;
   return { bar, drawer, banner };

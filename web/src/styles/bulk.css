@@ -32,8 +32,11 @@
    before this one. */
 .bulk-bar > .bulk-why{display:flex;flex-direction:column;gap:2px;flex:1 1 100%;margin:0;padding-bottom:4px;font-size:12.5px;line-height:1.4;color:var(--text-2)}
 
-/* The drawer: the fields, then the review, then the buttons at the bottom right. */
+/* The drawer (BulkDrawer) is a sheet: its buttons are in the sheet's title bar, and its body is one column, the
+   fields and then the review, no wider than a sheet's own fields are beside their titles. The other drawers
+   that use these classes (the undo of a change set, a revert) keep their buttons in .bulk-ft under the step. */
 .bulk-step{display:flex;flex-direction:column;gap:14px}
+.bulk-sht .bulk-step{max-width:624px;padding-top:20px}
 .bulk-step:focus{outline:none}
 .bulk-fields{display:flex;flex-direction:column;gap:14px}
 .bulk-fields[hidden]{display:none}
@@ -44,6 +47,8 @@
 .bulk-ft{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:2px;padding-top:14px;border-top:1px solid var(--line)}
 .bulk-foot{display:flex;align-items:center;gap:6px;margin-right:auto;font-size:12px;color:var(--muted)}
 .bulk-foot svg{color:var(--faint)}
+/* in the sheet's foot the line about history stands alone */
+.bulk-sht .bulk-foot{margin-right:0;font-size:12.5px}
 
 /* The review: one entry per object, its name in mono and its sentences under it. */
 .bulk-rv{display:flex;flex-direction:column;gap:8px}

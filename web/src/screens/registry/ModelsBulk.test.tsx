@@ -204,7 +204,7 @@ describe('models list', () => {
     const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
     await tick(user, 'mid-1');
     await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
-    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · mid-1' });
     await user.click(within(dialog).getByRole('radio', { name: 'Set by hand' }));
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await within(dialog).findByRole('list', { name: 'What changes' });
@@ -219,7 +219,7 @@ describe('models list', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     await tick(user, 'embed-1');
     await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
-    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · embed-1' });
     expect(within(dialog).getByText("None of these models has a price. Set one on the model's page first.")).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -230,7 +230,7 @@ describe('models list', () => {
     const { user } = renderWithApp({ routes: routes(posts, used), hash: '#/models' });
     await tick(user, 'large-1');
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 model' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete large-1' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('model large-1 is still used by operation support.reply. Replace it everywhere first.');
     expect(JSON.parse(posts[0].body!)).toEqual({ title: 'Delete 1 model', writes: [{ kind: 'model', name: 'large-1', delete: true, expected_version: 4 }] });
@@ -311,7 +311,7 @@ describe('models list: what the filter shows and ticks', () => {
     const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
     await tick(user, 'large-1');
     await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
-    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · large-1' });
     expect(dialog.textContent).not.toContain('not linked to the catalog');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
@@ -469,7 +469,7 @@ describe('models list: built as every list is', () => {
     // An apply clears the ticks; the toast stays until the next action's drawer opens.
     await tick(user, 'embed-1');
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('dialog', { name: 'Delete · 1 model' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Delete embed-1' })).toBeTruthy();
     expect(screen.queryByText(/Set 2 models to follow vendor prices\./)).toBeNull();
   });
 });

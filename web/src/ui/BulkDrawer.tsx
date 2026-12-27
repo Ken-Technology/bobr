@@ -5,9 +5,12 @@
 // dry run says each object becomes, then one button that applies them all as one change set. The review
 // lists each object under its name in sentences (describeChange), what was already as asked, and the
 // write's warnings: a thinking level a model lacks under its own heading, the rest under "bobr warns".
+// It is a Sheet, as every create and edit is: Cancel and the step's one filled button (Review changes, then
+// Back and Apply) are in its title bar, and the line about history stays in view at its foot. One row is
+// titled by its name ("Revoke support-bot"), several by their count ("Revoke · 3 keys").
 // After it closes the focus is never on the body: on what opened it, else on the table's first row or the
 // page's heading.
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createContext, type ReactElement, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { type ApiCheck, ApiError } from '../api/client';
 import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
@@ -17,15 +20,23 @@ import { mismatchText } from '../lib/mismatchText';
 import { headerProblem } from '../lib/objects';
 import { renameLine } from '../lib/renames';
 import { ChangeLine } from './ChangeLine';
-import { Button, Icon, Panel } from './kit';
+import { Button, Icon } from './kit';
 import { NoteField } from './NoteField';
 import { useBehalf } from './ObjectEditor';
+import { Sheet } from './Sheet';
 import { landFocus } from './Toast';
 import '../styles/form.css';
 import '../styles/bulk.css';
 
+// BulkOne is the name of the one row a bulk action was opened on, given by useBulk (ui/BulkBar.tsx) to the
+// drawer it opens; undefined with several rows, or outside a list.
+export const BulkOne = createContext<string | undefined>(undefined);
+
+// title is what the action does ("Revoke", "Edit settings") and noun how many rows it is about ("1 key", "3
+// keys"). name is the one row's name, for a drawer opened on one row: without it the drawer takes the name
+// useBulk gives it. A noun that is no count of one (several rows, or a name the caller wrote there) is kept.
 export interface BulkDrawerProps {
-  title: string; noun: string; children: ReactNode; problem?: string;
+  title: string; noun: string; name?: string; children: ReactNode; problem?: string;
   send(o: SendOptions): Promise<BulkResult>;
   describe?(c: Change): string[] | undefined;
   applyLabel?(n: number): string;
@@ -141,6 +152,13 @@ function RefusalNote({ r }: { r: Refusal }) {
   );
 }
 
+// titleOf is the drawer's title: a verb and the one row's name as one phrase ("Revoke support-bot"), a longer
+// title and the name around a dot ("Edit settings · support-errors"), else the title and the count.
+function titleOf(title: string, noun: string, one: string | undefined): string {
+  if (!one) return `${title} · ${noun}`;
+  return /\s/.test(title.trim()) ? `${title} · ${one}` : `${title} ${one}`;
+}
+
 export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   const [review, setReview] = useState<BulkResult>();
   const [note, setNote] = useState('');
@@ -152,6 +170,9 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   // refocus moves the focus into the step drawn after a step change: the review's top, or the first field.
   const refocus = useRef(false);
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
+  // The one row's name: the caller's, else the list's when the caller counts one row.
+  const picked = useContext(BulkOne);
+  const one = p.name ?? (/^1\s/.test(p.noun) ? picked : undefined);
 
   // When the drawer is gone the panel gives the focus back to what opened it. After an apply that is often
   // gone too (the bulk bar leaves with the selection), and the focus would fall to the body: it goes to the
@@ -184,10 +205,30 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   function apply() {
     if (ready && behalf.check()) void run({ dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value, changes: n }, p.onApplied);
   }
+  const back = () => {
+    if (busy) return;
+    refocus.current = true;
+    setReview(undefined);
+    setError(undefined);
+  };
+
+  // The step's one filled button, in the sheet's bar after Cancel (the fields) or Back (the review).
+  const primary = !review ? (
+    <Button variant="primary" disabled={Boolean(p.problem)} held={busy}
+      onClick={() => void run({ dryRun: true, onBehalfOf: behalf.value ?? behalf.dry }, (r) => {
+        refocus.current = true;
+        setReview(r);
+      })}>Review changes</Button>
+  ) : (
+    <Button variant="primary" className={p.danger ? 'danger' : undefined} disabled={!n || noteProblem !== undefined} held={busy}
+      onClick={apply}>{n ? (p.applyLabel ?? applyText)(n) : 'Nothing to apply'}</Button>
+  );
 
   // The fields stay mounted under the review, hidden, so a field that keeps its own state has it after Back.
   return (
-    <Panel modal size="wide" title={`${p.title} · ${p.noun}`} onClose={p.onClose} className="bulk-dr" aria-busy={busy || undefined}>
+    <Sheet title={titleOf(p.title, p.noun, one)} onClose={p.onClose} className="bulk-dr bulk-sht" aria-busy={busy || undefined}
+      cancelLabel={review ? 'Back' : 'Cancel'} onCancel={review ? back : undefined} primary={primary}
+      footer={review && n > 0 ? <span className="bulk-foot"><Icon name="hist" size={14} />{p.footnote ?? FOOTNOTE}</span> : undefined}>
       <div ref={step} className="bulk-step" tabIndex={-1}>
         <div className="bulk-fields" hidden={review !== undefined}>{p.children}</div>
         {!review ? (
@@ -195,14 +236,6 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
             {p.problem && <p className="bulk-problem">{p.problem}</p>}
             {behalf.field}
             {error && <RefusalNote r={error} />}
-            <div className="bulk-ft">
-              <Button onClick={p.onClose}>Cancel</Button>
-              <Button variant="primary" disabled={Boolean(p.problem)} held={busy}
-                onClick={() => void run({ dryRun: true, onBehalfOf: behalf.value ?? behalf.dry }, (r) => {
-                  refocus.current = true;
-                  setReview(r);
-                })}>Review changes</Button>
-            </div>
           </>
         ) : (
           <>
@@ -211,19 +244,9 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
             {n > 0 && <NoteField value={note} onChange={setNote} error={noteProblem} onEnter={apply} />}
             {behalf.field}
             {error && <RefusalNote r={error} />}
-            <div className="bulk-ft">
-              {n > 0 && <span className="bulk-foot"><Icon name="hist" size={14} />{p.footnote ?? FOOTNOTE}</span>}
-              <Button held={busy} onClick={() => {
-                refocus.current = true;
-                setReview(undefined);
-                setError(undefined);
-              }}>Back</Button>
-              <Button variant="primary" className={p.danger ? 'danger' : undefined} disabled={!n || noteProblem !== undefined} held={busy}
-                onClick={apply}>{n ? (p.applyLabel ?? applyText)(n) : 'Nothing to apply'}</Button>
-            </div>
           </>
         )}
       </div>
-    </Panel>
+    </Sheet>
   );
 }

@@ -11,6 +11,7 @@ import { fixtureTransport } from '../fixtures/transport';
 import type { BulkResult } from '../lib/changeSets';
 import { useSelection } from '../lib/selection';
 import { type ActionProps, BulkBar, type ListAction, useBulk } from './BulkBar';
+import { BulkDrawer } from './BulkDrawer';
 import { DataTable } from './DataTable';
 import { ToastHost } from './Toast';
 
@@ -214,6 +215,39 @@ describe('useBulk', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a bulk drawer the one ticked row\'s name for its title, and the count with several', async () => {
+    const user = userEvent.setup();
+    interface Key { id: string; name?: string; label?: string }
+    const send = async () => ({ change_set: null, changes: [] });
+    function Keys({ picked, nameOf }: { picked: Key[]; nameOf?(k: Key): string | undefined }) {
+      const actions: ListAction<Key>[] = [{
+        key: 'revoke', label: 'Revoke', danger: true,
+        Drawer: (p) => <BulkDrawer title="Revoke" noun={p.picked.length === 1 ? '1 key' : `${p.picked.length} keys`} send={send} onClose={p.onClose} onApplied={() => undefined}><p>Fields</p></BulkDrawer>,
+      }];
+      const bulk = useBulk({ noun: 'keys', actions, picked, onClear: () => undefined, nameOf });
+      return <>{bulk.bar}{bulk.drawer}</>;
+    }
+    const close = () => user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // One row with a name: the drawer is titled by it, with no word from the screen.
+    const { rerender } = render(<Keys picked={[{ id: 'k1', name: 'support-bot' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke support-bot' })).toBeTruthy();
+    await close();
+    // Several rows: the count.
+    rerender(<Keys picked={[{ id: 'k1', name: 'support-bot' }, { id: 'k2', name: 'batch-bot' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke · 2 keys' })).toBeTruthy();
+    await close();
+    // A row with no name keeps the count; a list says another name with nameOf.
+    rerender(<Keys picked={[{ id: 'k3' }]} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
+    await close();
+    rerender(<Keys picked={[{ id: 'k3', label: 'Night batch' }]} nameOf={(k) => k.label} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke Night batch' })).toBeTruthy();
   });
 
   it('greys an action with the reason why gives for the rows ticked', () => {

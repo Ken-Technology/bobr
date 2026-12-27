@@ -90,7 +90,7 @@ describe('operations: edit settings', () => {
     const { calls, user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await tick(user, ['lead.fit']);
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · lead.fit' });
     await user.click(within(within(dialog).getByRole('group', { name: 'Eval gate' })).getByRole('button', { name: 'Clear' }));
     expect(dialog.textContent).toContain("The operation then takes its group's or the project's eval gate, or off when neither sets one.");
     expect(dialog.textContent).not.toContain('Each one');
@@ -121,7 +121,7 @@ describe('operations: edit settings', () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await tick(user, ['search.embed']);
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · search.embed' });
     await user.click(within(within(dialog).getByRole('group', { name: 'Eval gate' })).getByRole('button', { name: 'Set to' }));
     expect(within(dialog).getByText('Pick an eval gate.')).toBeTruthy();
     const gate = within(dialog).getByRole('combobox', { name: 'Eval gate' }) as HTMLSelectElement;
@@ -146,7 +146,7 @@ describe('operations: edit settings', () => {
     const { user } = renderWithApp({ routes: [refuse, ...ROUTES], hash: '#/operations' });
     await tick(user, ['support.reply']);
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · support.reply' });
     expect(dialog.textContent).toContain('Lowering it needs the admin role.');
     await user.click(within(within(dialog).getByRole('group', { name: 'Eval gate' })).getByRole('button', { name: 'Set to' }));
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Eval gate' }), 'off');
@@ -213,7 +213,7 @@ describe('operations: edit settings, what is left as is', () => {
     // First search.rerank alone, so that the second edit finds it already as asked.
     await tick(user, ['search.rerank']);
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-    let dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 operation' });
+    let dialog = screen.getByRole('dialog', { name: 'Edit settings · search.rerank' });
     await mode(user, dialog, 'Temperature', 'Set to');
     await user.type(within(dialog).getByRole('spinbutton', { name: 'Temperature' }), '1.1');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));

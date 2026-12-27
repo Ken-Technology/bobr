@@ -183,6 +183,46 @@ describe('BulkDrawer', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Group'));
   });
 
+  it('is a sheet: Cancel and the filled button are in its title bar, not at the foot of the form', async () => {
+    const { user } = open();
+    const dialog = screen.getByRole('dialog', { name: 'Move to group · 2 operations' });
+    const panel = dialog.closest('.panel')!;
+    expect(panel.className).toContain('sht');
+    const bar = panel.querySelector('.ph-acts')!;
+    const inBar = () => [...bar.querySelectorAll('button')].map((b) => `${b.textContent}${b.className.includes('pri') ? ' (filled)' : ''}`);
+    expect(inBar()).toEqual(['Cancel', 'Review changes (filled)']);
+    // The body holds the fields and no button row of its own.
+    expect(panel.querySelector('.pbody .bulk-ft')).toBeNull();
+    expect(within(panel.querySelector<HTMLElement>('.pbody')!).queryByRole('button')).toBeNull();
+    // The review: Back and Apply take their places in the bar, and the line about history stays in view at the
+    // sheet's foot.
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    expect(inBar()).toEqual(['Back', 'Apply 2 changes (filled)']);
+    expect(panel.querySelector('.sht-foot')!.textContent).toBe('One entry in history, undone in one step');
+    expect(panel.querySelector('.pbody .bulk-ft')).toBeNull();
+    // Back returns to the fields, and the sheet's foot has nothing to say there.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(inBar()).toEqual(['Cancel', 'Review changes (filled)']);
+    expect(panel.querySelector('.sht-foot')).toBeNull();
+  });
+
+  it('titles one row by its name, and several by their count', () => {
+    const send = vi.fn(async () => DRY);
+    const none = () => undefined;
+    const { rerender } = render(<BulkDrawer title="Revoke" noun="1 key" name="support-bot" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    // A verb and the name read as one phrase.
+    expect(screen.getByRole('dialog', { name: 'Revoke support-bot' })).toBeTruthy();
+    // A longer title keeps the dot, with the name where the count was.
+    rerender(<BulkDrawer title="Edit settings" noun="1 alert" name="support-errors" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Edit settings · support-errors' })).toBeTruthy();
+    // Several rows, or no name: the count, as before.
+    rerender(<BulkDrawer title="Revoke" noun="3 keys" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Revoke · 3 keys' })).toBeTruthy();
+    rerender(<BulkDrawer title="Revoke" noun="1 key" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
+    expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
+  });
+
   it('closes from Cancel', async () => {
     const { onClose, user } = open();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));

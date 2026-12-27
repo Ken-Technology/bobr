@@ -102,7 +102,7 @@ describe('judges bulk edits', () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
     await user.click(await box(/^Select helpful v/));
     await user.click(within(bar()).getByRole('button', { name: 'Edit settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Edit settings · 1 judge' });
+    const dialog = screen.getByRole('dialog', { name: 'Edit settings · helpful' });
     await user.click(within(dialog).getByRole('combobox', { name: 'Model' }));
     await user.click(await screen.findByRole('option', { name: /mid-1/ }));
     expect(within(dialog).getByText('None of these judges runs one model, so none takes a model.')).toBeTruthy();
@@ -199,7 +199,7 @@ describe('judges bulk edits', () => {
     const { user } = renderWithApp({ routes, hash: '#/judges' });
     await user.click(await box(/^Select tone v/));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 judge' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete tone' });
     expect(dialog.textContent).toContain('Deletes tone. Its scores and calibrations stay.');
   });
 
@@ -208,7 +208,7 @@ describe('judges bulk edits', () => {
     const { user } = renderWithApp({ routes: [used, ...routes], hash: '#/judges' });
     await user.click(await box(/^Select helpful v/));
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 judge' });
+    const dialog = screen.getByRole('dialog', { name: 'Delete helpful' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('judge helpful is still used by suite support-quality');
     expect(judgeObjects).toHaveLength(3);
