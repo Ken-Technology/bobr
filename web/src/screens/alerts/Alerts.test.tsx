@@ -197,7 +197,10 @@ describe('alerts table', () => {
     expect(add).toHaveLength(1);
     expect(empty.contains(add[0])).toBe(true);
     expect(add[0].className).toContain('pri');
-    expect(within(empty).getByRole('link', { name: 'How alerts work' }).getAttribute('href')).toContain('docs/observability.md#alerts');
+    const docs = within(empty).getByRole('link', { name: 'How alerts work' });
+    expect(docs.getAttribute('href')).toContain('docs/observability.md#alerts');
+    // The chapter is outside the app: it opens in a new tab.
+    expect(docs.getAttribute('target')).toBe('_blank');
     expect(screen.queryByRole('toolbar', { name: 'Alerts' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Monitoring' })).toBeTruthy();
     const side = within(screen.getByRole('navigation', { name: 'Sections' }));

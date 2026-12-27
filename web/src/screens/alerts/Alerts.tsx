@@ -44,8 +44,11 @@ import {
 import { alertActions } from './AlertsBulk';
 import './alerts.css';
 
-// Where the empty list sends a person to read how alerts work.
-const DOCS = 'https://github.com/Ken-Technology/bobr/blob/main/docs/observability.md#alerts';
+// Where the empty list sends a person to read how alerts work. The chapter is outside the app, so it opens in a
+// new tab (EmptyState's newTab, which ListBody hands on with the link).
+const DOCS: { label: string; href: string; newTab?: boolean } = {
+  label: 'How alerts work', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/observability.md#alerts', newTab: true,
+};
 
 // pathOf is the list's address without "#/", and with name the alert open beside it.
 const pathOf = (name?: string) => (name ? `alerts/${encodeURIComponent(name)}` : 'alerts');
@@ -202,7 +205,7 @@ export function Alerts({ openName }: { openName?: string }) {
               </>
             ),
             action: newButton || undefined,
-            link: { label: 'How alerts work', href: DOCS },
+            link: DOCS,
           }}>
           <DataTable rows={shown} columns={cols.columns} rowKey={(a) => a.name} label="Alerts" stickyHeader density={density}
             activeKey={openName} rowHref={(a) => hrefOf(a.name)} onRowClick={(a) => navigate(hrefOf(a.name))}
