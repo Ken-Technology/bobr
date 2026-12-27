@@ -309,17 +309,80 @@ describe('shell', () => {
     expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
   });
 
-  it('lights Monitoring for Alerts, and Settings for Notifications', async () => {
+  it('lights Monitoring for Alerts', async () => {
     renderWithApp({ hash: '#/alerts' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
     expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('opens Settings as a page of its own: its menu takes the place of the sidebar and of the phone bar', async () => {
+    renderWithApp();
+    await screen.findByRole('navigation', { name: 'Sections' });
     act(() => {
       location.hash = '#/channels';
     });
-    const side = screen.getByRole('complementary');
-    await waitFor(() => expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    // The app's sidebar, its Search entry, the person and the phone bar are gone while Settings is open.
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Sections on phone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull();
+    // The menu: seven pages under four headings, the open one lit.
+    expect(within(menu).getAllByRole('group').map((g) => [g.getAttribute('aria-label'), within(g).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])])).toEqual([
+      ['Project', [['General', '#/settings'], ['Upstream changes', '#/upstream'], ['Export', '#/export'], ['History', '#/history']]],
+      ['Access', [['Members and roles', '#/access']]],
+      ['Notifications', [['Channels', '#/channels']]],
+      ['Integrations', [['Observability', '#/observability']]],
+    ]);
+    expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Channels']);
+    // The page's header names the page under the project and "Settings", with no row of tabs.
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('heading', { level: 1, name: 'Channels' })).toBeTruthy();
+    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Settings']);
+    expect(within(crumbs).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
+    expect(header.querySelector('.tabs')).toBeNull();
+    // Ctrl+K still opens the palette.
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(await screen.findByPlaceholderText(PAGES)).toBeTruthy();
+  });
+
+  it('goes back from Settings to the last page outside it, with its query', async () => {
+    const { user } = renderWithApp({ hash: '#/vendors?state=failing' });
+    const side = await screen.findByRole('complementary');
+    await user.click(within(side).getByRole('link', { name: 'Settings' }));
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    const back = () => within(screen.getByRole('complementary')).getByRole('link', { name: 'Back to app' });
+    expect(back().getAttribute('href')).toBe('#/vendors?state=failing');
+    // Moving inside Settings keeps it, and so would a reload: it is in the tab's own storage.
+    await user.click(within(menu).getByRole('link', { name: 'History' }));
+    await waitFor(() => expect(location.hash).toBe('#/history'));
+    expect(back().getAttribute('href')).toBe('#/vendors?state=failing');
+    expect(JSON.parse(sessionStorage.getItem('bobr-back')!)).toEqual({ who: 'demo/ana@example.com', to: '#/vendors?state=failing' });
+    await user.click(back());
+    await waitFor(() => expect(location.hash).toBe('#/vendors?state=failing'));
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('navigation', { name: 'Settings' })).toBeNull();
+  });
+
+  it('opens the landing page from Back to app when no page was kept for this person', async () => {
+    renderWithApp({ hash: '#/access' });
+    // Kept by someone else who used this browser tab.
+    sessionStorage.setItem('bobr-back', JSON.stringify({ who: 'demo/bo@example.com', to: '#/models/large-1' }));
+    const side = await screen.findByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Back to app' }).getAttribute('href')).toBe('#/');
+  });
+
+  it('draws the Settings menu as a picker for the phone, which opens the picked page', async () => {
+    const { user } = renderWithApp({ hash: '#/observability/ingest?x=1' });
+    const pick = await screen.findByRole('combobox', { name: 'Settings section' }) as HTMLSelectElement;
+    expect(pick.value).toBe('observability');
+    expect(within(pick.parentElement!).getByRole('link', { name: 'Back to app' }).getAttribute('href')).toBe('#/');
+    await user.selectOptions(pick, 'history');
+    await waitFor(() => expect(location.hash).toBe('#/history'));
+    await waitFor(() => expect((screen.getByRole('combobox', { name: 'Settings section' }) as HTMLSelectElement).value).toBe('history'));
   });
 
   it('sends an old address to its new place', async () => {
@@ -348,10 +411,8 @@ describe('shell', () => {
 
   it('leaves an address that has not moved where it is', async () => {
     renderWithApp({ hash: '#/observability/ingest?x=1' });
-    const side = await screen.findByRole('complementary');
-    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
-    const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    expect(within(menu).getByRole('link', { name: 'Observability' }).getAttribute('aria-current')).toBe('page');
     expect(location.hash).toBe('#/observability/ingest?x=1');
   });
 
