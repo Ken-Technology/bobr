@@ -44,6 +44,11 @@ export const TRACE_FIELDS: FilterField[] = [
   typed('text', 'Text'), typed('input', 'Input'), typed('output', 'Output'), typed('type', 'Step type'),
 ];
 
+// SESSION_FIELDS are the keys the sessions list's "Add filter" offers: all the server reads there
+// (internal/traces/sessions.go). User and Cost are the session's own; Environment and Tag hold when one of
+// its traces has them.
+export const SESSION_FIELDS: FilterField[] = [text('user', 'User'), text('environment', 'Environment'), text('tag', 'Tag'), number('cost', 'Cost', money)];
+
 // SEARCH_FIELDS are what the search field searches: a trace's name by prefix, or its text where the
 // project keeps text search on (the list offers those three only then).
 export const SEARCH_FIELDS = [
