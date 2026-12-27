@@ -4,13 +4,10 @@
 /* The prompt editor. Every rule sits under .pe, the screen's root, so nothing reaches the other
    screens. The editor hosts (.pr-code) and the save dialog (.pr-dialog) are styled by prompts.css. */
 .pe{display:flex;flex:1;min-height:0;flex-direction:column}
-/* the new-prompt form: two short fields, which do not stretch across the kit's column */
-.pe .pe-start{max-width:560px}
 .pe .pe-fs{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:0;border:0}
 .pe .pe-split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
 .pe .pe-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px}
 .pe .pe-form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
-.pe .pe-label{font-size:13px;font-weight:500;color:var(--text-2)}
 .pe .pe-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .pe .pe-vars > .pe-acts,.pe .pe-examples > .pe-acts{padding:10px 16px 16px}
 /* in an empty state the type switch and its button sit in the middle, also when a phone wraps them */
@@ -18,72 +15,68 @@
 .pe .pe-note{margin:0;padding:4px 16px;font-size:13px;color:var(--muted)}
 .pe .pe-fs > .pe-note,.pe .content > .pe-note{padding:0 0 12px}
 .pe .pe-muted{font-size:12.5px;color:var(--muted)}
-.pe .pe-err{margin-top:4px;font-size:12.5px;color:var(--red)}
+/* why Save is off, in words beside it */
+.pe .pe-why{font-size:12.5px;color:var(--muted);white-space:nowrap}
 .pe .pe-prefix{margin:0;font-size:12.5px;color:var(--muted)}
 
-/* warnings: undeclared variables and includes in amber, unused variables plain */
+/* warnings: a variable or an include the template cannot fill carries the warning mark, an unused variable the plain one */
 .pe .pe-warns{display:flex;flex-direction:column;gap:6px;margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);list-style:none;font-size:13px;color:var(--text-2)}
-.pe .pe-warns li{display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}
-.pe .pe-warns li::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--faint);flex:none;transform:translateY(-1px)}
-.pe .pe-warns li.am{color:var(--amber)}
-.pe .pe-warns li.am::before{background:var(--amber-dot)}
+.pe .pe-warns li{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.pe .pe-warns li > :first-child{flex:none;margin-top:2px}
 
 /* chat rows */
 .pe .pe-rows{display:flex;flex-direction:column;gap:12px}
 .pe .pe-row{display:flex;flex-direction:column;gap:6px}
-.pe .pe-row-h{display:flex;align-items:center;gap:6px}
+.pe .pe-row-h{display:flex;align-items:center;gap:6px;min-height:32px}
 .pe .pe-row-h .sp{flex:1}
-.pe .pe-role{width:auto;min-width:120px}
-.pe .pe-tag{font-size:12.5px;font-weight:500;color:var(--text-2)}
-.pe .pe-ph{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.pe .pe-role{width:auto;min-width:132px}
+.pe .pe-tag{font-size:13px;font-weight:500;color:var(--text-2)}
+.pe .pe-ph{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
 .pe .pe-ph .input{max-width:220px}
 
-/* the variables and examples tables */
-.pe .pe-scroll-x{overflow-x:auto}
-.pe .pe-table{width:100%;border-collapse:collapse;font-size:13px}
-.pe .pe-table th{height:32px;padding:0 10px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
-.pe .pe-table td{padding:6px 10px;border-top:1px solid var(--line);vertical-align:top}
-.pe .pe-table td.mono{padding-top:10px}
-.pe .pe-table .input{min-width:90px}
-.pe .pe-table input[type=checkbox]{margin-top:8px}
-
-/* the declared variables: the card beside the template is too narrow for five columns, so each row
-   wraps to two lines, the name, Required and Remove over the default and the description */
-.pe .pe-vtable,.pe .pe-vtable thead,.pe .pe-vtable tbody{display:block}
-.pe .pe-vtable tr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 76px 88px;grid-template-areas:"n n q x" "d s s s"}
-.pe .pe-vtable tbody tr{padding:3px 0;border-top:1px solid var(--line)}
-.pe .pe-vtable th{display:flex;align-items:center}
-.pe .pe-vtable th:nth-child(3),.pe .pe-vtable th:nth-child(4){display:none}
-.pe .pe-vtable td{padding:3px 10px;border-top:0}
-.pe .pe-vtable .input{min-width:0}
-.pe .pe-vtable :is(th,td):nth-child(1){grid-area:n}
-.pe .pe-vtable :is(th,td):nth-child(2){grid-area:q}
-.pe .pe-vtable td:nth-child(3){grid-area:d}
-.pe .pe-vtable td:nth-child(4){grid-area:s}
-.pe .pe-vtable :is(th,td):nth-child(5){grid-area:x;justify-self:end}
-.pe .pe-vtable td:nth-child(5){padding-top:6px}
+/* the variables: the inferred ones are a kit table edge to edge; a declared one is a block of named fields,
+   its name beside Required and Remove, then its default and its description */
+.pe .pe-vars > .dtbl-wrap{border-top:1px solid var(--line)}
+.pe .pe-vlist{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.pe .pe-var{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"n q" "d s";gap:12px;padding:14px 16px;border-top:1px solid var(--line)}
+.pe .pe-var-n{grid-area:n}
+.pe .pe-var-q{grid-area:q;display:flex;align-items:center;justify-content:space-between;gap:8px;align-self:start;margin-top:25px;min-height:32px}
+.pe .pe-var-q .swt-row{align-items:center}
+.pe .pe-var-d{grid-area:d}
+.pe .pe-var-s{grid-area:s}
 /* a variable the template uses but the list lacks: one line, its name, the note and Declare */
-.pe .pe-vtable tr.pe-undeclared{display:flex;align-items:center}
-.pe .pe-vtable tr.pe-undeclared > td{padding-top:6px;padding-bottom:6px}
-.pe .pe-vtable tr.pe-undeclared > td:nth-child(1){flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
-.pe .pe-vtable tr.pe-undeclared > td:nth-child(2){flex:1 1 0;min-width:0}
-.pe .pe-vtable tr.pe-undeclared > td:nth-child(3){flex:none}
+.pe .pe-var.pe-undeclared{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding-top:10px;padding-bottom:10px}
+.pe .pe-undeclared .pe-var-name{min-width:0;font-size:13px;overflow-wrap:anywhere}
+.pe .pe-undeclared .pe-muted{flex:1}
+.pe .pe-undeclared .field-err{flex-basis:100%}
+
+/* the examples table: a field per variable under its name */
+.pe .pe-scroll-x{overflow-x:auto;border-top:1px solid var(--line)}
+.pe .pe-table{width:100%;border-collapse:collapse;font-size:13px}
+.pe .pe-table th{height:34px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);text-align:left;white-space:nowrap}
+.pe .pe-table :is(th,td):first-child{padding-left:16px}
+.pe .pe-table :is(th,td):last-child{width:46px;padding-right:12px;text-align:right}
+.pe .pe-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+.pe .pe-table .input{min-width:90px}
 
 @media (max-width:767px){
   .pe .pe-split{grid-template-columns:minmax(0,1fr)}
-  /* the declared variables on a phone: the Default and Description fields name themselves above (data-label) */
-  .pe .pe-vtable td[data-label]::before{content:attr(data-label);display:block;margin-bottom:3px;font-size:12px;color:var(--muted)}
+  /* a declared variable on a phone: one field a line, Required and Remove under the name */
+  .pe .pe-var{grid-template-columns:minmax(0,1fr);grid-template-areas:"n" "q" "d" "s"}
+  .pe .pe-var-q{margin-top:0}
   /* the examples on a phone: a column per variable does not fit, so each example wraps, its name
      and Remove on the first line, then one line per variable, named on the left (data-name) */
   .pe .pe-etable,.pe .pe-etable thead,.pe .pe-etable tbody{display:block}
-  .pe .pe-etable tr{display:grid;grid-template-columns:minmax(0,1fr) 88px}
+  .pe .pe-etable tr{display:grid;grid-template-columns:minmax(0,1fr) 52px}
   .pe .pe-etable tbody tr{padding:3px 0;border-top:1px solid var(--line)}
   .pe .pe-etable th{display:flex;align-items:center}
   .pe .pe-etable th.mono{display:none}
   .pe .pe-etable td{padding:3px 10px;border-top:0}
+  .pe .pe-etable :is(th,td):first-child{padding-left:16px}
   .pe .pe-etable .input{min-width:0}
-  .pe .pe-etable :is(th,td):last-child{grid-column:2;grid-row:1;justify-self:end}
-  .pe .pe-etable td:last-child{padding-top:6px}
-  .pe .pe-etable td[data-name]{grid-column:1 / -1;display:flex;align-items:center;gap:10px}
+  .pe .pe-etable :is(th,td):last-child{grid-column:2;grid-row:1;width:auto;justify-self:end}
+  .pe .pe-etable td[data-name]{grid-column:1 / -1;display:flex;align-items:center;gap:10px;padding-left:16px}
   .pe .pe-etable td[data-name]::before{content:attr(data-name);flex:0 0 34%;min-width:0;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  /* the header has no room for the reason beside Save: it takes the line above the buttons */
+  .pe .pe-why{flex-basis:100%;text-align:right}
 }

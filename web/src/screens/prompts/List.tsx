@@ -51,8 +51,9 @@ const byName = (a: PromptSummary, b: PromptSummary) => a.name.localeCompare(b.na
 const TAGGED = ['operation', 'group', 'experiment'] as const;
 const SHOWN = 2;
 
-// Bound names what binds a prompt as tags: the first two, then how many more, with their names on hover.
-function Bound({ bindings }: { bindings: PromptBinding[] }) {
+// Bound names what binds a prompt as tags: the first two, then how many more. The count is a link to the prompt's
+// Used by tab, which lists them all: their names are in its tooltip too, but a phone and a keyboard have no hover.
+function Bound({ name, bindings }: { name: string; bindings: PromptBinding[] }) {
   // One tag per name: a prompt one operation binds at two labels is named once.
   const own = [...new Map(bindings.map((b) => [bindingText(b), b])).values()];
   const rest = own.slice(SHOWN).map(bindingText);
@@ -64,7 +65,9 @@ function Bound({ bindings }: { bindings: PromptBinding[] }) {
           ? <EntityLink key={bindingText(b)} kind={kind} name={b.name} variant="tag">{b.variant ? `${b.name} (${b.variant})` : undefined}</EntityLink>
           : <Chip key={bindingText(b)} outline>{bindingText(b)}</Chip>;
       })}
-      {rest.length > 0 && <Chip title={rest.join(', ')}>+{rest.length}</Chip>}
+      {rest.length > 0 && (
+        <Chip href={`${href('prompts', name)}?tab=bindings`} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open Used by`}>+{rest.length}</Chip>
+      )}
     </span>
   );
 }
@@ -190,7 +193,7 @@ export function List() {
       key: 'changed', header: 'Last change', phone: 'hide',
       cell: (p) => <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>,
     },
-    { key: 'bound', header: 'Used by', phone: 'hide', cell: (p) => (p.bindings.length ? <Bound bindings={p.bindings} /> : null) },
+    { key: 'bound', header: 'Used by', phone: 'hide', cell: (p) => (p.bindings.length ? <Bound name={p.name} bindings={p.bindings} /> : null) },
     {
       key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'end', phoneLabel: false,
       cell: (p) => {

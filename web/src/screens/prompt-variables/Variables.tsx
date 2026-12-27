@@ -12,24 +12,30 @@
 // Download CSV saves the rows shown. PromptVariablesCard is the same CSV as a card on Settings > Export.
 // A prompt is named as EntityLink names things, in the color of the text around it, but links to the version
 // read, which EntityLink cannot.
+// A variable is read, not worked on, so a row opens beside the list, as a trace does: #/prompt-variables/<name>
+// is the list with that variable's peek, which says for each prompt whether it requires the variable, its default
+// and its description. That is where a default that differs is spelled out: the cell says "Differs" and nothing
+// waits on a hover. J and K walk the rows as the table orders them.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { downloadText } from '../../lib/download';
-import { NONE } from '../../lib/format';
+import { count, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { termOf } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Button, Card, CardHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, Pill } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { filterRows, fromAddress, readListText, toAddress } from '../../ui/listTools';
+import { Peek, PeekLayout } from '../../ui/Peek';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
+import { KeyValues } from '../../ui/ValueRows';
 import { PromptParts } from '../prompts/PromptParts';
 import '../../styles/entity.css';
 import {
@@ -63,7 +69,7 @@ function PromptRef({ p }: { p: { prompt: string; version: number } }) {
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
   {
-    key: 'required', header: 'Optional', phone: 'end', phoneLabel: false, sort: (a, b) => requiredIn(a) - requiredIn(b),
+    key: 'required', header: 'Optional', phone: 'end', phoneLabel: false, keep: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
     // A variable every prompt requires has the faint dash, which a phone card leaves out.
     cell: (v) => {
       const words = optionalWords(v);
@@ -77,7 +83,8 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     cell: (v) => {
       const d = defaultOf(v);
       if (d.text !== undefined) return <span className="mono">{d.text}</span>;
-      if (d.differs) return <span className="pv-differs" title={d.differs}>Differs</span>;
+      // Each prompt's own default is in the variable's peek, a press on the row away: no tooltip holds it.
+      if (d.differs) return 'Differs';
       return null;
     },
   },
@@ -85,6 +92,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     key: 'prompts',
     header: 'Used by',
     phoneLabel: true,
+    keep: true, // beside an open peek the list keeps the name, the Optional pill and the prompts
     cell: (v) =>
       v.prompts.map((p, i) => (
         <span key={p.prompt}>
@@ -121,8 +129,41 @@ function Refused({ errors }: { errors: PromptVariableList['errors'] }) {
   );
 }
 
-export function PromptVariables() {
-  const address = useListFilter('prompt-variables', FIELDS);
+// VariablePeek is one variable beside the list: every prompt that uses it, at the version read, with what that
+// prompt says of it. v is undefined for a name the rows shown do not hold (another label, a filter, a typo).
+function VariablePeek({ name, v, loaded, position, onPrev, onNext, onClose }: {
+  name: string; v?: PromptVariableUse; loaded: boolean; position?: string; onPrev?(): void; onNext?(): void; onClose(): void;
+}) {
+  const words = v && optionalWords(v);
+  return (
+    <Peek title={<span className="mono">{name}</span>} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose}
+      meta={v && <span>{many(v.prompts.length, 'prompt')}{words ? `, ${words}` : v.prompts.length === 1 ? ', required' : ', required in each'}</span>}>
+      {!v ? (loaded && (
+        <EmptyState className="sm" icon="prompt" title={`No variable named ${name} here`}>
+          No prompt in this list uses it. Another label or tag may read versions that do.
+        </EmptyState>
+      )) : (
+        <ul className="pv-uses" aria-label={`Prompts that use ${name}`}>
+          {v.prompts.map((p) => (
+            <li key={p.prompt}>
+              <PromptRef p={p} />
+              <KeyValues plain rows={[
+                ['Required', p.required ? 'Yes' : 'No, optional'],
+                ['Default', p.default ? <span className="mono">{p.default}</span> : <span className="none">{NONE}</span>],
+                ['Description', p.description || <span className="none">{NONE}</span>],
+              ]} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Peek>
+  );
+}
+
+export function PromptVariables({ open }: { open?: string } = {}) {
+  // The filter's own address holds the open variable, so a filter changed beside a peek keeps the peek.
+  const address = useListFilter(open ? href('prompt-variables', open).slice(2) : 'prompt-variables', FIELDS);
+  const { query } = useRoute();
   const { filters, q } = address;
   // The route filters by label and tag, which a row does not hold; the plain words are matched here.
   const list = useApi<PromptVariableList>(ROUTE, { label: filters.label, tag: filters.tag });
@@ -173,34 +214,55 @@ export function PromptVariables() {
   // for, so the download waits for the answer to the filter shown.
   const action = !list.error && shown.length > 0 && <Button size="sm" disabled={!list.data} onClick={download}>Download CSV</Button>;
 
+  // to is the list's address with the filter it has, and name's peek open on it.
+  const to = (name?: string) => {
+    const at = query.toString();
+    return (name === undefined ? href('prompt-variables') : href('prompt-variables', name)) + (at ? `?${at}` : '');
+  };
+  // Previous and Next walk the rows as the table draws them, in place of the address; a name the table does not
+  // list has neither.
+  const ordered = inOrder(shown, sort);
+  const at = open === undefined ? -1 : ordered.findIndex((v) => v.name === open);
+  const step = (i: number) => (at >= 0 && ordered[i] ? () => replaceHash(to(ordered[i].name)) : undefined);
+
+  const toolbar = (
+    <Toolbar label="Variables" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <PromptParts value="variables" />
+      <SearchField value={typed} onChange={(t) => { setTyped(t); setRefused(undefined); }} onCommit={commit} error={refused}
+        placeholder="Search variables" help />
+      <FilterBuilder fields={FIELDS} value={fromAddress(filters, '', FIELDS)}
+        onChange={(terms) => {
+          const next = toAddress(terms, q, FIELDS);
+          address.onChange(next.filters, next.q);
+        }} />
+    </Toolbar>
+  );
+
   return (
     <>
       <SectionHeader tab="prompts" actions={action} />
-      <Toolbar label="Variables" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <PromptParts value="variables" />
-        <SearchField value={typed} onChange={(t) => { setTyped(t); setRefused(undefined); }} onCommit={commit} error={refused}
-          placeholder="Search variables" help />
-        <FilterBuilder fields={FIELDS} value={fromAddress(filters, '', FIELDS)}
-          onChange={(terms) => {
-            const next = toAddress(terms, q, FIELDS);
-            address.onChange(next.filters, next.q);
-          }} />
-      </Toolbar>
-      {errors.length > 0 && <div className="pv-top"><Refused errors={errors} /></div>}
-      {/* With prompts bobr cannot read, the note above is what the page says: "no prompt uses a variable" would be wrong, so no empty state. */}
-      <ListBody label="Variables" density={density} loading={!data && !list.error} error={list.error} onRetry={list.reload}
-        count={shown.length} total={all.length} noun={[`variable ${across}`, `variables ${across}`]}
-        filtered={address.filtering} onClear={() => navigate(address.clear)}
-        empty={errors.length ? undefined : {
-          icon: 'prompt', title: 'No prompt uses a variable yet',
-          body: <>Variables are the <code className="mono">{'{{name}}'}</code> parts of a template.</>,
-          action: <Button href={href('prompts')}>All prompts</Button>,
-        }}>
-        {shown.length > 0 && (
-          <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
-            stickyHeader density={density} />
-        )}
-      </ListBody>
+      <PeekLayout toolbar={toolbar} peek={open === undefined || list.error ? undefined : (
+        <VariablePeek name={open} v={ordered[at]} loaded={list.data !== undefined}
+          position={at >= 0 ? `${count(at + 1)} of ${count(ordered.length)}` : undefined}
+          onPrev={step(at - 1)} onNext={step(at + 1)} onClose={() => navigate(to())} />
+      )}>
+        {errors.length > 0 && <div className="pv-top pk-hide"><Refused errors={errors} /></div>}
+        {/* With prompts bobr cannot read, the note above is what the page says: "no prompt uses a variable" would be wrong, so no empty state. */}
+        <ListBody label="Variables" density={density} loading={!data && !list.error} error={list.error} onRetry={list.reload}
+          count={shown.length} total={all.length} noun={[`variable ${across}`, `variables ${across}`]}
+          filtered={address.filtering} onClear={() => navigate(address.clear)}
+          empty={errors.length ? undefined : {
+            icon: 'prompt', title: 'No prompt uses a variable yet',
+            body: <>Variables are the <code className="mono">{'{{name}}'}</code> parts of a template.</>,
+            action: <Button href={href('prompts')}>All prompts</Button>,
+          }}>
+          {shown.length > 0 && (
+            <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
+              stickyHeader density={density}
+              onRowClick={(v) => navigate(to(v.name))} rowHref={(v) => to(v.name)} activeKey={open} />
+          )}
+        </ListBody>
+      </PeekLayout>
     </>
   );
 }

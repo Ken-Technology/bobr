@@ -3,15 +3,20 @@
 
 // The prompt editor: a draft of a prompt's newest version, with the variables it uses, what it does
 // wrong, the prefix a vendor prompt cache can keep, its examples, and a Save that writes it as the
-// next version. With no name it starts a new prompt.
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+// next version. With no name it starts a new prompt, in a sheet over the list of prompts.
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { paths } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { guardNavigation, href, navigate } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
+import { MultiSelect } from '../../ui/Combobox';
+import { ConfirmDialog, Section, TextArea } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
+import { Sheet } from '../../ui/Sheet';
+import { StatusIcon } from '../../ui/StatusIcon';
+import { List } from '../prompts/List';
 import { SaveVersion } from '../prompts/shared/SaveVersion';
 import type { PromptSpec, PromptVersion, Summaries } from '../prompts/shared/types';
 import { ChatRows, TemplateEditor } from './ChatRows';
@@ -23,6 +28,8 @@ type RenderResult = paths['/admin/v1/prompts/render']['post']['responses'][200][
 type PromptType = PromptSpec['type'];
 
 const NO_ROLE = 'Saving needs a key with role change or admin';
+const NO_CHANGES = 'No changes yet';
+const READ_ONLY = 'Read only';
 const BAD_NAME = 'Use segments of a-z, 0-9, ., _ and - joined by /';
 const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const TYPES: { value: PromptType; label: string }[] = [{ value: 'text', label: 'Text' }, { value: 'chat', label: 'Chat' }];
@@ -47,16 +54,32 @@ export function Editor({ name }: { name?: string }) {
 }
 
 // header draws a page's header: the crumb back to Prompts (the shell writes the project and the section before it),
-// the name as plain text, what the page holds as a chip, and the page's actions at the right.
+// a title that says what the page does with the prompt (it edits it; the prompt's own page carries the bare name),
+// what the draft is of as a chip, and the page's actions at the right.
 const header = (title: string, o: { status?: ReactNode; actions?: ReactNode } = {}) => (
   <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} status={o.status} actions={o.actions} />
 );
 
+// TypeField is the choice between a text and a chat prompt, named as a kit field is.
+function TypeField({ value, onChange }: { value: PromptType; onChange(v: PromptType): void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label id={id}>Type</label>
+      <Segmented<PromptType> label="Type" value={value} options={TYPES} onChange={onChange} aria-describedby={`${id}-hint`} />
+      <div className="field-hint" id={`${id}-hint`}>Text is one template. Chat is a list of messages, each with a role.</div>
+    </div>
+  );
+}
+
+// NewPrompt asks for the name and the type of a prompt in a sheet over the list of prompts, as every other
+// create does. Its address stays #/prompt-edit; closing it shows the list at its own address.
 function NewPrompt() {
   const [name, setName] = useState('');
   const [type, setType] = useState<PromptType>('text');
   const [problem, setProblem] = useState<string>();
   const summaries = useApi<Summaries>('/admin/v1/prompts');
+  const form = useId();
 
   function start(e: FormEvent) {
     e.preventDefault();
@@ -68,28 +91,24 @@ function NewPrompt() {
   }
 
   return (
-    <>
-      {header('New prompt', {
+    <div className="pr">
+      <List />
+      <Sheet title="New prompt" onClose={() => location.replace(href('prompts'))}
         // Until the list of prompts answers, a name that exists already would open as a new prompt.
-        actions: <Button variant="primary" size="sm" type="submit" form="pe-new" disabled={summaries.loading}>Continue</Button>,
-      })}
-      <div className="scroll">
-        <div className="content">
-          <Card>
-            <CardHeader title="Start a prompt" />
-            <form id="pe-new" className="pe-form pe-start" onSubmit={start}>
-              <Field label="Name" hint="Segments joined by /, such as support/reply-system" error={problem}>
-                <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
-              </Field>
-              <div className="field">
-                <span className="pe-label">Type</span>
-                <Segmented<PromptType> label="Type" value={type} options={TYPES} onChange={setType} />
-              </div>
-            </form>
-          </Card>
-        </div>
-      </div>
-    </>
+        primary={<Button variant="primary" type="submit" form={form} disabled={summaries.loading}>Continue</Button>}>
+        <form id={form} onSubmit={start}>
+          <Section title="Prompt" hint="What the prompt is called and what it holds. Continue opens its first draft, which nothing stores until you save it.">
+            <Field label="Name" hint="Segments joined by /, such as support/reply-system" error={problem}>
+              <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => {
+                setName(e.target.value);
+                setProblem(undefined);
+              }} />
+            </Field>
+            <TypeField value={type} onChange={setType} />
+          </Section>
+        </form>
+      </Sheet>
+    </div>
   );
 }
 
@@ -144,6 +163,7 @@ function Draft({ name }: { name: string }) {
   const [edited, setEdited] = useState<PromptSpec>();
   const [newType, setNewType] = useState<PromptType>('text');
   const [saving, setSaving] = useState(false);
+  const why = useId();
 
   const base = opened ?? (loaded.data && { spec: loaded.data.spec, version: loaded.data.version });
   const draft = edited ?? base?.spec;
@@ -155,10 +175,45 @@ function Draft({ name }: { name: string }) {
     const all = warningsFor(draft, summaries.data?.prompts ?? []);
     return summaries.data ? all : all.filter((w) => w.kind !== 'include');
   }, [draft, summaries.data]);
+  // Every tag a prompt of the project carries: what the Tags field offers before a new one is typed.
+  const knownTags = useMemo(() => [...new Set((summaries.data?.prompts ?? []).flatMap((p) => p.tags ?? []))].sort().map((t) => ({ value: t, label: t })), [summaries.data]);
 
-  // What this page holds, beside the name: a draft of a stored version, or a prompt not stored yet. There is
+  // The draft differs from what it opened: an edit of a stored version, or anything typed into a new prompt.
+  const differs = !!draft && !!base && canonical(shownExamples(draft)) !== canonical(base.spec);
+  const unsaved = allowed && differs;
+  const [away, setAway] = useState<string>();
+  const pass = useRef<string | null>(null);
+  const saved = useRef(false);
+  // Leaving the page with unsaved edits asks first, as kit's object editor does: a reload or a closed tab
+  // through the browser's own question, a link, the sidebar or Back through the router's guard, which puts the
+  // address back and lets this ask. "Leave the page" lets that one address through. A save leaves with no
+  // question: nothing is unsaved then.
+  useEffect(() => {
+    if (!unsaved) return;
+    const lift = guardNavigation((to) => {
+      if (saved.current) return false;
+      if (pass.current === to) {
+        pass.current = null;
+        return false;
+      }
+      setAway(to);
+      return true;
+    });
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (saved.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      lift();
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [unsaved]);
+
+  // What this page holds, beside the title: a draft of a stored version, or a prompt not stored yet. There is
   // none until the draft is known.
-  const status = base && <Chip>{base.version ? `draft of v${base.version}` : 'new'}</Chip>;
+  const status = base && <Chip>{base.version ? `draft of v${base.version}` : 'not saved yet'}</Chip>;
 
   if (!draft) {
     let body = null;
@@ -166,7 +221,7 @@ function Draft({ name }: { name: string }) {
       body = (
         <EmptyState
           icon="prompt"
-          title={`${name} does not exist yet.`}
+          title={`${name} does not exist yet`}
           action={(
             <div className="pe-acts">
               <Segmented<PromptType> label="Type" value={newType} options={TYPES} onChange={setNewType} />
@@ -185,28 +240,39 @@ function Draft({ name }: { name: string }) {
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
   // The server stores no version equal to the one it has, so Save waits for a change to a saved
-  // prompt. A new prompt has nothing stored yet.
-  const unchanged = !!base?.version && canonical(shownExamples(draft)) === canonical(base.spec);
-  const save = (
-    <Button variant="primary" size="sm" disabled={!allowed || unchanged} title={!allowed ? NO_ROLE : undefined} onClick={() => setSaving(true)}>Save</Button>
+  // prompt. A new prompt has nothing stored yet. A Save that is off says why beside it, in words.
+  const unchanged = !!base?.version && !differs;
+  const held = !allowed ? READ_ONLY : unchanged ? NO_CHANGES : undefined;
+  const actions = (
+    <>
+      {held && <span className="pe-why" id={why}>{held}</span>}
+      <Button size="sm" href={base?.version ? href('prompts', name) : href('prompts')}>Cancel</Button>
+      <Button variant="primary" size="sm" disabled={!!held} aria-describedby={held ? why : undefined} onClick={() => setSaving(true)}>Save</Button>
+    </>
   );
 
   return (
     <>
-      {header(name, { status, actions: save })}
+      {header(base?.version ? `Edit ${name}` : `New prompt ${name}`, { status, actions })}
       <div className="scroll">
         <div className="content">
           {!allowed && <p className="pe-note">{NO_ROLE}. You can read this draft but not change it.</p>}
           <fieldset className="pe-fs" disabled={!allowed}>
             {warnings.length > 0 && (
               <ul className="pe-warns" aria-label="Warnings">
-                {warnings.map((w) => <li key={w.kind + w.text} className={w.kind === 'unused' ? undefined : 'am'}>{w.text}</li>)}
+                {warnings.map((w) => (
+                  // A variable or an include the template cannot fill is a warning; a declared variable nothing uses is a note.
+                  <li key={w.kind + w.text} className={w.kind === 'unused' ? undefined : 'am'}>
+                    <StatusIcon tone={w.kind === 'unused' ? 'off' : 'warn'} label={w.kind === 'unused' ? 'Note' : 'Warning'} size={14} />
+                    <span>{w.text}</span>
+                  </li>
+                ))}
               </ul>
             )}
             <div className="pe-split">
               <Card>
                 <CardHeader title="Template">
-                  <Pill tone="neutral">{draft.type}</Pill>
+                  <Pill tone="neutral">{draft.type === 'chat' ? 'Chat' : 'Text'}</Pill>
                 </CardHeader>
                 <div className="pe-body">
                   {draft.type === 'chat' ? (
@@ -229,10 +295,13 @@ function Draft({ name }: { name: string }) {
             <Card>
               <CardHeader title="About" />
               <div className="pe-form">
-                <Field label="Description">
-                  <textarea className="input" rows={2} value={draft.description ?? ''} onChange={(e) => update({ description: e.target.value || undefined })} />
+                <Field label="Description" hint="What the prompt is for. The search on Prompts finds it by these words.">
+                  <TextArea rows={2} value={draft.description ?? ''} onChange={(text) => update({ description: text || undefined })} />
                 </Field>
-                <TagsField tags={draft.tags} onChange={(tags) => update({ tags })} />
+                <Field label="Tags" hint="Pick a tag the project uses, or type a new one and press Enter.">
+                  <MultiSelect allowCustom value={draft.tags ?? []} options={knownTags} disabled={!allowed}
+                    onChange={(tags) => update({ tags: tags.length ? tags : undefined })} />
+                </Field>
                 {draft.config !== undefined && draft.config !== null && <p className="pe-note">This version carries config, kept as it is.</p>}
               </div>
             </Card>
@@ -244,30 +313,24 @@ function Draft({ name }: { name: string }) {
           name={name}
           spec={shownExamples(draft)}
           expectedVersion={expectedVersion}
-          onSaved={() => navigate(href('prompts', name))}
+          onSaved={() => {
+            saved.current = true;
+            navigate(href('prompts', name));
+          }}
           onClose={() => setSaving(false)}
         />
       )}
+      {away !== undefined && (
+        <ConfirmDialog title="Leave without saving?" confirmLabel="Leave the page" danger onClose={() => setAway(undefined)}
+          onConfirm={() => {
+            const to = away;
+            setAway(undefined);
+            pass.current = to;
+            location.replace(to);
+          }}>
+          <p>Nothing you changed in {name} is saved yet. Stay to save it as a version.</p>
+        </ConfirmDialog>
+      )}
     </>
-  );
-}
-
-// TagsField keeps the text as typed, so a comma can be typed, and gives the tags trimmed with the
-// empty ones dropped.
-function TagsField({ tags, onChange }: { tags?: string[]; onChange: (tags: string[] | undefined) => void }) {
-  const [text, setText] = useState((tags ?? []).join(', '));
-  return (
-    <Field label="Tags" hint="Separate tags with commas">
-      <input
-        className="input"
-        value={text}
-        autoComplete="off"
-        onChange={(e) => {
-          setText(e.target.value);
-          const next = e.target.value.split(',').map((t) => t.trim()).filter(Boolean);
-          onChange(next.length ? next : undefined);
-        }}
-      />
-    </Field>
   );
 }
