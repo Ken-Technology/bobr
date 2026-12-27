@@ -60,7 +60,7 @@ describe('experiment list', () => {
     const concluded = within(rowOf('draft-concise'));
     expect(weightsOf('draft-concise')).toBe('default 50 / concise 50');
     // The same newest report as the experiment's page shows: phase 3, cost_per_call -90.3%.
-    for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '-90.3%', '[-94.2%, -86.4%]', 'guardrail']) {
+    for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '\u221290.3%', '[\u221294.2%, \u221286.4%]', 'guardrail']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
     expect(concluded.getByText('concluded').className.split(' ')).toContain('ol');
@@ -73,8 +73,8 @@ describe('experiment list', () => {
     expect(running.getByText('running').className).toContain('gr');
     expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
     // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s.
-    expect(running.getByText('-2.7%')).toBeTruthy();
-    expect(running.getByText('[-8.1%, +2.7%]')).toBeTruthy();
+    expect(running.getByText('\u22122.7%')).toBeTruthy();
+    expect(running.getByText('[\u22128.1%, +2.7%]')).toBeTruthy();
     expect(running.getByText('undecided').className).toContain('nt');
 
     const draft = within(rowOf('classify-small'));
@@ -230,7 +230,7 @@ describe('experiment list', () => {
     renderWithApp({ routes: [answer({ experiments: [summary()] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
     const row = within(rowOf('reply-short'));
-    expect(row.getByText('-4.0%')).toBeTruthy();
+    expect(row.getByText('\u22124.0%')).toBeTruthy();
     expect(row.getByText('no interval')).toBeTruthy();
   });
 
@@ -263,7 +263,7 @@ describe('experiment list', () => {
     const row = within(rowOf('reply-short'));
     const short = row.getByText('short').closest('.exl-line') as HTMLElement;
     const long = row.getByText('long').closest('.exl-line') as HTMLElement;
-    expect(short.textContent).toBe('short-4.0%[-6.0%, -2.0%]better');
+    expect(short.textContent).toBe('short\u22124.0%[\u22126.0%, \u22122.0%]better');
     expect(long.textContent).toBe('long+12.0%[+8.0%, +16.0%]worse');
     expect(within(short).getByText('better').className).toContain('gr');
     expect(within(long).getByText('worse').className).toContain('exl-red');

@@ -65,6 +65,51 @@ describe('ChartCard', () => {
     expect(screen.queryByText('support.reply')).toBeNull();
   });
 
+  it('keeps the last plot, dimmed, while the next one loads, and its total with it', () => {
+    const { rerender } = render(<ChartCard title="Cost" total={money(3480.12)} totalHref="#/calls?range=7d"><span>the plot of 7 days</span></ChartCard>);
+    // The range changed: the request is out and the caller has no plot to pass.
+    rerender(<ChartCard title="Cost" loading>{null}</ChartCard>);
+    const stale = screen.getByText('the plot of 7 days').closest('.cc-b')!;
+    expect(stale.classList.contains('cc-stale')).toBe(true);
+    expect(stale.getAttribute('aria-busy')).toBe('true');
+    // No jump to the skeleton, and a screen reader still hears that it loads.
+    expect(document.querySelector('.cc-load')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Loading Cost' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '$3,480.12' }).classList.contains('cc-stale')).toBe(true);
+    // The next plot takes its place, at full strength.
+    rerender(<ChartCard title="Cost" total={money(512.4)}><span>the plot of 24 hours</span></ChartCard>);
+    expect(screen.queryByText('the plot of 7 days')).toBeNull();
+    expect(screen.getByText('the plot of 24 hours').closest('.cc-b')!.className).toBe('cc-b');
+    expect(screen.getByText('$512.40').className).toBe('cc-v');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows the skeleton when there is no plot to keep: the first load, after a failure or an empty range, and for another chart', () => {
+    const { rerender } = render(<ChartCard title="Cost" loading><span>the plot</span></ChartCard>);
+    expect(document.querySelector('.cc-load')).toBeTruthy();
+    rerender(<ChartCard title="Cost"><span>the plot</span></ChartCard>);
+    rerender(<ChartCard title="Cost" error={new Error('boom')}><span>the plot</span></ChartCard>);
+    rerender(<ChartCard title="Cost" loading><span>the plot</span></ChartCard>);
+    expect(document.querySelector('.cc-load')).toBeTruthy();
+    expect(screen.queryByText('the plot')).toBeNull();
+    rerender(<ChartCard title="Cost"><span>the plot</span></ChartCard>);
+    rerender(<ChartCard title="Cost" empty="No calls in this range."><span>the plot</span></ChartCard>);
+    rerender(<ChartCard title="Cost" loading><span>the plot</span></ChartCard>);
+    expect(document.querySelector('.cc-load')).toBeTruthy();
+    // The same card drawn for another chart does not show the first one's plot under the new title.
+    rerender(<ChartCard title="Cost"><span>the plot</span></ChartCard>);
+    rerender(<ChartCard title="Latency" loading><span>the plot</span></ChartCard>);
+    expect(document.querySelector('.cc-load')).toBeTruthy();
+    expect(screen.queryByText('the plot')).toBeNull();
+  });
+
+  it('dims the kept plot and takes no pointer on it, by its stylesheet', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8');
+    expect(css).toContain('.cc-stale{opacity:.45;pointer-events:none;transition:opacity 150ms var(--ease)}');
+  });
+
   it('says what went wrong with the request and offers to try again', async () => {
     const onRetry = vi.fn();
     const user = userEvent.setup();
@@ -122,10 +167,10 @@ describe('ChartCard', () => {
     rerender(<ChartCard title="Cost" total={money(3480.12)}>plot</ChartCard>);
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText('$3,480.12').className).toBe('cc-v');
-    // No total while there is no plot to total.
-    rerender(<ChartCard title="Cost" total={money(3480.12)} loading>plot</ChartCard>);
-    expect(screen.queryByText('$3,480.12')).toBeNull();
+    // No total while there is no plot to total: an empty range, and the load after it.
     rerender(<ChartCard title="Cost" total={money(3480.12)} empty="No calls in this range.">plot</ChartCard>);
+    expect(screen.queryByText('$3,480.12')).toBeNull();
+    rerender(<ChartCard title="Cost" total={money(3480.12)} loading>plot</ChartCard>);
     expect(screen.queryByText('$3,480.12')).toBeNull();
   });
 

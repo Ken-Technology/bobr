@@ -3,14 +3,14 @@
 
 // The kit page's charts: the chart widget whole, a LineChart, a BarChart or a BarList in its ChartCard with one
 // legend, and then each state of the charts once and the series colors.
-import { type ReactNode, useState } from 'react';
-import { count, duration, money, percent, tokens } from '../lib/format';
+import { type ReactNode, useEffect, useState } from 'react';
+import { count, delta, duration, money, percent, tokens } from '../lib/format';
 import { ChartCard } from './ChartCard';
 import { axisText } from './charts/axis';
 import { BarChart } from './charts/BarChart';
 import { BarList } from './charts/BarList';
-import { LineChart, type LineSeries } from './charts/LineChart';
-import { EmptyState } from './kit';
+import { LineChart, type LineSeries, seriesClass } from './charts/LineChart';
+import { Button, Card, EmptyState } from './kit';
 
 const DAYS = ['Dec 21', 'Dec 22', 'Dec 23', 'Dec 24', 'Dec 25', 'Dec 26', 'Dec 27'];
 const HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
@@ -132,6 +132,60 @@ function Clickable() {
   );
 }
 
+const PASS: LineSeries[] = [{ key: 'fake-a', label: 'fake-a', points: [0.91, 0.9, 0.92, 0.89, 0.78, 0.9, 0.91] }];
+
+// Reloading is a card whose range changes: fixed keeps it in the state between two plots, the last one dimmed;
+// without it the button asks for the next plot, which arrives after a second and a half.
+function Reloading({ fixed }: { fixed?: boolean }) {
+  const [loading, setLoading] = useState(false);
+  const [week, setWeek] = useState(true);
+  // The card has drawn its plot once before it loads the next.
+  useEffect(() => {
+    if (fixed) setLoading(true);
+  }, [fixed]);
+  useEffect(() => {
+    if (fixed || !loading) return;
+    const t = window.setTimeout(() => {
+      setWeek((w) => !w);
+      setLoading(false);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [fixed, loading]);
+  const points = week ? SPEND : [...SPEND].reverse().map((v) => v / 7);
+  return (
+    <ChartCard title={fixed ? 'Spend per day, the next range loading' : 'Spend per day'} subtitle={week ? 'Dollars, last 7 days' : 'Dollars, the 7 days before'}
+      total={money(sum(points))} loading={loading}
+      actions={fixed ? undefined : <Button size="xs" variant="ghost" onClick={() => setLoading(true)}>Change range</Button>}>
+      <LineChart label={fixed ? 'Spend per day, kept while the next loads' : 'Spend per day, with a range to change'}
+        series={[{ key: 'now', label: week ? 'Last 7 days' : 'The 7 days before', points, fill: true }]} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} height={H} />
+    </ChartCard>
+  );
+}
+
+// SeriesTable is the table beside an expanded chart: each series with its swatch (ch-sw and the series' class),
+// its total and its change. The ninth series' swatch is a ring, a comparison's a dashed line.
+function SeriesTable() {
+  const rows = [...COST.map((s, i) => ({ s, cls: seriesClass(s, i), change: [0.058, 0.079, -0.026, 0.031, 0.062][i] })),
+    { s: { key: 'ninth', label: 'a ninth series', points: [12, 14, 11, 13, 12, 15, 14] } as LineSeries, cls: seriesClass({}, 8), change: 0 },
+    { s: { key: 'before', label: 'Previous 7 days', points: BEFORE, tone: 'compare' } as LineSeries, cls: `${seriesClass({ tone: 'compare' }, 0)} ch-ln`, change: -0.004 }];
+  return (
+    <Card style={{ maxWidth: 520 }}>
+      <table className="dtbl" aria-label="Series">
+        <thead><tr className="dtbl-hd"><th scope="col">Operation</th><th scope="col" className="r">Total</th><th scope="col" className="r">Against the 7 days before</th></tr></thead>
+        <tbody>
+          {rows.map(({ s, cls, change }) => (
+            <tr key={s.key} className="dtbl-row">
+              <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><i className={`ch-sw ${cls}`} />{s.label}</span></td>
+              <td className="r">{money(sum(s.points))}</td>
+              <td className="r">{delta(change)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'A chart in its ChartCard, one legend: a comparison line, the top series and the rest, stacked bars, a bar list, nothing to draw, loading',
@@ -165,6 +219,31 @@ export const kit: { title: string; render(): ReactNode }[] = [
       </div>
     ),
   },
+  {
+    title: 'LineChart: a baseline band with flagged points, and a preview with no links (links false)',
+    render: () => (
+      <div className="cgrid">
+        <ChartCard title="Pass rate of fake-a" subtitle="Per day, over its baseline; Dec 25 is flagged">
+          <LineChart series={PASS} buckets={DAYS} format={percent} label="Pass rate of fake-a per day" height={H}
+            band={{ from: 0.86, to: 0.96, label: 'Baseline' }} marks={[{ x: 'Dec 25', label: 'Shift: 12 points under the baseline' }]} />
+        </ChartCard>
+        <ChartCard title="Preview" subtitle="In a form: no name, total or tooltip row is a link">
+          <LineChart label="Cost by operation, a preview" series={COST} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} height={H}
+            tooltipHref={() => HERE} links={false} />
+        </ChartCard>
+      </div>
+    ),
+  },
+  {
+    title: 'ChartCard while the next plot loads: the last one stays, dimmed, with its total; press Change range to see it pass',
+    render: () => (
+      <div className="cgrid">
+        <Reloading fixed />
+        <Reloading />
+      </div>
+    ),
+  },
+  { title: 'A series table beside a chart: a swatch per series with ch-sw, a ring for a color used twice, a dashed line for a comparison', render: () => <SeriesTable /> },
   {
     title: 'The series colors: eight by place, a ninth and a tenth dashed in the first two again, and the tones',
     render: () => (

@@ -66,6 +66,12 @@ A tab with parts of its own adds `SubTabs`, a row of links under the header, eac
 ]} />
 ```
 
+A tab can carry a count, how many things its page lists. The page passes the counts it knows to the header by tab path, and a tab of `SubTabs` takes its own `count`. The count is drawn muted after the label and is part of the tab's name ("Vendors 3"):
+
+```tsx
+<SectionHeader tab="vendors" counts={{ models: 12, vendors: 3 }} />
+```
+
 ## An address that moves
 
 When an address moves, add a line to `MOVES` in `web/src/shell/redirects.ts`. The shell sends the old address to the new one with its query, in place of the history entry, so links in mail, chat and notifications keep working and Back skips the old address:
@@ -120,7 +126,9 @@ Every section's icon is in `web/src/ui/icons.ts` already. A task that needs anot
 The kit (`web/src/ui/`, `web/src/styles/kit.css`) draws these one way on every screen. A screen does not restyle them.
 
 - **A linked name.** The name or id of a stored thing that opens its page (an operation, a model, a vendor, a key, a budget, a run, a judge, a prompt, a call) is an `EntityLink`, or an `<a>` with the class `ent` where a screen draws the link itself. `EntityLink` also has a kind for an agent (named by its key id, `#/agents/<key id>`), a user and a session of the traces, a suite (its eval runs), a family and a catalog model. It keeps the color and face of the text around it, with a dotted grey underline, and turns violet with a solid underline on hover and keyboard focus. `web/src/test/oneLook.test.ts` fails when a link in the code font lacks `ent`.
-- **A text link** in a sentence ("Clear the filter", "All models") is `.link`, in violet.
+- **A text link** in a sentence ("Clear the filter", "All models") is `.link`: the color of the text with a thin underline, which darkens under the pointer. Violet is for selection, focus and the active tab only.
+- **The page column** is `.content`: 1064px wide with 20px gutters (16px on a phone). A page may be narrower by its own class, and `.content.wide` takes all the room.
+- **Text only a screen reader gets** (the name of a column of marks) has the class `sr`. A screen carries no hidden-text rule of its own.
 - **A prompt's version** reads as the prompt's name in mono, then the version in the text font and grey: `support/reply-system` v3, one link to that version.
 - **A disabled button** keeps its fill and ring and fades its label and icon, grey whatever their color when it can act. A primary button fades as a whole. Its `title` says why it cannot run.
 - **A row of tabs or chips** (`Tabs`, `Segmented`) scrolls sideways on a phone with no scrollbar, fades out at an edge with more past it, and scrolls the tab or chip that is on into view. `Segmented` is 28px high, or 26px with `size="sm"` for the head of a card or a section; on a phone every `Segmented` is 36px high, as high as a button.
@@ -160,7 +168,7 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 
 - `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
   `Section` takes `number` (a step, numbered by the stylesheet) and `foldNote` (what a closed fold holds, as a chip after its title), and a fold opens in a read-only form too. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
-- `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
+- `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. The open list draws 50 matches at first and the next 50 each time it is scrolled to its end, so every option can be reached. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
 - `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
 - `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
 - `web/src/ui/CodeField.tsx`: a labelled, checked code field, for the three values that are JSON by nature and nothing else: a mapped vendor's sample request and response, the JSON Schema of a schema check, and a privacy rule's request body. `jsonProblem(text)` says what is wrong with the text.

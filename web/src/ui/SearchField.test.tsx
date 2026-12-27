@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { SearchField } from './SearchField';
+import { SEARCH_FORMS, SearchField } from './SearchField';
 
 // jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
 async function look(): Promise<string> {
@@ -280,6 +280,30 @@ describe('SearchField', () => {
     rerender(<SearchField value="" onChange={() => undefined} placeholder="Search traces" help />);
     await user.click(screen.getByRole('button', { name: 'Search help' }));
     expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-more')).toBeNull();
+  });
+
+  it('lists only the forms the list takes when help is a list of them, and has no help button when help is false', async () => {
+    const user = userEvent.setup();
+    // a server that takes one exact value per key: no "-key:value", no "key:val*"
+    const { rerender } = render(<SearchField value="" onChange={() => undefined} placeholder="Search the catalog" help={[SEARCH_FORMS.exact]} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const panel = screen.getByRole('dialog', { name: 'Search help' });
+    expect([...panel.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['key:value']);
+    expect(panel.querySelector('dd')!.textContent).toBe('Only rows with that value');
+    expect(panel.querySelector('.srch-more')).toBeNull();
+    // the three forms by name, and a form of the list's own
+    expect([SEARCH_FORMS.exact.term, SEARCH_FORMS.not.term, SEARCH_FORMS.prefix.term]).toEqual(['key:value', '-key:value', 'key:val*']);
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search the catalog"
+      help={[SEARCH_FORMS.exact, SEARCH_FORMS.prefix, { term: 'calls:>100', says: 'More than 100 calls' }]} />);
+    expect([...screen.getByRole('dialog', { name: 'Search help' }).querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['key:value', 'key:val*', 'calls:>100']);
+    // help as true is still all three
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search the catalog" help />);
+    expect([...screen.getByRole('dialog', { name: 'Search help' }).querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['key:value', '-key:value', 'key:val*']);
+    // help false: no button, as with no help at all; and a list of no forms explains nothing
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search the catalog" help={false} />);
+    expect(screen.queryByRole('button', { name: 'Search help' })).toBeNull();
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search the catalog" help={[]} />);
+    expect(screen.queryByRole('button', { name: 'Search help' })).toBeNull();
   });
 
   it('keeps the help out of the label, so a press in it does not land in the field', () => {
