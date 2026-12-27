@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -49,6 +49,9 @@ function cellsOf(row: Element): string[] {
 
 // What a screen reader hears before the header's version chip.
 const SHOWN = 'The version shown: ';
+// versionChip is the chip of the version shown, after the header's title, and facts the header's line of facts as text.
+const versionChip = () => document.querySelector('.hdr .hdr-bar > .chip');
+const facts = () => document.querySelector('.hdr-facts')?.textContent;
 
 const versionLink = (n: number) => document.querySelector<HTMLAnchorElement>(`a.pr-ver[href$="version=${n}"]`)!;
 
@@ -66,12 +69,12 @@ describe('prompt detail', () => {
     expect(entries[2]).toContain('First version');
     expect(versionLink(3).getAttribute('aria-current')).toBe('true');
     expect(await editorText('Template')).toBe('You reply for {{product}}. The customer is {{customer_name}} on the {{plan}} plan.');
-    // The header: the name alone in the title, then the version shown, the type and the label chips.
+    // The header: the name alone in the title and the version shown after it, then the type, the labels and what uses it.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
-    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe(`${SHOWN}v3textproduction v1staging v2`));
+    await waitFor(() => expect(facts()).toBe('Textproduction v1staging v2Used by support.reply'));
     // The version shown is a chip in the code font. What it is, is said to a screen reader in words, not in a tooltip.
-    const chip = document.querySelector('.hdr .pr-hstate')!.firstElementChild!;
-    expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('mono'), chip.getAttribute('title')]).toEqual([`${SHOWN}v3`, true, true, null]);
+    const chip = versionChip()!;
+    expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('ol'), chip.classList.contains('mono'), chip.getAttribute('title')]).toEqual([`${SHOWN}v3`, true, true, true, null]);
     expect(chip.querySelector('.sr')!.textContent).toBe(SHOWN);
     // The labels are names, not states: none is green.
     expect(document.querySelectorAll('.hdr .pill.gr')).toHaveLength(0);
@@ -85,7 +88,7 @@ describe('prompt detail', () => {
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
     expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
     expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('billing/invoice-note');
-    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toMatch(/v\d+text/));
+    await waitFor(() => expect(facts()).toMatch(/^Text/));
   });
 
   it('shows a version picked from the list, with its variables, examples and stats', async () => {
@@ -95,7 +98,7 @@ describe('prompt detail', () => {
     expect(window.location.hash).toBe(`${REPLY}?version=1`);
     await waitFor(async () => expect(await editorText('Template')).toBe(V1));
     // The header's chip follows the version shown.
-    expect(document.querySelector('.hdr .pr-hstate')!.firstElementChild!.textContent).toBe(`${SHOWN}v1`);
+    expect(versionChip()!.textContent).toBe(`${SHOWN}v1`);
     const vars = screen.getByRole('table', { name: 'Variables' });
     // The kit's table: a value there is none of is its dash, in every cell.
     expect(vars.classList.contains('dtbl')).toBe(true);
@@ -229,23 +232,34 @@ describe('prompt detail', () => {
     expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
   });
 
-  it('shows the label chips and the tabs under the header on a phone, the way back once', async () => {
+  it('says what uses the prompt in its header, each a link, and keeps the tab for the whole list', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: REPLY });
+    const used = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.hdr-facts .pr-used');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const tag = within(used).getByRole('link', { name: 'support.reply' });
+    expect([tag.getAttribute('href'), tag.classList.contains('chip')]).toEqual(['#/operations/support.reply', true]);
+    expect(screen.getByRole('link', { name: 'Used by' }).getAttribute('href')).toBe(`${REPLY}?tab=bindings`);
+    cleanup();
+
+    // Nothing uses it: the header says so instead of an empty line.
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts/onboarding%2Fwelcome' });
+    await waitFor(() => expect(facts()).toContain('Not used yet'));
+  });
+
+  it('keeps the tabs, the labels and what uses the prompt in its header on a phone', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
     try {
       const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
-      const nav = await screen.findByRole('navigation', { name: 'support/reply-system' });
-      // The header's crumb is the way back on a phone: the screen adds no second one.
-      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Used by']);
-      const back = within(nav.closest<HTMLElement>('.pr')!).getAllByRole('link', { name: 'Prompts' });
-      expect(back).toHaveLength(1);
-      expect(back[0].closest('.hdr')).toBeTruthy();
-      expect(back[0].getAttribute('href')).toBe('#/prompts');
-      await waitFor(() => expect(nav.textContent).toContain('production v1staging v2'));
-      // The header keeps the name, the version and the type; it has no room for the labels.
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
-      await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe(`${SHOWN}v3text`));
-      expect(document.querySelector('.hdr')!.querySelector('.tabs')).toBeNull();
-      await user.click(within(nav).getByRole('link', { name: 'Used by' }));
+      const header = (await screen.findByRole('heading', { level: 1, name: 'support/reply-system' })).closest('header')!;
+      // The header is the one every record's page has: no second row of tabs under it, and one way back.
+      expect([...header.querySelectorAll('.tabs a')].map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Used by']);
+      const back = within(header).getAllByRole('link', { name: 'Prompts' });
+      expect(back.map((a) => a.getAttribute('href'))).toEqual(['#/prompts']);
+      await waitFor(() => expect(facts()).toBe('Textproduction v1staging v2Used by support.reply'));
+      await user.click(within(header).getByRole('link', { name: 'Used by' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
       expect(await screen.findByRole('heading', { name: 'Used by' })).toBeTruthy();
     } finally {
@@ -276,16 +290,16 @@ describe('prompt detail', () => {
     expect(findScreen('prompt-edit') && findScreen('playground')).toBeTruthy();
     const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
     expect((await screen.findByRole('link', { name: 'Edit' })).getAttribute('href')).toBe('#/prompt-edit/support%2Freply-system');
-    expect((await screen.findByRole('link', { name: 'Try' })).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=3');
+    expect((await screen.findByRole('link', { name: 'Try in the playground' })).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=3');
     // Edit is the page's one filled button, last and with no icon; Try is outline.
-    const [edit, tryIt] = [screen.getByRole('link', { name: 'Edit' }), screen.getByRole('link', { name: 'Try' })];
+    const [edit, tryIt] = [screen.getByRole('link', { name: 'Edit' }), screen.getByRole('link', { name: 'Try in the playground' })];
     expect([edit.classList.contains('pri'), edit.querySelector('svg'), tryIt.classList.contains('pri')]).toEqual([true, null, false]);
     expect(tryIt.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelectorAll('.hdr .btn.pri')).toHaveLength(1);
     expect(document.querySelectorAll('.pr .btn.pri')).toHaveLength(1);
     await waitFor(() => expect(versionLink(1)).toBeTruthy());
     await user.click(versionLink(1));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Try' }).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=1'));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Try in the playground' }).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=1'));
   });
 
   it('says when the prompt does not exist, as a missing run does: the empty state with the way back, no tabs and no Edit', async () => {
@@ -354,7 +368,7 @@ describe('prompt detail', () => {
       expect(box.textContent).toContain('Calls that ask for this prompt by label find no version.');
       expect(screen.getAllByRole('button', { name: 'Move a label' })).toHaveLength(1);
       // The header holds the version and the type, and no label.
-      expect(document.querySelector('.hdr .pr-hstate')!.textContent).toBe(`${SHOWN}v1text`);
+      expect(versionChip()!.textContent).toBe(`${SHOWN}v1`);
       await user.click(within(box).getByRole('button', { name: 'Move a label' }));
       expect(screen.getByRole('dialog', { name: /^Move a label of / })).toBeTruthy();
     });

@@ -10,23 +10,24 @@
 .pr .pr-err{font-size:12.5px;color:var(--red)}
 .pr .pr-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
-/* what a prompt's header says beside the name: the version shown, the type and the labels */
-.pr .pr-hstate{display:inline-flex;align-items:center;gap:6px;min-width:0}
+/* what uses the prompt, in the header's line of facts after its type and labels */
+.pr .pr-hused{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;margin-left:8px;font-size:12.5px;color:var(--muted)}
 .pr .pr-acts{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 
 /* the list: the kit's table, edge to edge in the box it scrolls in, and the bulk bar under it */
 .pr .pr-box{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
 /* a prompt's name: one line, cut with an ellipsis (its tooltip holds all of it) */
 .pr .pr-cell-name{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-/* what binds a prompt: two tags and a count */
+/* who made the last change: an address, whose hyphen keeps the width it has in words */
+.pr .pr-ell .muted{font-variant-numeric:normal}
+/* the words after a phone row's number of calls */
+.pr .pr-unit{margin-left:4px;white-space:nowrap}
+/* what binds a prompt: a few tags and a count */
 .pr .pr-used{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0}
 /* the delete drawer's list of the prompts it deletes */
 .pr .pr-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* the detail; on a phone, the label chips and tabs the header has no room for */
-.pr .pr-pnav{flex:none;padding:6px 16px 0;border-bottom:1px solid var(--line)}
-.pr .pr-pnav-top{display:flex;align-items:center;gap:8px;min-height:30px}
-.pr .pr-ptabs{height:40px;margin-left:0}
+/* the detail */
 .pr .pr-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start}
 .pr .pr-view > .cb{padding:4px 16px 16px}
 /* the line under a version's tables: what its calls measured in the last 7 days */
@@ -79,6 +80,7 @@
 @media (max-width:767px){
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
   .pr .pr-cell-name{max-width:100%}
+  .pr .pr-hused{margin-left:0}
   /* a check on a phone: the word and the name on the first line, what it found on the second */
   .pr-dialog .pr-check{grid-template-columns:auto minmax(0,1fr)}
   .pr-dialog .pr-check-m{grid-column:1 / -1}

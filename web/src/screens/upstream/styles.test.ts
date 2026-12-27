@@ -17,6 +17,17 @@ describe('upstream stylesheet', () => {
     expect(css).toMatch(/\.up \.up-foot \.link\{font-size:inherit\}/);
   });
 
+  it("sets the intro in the size of every page's intro, 13px", () => {
+    expect(css).toMatch(/\.up \.up-lede\{margin:0;font-size:13px;color:var\(--muted\);max-width:72ch;line-height:1\.5\}/);
+  });
+
+  it('writes the counts of the last 30 days as links in the weight of their line, and breaks no link inside itself', () => {
+    // The kit's inline link is heavier than its sentence; a row of three counts read as three bold words.
+    expect(css).toMatch(/\.up \.up-rules-t \.up-n \.link\{font-size:inherit;font-weight:400\}/);
+    // "1 closed by bobr" wraps as a whole, before or after it: never between its words.
+    expect(css).toMatch(/\.up \.up-n \.link,\.up \.up-foot \.link\{white-space:nowrap\}/);
+  });
+
   it('switches to its phone layout where the shell does, at 767px, and nowhere else', () => {
     expect(css.match(/@media \(max-width:\d+px\)/g)).toEqual(['@media (max-width:767px)', '@media (max-width:767px)']);
     expect(css).not.toMatch(/640px/);

@@ -5,9 +5,11 @@
 // pass, red for a fail, no color for an undecided one), what
 // else kept it from passing, its numbers beside the baseline's, then one line for each other candidate.
 // The sentence is the server's, so the page, the CLI and the MCP say the same; the lines under it are
-// worded here from their codes. A run with no verdicts (an older server) draws nothing; a calibration
-// run, which has none, says what it measures. A passed candidate that can be shipped gets Make it the
-// default (MakeDefault.tsx).
+// worded here from their codes. The card says each thing once: the score's tile holds the scores, the
+// difference and the drop the gate allows, so the headline leaves the brackets that repeat them out and the
+// line that words them again is not drawn (headlineOf, saidByTile). A run with no verdicts (an older server)
+// draws nothing; a calibration run, which has none, says what it measures. A passed candidate that can be
+// shipped gets Make it the default (MakeDefault.tsx).
 import { Fragment, type ReactElement } from 'react';
 import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
@@ -102,6 +104,34 @@ const said = (v: RunVerdict) => v.sentence || `${v.candidate}: ${RESULT_WORDS[v.
 
 interface Tile { label: string; value: string; versus?: string; sub?: string }
 
+// DROP is how a sentence says the drop a gate allows, as the server words it (evalgate.Sentence).
+const DROP = /a drop of at most \S+ is allowed|this suite's gate allows no drop/;
+// NUMBERS is the brackets a passed or failed sentence closes its first clause with: the two scores, the
+// difference and the allowed drop, "(1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed)".
+const NUMBERS = new RegExp(` \\([^()]*; (?:${DROP.source})\\)`);
+
+// vsBaseline says a verdict's score tile holds its numbers beside the baseline's: both scores, the difference
+// and its interval, and the drop allowed.
+const vsBaseline = (v: RunVerdict) => v.score !== null && v.against === 'baseline' && v.baseline_score !== undefined && v.diff !== undefined;
+
+// headlineOf is the lead verdict's sentence as the card's headline. When the score's tile holds the numbers, the
+// brackets that repeat them are left out, so the headline is one short line and the drop allowed is said once,
+// beside the numbers it bounds. Any other sentence is whole.
+function headlineOf(v: RunVerdict): string {
+  const whole = said(v);
+  return vsBaseline(v) ? whole.replace(NUMBERS, '') : whole;
+}
+
+// saidByTile says a line of the gate only words again what the tiles show: the difference against the baseline
+// and the drop allowed, the score against the suite's minimum, and that the score is the code checks' when a
+// line under it names the judge that does not count (the tile is then named "Code checks score").
+function saidByTile(r: VerdictReason, v: RunVerdict, all: VerdictReason[]): boolean {
+  if (v.score === null || r.effect !== 'info') return false;
+  if (r.code === 'diff') return vsBaseline(v);
+  if (r.code === 'score_vs_min') return v.against === 'min' && v.min !== undefined;
+  return r.code === 'code_checks' && v.measure === 'code_score' && all.some((x) => x.code === 'judge_not_counted');
+}
+
 // costChange is how much less or more an answer costs than the baseline's, to a whole percent, as the
 // result's sentence says it: under 1% either way is about the same, as the sentence then leaves it out.
 function costChange(c: number, b: number, base: string | undefined): string {
@@ -113,7 +143,8 @@ function costChange(c: number, b: number, base: string | undefined): string {
 
 // tiles are the lead verdict's numbers: its score against its bar, the cases it read, its cost and
 // latency, each beside the baseline's when it is judged against one. A number not measured is left out.
-function tiles(v: RunVerdict): Tile[] {
+// drop is false when the headline above already says the drop the gate allows: the tile then leaves it out.
+function tiles(v: RunVerdict, drop: boolean): Tile[] {
   const out: Tile[] = [];
   const what = v.measure === 'code_score' ? 'Code checks score' : 'Score';
   const vsBase = v.against === 'baseline';
@@ -121,7 +152,7 @@ function tiles(v: RunVerdict): Tile[] {
     out.push({
       label: `${what}, against the baseline`, value: fmtScore(v.score), versus: fmtScore(v.baseline_score),
       sub: v.diff === undefined ? undefined
-        : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}, ${v.max_drop === 0 ? 'no drop allowed' : `a drop of at most ${fmtScore(v.max_drop)} allowed`}`,
+        : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}${!drop ? '' : v.max_drop === 0 ? ', no drop allowed' : `, a drop of at most ${fmtScore(v.max_drop)} allowed`}`,
     });
   } else if (v.against === 'min' && v.min !== undefined) {
     out.push({ label: `${what}, against the suite's minimum`, value: fmtScore(v.score), versus: fmtScore(v.min), sub: fmtInterval(v.low, v.high) });
@@ -160,17 +191,18 @@ export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }
   // The server's sentence already says one line (the first that kept the verdict from passing, or that
   // it has no bar); the lists under it say the rest. A verdict with no sentence lists every line.
   const told = head.sentence ? sentenceReason(head) : undefined;
-  const rest = head.reasons.filter((r) => r !== told);
+  const rest = head.reasons.filter((r) => r !== told && !saidByTile(r, head, head.reasons));
   const going = run.status === 'running' || run.status === 'paused';
   const why = rest.filter((r) => r.effect !== 'info');
   const info = rest.filter((r) => r.effect === 'info');
-  const numbers = head.score === null ? [] : tiles(head);
+  const headline = headlineOf(head);
+  const numbers = head.score === null ? [] : tiles(head, !DROP.test(headline));
   return (
     <section className="card rr-ban" aria-label="Result">
       <div className={`rr-hl ${resultTone(head.result)}`}>
         <span className="rr-ic" aria-hidden="true"><Icon name={ICON[head.result]} size={18} /></span>
         <div className="rr-tx">
-          <h2 className="rr-title"><Sentence text={said(head)} names={names} /></h2>
+          <h2 className="rr-title"><Sentence text={headline} names={names} /></h2>
           {why.length > 0 && <ul className="rr-why">{why.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} total={total} /></li>)}</ul>}
           {info.length > 0 && <ul className="rr-info">{info.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} total={total} /></li>)}</ul>}
           {canMakeDefault(run, head) && <MakeDefaultButton run={run} candidate={head.candidate} lead />}

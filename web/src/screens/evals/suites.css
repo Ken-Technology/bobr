@@ -22,9 +22,10 @@
 .ev-page .su-tl{fill:none;stroke:var(--text-2);stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 .ev-page .su-tp{fill:var(--text-2)}
 
-/* the judges: the first as one chip (its mark, its name, the kit's word for its state), the rest as "+N" */
-.ev-page .su-js{display:inline-flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
-.ev-page .su-jc{gap:5px;min-width:0}
+/* the judges: the first as its mark, its name (a link) and the kit's word for its state in plain text, the rest
+   as "+N" */
+.ev-page .su-js{display:inline-flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}
+.ev-page .su-jc{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .ev-page .su-jn{overflow:hidden;text-overflow:ellipsis}
 .ev-page .su-jw{color:var(--muted)}
 
