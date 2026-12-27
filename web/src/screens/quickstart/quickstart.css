@@ -55,8 +55,13 @@
 .qs-picks .qs-agent{height:32px}
 .qs-picks .qs-agent svg{color:var(--muted)}
 
+/* the snippet's code keeps its lines: a line longer than the box (the curl line that ends in a backslash, on a
+   phone) scrolls sideways inside the box, which the kit's code block allows, and never wraps its backslash onto a
+   line of its own, where a shell would read it as the end of the command */
+.qs-steps .snip-code{white-space:pre;overflow-wrap:normal}
+
 /* the warning over the snippet of a project with no chat model: the kit's warning note (.note.warn), with the
-   sheet's filled button at its right end. The sentence takes the room and wraps; the button keeps its width, and
+   way to a model, an outline button, at its right end. The sentence takes the room and wraps; the button keeps its width, and
    on a phone goes under the sentence. */
 .qs-nomodel{align-items:center;margin-bottom:10px}
 .qs-nomodel > svg{align-self:flex-start}

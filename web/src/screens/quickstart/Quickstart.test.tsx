@@ -100,6 +100,8 @@ describe('the quickstart sheet', () => {
     // It is the kit's outline button as a link, never a violet link.
     expect([agent.getAttribute('href'), agent.classList.contains('link'), agent.classList.contains('out')]).toEqual(['#/agents?connect=', false, true]);
     expect(group.querySelectorAll('label svg')).toHaveLength(5);
+    // Each way has an icon of its own: no two pills draw the same one.
+    expect(new Set([...group.querySelectorAll('label svg')].map((svg) => svg.innerHTML)).size).toBe(5);
     // The picks are the kit's pills: an icon and a label, no radio dot, and no rule of the sheet's own restyles them.
     expect(group.className).toBe('rcards rcards-row rcards-pill');
     expect(css).not.toMatch(/radiogroup|rcard/);
@@ -200,9 +202,15 @@ describe('the quickstart sheet', () => {
     // The card is the call: "Call" and its id, that it arrived just now, then what it ran on as tags and its measures.
     expect(card.querySelector('.qs-call-h')!.textContent).toBe('Callc-1Arrived just now');
     expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812 ms', '$0.0042']);
-    // The last step now says what the call is and where it went, and the block that it stopped asking.
+    // What it ran on are the kit's tags, each a link to its record, and its measures the kit's chips.
+    expect([...card.querySelectorAll('.qs-call-m > a')].map((a) => [a.className, a.getAttribute('href')])).toEqual([
+      ['chip ol', '#/operations/support.reply'], ['chip ol', '#/models/large-1'], ['chip ol', '#/vendors/fake-a']]);
+    expect([...card.querySelectorAll('.qs-call-m > span.chip')].map((c) => c.textContent)).toEqual(['812 ms', '$0.0042']);
+    // The last step now says what the call is, and the block that it stopped asking. Where it went is the card's
+    // tag, a link: the sentence names no operation.
     const last = within(s).getByRole('region', { name: 'First call' });
-    expect(within(last).getByText('The call that ran your snippet. It went to the operation support.reply.')).toBeTruthy();
+    expect(within(last).getByText('The call that ran your snippet.')).toBeTruthy();
+    expect(last.textContent).not.toContain('It went to');
     expect(within(last).queryByText('Stay on this sheet. The call shows here when it lands.')).toBeNull();
     expect(within(last).getByRole('status').textContent).toBe('The first call arrivedStopped checking.');
     // The one filled button is now the way to the call, and the only "Open the call" on the sheet.
@@ -391,7 +399,7 @@ describe('the quickstart sheet', () => {
     expect(code(s)).toContain('Bearer $BOBR_KEY');
   });
 
-  it('warns over the snippet when the project has no chat model: Add a model is the filled button and Copy an outline one', async () => {
+  it('warns over the snippet when the project has no chat model: Add a model is an outline button there, and the one filled button stays the bar\'s', async () => {
     await renderSettled({ routes: world({ operations: [], models: [] }).routes, hash: QUICKSTART });
     const s = await sheet();
     const note = (await within(s).findByText(/This project has no chat model yet/)).closest('.qs-nomodel') as HTMLElement;
@@ -402,17 +410,43 @@ describe('the quickstart sheet', () => {
     const snippet = within(s).getByRole('region', { name: 'Snippet' });
     expect(snippet.contains(note)).toBe(true);
     expect(note.compareDocumentPosition(snippet.querySelector('pre')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The sheet's one filled button is the way to a model; the snippet can still be copied, by an outline button.
+    // The way to a model is an outline button in the warning. The sheet's one filled button is the bar's, the
+    // step's own next action: it copies the snippet.
     const add = within(note).getByRole('link', { name: 'Add a model' });
-    expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'btn pri sm']);
-    expect([...s.querySelectorAll('.btn.pri')]).toEqual([add]);
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'btn out sm']);
     const copy = within(s).getByRole('button', { name: 'Copy snippet' });
-    expect([copy.classList.contains('out'), copy.classList.contains('pri')]).toEqual([true, false]);
+    expect([...s.querySelectorAll('.btn.pri')]).toEqual([copy]);
+    expect(copy.closest('.qs-steps')).toBeNull();
     // No gray line under the code says it a second time, and no violet link.
     expect(css).not.toMatch(/\.qs-hint|\.qs-note/);
     expect(s.querySelector('a.link')).toBeNull();
     expect(code(s)).toContain('"model": "your-model"');
     expect(code(s)).not.toContain('X-Bobr-Operation');
+  });
+
+  it('names the model the arrived call ran on when the lists gave none: the stand-in is gone with the warning', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const w = world({ operations: [], models: [] });
+    renderWithApp({ routes: w.routes, hash: QUICKSTART });
+    const s = await sheet();
+    await within(s).findByText(/This project has no chat model yet/);
+    expect(code(s)).toContain('"model": "your-model"');
+    // The first read of a wait with no key is the ledger's newest row; the call lands after it.
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    w.ledger.unshift(ARRIVED);
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    expect(await within(s).findByText('The first call arrived')).toBeTruthy();
+    expect(s.querySelector('.qs-nomodel')).toBeNull();
+    expect(code(s)).toContain('"model": "large-1"');
+    expect(code(s)).not.toContain('your-model');
+    // The model is marked as a value bobr filled in, as one from the lists is.
+    expect([...within(s).getByRole('group', { name: 'Snippet' }).querySelectorAll('mark')].map((m) => m.textContent)).toContain('large-1');
+  });
+
+  it("keeps the code's lines whole: a line longer than its box scrolls sideways there, and its backslash never wraps away", () => {
+    expect(css).toContain('.qs-steps .snip-code{white-space:pre;overflow-wrap:normal}');
+    // On every width: no rule under a width takes it back.
+    expect(css.slice(css.indexOf('.qs-steps .snip-code{')).match(/snip-code/g)).toHaveLength(1);
   });
 
   it('keeps Copy as the filled button in a project that has a chat model, with no warning', async () => {
@@ -440,7 +474,7 @@ describe('the quickstart sheet', () => {
     const s = await sheet();
     // The emptied project has no model and no operation.
     expect(await within(s).findByText(/This project has no chat model yet/)).toBeTruthy();
-    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Add a model']);
+    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Copy snippet']);
     expect(code(s)).not.toContain('X-Bobr-Operation');
     await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
     await within(s).findByText(ONCE);

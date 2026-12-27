@@ -72,7 +72,7 @@ describe('the tiles', () => {
 
   it('are blank, with no link, when the window has no call or the answer is not here yet', () => {
     expect(tilesOf(answer([0, 0, null, null], [0, 0, null, null])).map((x) => [x.value, x.hint, x.href])).toEqual(
-      Array.from({ length: 4 }, () => [NONE, 'No calls in 24 hours', undefined]));
+      Array.from({ length: 4 }, () => [NONE, undefined, undefined]));
     expect(tilesOf(undefined).map((x) => [x.label, x.value, x.hint])).toEqual([
       ['Spend', NONE, undefined], ['Calls', NONE, undefined], ['Error rate', NONE, undefined], ['p95 latency', NONE, undefined]]);
   });

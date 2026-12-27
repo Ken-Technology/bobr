@@ -64,10 +64,10 @@ const callsWord = (n: number) => `${count(n)} ${n === 1 ? 'call' : 'calls'}`;
 // A name is the kit's linked name (EntityLink): the link to the record's page, with a card on hover and on keyboard
 // focus. An operation's and a model's card are the kit's own; an agent's, a trace's and a budget's are drawn here
 // from what the row already holds, so a card asks the server nothing. The table draws the pill after the name.
-// The column that names who sent the calls is "Caller", the word the call list has for it.
+// A list of agents heads its name column "Agent", here as on the Agents list; "Caller" is a column of a list of calls.
 const agents = (now: Date): Column<AgentRow>[] => [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (a) => <StatusMark value={a.status} label={a.label} /> },
-  { key: 'name', header: 'Caller', after: (a) => pill(a.why),
+  { key: 'name', header: 'Agent', after: (a) => pill(a.why),
     cell: (a) => (
       <EntityLink kind="agent" name={a.name} card={(
         <HoverCard title={a.name} icon="bot" note={a.label} rows={a.client ? [['Client', clientLabel(a.client)]] : []}
@@ -147,14 +147,15 @@ const TRACES: Column<TraceSummary>[] = [
 ];
 
 const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
-// usedWords is what a budget spent, then its state when it is not ok: "$5.02 of $5.00, blocking".
-const usedWords = (b: BudgetStatus) => (stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`);
+// usedWhole is a budget's use in one sentence, for the cell's tooltip: the share, the amounts, and its state when
+// it is not ok: "103% used: $5.17 of $5.00, blocking". The cell itself says the state once, in the row's mark.
+const usedWhole = (b: BudgetStatus) => `${percent(b.used)} used: ${usedText(b)}${stateOf(b) === 'ok' ? '' : `, ${STATE_WORDS[stateOf(b)]}`}`;
 
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget',
     cell: (b) => (
-      <EntityLink kind="budget" name={b.name} className="hm-wrap" card={(
+      <EntityLink kind="budget" name={b.name} className="hm-long" card={(
         <HoverCard title={b.name} icon="budget" aside={<StatusMark value={stateOf(b)} of="budget" word />}
           chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
           rows={b.resets_at ? [['Resets', dateShort(b.resets_at)]] : []}
@@ -162,12 +163,14 @@ const BUDGETS: Column<BudgetStatus>[] = [
       )} />
     ) },
   // The bar across the cell (the kit's meter, in the color the Budgets page gives the row: its state's, the one the
-  // mark beside it shows), and under it the percent, the amounts and the state, whole: the line wraps where the cell
-  // ends and is never cut. A phone row keeps the short bar and the percent (home.css).
+  // mark beside it shows), and under it one line: the percent, then the amounts. The row is as tall as every other
+  // row of Home's tables, so the line never wraps: amounts too long for the cell end in an ellipsis, and the cell's
+  // tooltip holds the share, the amounts and the state whole. A phone row keeps the short bar and the percent
+  // (home.css).
   { key: 'used', header: 'Used', phone: 'end', cell: (b) => (
-    <span className="hm-used">
+    <span className="hm-used" title={usedWhole(b)}>
       <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
-      <span className="hm-used-t"><b>{percent(b.used)}</b> <small>{usedWords(b)}</small></span>
+      <span className="hm-used-t"><b>{percent(b.used)}</b> <small>{usedText(b)}</small></span>
     </span>
   ) },
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dateShort(b.resets_at) },
@@ -189,7 +192,8 @@ function part(reads: Read<unknown>[], rows: number, empty: { icon: IconName; tit
 // before the tables. A row opens what its name links to, from anywhere in it and by Enter: the row is the tab stop,
 // and the right arrow goes on to the name's link, where the card opens. started says the
 // get-started row stands above: it marks the next step as the page's one filled thing, so the block of a new
-// project only links the written quickstart. Without the row the block offers the first call itself.
+// project offers its next step, "Send a call", as an outline button beside the link to the written quickstart.
+// Without the row the block's button is the page's filled one.
 export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: {
   admin: boolean; now: Date; keys: Read<APIKey[]>; budgets: Read<BudgetList>;
   callers: Read<SpendReport>; operations: Read<QueryResult>; traces: Read<TraceList>; started?: boolean;
@@ -206,7 +210,9 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
     return (
       <Card>
         <EmptyState className="sm" icon="table" title="Nothing to list yet"
-          action={started ? undefined : <Button size="sm" variant="primary" href={QUICKSTART}>Send your first call</Button>}
+          action={started
+            ? <Button size="sm" href={QUICKSTART}>Send a call</Button>
+            : <Button size="sm" variant="primary" href={QUICKSTART}>Send your first call</Button>}
           link={started ? QUICKSTART_DOCS : undefined}>
           Agents, operations, traces and budgets show here after the first call.
         </EmptyState>
