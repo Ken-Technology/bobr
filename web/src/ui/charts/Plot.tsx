@@ -23,7 +23,13 @@
 // in the hidden table: the band in its caption, the flags in a last column.
 //
 // The caller words everything: the values (format), the y labels (axis), the x labels (tick), the reading's
-// heading (when).
+// heading (when). A y label is written once: a gridline whose label repeats one under it (a caller's rounding
+// made two alike) keeps its line and has no label. ui/charts/axis.ts words a gridline with the digits it has.
+//
+// The legend names the series with a line or a bar to see. One with no value over or under zero lies on the
+// zero line under the others, or is not drawn at all: those fold into a last "+N more", which names them in its
+// title. The selected series, one that says its value and a comparison are always named, and so is every
+// series of a chart where none has a value. A folded series is still drawn, read and in the hidden table.
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { ChartFrame } from './frame';
@@ -240,7 +246,14 @@ export function Plot({
   const step = niceMax(Math.max(most, -least)) / 3;
   const [lo, hi] = least < 0 ? [-Math.ceil(-least / step - 1e-9) * step, Math.max(1, Math.ceil(most / step - 1e-9)) * step] : [0, step * 3];
   const lines = Math.round((hi - lo) / step);
-  const grid = axisTicks(hi - lo, lines).map((v) => Number((v + lo).toPrecision(12))).map((v) => ({ v, text: axis(v) }));
+  // A label is written once: a gridline whose label repeats one under it has none.
+  const worded = new Set<string>();
+  const grid = axisTicks(hi - lo, lines).map((v) => Number((v + lo).toPrecision(12))).map((v) => {
+    const text = axis(v);
+    const again = worded.has(text);
+    worded.add(text);
+    return { v, text: again ? '' : text };
+  });
   // The y labels end 10px left of the plot, at about 6.6px a character.
   const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));
   const span = Math.max(1, n - 1);
@@ -249,6 +262,10 @@ export function Plot({
   const x = (i: number) => (bars || n === 1 ? L + band * (i + 0.5) : L + (i * (W - L - R)) / span);
   const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B);
   const floor = H - B;
+  // The band's label sits over its top edge, or inside it at the top of the plot. The threshold's sits over its
+  // line; both end at the plot's right edge, so one within a line's height of the other goes under its line.
+  const bandY = shade ? (y(shade.hi) - 5 >= T + 8 ? y(shade.hi) - 5 : y(shade.hi) + 13) : undefined;
+  const thrY = threshold ? (bandY !== undefined && Math.abs(y(threshold.value) - 4 - bandY) < 12 ? y(threshold.value) + 13 : y(threshold.value) - 4) : 0;
   const thick = Math.max(2, Math.min(band * 0.56, 44));
 
   // The x labels sit an even number of buckets apart, five at most, the last bucket labeled too when it has
@@ -271,6 +288,12 @@ export function Plot({
   // One series, or one beside its comparison, is told by its stroke: the legend shows lines, not dots.
   const strokes = !bars && (series.length === 1 || series.some((s) => s.tone === 'compare'));
   const swatch = (r: { s: LineSeries; cls: string }) => (strokes || r.s.tone === 'compare' ? `${r.cls} ch-ln` : r.cls);
+  // The legend names what has a line or a bar to see. A series with no value but zero has none, and folds into
+  // "+N more", unless it is the selected one, says its value or is a comparison. With no series over zero
+  // nothing folds: the legend is then all that names the chart.
+  const flat = ranked.filter((r) => r.p.every((v) => v === null || v === 0));
+  const folded = flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
+  const named = ranked.filter((r) => !folded.includes(r));
 
   const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -429,7 +452,7 @@ export function Plot({
           {grid.map(({ v, text }) => (
             <g key={v}>
               <line className={v === 0 && lo < 0 ? 'ch-grid ch-zero' : 'ch-grid'} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-              <text x={L - 10} y={y(v) + 4} textAnchor="end">{text}</text>
+              {text !== '' && <text x={L - 10} y={y(v) + 4} textAnchor="end">{text}</text>}
             </g>
           ))}
           {ticks.map((i) => (
@@ -439,8 +462,8 @@ export function Plot({
             <g className="ch-zone">
               <rect className="ch-band" x={L} width={Math.max(0, W - L - R)} y={y(shade.hi)} height={Math.max(0, y(shade.lo) - y(shade.hi))} aria-label={shade.label} />
               {/* At the right end, over the band's top edge, where a line inside the band does not cross it; inside
-                  the edge when the band reaches the top of the plot. The threshold's label is at the left. */}
-              <text className="ch-band-t" x={W - R - 4} y={y(shade.hi) - 5 >= T + 8 ? y(shade.hi) - 5 : y(shade.hi) + 13} textAnchor="end">{cut(shade.label, W - L - R)}</text>
+                  the edge when the band reaches the top of the plot. */}
+              <text className="ch-band-t" x={W - R - 4} y={bandY} textAnchor="end">{cut(shade.label, W - L - R)}</text>
             </g>
           )}
           {bars ? ranked.map(({ s, cls, p }) => {
@@ -479,8 +502,9 @@ export function Plot({
           {threshold && (
             <g className="ch-thr">
               <line x1={L} x2={W - R} y1={y(threshold.value)} y2={y(threshold.value)} aria-label={threshold.label} />
-              {/* At the left end: the live lines end on the right, where they would cross the label. */}
-              <text x={L} y={y(threshold.value) - 4} textAnchor="start">{cut(threshold.label, W - L - R)}</text>
+              {/* Over the right end of its line, where the line ends, ringed in the color under the chart so a
+                  series that crosses it does not strike it through; under its line when a band's label is there. */}
+              <text x={W - R} y={thrY} textAnchor="end">{cut(threshold.label, W - L - R)}</text>
             </g>
           )}
           {flagged.map((f) => <circle key={`${f.x} ${f.series ?? ''} ${f.label}`} className="ch-flag" data-flag={f.x} aria-label={f.label} cx={x(f.i)} cy={y(f.v)} r={5} />)}
@@ -518,12 +542,13 @@ export function Plot({
       {pinned && <div className="ch-pin">{reading}</div>}
       {legend && (
         <ul className="ch-legend" aria-label="Legend">
-          {ranked.map((r) => (
+          {named.map((r) => (
             <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined}>
               <i className={swatch(r)} />
               <span>{linked && r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
             </li>
           ))}
+          {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
         </ul>
       )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}
