@@ -20,10 +20,15 @@
 .toast .ibtn:hover{background:color-mix(in srgb,var(--on-fill) 14%,transparent);color:var(--on-fill)}
 .toast .ibtn svg{width:14px;height:14px}
 @keyframes toast-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+/* a list's bulk bar docked at its foot (.bulk-bar.foot, bulk.css) is 48px over the page's 8px: the toasts sit
+   16px over it. While a sheet is open the host's own bottom still wins. */
+body:has(.bulk-bar.foot) .toasts:not(.static){bottom:72px}
 
 /* a phone: over the bottom bar, as wide as the screen, and Dismiss is a 36px target in the same 44px of height */
 @media (max-width:767px){
   .toasts{left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));align-items:stretch}
+  /* over the docked bulk bar too: the bottom bar's 60px, the bulk bar's 48px and 12px between */
+  body:has(.bulk-bar.foot) .toasts:not(.static){bottom:calc(120px + env(safe-area-inset-bottom))}
   .toast{max-width:none;padding:4px 4px 4px 14px}
   .toast .ibtn{width:36px;height:36px}
 }
