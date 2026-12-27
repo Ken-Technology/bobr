@@ -127,6 +127,27 @@ describe('connect an agent: the sheet', () => {
     expect(within(within(sheet).getByRole('region', { name: 'First call' })).getByText(c.start)).toBeTruthy();
   });
 
+  it('says Config, not snippet, where a key the person already has is read', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    const key = within(sheet).getByRole('region', { name: 'Name and key' });
+    expect(await within(key).findByText('A key you already have works too: the Config reads it from $BOBR_KEY.')).toBeTruthy();
+    expect(within(key).getByText('Made here, for this agent. bobr keeps only its hash.')).toBeTruthy();
+    expect(sheet.textContent).not.toMatch(/snippet/i);
+  });
+
+  it('"Just a key" speaks of a key, not of an agent, and of no config it does not have', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=key' });
+    const sheet = await screen.findByRole('dialog', { name: 'Create a key' });
+    await within(sheet).findByRole('button', { name: 'Create a key' });
+    expect(within(within(sheet).getByRole('region', { name: 'Role' })).getByText('What the key may do.')).toBeTruthy();
+    expect(within(within(sheet).getByRole('region', { name: 'Name and key' })).getByText('Made here. bobr keeps only its hash.')).toBeTruthy();
+    // Its hints: every sentence over a section, and the line under the button.
+    const hints = [...sheet.querySelectorAll('.fsec-d, .qs-key-line, .cn-plain')].map((e) => e.textContent).join(' ');
+    expect(hints).not.toMatch(/agent|snippet|Config/i);
+    expect(within(sheet).queryByText(/A key you already have/)).toBeNull();
+  });
+
   it('gives Claude Code the .mcp.json form, at the project root', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
     const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
