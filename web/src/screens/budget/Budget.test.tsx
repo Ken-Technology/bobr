@@ -143,6 +143,21 @@ describe('budget detail screen', () => {
     expect(screen.queryByText(/^Resets/)).toBeNull();
   });
 
+  it('links the names a budget counts in its sentence, never the same word elsewhere in it', async () => {
+    const now = new Date();
+    const at = budgetDetails(now).get('fake-a-monthly')!;
+    // A group named calls and an operation named like it: each links to its own page, and "Dollars of calls" is words.
+    const odd: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets/fake-a-monthly',
+      reply: () => ({ body: { ...at.status, spec: { ...at.status.spec, match: { group: ['calls'], operation: ['calls', 'month'], caller: ['ci-bot'] } } } }) };
+    const why: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets/fake-a-monthly/explain',
+      reply: () => ({ body: { ...at.explain, sentence: 'dollars of calls through bobr in group calls of operation calls or month made by ci-bot, month of December 2026, UTC' } }) };
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [odd, why, ...routesAt(now)] });
+    const words = 'Dollars of calls through bobr in group calls of operation calls or month made by ci-bot, month of December 2026, UTC';
+    await waitFor(() => expect(document.querySelector('.bdt-sentence')?.textContent).toBe(words));
+    const links = [...document.querySelectorAll('.bdt-sentence a')].map((l) => [l.textContent, l.getAttribute('href')!.split('&')[0]]);
+    expect(links).toEqual([['calls', '#/operations?group=calls'], ['calls', '#/operations/calls'], ['month', '#/operations/month'], ['ci-bot', '#/calls?q=caller%3Aci-bot']]);
+  });
+
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
     const st = await screen.findByText('Over, not blocking', { selector: '.bdt-badges .bud-st' });

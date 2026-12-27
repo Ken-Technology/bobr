@@ -6,9 +6,9 @@
 // GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
 // is on two vendors' rows, so the count comes from the total. For the current month, a card under the figures lists
 // the budgets near a limit (NearLimit.tsx).
-// The daily chart is the kit's chart card, as the dashboards draw one: a title, a line under it, the month's total,
-// an expand control that opens the same spend large on the Overview dashboard, and the legend under the plot. In
-// the running month it draws the days up to today, and today, a day still open, as the kit draws an open bucket.
+// The daily chart is the kit's chart card, as the dashboards draw one: a title, a line under it, an expand control
+// that opens the same spend large on the Overview dashboard, and the legend under the plot. In the running month it
+// draws the days up to today, and today, a day still open, as the kit draws an open bucket.
 // Under the header is one toolbar: the month (previous, a menu of the last twelve, next) where a list has its range,
 // then the filter, built from the two keys the report takes. Both live in the address. The breakdown is the kit's
 // table in a card, with its columns menu and row height beside the dimension it is split by.

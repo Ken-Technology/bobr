@@ -227,8 +227,8 @@ export function BudgetMark({ spec, state, word }: { spec: BudgetSpec; state: Bud
   return <StatusMark value={s} of="budget" word={word} title={STATE_SENTENCE[s]} className={word ? 'bud-st' : undefined} />;
 }
 
-// BudgetState is the older dot and words, which the Spend overview's "Near a limit" card still draws
-// (screens/spend/NearLimit.tsx). The list and the budget's page draw BudgetMark.
+// BudgetState is the older dot and words. No screen draws it: the list, the budget's page and the Spend overview's
+// "Near a limit" card draw BudgetMark.
 export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLevel }) {
   const s = shownState(spec, state);
   return <Status tone={shownTone(s)} className={s === 'blocking' ? 'bud-block' : undefined}>{STATE_WORDS[s]}</Status>;

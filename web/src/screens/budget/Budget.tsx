@@ -9,7 +9,7 @@
 // draws one (a title that names what is counted, a subtitle, expand, the legend under the plot), the buckets a
 // brief DataTable, the query behind the explain a folded Section. A name the budget counts is a link wherever the
 // page writes it outside a row that is a link itself.
-import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -40,9 +40,9 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something 
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
 
 // BucketName is a bucket in words: tenant t-new, or "no tenant" for an empty value (bucketText); the name as the API
-// writes it, tenant=t-new, is on hover. The kind is quieter than the name, as in a scope of the list. With link, a value that has a page or
-// calls of its own (a tenant, an operation, a caller) is the link to them, as the Budgets list draws a scope's
-// names; a row that is a link itself (the buckets table) draws it without.
+// writes it, tenant=t-new, is on hover. The kind is quieter than the name, as in a scope of the list. With link, a
+// value that has a page or calls of its own (a tenant, an operation, a caller) is the link to them, as the Budgets
+// list draws a scope's names; a row that is a link itself (the buckets table) draws it without.
 function BucketName({ bucket, link }: { bucket: string; link?: boolean }) {
   return (
     <span title={bucket}>
@@ -58,19 +58,27 @@ function BucketName({ bucket, link }: { bucket: string; link?: boolean }) {
 
 // Linked is a sentence about the budget with each name it counts drawn as that name's link (an operation, a
 // group, a model, a vendor, a tenant to its page, a caller to its calls). The words stay the sentence's own: the
-// explain answer writes it, so a name is found in it whole, never inside a longer one.
+// explain answer writes it, each kind followed by its names ("vendor fake-a or fake-b", "made by ci-bot"), so names
+// are found only there and a group named calls links no other "calls". Names it does not find stay words.
 function Linked({ text, spec }: { text: string; spec: BudgetSpec }) {
-  const links = new Map<string, ReactNode>();
-  for (const p of scopeParts(spec)) {
-    if (!named(p.field)) continue;
-    for (const n of p.names) if (!links.has(n)) links.set(n, <ScopeName field={p.field} name={n} />);
-  }
-  if (!links.size) return <>{text}</>;
   const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const names = [...links.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
-  // One group, so split leaves the names at the odd places.
-  const parts = text.split(new RegExp(`(?<![\\w.@-])(${names})(?![\\w@-]|\\.\\w)`));
-  return <>{parts.map((t, i) => (i % 2 ? <Fragment key={i}>{links.get(t)}</Fragment> : t))}</>;
+  const runs = scopeParts(spec).flatMap(({ field, names }) => {
+    if (!named(field) || !names.length) return [];
+    const list = names.join(' or ');
+    const m = new RegExp(`\\b(?:${field === 'caller' ? 'caller|made by' : field}) ${esc(list)}(?![\\w@-]|\\.\\w)`).exec(text);
+    return m ? [{ field, names, start: m.index + m[0].length - list.length, end: m.index + m[0].length }] : [];
+  }).sort((a, b) => a.start - b.start);
+  return (
+    <>
+      {runs.map((r, i) => (
+        <Fragment key={r.start}>
+          {text.slice(runs[i - 1]?.end ?? 0, r.start)}
+          {r.names.map((n, j) => <Fragment key={n}>{j > 0 && ' or '}<ScopeName field={r.field} name={n} /></Fragment>)}
+        </Fragment>
+      ))}
+      {text.slice(runs[runs.length - 1]?.end ?? 0)}
+    </>
+  );
 }
 
 // The measure a budget's metric is on a dashboard. Tokens have none: no one measure adds every kind of token.

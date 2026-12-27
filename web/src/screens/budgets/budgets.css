@@ -67,7 +67,7 @@
 .bud .bud-states{padding:0;border-top:0;font-size:12.5px;color:var(--muted)}
 .bud .bud-states .fsec-tg{font-size:12.5px;font-weight:400;color:var(--muted)}
 .bud .bud-states ul{display:flex;flex-direction:column;gap:2px;margin:0;padding:0 0 0 16px}
-/* the older dot and words (the Spend overview's card): only a budget that blocks has red words */
+/* the older dot and words (BudgetState): only a budget that blocks has red words */
 .bud .st.bud-block{color:var(--red)}
 
 /* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
