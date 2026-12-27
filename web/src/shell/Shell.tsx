@@ -218,9 +218,9 @@ function Project() {
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-// MISSING is what the page of an object that is not there says: "No operation named support.reply.", "No agent
-// named ci-bot". A page that says it in other words ("This trace is not stored.") marks its empty state gone.
-const MISSING = /^No \S.* named \S/;
+// GONE is the mark on what the page of an object that is not there draws: the empty state that says so ("No
+// operation named support.reply", "This trace is not stored.") is marked gone by its page, and an error state marks
+// itself for the server's 404. It is the one thing the shell reads of a page; what the page says is not.
 const GONE = '.empty[data-gone]';
 
 // SearchEntry opens the palette. The keys beside it are a hint for the eye; aria-keyshortcuts says them.
@@ -445,10 +445,10 @@ export function Shell() {
   // from its page, a former name's page opening under the name it has now) takes what was kept under the old
   // address with it.
   useEffect(() => onReplaced((from, to) => movedRecent(project, from, to, who)), [project, who]);
-  // And an object's page that answers "No operation named ..." (the object was deleted, or renamed somewhere
-  // else) is dropped the first time it is opened, and not kept again. Every such page says it in its empty
-  // state, by its title or by the mark a page with other words puts on it (EmptyState's gone), which is all the
-  // shell can read of a page: it looks as the page draws and as it changes.
+  // And an object's page that answers that nothing is there (the object was deleted, or renamed somewhere else,
+  // or the server answered 404) is dropped the first time it is opened, and not kept again. Every such page marks
+  // the state that says so (EmptyState's gone, which ErrorState sets for a 404), which is all the shell can read
+  // of a page: it looks as the page draws and as it changes.
   const main = useRef<HTMLElement>(null);
   const object = route.rest.length > 0;
   useEffect(() => {
@@ -456,7 +456,7 @@ export function Shell() {
     gone.current = undefined;
     if (!el || !object) return;
     const look = () => {
-      if (!el.querySelector(GONE) && ![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
+      if (!el.querySelector(GONE)) return;
       gone.current = pageOf(window.location.hash);
       forget(project, window.location.hash, who);
     };

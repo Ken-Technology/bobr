@@ -310,7 +310,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     return (
       <>
         {header}
-        <EmptyState icon="vendor" title={`No vendor named ${name}.`} action={<Button href={href('vendors')}>All vendors</Button>}>
+        <EmptyState gone icon="vendor" title={`No vendor named ${name}.`} action={<Button href={href('vendors')}>All vendors</Button>}>
           It may have been renamed or deleted.
         </EmptyState>
       </>

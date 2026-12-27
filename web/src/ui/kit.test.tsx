@@ -1076,6 +1076,17 @@ describe('kit', () => {
     expect(failed.container.querySelector('[data-gone]')).toBeNull();
   });
 
+  it("marks an error state gone for the server's 404 and for no other answer", () => {
+    const { container } = render(<ErrorState error={new ApiError(404, 'not_found', 'no session named s-1')} onRetry={() => undefined} />);
+    expect(container.querySelector('.empty')?.getAttribute('data-gone')).toBe('');
+    expect(screen.getByText('no session named s-1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    for (const error of [new ApiError(500, 'internal', 'the store is down'), new ApiError(403, 'forbidden', 'not yours'), new ApiError(400, 'invalid', 'bad filter')]) {
+      cleanup();
+      expect(render(<ErrorState error={error} />).container.querySelector('[data-gone]')).toBeNull();
+    }
+  });
+
   it('gives each mark its own mask id', () => {
     const { container } = render(<><Mark size={20} /><Mark size={18} /></>);
     const ids = [...container.querySelectorAll('mask')].map((m) => m.id);

@@ -623,7 +623,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       <>
         {header}
         {/* As every page says an object that is not there: a title with no period, one sentence, and the way back. */}
-        <EmptyState icon="ops" title={`No operation named ${name}`} action={<Button href={href('operations')}>All operations</Button>}>
+        <EmptyState gone icon="ops" title={`No operation named ${name}`} action={<Button href={href('operations')}>All operations</Button>}>
           It may have been renamed or deleted.
         </EmptyState>
       </>

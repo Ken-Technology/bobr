@@ -107,7 +107,7 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
         actions={changer && alert && <Button size="sm" onClick={() => setWanted(true)}>Edit</Button>}>
         {!alert ? (
           loaded && (
-            <EmptyState icon="bell" title={`No alert named ${name}`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>
+            <EmptyState gone icon="bell" title={`No alert named ${name}`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>
               It may have been renamed or deleted.
             </EmptyState>
           )

@@ -566,7 +566,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
   // shows at the top.
   let body;
   if (error instanceof ApiError && error.status === 404) {
-    body = <EmptyState icon="scale" title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
+    body = <EmptyState gone icon="scale" title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (!o) {

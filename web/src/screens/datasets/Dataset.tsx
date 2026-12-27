@@ -339,7 +339,7 @@ export function DatasetPage({ name }: { name: string }) {
 
   let body;
   if (is404(ds.error)) {
-    body = <EmptyState title={`No dataset named ${name}`} action={<a className="link" href="#/datasets">All datasets</a>} />;
+    body = <EmptyState gone title={`No dataset named ${name}`} action={<a className="link" href="#/datasets">All datasets</a>} />;
   } else if (ds.error) {
     body = <ErrorState error={ds.error} onRetry={ds.reload} />;
   } else if (d) {

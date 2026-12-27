@@ -126,7 +126,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
     return (
       <div className="bud bdt">
         {header}
-        <EmptyState icon="budget" title={`No budget named ${name}`} action={<Button variant="outline" href="#/budgets">All budgets</Button>}>
+        <EmptyState gone icon="budget" title={`No budget named ${name}`} action={<Button variant="outline" href="#/budgets">All budgets</Button>}>
           It may have been renamed or deleted.
         </EmptyState>
       </div>

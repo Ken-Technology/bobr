@@ -201,7 +201,7 @@ export function FamilyPage({ name }: { name: string }) {
     return (
       <>
         {header}
-        <EmptyState icon="graph" title={`No family named ${name}`} action={<Button href={href('families')}>All families</Button>}>
+        <EmptyState gone icon="graph" title={`No family named ${name}`} action={<Button href={href('families')}>All families</Button>}>
           No family of this project has this name.
         </EmptyState>
       </>

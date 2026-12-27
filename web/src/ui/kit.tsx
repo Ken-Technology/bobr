@@ -611,10 +611,13 @@ export function EmptyState({ icon, title, children, action, link, gone, classNam
   );
 }
 
-// ErrorState says what went wrong with a request, with a retry button when onRetry is set.
+// ErrorState says what went wrong with a request, with a retry button when onRetry is set. The server's 404 says
+// what was asked for is not there, so that state is marked gone, as an empty state that says so is; no other
+// answer is: a request that failed says nothing about the object.
 export function ErrorState({ error, onRetry, ...rest }: { error: unknown; onRetry?: () => void } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   const title = error instanceof ApiError ? error.message : 'Something went wrong.';
-  return <EmptyState {...rest} title={title} action={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>} />;
+  const gone = error instanceof ApiError && error.status === 404;
+  return <EmptyState {...rest} gone={gone} title={title} action={onRetry && <Button size="sm" onClick={onRetry}>Try again</Button>} />;
 }
 
 type Labelled = ReactElement<{ id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }>;

@@ -316,6 +316,8 @@ describe('dashboards', () => {
   it('says when no dashboard has the name', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/nope' });
     expect(screen.getByText('No dashboard named nope')).toBeTruthy();
+    // Marked gone, which keeps an address that names no dashboard out of Recently viewed.
+    expect(screen.getByText('No dashboard named nope').closest('.empty')?.hasAttribute('data-gone')).toBe(true);
     expect(screen.getByRole('link', { name: 'Open Overview' }).getAttribute('href')).toBe('#/dashboards');
     expect(queries(calls)).toEqual([]);
     expect(strip().queryByRole('link', { current: 'page' })).toBeNull();
