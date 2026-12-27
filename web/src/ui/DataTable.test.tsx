@@ -989,6 +989,120 @@ describe('DataTable, the refreshed row', () => {
     });
   });
 
+  it('gives a row the class rowClass answers, and the kit draws dtbl-dim rows muted', async () => {
+    const { container } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined}
+      rowClass={(r) => (r.calls < 50 ? 'dtbl-dim' : undefined)} />);
+    const dim = [...container.querySelectorAll('tr.dtbl-row.dtbl-dim')].map((r) => r.querySelector('th')!.textContent);
+    expect(dim).toEqual(['docs.summarize', 'agents.plan']);
+    // its own classes stay: the row still opens
+    expect(container.querySelector('tr.dtbl-dim')!.className).toBe('dtbl-row click dtbl-dim');
+    expect(container.querySelector('tr.dtbl-row:not(.dtbl-dim)')!.className).toBe('dtbl-row click');
+    const css = await sheet();
+    // every cell and all that is drawn in it in the text's color: the link, a chip, an icon. A status mark is a fill.
+    expect(css).toContain('.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim > * *{color:var(--muted)}');
+  });
+
+  it('sorts highest first on the first press of a column that says sortFirst desc, then lowest first', async () => {
+    const user = userEvent.setup();
+    const onSort = vi.fn();
+    const cols = COLUMNS.map((c) => (c.key === 'calls' ? { ...c, sortFirst: 'desc' as const } : c));
+    render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" onSort={onSort} />);
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(onSort).toHaveBeenLastCalledWith({ key: 'calls', dir: 'desc' });
+    expect(names()).toEqual(['search.rerank', 'support.triage', 'support.reply', 'docs.summarize', 'agents.plan']);
+    expect(screen.getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('descending');
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(onSort).toHaveBeenLastCalledWith({ key: 'calls', dir: 'asc' });
+    expect(names()[0]).toBe('agents.plan');
+    // a column that says nothing still starts lowest first
+    await user.click(screen.getByRole('button', { name: 'Operation' }));
+    expect(onSort).toHaveBeenLastCalledWith({ key: 'name', dir: 'asc' });
+  });
+
+  it('draws a group row with a label, a count and something at its end when groupBy answers an object', async () => {
+    const run = vi.fn();
+    const sizes: Record<string, number> = { support: 2, docs: 1, search: 1204, agents: 1 };
+    const { container } = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" sort={{ key: 'name', dir: 'asc' }}
+      groupBy={(r) => (r.group === 'docs' ? { key: '', label: 'never drawn' } : {
+        key: r.group, label: <b>{r.group}</b>, count: r.group === 'agents' ? undefined : sizes[r.group],
+        end: r.group === 'support' ? <button type="button" onClick={run}>Rename</button> : undefined,
+      })} />);
+    const bands = [...container.querySelectorAll('tr.dtbl-band')];
+    // one band per run of rows with the same key, in the order drawn; a key of '' draws none
+    expect(bands.map((b) => b.querySelector('.dtbl-band-l')!.textContent)).toEqual(['agents', 'search', 'support']);
+    expect(bands.map((b) => b.querySelector('.dtbl-band-n')?.textContent)).toEqual([undefined, '1,204', '2']);
+    expect(bands.map((b) => b.querySelector('.dtbl-band-end')?.textContent)).toEqual([undefined, undefined, 'Rename']);
+    expect(bands[2].querySelector('td')!.getAttribute('colspan')).toBe('3');
+    await userEvent.setup().click(within(bands[2] as HTMLElement).getByRole('button', { name: 'Rename' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    const css = await sheet();
+    expect(css).toContain('.dtbl-band-in{display:flex;align-items:center;gap:8px;min-height:28px}');
+    expect(css).toContain('.dtbl-band-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}');
+    expect(css).toContain('.dtbl-band-end{display:flex;align-items:center;gap:4px;margin-left:auto}');
+  });
+
+  it('keeps a string group row as it was: the text alone in the cell', () => {
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} />);
+    expect(container.querySelector('tr.dtbl-band > td')!.innerHTML).toBe('support');
+  });
+
+  it('draws what a title column puts after the name outside the row link, on its line, and never cuts it', async () => {
+    const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], after: (r) => (r.calls < 50 ? <span className="chip">quiet</span> : undefined) }, ...COLUMNS.slice(1)];
+    const { container } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" rowHref={(r) => `#/operations/${r.name}`}
+      selected={new Set<string>()} onSelect={() => undefined} />);
+    const title = within(screen.getByRole('row', { name: /docs\.summarize/ })).getByRole('rowheader');
+    const link = within(title).getByRole('link', { name: 'docs.summarize' });
+    // the link holds the name alone; the chip is its neighbour, inside the same line box
+    expect(link.textContent).toBe('docs.summarize');
+    const line = title.querySelector('.dtbl-name')!;
+    expect([...line.children].map((c) => c.className)).toEqual(['dtbl-link dtbl-n', 'dtbl-after']);
+    expect(line.querySelector('.dtbl-after')!.textContent).toBe('quiet');
+    expect(link.getAttribute('title')).toBe('docs.summarize');
+    // the cell itself is not the cut box, or the chip would be cut with the name
+    expect(title.className).toBe('dtbl-title mono dtbl-has-after');
+    expect(title.hasAttribute('title')).toBe(false);
+    // the row's checkbox is named by the name, not by the name and the chip
+    expect(within(screen.getByRole('row', { name: /docs\.summarize/ })).getByRole('checkbox').getAttribute('aria-labelledby')!.split(' ')[1]).toBe(link.id);
+    // a row whose after is nothing is drawn as before
+    const plain = within(screen.getByRole('row', { name: /support\.reply/ })).getByRole('rowheader');
+    expect(plain.className).toBe('dtbl-title mono dtbl-cut');
+    expect(plain.querySelector('.dtbl-name')).toBeNull();
+    expect(plain.getAttribute('title')).toBe('support.reply');
+    // without a link the name is a span, and the chip still follows it
+    cleanup();
+    render(<DataTable rows={OPS.slice(1, 2)} columns={cols} rowKey={key} label="Operations" />);
+    expect([...document.querySelector('.dtbl-name')!.children].map((c) => `${c.tagName} ${c.className}`)).toEqual(['SPAN dtbl-n', 'SPAN dtbl-after']);
+    void container;
+    const css = await sheet();
+    expect(css).toContain('.dtbl .dtbl-name{display:flex;align-items:center;gap:6px;min-width:0;max-width:var(--cut,320px)}');
+    expect(css).toContain('.dtbl .dtbl-n{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(css).toContain('.dtbl .dtbl-after{display:inline-flex;align-items:center;gap:6px;flex:none}');
+  });
+
+  it('is a brief table in a card: no header and one line a row on a phone, no sticky header, no footer', async () => {
+    const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], phone: 'title' }, { ...COLUMNS[2], phone: 'line' }, { ...COLUMNS[1], phone: 'end' }];
+    const { container } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" brief stickyHeader footer="5 operations" />);
+    const table = screen.getByRole('table', { name: 'Operations' });
+    expect(table.className).toBe('dtbl brief has-sort');
+    expect(container.querySelector('tfoot')).toBeNull();
+    // the wrapper scrolls a wide table sideways, as a table with no sticky header does
+    expect(container.querySelector('.dtbl-wrap')!.className).toBe('dtbl-wrap x');
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.dtbl.brief thead{display:none}');
+    expect(phone).toContain('.dtbl.brief .dtbl-row{flex-wrap:nowrap;min-height:44px;padding:0 12px 0 14px;gap:6px}');
+    expect(phone).toContain('.dtbl.brief .dtbl-row:has(> .dtbl-ic){padding-left:40px}');
+    expect(phone).toContain('.dtbl.brief .dtbl-row::before{display:none}');
+    // a second-line cell sits between the name and the end cell, without its label
+    expect(phone).toContain('.dtbl.brief .dtbl-row > td{order:2}');
+    expect(phone).toContain('.dtbl.brief .dtbl-row > .dtbl-aside{order:3;color:var(--text);font-size:13px}');
+    expect(phone).toContain('.dtbl.brief .dtbl-named > .dtbl-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}');
+    // a row with something after its name drops its middle cells, so the name is not cut for them
+    expect(phone).toContain('.dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}');
+    // a wide screen: the mock's Home tables, 44px rows with tighter gutters between the columns
+    expect(css).toContain('.dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}');
+  });
+
   it('keeps its header in view inside the list beside a peek: nothing between the table and that list scrolls', async () => {
     const { container } = render(<BesidePeek><DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" stickyHeader /></BesidePeek>);
     // With stickyHeader the wrapper is no scroll box, so the header sticks to the list, which is one.
