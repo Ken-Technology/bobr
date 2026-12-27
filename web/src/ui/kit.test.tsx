@@ -455,6 +455,36 @@ describe('kit', () => {
     expect(onChange).toHaveBeenCalledWith('model');
   });
 
+  it('is one tab stop: Tab lands on the option that is on, the arrows move between options, and a press picks', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const options = [{ value: 'all', label: 'All' }, { value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }];
+    const { rerender } = render(<><button type="button">Before</button><Segmented label="Show" value="open" onChange={onChange} options={options} /><button type="button">After</button></>);
+    const chip = (name: string) => screen.getByRole('button', { name });
+    expect(['All', 'Open', 'Done'].map((nm) => chip(nm).tabIndex)).toEqual([-1, 0, -1]);
+    chip('Before').focus();
+    await user.tab();
+    expect(document.activeElement).toBe(chip('Open'));
+    // The arrows move the focus and pick nothing; they stop at either end. Home and End go to the ends.
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(chip('Done'));
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(chip('Done'));
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(chip('All'));
+    await user.keyboard('{ArrowLeft}{End}{ArrowLeft}');
+    expect(document.activeElement).toBe(chip('Open'));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowLeft}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('all');
+    // One Tab leaves the switch, whichever option has the focus.
+    await user.tab();
+    expect(document.activeElement).toBe(chip('After'));
+    // A value that is no option of the switch leaves the first option as the stop.
+    rerender(<Segmented label="Show" value={'gone' as string} onChange={onChange} options={options} />);
+    expect(['All', 'Open', 'Done'].map((nm) => chip(nm).tabIndex)).toEqual([0, -1, -1]);
+  });
+
   it('draws an option\'s count after its label, as the kit\'s own part', async () => {
     const { rerender } = render(<Segmented label="Show" value="all" onChange={() => undefined}
       options={[{ value: 'all', label: 'All', count: 1204 }, { value: 'spend', label: 'Spend', count: 0 }, { value: 'config', label: 'Config' }]} />);
