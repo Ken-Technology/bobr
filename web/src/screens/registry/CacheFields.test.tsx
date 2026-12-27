@@ -91,9 +91,8 @@ describe('cache block', () => {
     const seen: (Settings | undefined)[] = [];
     render(<Harness start={{ model: 'large-1' }} seen={seen} level="operation" inherited={ABOVE} admin />);
     expect(where().value).toBe('inherit');
-    expect(where().selectedOptions[0].textContent)
-      .toBe('Inherit (response cache on, kept 1 hour, shared by every tenant, 1 request field ignored, from group support)');
-    expect(sourceOf('cache')).toBe('Inherited from group support');
+    expect(where().selectedOptions[0].textContent).toBe('Not set');
+    expect(sourceOf('cache')).toBe('Inherited: response cache on, kept 1 hour, shared by every tenant, 1 request field ignored, from group support');
     expect(screen.queryByRole('switch', { name: 'Response cache' })).toBeNull();
 
     await user.selectOptions(where(), 'set');
@@ -130,11 +129,11 @@ describe('cache block', () => {
       .toBe('The vendor keeps the start of recent prompts for a few minutes and bills it at a discount when a new call starts the same way.');
   });
 
-  it('Set here with nothing above starts from an empty block, and Inherit removes it', async () => {
+  it('Set here with nothing above starts from an empty block, and Not set removes it', async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
     render(<Harness start={{ model: 'large-1' }} seen={seen} level="group" inherited={{}} admin />);
-    expect(where().selectedOptions[0].textContent).toBe('Inherit (not set above, so no response cache)');
+    expect(where().selectedOptions[0].textContent).toBe('Not set');
     expect(sourceOf('cache')).toBe('Not set: no response cache, prompt-cache plans on auto');
     await user.selectOptions(where(), 'set');
     expect(seen.at(-1)).toEqual({ model: 'large-1', cache: {} });
