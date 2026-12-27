@@ -116,7 +116,7 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
+    expect(phone(css)).toContain('.rg .rg-n::after{content:" " attr(data-unit);');
   });
 
   it('leaves an override row to the kit table: no grid of its own', async () => {
