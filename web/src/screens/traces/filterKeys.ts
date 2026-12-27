@@ -13,6 +13,7 @@
 import { count, duration, money } from '../../lib/format';
 import type { FilterField } from '../../ui/FilterBuilder';
 import { type Filter, isFilterNumber, parseTerm, splitTerms, withoutTerm, withTerm } from '../../ui/filter';
+import { needsValue } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
 
 const TEXT: Filter['op'][] = ['eq', 'prefix'];
@@ -96,6 +97,19 @@ export function startsTerm(word: string): boolean {
   const body = word.startsWith('-') ? word.slice(1) : word;
   const colon = body.indexOf(':');
   return colon > 0 && knownKey(body.slice(0, colon));
+}
+
+// keyLabel is a key of the filter in words, as its chip says it: the field's label, the environment for its short
+// key, and a metadata key as it is written (meta.plan). undefined for a word that is no key.
+const keyLabel = (key: string): string | undefined =>
+  TRACE_FIELDS.find((f) => f.key === key)?.label ?? (ALIASES.includes(key) ? 'Environment' : knownKey(key) ? key : undefined);
+
+// keyNeedsValue says a typed text holds a key of the filter with its colon and no value, which is what the key
+// menu writes before the value is typed: "Status needs a value." (the kit's needsValue). Such a word is half a
+// term. The search field says the sentence on a commit and applies nothing: it is neither a filter nor a value
+// to search the name for. undefined when every key has its value.
+export function keyNeedsValue(typed: string): string | undefined {
+  return needsValue(typed, keyLabel);
 }
 
 // searchOf is the text the search field shows for a field: the value of the term it wrote into q.

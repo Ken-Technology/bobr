@@ -8,7 +8,7 @@ import { count } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
 import { FilterBuilder } from './FilterBuilder';
 import { ListBody } from './ListBody';
-import { countText, filterRows, fromAddress, type ListField, readListText, toAddress, useListTools } from './listTools';
+import { countText, filterRows, fromAddress, type ListField, needsValue, readListText, toAddress, useListTools } from './listTools';
 import { SearchField } from './SearchField';
 import { Toolbar } from './Toolbar';
 import { kit } from './toolbar.kit';
@@ -43,6 +43,28 @@ const FIELDS: ListField<Op>[] = [
 
 const TEXT = (o: Op) => [o.name, ...o.models];
 const names = (text: string) => filterRows(OPS, readListText(text, FIELDS), FIELDS, TEXT).map((o) => o.name);
+
+describe('needsValue', () => {
+  const label = (key: string) => FIELDS.find((f) => f.key === key)?.label;
+
+  it('says which key was left with its colon and no value, in the words the field says under it', () => {
+    expect(needsValue('group:', label)).toBe('Group needs a value.');
+    expect(needsValue('-model:', label)).toBe('Model needs a value.'); // a key to leave out
+    expect(needsValue('reply  calls: docs', label)).toBe('Calls needs a value.'); // among other words
+    expect(needsValue('type: group:', label)).toBe('Type needs a value.'); // the first one
+    // What readListText says of the same text.
+    expect(readListText('group:', FIELDS).errors).toEqual([needsValue('group:', label)]);
+  });
+
+  it('says nothing of a key with a value, of a word that is no key, and of an empty value written out', () => {
+    expect(needsValue('group:support', label)).toBeUndefined();
+    expect(needsValue('group:s*  -type:chat calls:>=1', label)).toBeUndefined();
+    expect(needsValue('group:""', label)).toBeUndefined(); // the rows with no group
+    expect(needsValue('tools: http: colour:', label)).toBeUndefined(); // no key of the list: words to search for
+    expect(needsValue('"group:"', label)).toBeUndefined(); // a phrase in quotes is text
+    expect(needsValue('', label)).toBeUndefined();
+  });
+});
 
 describe('readListText', () => {
   it('reads each term a field takes, a word of a value as the value, and leaves the plain words to the search', () => {
@@ -201,12 +223,12 @@ const COLS: Column<Op>[] = [
 
 // Page is a list page's body as the hook is meant to be used: the toolbar, the list in its body, and what the
 // hook says beside them.
-function Page({ loading, keep }: { loading?: boolean; keep?: string[] }) {
+function Page({ loading, keep, menu }: { loading?: boolean; keep?: string[]; menu?: boolean }) {
   const tools = useListTools({ path: 'operations', rows: loading ? undefined : OPS, fields: FIELDS, text: TEXT, noun: ['operation', 'operations'], keep });
   return (
     <>
       <Toolbar label="Operations">
-        <SearchField {...tools.search} placeholder="Search operations" />
+        <SearchField {...tools.search} keyMenu={menu ? FIELDS : undefined} placeholder="Search operations" />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       <p data-testid="counts">{tools.counts}</p>
@@ -369,6 +391,29 @@ describe('useListTools', () => {
     expect(box().value).toBe('group:nope');
     await user.type(box(), '{Backspace}');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('refuses a key picked from the key menu and left without a value: said under the field, and the address stays', async () => {
+    render(<Page menu />);
+    await waitFor(() => expect(shown()).toHaveLength(12));
+    const user = userEvent.setup();
+    const before = window.history.length;
+    await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+    await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name: /^Group/ }));
+    expect(box().value).toBe('group:');
+    // Leaving the field settles its text: a key and its colon are half a term, which is said and not applied.
+    await user.tab();
+    expect((await screen.findByRole('alert')).textContent).toBe('Group needs a value.');
+    expect(box().value).toBe('group:');
+    expect(hash()).toBe('#/operations');
+    expect(window.history.length).toBe(before);
+    expect(shown()).toHaveLength(12);
+    expect(chips()).toEqual([]);
+    // The value typed after it makes the chip.
+    await user.type(box(), 'docs{Enter}');
+    await waitFor(() => expect(hash()).toBe('#/operations?group=docs'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(chips()).toEqual(['Group is docs']);
   });
 
   it('shows a refused term of the address in the field with the reason, and filters nothing by it', async () => {

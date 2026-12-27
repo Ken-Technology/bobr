@@ -609,6 +609,58 @@ describe('trace list', () => {
     expect(search().value).toBe('');
   });
 
+  it('refuses a key left with its colon and no value: said under the field, nothing applied, nothing written to the address', async () => {
+    atEnd();
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent shop-search');
+    const listed = () => calls.filter((c) => c.path === '/admin/v1/traces').length;
+    const asked = listed();
+    const steps = history.length;
+    const unchanged = () => {
+      expect(location.hash).toBe('#/traces');
+      expect(history.length).toBe(steps);
+      expect(listed()).toBe(asked);
+      expect(screen.queryByText('No traces match')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
+    };
+    const pickKey = async (name: RegExp) => {
+      await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+      await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name }));
+    };
+    // Picked from the key menu, then Enter.
+    await pickKey(/^Status/);
+    expect(search().value).toBe('status:');
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Status needs a value.');
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    expect(search().value).toBe('status:');
+    unchanged();
+    // Typing takes the line away; leaving the field with the key alone says it again.
+    await user.clear(search());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pickKey(/^Tool/);
+    await user.tab();
+    expect((await screen.findByRole('alert')).textContent).toBe('Tool needs a value.');
+    expect(search().value).toBe('tool:');
+    unchanged();
+    // A key that is only typed, the server's short key, a metadata key and a key to leave out: the same.
+    for (const [typed, says] of [['type:', 'Step type needs a value.'], ['env:', 'Environment needs a value.'], ['meta.plan:', 'meta.plan needs a value.'],
+      ['-user:', 'User needs a value.'], ['refund status:', 'Status needs a value.']]) {
+      await user.click(search());
+      await user.clear(search());
+      await user.type(search(), `${typed}{Enter}`);
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(search().value).toBe(typed);
+      unchanged();
+    }
+    // With its value the term is a filter like any other.
+    await user.clear(search());
+    await user.type(search(), 'status:error{Enter}');
+    expect(hashQuery().get('q')).toBe('status:error');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search().value).toBe('');
+  });
+
   it('a term half typed waits for Enter: a pause neither filters by it nor takes it out of the field', async () => {
     atEnd();
     const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });

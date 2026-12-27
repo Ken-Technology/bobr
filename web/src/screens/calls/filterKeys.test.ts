@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { CALL_FIELDS, isSearchTerm, isTerm, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { CALL_FIELDS, isSearchTerm, isTerm, keyNeedsValue, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 
 describe('the call filter keys', () => {
   it('offers the common keys first, each once, named in sentence case', () => {
@@ -85,6 +85,17 @@ describe('the call filter keys', () => {
     expect(startsTerm('since:')).toBe(true);
     expect(startsTerm('llama3:8b')).toBe(false);
     expect(startsTerm('reply')).toBe(false);
+  });
+
+  it('says which key of the filter was left with its colon and no value, and nothing of any other word', () => {
+    expect(keyNeedsValue('status:')).toBe('Status needs a value.');
+    expect(keyNeedsValue('reply -vendor:')).toBe('Vendor needs a value.');
+    expect(keyNeedsValue('latency:')).toBe('Duration needs a value.'); // the key in the words its chip has
+    expect(keyNeedsValue('op:')).toBe('Operation needs a value.'); // a key that is only typed
+    for (const [key, name] of [['since', 'Since'], ['until', 'Until'], ['outcome', 'Outcome']]) expect(keyNeedsValue(`${key}:`)).toBe(`${name} needs a value.`);
+    // Every word the search waits on with no value yet is one it then refuses: none is searched for.
+    for (const f of CALL_FIELDS) expect(keyNeedsValue(`${f.key}:`), f.key).toBe(`${f.label} needs a value.`);
+    for (const text of ['status:error', 'llama3:', 'http:', 'colour:', 'status:""', '"status:"', 'reply', '']) expect(keyNeedsValue(text), text).toBeUndefined();
   });
 
   it('names every key the grammar reads, so a term typed by hand is a chip in words', () => {

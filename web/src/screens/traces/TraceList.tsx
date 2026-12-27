@@ -45,7 +45,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
+import { hasTextSearch, keyNeedsValue, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
@@ -92,11 +92,16 @@ function Search({ q, field, fields, error, onField, onApply }: {
   const shown = searchOf(q, field);
   const [text, setText] = useState(shown);
   const [seen, setSeen] = useState(shown);
+  // bad is what is wrong with the text as it was committed: a key left without its value.
+  const [bad, setBad] = useState<string>();
   if (seen !== shown) {
     setSeen(shown);
     // The address changed under the field (a saved view, Back, another field's term). Text that reads the
     // same stays as typed: a space at its end is the start of the next word.
-    if (text.trim() !== shown) setText(shown);
+    if (text.trim() !== shown) {
+      setText(shown);
+      setBad(undefined);
+    }
   }
   const apply = useRef<(commit: boolean) => void>(() => undefined);
   apply.current = (commit) => {
@@ -107,6 +112,13 @@ function Search({ q, field, fields, error, onField, onApply }: {
       return;
     }
     if (!commit && splitTerms(text.trim()).some(startsTerm)) return;
+    // A key with its colon and no value (status:, what the key menu writes) is half a term: the field says so,
+    // and nothing is applied or written to the address. It is not a value to search for.
+    const bare = keyNeedsValue(text);
+    if (bare) {
+      setBad(bare);
+      return;
+    }
     const next = withSearch(q, field, text);
     const kept = searchOf(next, field);
     // Typed terms are filters now, not the search: they leave the field.
@@ -130,8 +142,12 @@ function Search({ q, field, fields, error, onField, onApply }: {
     onApply(next, true);
   };
   return (
-    <SearchField value={text} onChange={setText} onCommit={() => apply.current(true)} placeholder="Search traces" fields={fields} field={field}
-      onField={pick} keyMenu={TRACE_KEY_MENU} error={error} help={SEARCH_HELP} />
+    <SearchField value={text} onCommit={() => apply.current(true)} placeholder="Search traces" fields={fields} field={field}
+      onField={pick} keyMenu={TRACE_KEY_MENU} error={bad ?? error} help={SEARCH_HELP}
+      onChange={(v) => {
+        setText(v);
+        setBad(undefined); // it was about the text replaced
+      }} />
   );
 }
 

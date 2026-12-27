@@ -841,6 +841,62 @@ describe('calls: the toolbar', () => {
     expect(search().value).toBe('');
   });
 
+  it('refuses a key left with its colon and no value: said under the field, nothing applied, nothing written to the address', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    const asked = lists(calls).length;
+    const steps = history.length;
+    const unchanged = () => {
+      expect(window.location.hash).toBe('#/calls');
+      expect(history.length).toBe(steps);
+      expect(lists(calls)).toHaveLength(asked);
+      expect(screen.queryByText('No calls match')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
+    };
+    const pickKey = async (name: RegExp) => {
+      await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+      await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name }));
+    };
+    // Picked from the key menu, then Enter.
+    await pickKey(/^Status/);
+    expect(search().value).toBe('status:');
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Status needs a value.');
+    expect(search().getAttribute('aria-invalid')).toBe('true');
+    expect(search().value).toBe('status:');
+    unchanged();
+    // Typing takes the line away; leaving the field with the key alone says it again.
+    await user.clear(search());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await pickKey(/^Vendor/);
+    await user.tab();
+    expect((await screen.findByRole('alert')).textContent).toBe('Vendor needs a value.');
+    expect(search().value).toBe('vendor:');
+    unchanged();
+    // Opening the key menu again leaves the field too: it is no search for "operation:vendor:*".
+    await user.click(search());
+    await user.clear(search());
+    await pickKey(/^Model/);
+    await user.click(within(bar()).getByRole('button', { name: 'Filter by a field' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Model needs a value.');
+    unchanged();
+    await user.keyboard('{Escape}');
+    // A key that is only typed, a key the page reads itself, and a key to leave out: the same.
+    for (const [typed, says] of [['op:', 'Operation needs a value.'], ['since:', 'Since needs a value.'], ['-vendor:', 'Vendor needs a value.'], ['billing status:', 'Status needs a value.']]) {
+      await user.clear(search());
+      await settle(user, typed);
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(search().value).toBe(typed);
+      unchanged();
+    }
+    // With its value the term is a filter like any other.
+    await user.clear(search());
+    await settle(user, 'status:error');
+    expect(window.location.hash).toBe('#/calls?q=status%3Aerror');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(search().value).toBe('');
+  });
+
   it('names a typed key in words on its chip, as it names the keys Add filter offers', async () => {
     renderWithApp({ routes, hash: '#/calls?q=finish_reason%3Alength%20op%3Asupport.reply%20latency%3A%3E%3D3000' });
     await screen.findByRole('toolbar', { name: 'Calls' });

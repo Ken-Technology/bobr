@@ -40,7 +40,7 @@ import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
   viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
-import { CALL_FIELDS, CALL_KEY_MENU, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
+import { CALL_FIELDS, CALL_KEY_MENU, keyNeedsValue, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -161,6 +161,13 @@ function Search({ q, field, error, onField, onApply, onOpen }: {
     if (id) {
       setText(shown); // the id does not stay in the field
       onOpen(typed.toLowerCase());
+      return;
+    }
+    // A key with its colon and no value (status:, what the key menu writes) is half a term: the field says so,
+    // and nothing is applied or written to the address. It is not a value to search for.
+    const bare = keyNeedsValue(typed);
+    if (bare) {
+      setErrors([bare]);
       return;
     }
     const next = withSearch(q, field, text);
