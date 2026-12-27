@@ -39,17 +39,13 @@
 .qs-key-line{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .qs-key-ok{display:inline-flex;align-items:center;gap:6px;height:32px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .qs-key-row > button{margin-bottom:1px}
-.qs-note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;line-height:1.45;color:var(--amber)}
-.qs-note > svg{flex:none;margin-top:2px}
 
 @media (max-width:767px){
   .qs-call-m{padding-left:14px}
 }
 
-/* The four steps of the sheet: each section's title carries its number. Section's title is text, so the number
-   is a counter drawn before it. fsec and fsec-h are form.css's, one of the kit's first sheets. */
-.qs-steps{counter-reset:qs-step;min-width:0}
-.qs-steps > .fsec > .fsec-h h3::before{counter-increment:qs-step;content:counter(qs-step);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:8px;border-radius:99px;background:var(--hover);font-size:11.5px;font-weight:600;color:var(--text-2);vertical-align:1px}
+/* The four steps of the sheet are numbered sections of the kit (Section number). */
+.qs-steps{min-width:0}
 
 /* how you call: the kit's radio cards as a row of 32px picks that wraps, then the way to the agent flow, in the
    same row: the kit's outline button as a link, as tall as a pick. The cards are reached by their role and their
@@ -64,8 +60,6 @@
 .qs-picks .qs-agent{height:32px}
 .qs-picks .qs-agent svg{color:var(--muted)}
 
-/* the line under the snippet. Its link is a link in a sentence, drawn as the kit draws one in a section's hint
-   (form.css): the color of the text, underlined, never violet. */
+/* the line under the snippet. Its link is the kit's link in a sentence (.link), at the line's size. */
 .qs-hint{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
-.qs-hint a{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
-.qs-hint a:hover{color:var(--text);text-decoration-color:currentColor}
+.qs-hint .link{font-size:inherit}

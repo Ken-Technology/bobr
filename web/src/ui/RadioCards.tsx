@@ -16,16 +16,23 @@ function cx(...names: (string | false | undefined)[]): string {
 // label names the group. An option's disabled is why it cannot be picked: the card is off and shows that
 // in place of its hint. layout "row" lays the cards side by side in one row, equal in width and height, for
 // a few short choices ("How do you call?"); on a phone they stack as the default does.
-export function RadioCards<T extends string>({ label, value, onChange, options, layout }: {
+// pill, with layout "row", draws each choice as a pill: its icon and its label, no radio dot and no hint line,
+// the chosen one ringed in violet with a violet icon. The pills keep their own width and wrap, on a phone too.
+// The radio is still each pill's control (the arrow keys move and pick, a screen reader hears a radio group),
+// drawn as nothing; a hint, or why a pill is off, stays its description, and why it is off is its tooltip too.
+// The chosen pill's body opens under the row of pills, as wide as the group.
+export function RadioCards<T extends string>({ label, value, onChange, options, layout, pill }: {
   label: string;
   value: T | undefined;
   onChange(v: T): void;
   options: { value: T; title: string; hint?: ReactNode; icon?: IconName; disabled?: string; body?: ReactNode }[];
   layout?: 'row';
+  pill?: boolean;
 }): ReactElement {
   const name = useId();
+  const chosen = options.find((o) => o.value === value);
   return (
-    <div className={cx('rcards', layout === 'row' && 'rcards-row')} role="radiogroup" aria-label={label}>
+    <div className={cx('rcards', layout === 'row' && 'rcards-row', pill && 'rcards-pill')} role="radiogroup" aria-label={label}>
       {options.map((o, i) => {
         const on = o.value === value;
         const off = o.disabled !== undefined;
@@ -33,20 +40,21 @@ export function RadioCards<T extends string>({ label, value, onChange, options, 
         const titleId = `${name}-${i}-t`;
         const noteId = `${name}-${i}-n`;
         return (
-          <div key={o.value} className={cx('rcard', on && 'on', off && 'off')}>
+          <div key={o.value} className={cx('rcard', on && 'on', off && 'off')} title={pill ? o.disabled : undefined}>
             <label className="rcard-h">
               <input type="radio" name={name} value={o.value} checked={on} disabled={off}
                 aria-labelledby={titleId} aria-describedby={note ? noteId : undefined} onChange={() => onChange(o.value)} />
-              {o.icon && <Icon name={o.icon} />}
+              {o.icon && <Icon name={o.icon} size={pill ? 14 : undefined} />}
               <span className="rcard-t">
                 <b id={titleId}>{o.title}</b>
-                {note && <small id={noteId}>{note}</small>}
+                {note && <small id={noteId} className={pill ? 'sr' : undefined}>{note}</small>}
               </span>
             </label>
-            {on && o.body && <div className="rcard-b">{o.body}</div>}
+            {!pill && on && o.body && <div className="rcard-b">{o.body}</div>}
           </div>
         );
       })}
+      {pill && chosen?.body && <div className="rcard-b">{chosen.body}</div>}
     </div>
   );
 }

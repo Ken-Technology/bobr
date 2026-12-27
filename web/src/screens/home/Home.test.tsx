@@ -320,7 +320,8 @@ describe('Home', () => {
       expect(first.items).toHaveLength(3);
       expect(rows().map(said)).toEqual(first.items.map((it) => sentenceText(it.title)));
       expect(within(block()).getByText(`3 of ${first.counts.open}`)).toBeTruthy();
-      const all = within(block()).getByRole('link', { name: `See all ${first.counts.open}` });
+      // The link says "See all", as every block's does: the count stands beside the heading.
+      const all = within(block()).getByRole('link', { name: 'See all' });
       expect([all.getAttribute('href'), all.className]).toEqual(['#/inbox', 'qlink']);
       // Above the row: it comes first in the page.
       expect(block().compareDocumentPosition(started()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

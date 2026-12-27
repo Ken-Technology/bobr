@@ -1046,6 +1046,34 @@ describe('Term', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
+  it('explains a word on a press alone, as on a phone, where no pointer moves over it', () => {
+    const under = vi.fn();
+    // A row that opens on a press: the press on the word is the word's own.
+    render(<div onClick={under}><Term help="Picked large-1; small-1 ran.">stale</Term></div>);
+    const word = screen.getByText('stale');
+    fireEvent.click(word);
+    expect(screen.getByRole('tooltip').textContent).toBe('Picked large-1; small-1 ran.');
+    expect(under).not.toHaveBeenCalled();
+    // A second press leaves it open: a tap also sends the move and the focus that opened it.
+    fireEvent.click(word);
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+  });
+
+  it('lets a press on a word inside a button reach the button, and explains the word too', () => {
+    const sort = vi.fn();
+    render(<button type="button" onClick={sort}><Term help="What the call cost.">Cost</Term></button>);
+    fireEvent.click(screen.getByText('Cost'));
+    expect(sort).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tooltip').textContent).toBe('What the call cost.');
+  });
+
+  it('leaves a press on a word that is a link to the link', () => {
+    const under = vi.fn();
+    render(<div onClick={(e) => { e.preventDefault(); under(); }}><Term help="The report of this run." href="#/evals/runs/r1">report</Term></div>);
+    fireEvent.click(screen.getByRole('link', { name: 'report' }));
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+
   it('explains a word on focus, and Escape hides it', async () => {
     const user = userEvent.setup();
     render(<p>Set a <Term help="The most a call may cost before bobr refuses it.">cap</Term> here.</p>);

@@ -18,6 +18,12 @@ export const HOWS: { value: How; title: string; icon: 'terminal' | 'code' }[] = 
   { value: 'vercel', title: 'Vercel AI SDK', icon: 'code' },
 ];
 
+// howOf reads a way from the address (?with=openai): the way it names, or none for anything else, so an address
+// someone edited still opens the sheet on its first way.
+export function howOf(value: string | null | undefined): How | undefined {
+  return HOWS.find((h) => h.value === value)?.value;
+}
+
 // Target is what the snippet calls: the operation it names in X-Bobr-Operation, and the model in its body.
 export interface Target { operation?: string; model?: string }
 

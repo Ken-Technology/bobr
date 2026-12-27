@@ -13,6 +13,9 @@ import type { CacheOperationStats, CachePurgeRequest, CachePurgeResult, CacheSta
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+// LEDGER_DAYS is how far back the demo's calls go.
+const LEDGER_DAYS = 90;
+
 // hour is t back to the start of its hour.
 const hour = (t: number) => Math.floor(t / HOUR) * HOUR;
 
@@ -111,7 +114,9 @@ export const fixtures: FixtureRoute[] = [
     path: '/admin/v1/cache/stats',
     reply: (req) => {
       const q = req.query;
-      const since = hour(Date.parse(q.get('since') ?? ''));
+      // The demo's ledger begins 90 UTC days back: all time, which asks from 1970, is those days.
+      const began = (Math.floor(Date.now() / DAY) - LEDGER_DAYS) * DAY;
+      const since = Math.max(hour(Date.parse(q.get('since') ?? '')), began);
       const until = hour(Math.min(Date.parse(q.get('until') ?? ''), Date.now()));
       if (Number.isNaN(since) || Number.isNaN(until)) return invalid('the demo needs since and until');
       const only = q.get('operation');

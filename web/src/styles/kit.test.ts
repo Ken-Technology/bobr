@@ -26,6 +26,19 @@ describe('kit.css on a phone', () => {
     );
   });
 
+  it("keeps a header's actions on the title's line: the title gives way and is cut with an ellipsis", async () => {
+    const rules = await phoneRules();
+    // When the bar decides what fits on its line the title counts as its own width, guessed from the length of
+    // its text, or as half the bar when it is longer. It grows to its own width at most, and takes nearly all the
+    // room before the spacer does: the More button stays beside a long title, which is cut.
+    expect(rules).toContain('.hdr-bar > .title{flex:999 1 min(calc(var(--title-ch,12) * .55em),50%);min-width:2.5em;max-width:max-content}');
+    // The icon before the title is drawn on a phone too, and never squeezed.
+    expect(rules).toContain('.hdr-bar > svg{flex:none}');
+    const css = await sheet('kit.css');
+    expect(css).toContain('.hdr .title{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.hdr .title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}');
+  });
+
   it('grows a button under a thumb as the mock does: 36px, a small one 32px, and 34px in the bar of a panel or a sheet', async () => {
     // A finger needs 32px. On a phone the buttons stayed 30px, 28px and 26px, the wide screen's sizes.
     const rules = await phoneRules();

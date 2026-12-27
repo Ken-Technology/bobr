@@ -226,17 +226,19 @@ Alerts need the `change` role. Where an alert sends is a channel, and an admin s
 
 ## An agent's page
 
-Agents > Agents lists every key made for an agent client or with a role above `call`. A key's name opens its page (`#/agents/<name>`):
+Agents > Agents lists every key made for an agent client or with a role above `call`. A key's name opens its page (`#/agents/<name>`); a key on the API keys tab has the same page, which calls it a key and sits under API keys:
 
 - The header has its name, its key's id, and its state: active, idle with when it was last used, stale, blocked by its quota, or unused.
-- Four figures over 7 days: spend, calls, error rate and p95 latency.
-- Three charts: spend by day, calls by operation and errors by vendor.
-- Its recent traces, with a link to its calls.
-- Two cards: Quota, with a link to its budget, and Key, with its prefix and when it was created, last used and revoked.
+- Four figures over 7 days: spend, calls, error rate and p95 latency. Each opens its calls of those 7 days.
+- Three charts over the same 7 days: spend by day, calls by operation and errors by vendor. A chart's total opens the calls it counts, the failed ones for errors, and its expand button opens the chart on a dashboard.
+- Its recent traces, or its recent calls when it has no trace, with a link to its calls this month.
+- Three cards: What it may do, with its role, client, tenant and grants; Quota, with a link to its budget; and Key, with its prefix and when it was created, last used and revoked.
 
-The header's menu opens its calls. For an admin it also has what the list's bar has: Set quota, Remove quota, Change role, Rename and Revoke.
+The header's menu opens its calls. An admin's actions are buttons on the card they change, and nowhere else: Change role on What it may do, Set quota and Remove quota on Quota, Rename and Revoke on Key.
 
 **Connect an agent**, in the header of the Agents tabs, sets up a new one (`#/agents?connect=`). Pick what is connecting, and a sheet walks through it: the role the agent gets, a name and its key, the config to paste into the client, the skills, and a first call. The last step waits for the key to be used and says when it was. [Give an agent access](../recipes/give-an-agent-access.md) has the same steps from a terminal.
+
+**New key**, beside it for an admin, makes a key for no client in a sheet over the list (`#/keys?new`, or `?new` on the tab it was opened from): a name, an optional note, a role and, for a `call` key, a tenant. Both sheets make the key with their one filled button, Create a key, show it once, and say that it was created when they close. Closing either puts the list in the sheet's place in the history, so Back does not reopen it.
 
 ## Roles
 
