@@ -1,0 +1,42 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Sheet: the full-height create or edit panel, on kit's modal Panel (its scrim, its dark surface and its way in are
+   kit.css's). It is fixed to the window, 8px in, so it may be wider than the page beside the sidebar. */
+.panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}
+.panel.sht.wide,.panel.sht.split{width:min(1120px,calc(100vw - 96px))}
+/* the title bar: close at the left, the title, then Cancel and the filled button */
+.sht .ph{height:56px;gap:8px;padding:0 14px 0 10px}
+.sht .ph-t{margin-left:4px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.sht .ph > .ibtn:last-child{order:-1}
+/* the body never scrolls as a box: the form does, and the preview beside it */
+.sht .pbody{display:flex;flex-direction:column;min-height:0;padding:0;overflow:clip}
+.sht-body{display:flex;flex:1;min-height:0}
+.sht-scroll{flex:1;min-width:0;min-height:0;overflow:auto;padding:4px 28px 40px}
+.sht-aside{flex:0 0 400px;min-height:0;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line);background:var(--well)}
+.sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
+/* a form section in a sheet: its title and its hint in a left column, its fields in the right one */
+.panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
+.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;min-height:0}
+.panel.sht .fsec-h h3{line-height:1.4}
+.panel.sht .fsec-d{grid-column:1;grid-row:2;margin-top:0}
+.panel.sht .fsec .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:560px;margin-top:0;padding-bottom:0;gap:14px}
+/* one that folds keeps its title on the line of the others */
+.panel.sht .fsec-tg{margin-top:-4px;font-size:14px}
+/* a section inside a section's fields has the right column only: it stacks as it does in a drawer */
+.panel.sht .fsec .fsec{display:flex;padding:16px 0}
+.panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}
+.panel.sht .fsec .fsec .fsec-d{margin-top:2px}
+
+/* a phone: the sheet covers the screen, its sections stack, and a preview goes under the form */
+@media (max-width:767px){
+  .panel.sht,.panel.sht.wide,.panel.sht.split{top:0;right:0;bottom:0;left:0;width:auto}
+  .sht .ph{padding:0 10px 0 6px}
+  .sht-body{flex-direction:column;overflow:auto}
+  .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
+  .sht-aside{flex:none;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}
+  .sht-foot{padding:12px 16px}
+  .panel.sht .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
+  .panel.sht .fsec-h,.panel.sht .fsec-d,.panel.sht .fsec .fsec-body{grid-column:1;grid-row:auto}
+  .panel.sht .fsec .fsec-body{margin-top:9px}
+}

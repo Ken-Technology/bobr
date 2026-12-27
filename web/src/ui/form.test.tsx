@@ -277,6 +277,55 @@ describe('Section', () => {
     expect(within(region).getByRole('button', { name: 'Reset' })).toBeTruthy();
     expect(within(region).getByText('fields')).toBeTruthy();
   });
+
+  it('folds: its title is a button that hides and shows its fields and its hint', async () => {
+    const user = userEvent.setup();
+    render(<Section fold title="Input" hint="What the step was sent." aside={<button type="button">Copy</button>}><p>fields</p></Section>);
+    const region = screen.getByRole('region', { name: 'Input' });
+    const toggle = within(region).getByRole('button', { name: 'Input' });
+    const body = within(region).getByText('fields').parentElement!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-controls')).toBe(body.id);
+    expect(body.hasAttribute('hidden')).toBe(false);
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(body.hasAttribute('hidden')).toBe(true);
+    expect(within(region).getByText('What the step was sent.').hasAttribute('hidden')).toBe(true);
+    expect(region.classList.contains('closed')).toBe(true);
+    // The slot at the right of the title stays, open or closed.
+    expect(within(region).getByRole('button', { name: 'Copy' })).toBeTruthy();
+    await user.keyboard('{Enter}');
+    expect(body.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('starts closed with defaultOpen false, and keeps what was typed while closed', async () => {
+    const user = userEvent.setup();
+    render(<Section fold defaultOpen={false} title="Attributes"><input aria-label="Note" defaultValue="kept" /></Section>);
+    const toggle = screen.getByRole('button', { name: 'Attributes' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await user.click(toggle);
+    expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLInputElement).value).toBe('kept');
+  });
+
+  it('is open or closed as its caller says when open is given', async () => {
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<Section fold open={false} onOpenChange={onOpenChange} title="Output"><p>fields</p></Section>);
+    const toggle = screen.getByRole('button', { name: 'Output' });
+    await user.click(toggle);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    // The caller did not change open, so it stays closed.
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    rerender(<Section fold open onOpenChange={onOpenChange} title="Output"><p>fields</p></Section>);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('has no button and no fold classes without fold', () => {
+    render(<Section title="Limits"><p>fields</p></Section>);
+    const region = screen.getByRole('region', { name: 'Limits' });
+    expect(within(region).queryByRole('button')).toBeNull();
+    expect(region.className).toBe('fsec');
+  });
 });
 
 describe('ButtonTabs', () => {
