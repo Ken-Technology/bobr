@@ -6,7 +6,7 @@
 // reads GET /admin/v1/verdicts/drift and writes nothing, so every role sees all of it.
 import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
-import { count } from '../../lib/format';
+import { count, twoDecimals } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
@@ -25,9 +25,9 @@ const SHOWN_DAYS = 6;
 const DAY = 86_400_000;
 
 const byFlag = (a: string, b: string) => (FLAGS.indexOf(a) + 1 || 99) - (FLAGS.indexOf(b) + 1 || 99) || a.localeCompare(b);
-// A value and a baseline have two decimals, as the threshold they are held against has. lib/format.ts has no
-// two-decimal number yet, so this one line writes it; a day with no value is the table's own dash.
-const num = (v: number | null) => (v === null ? null : v.toFixed(2));
+// A value and a baseline have two decimals, as the threshold they are held against has; a day with no value is
+// the table's own dash.
+const num = (v: number | null) => (v === null ? null : twoDecimals(v));
 // What each flag needs, under the field that sets it.
 const MIN_HINT = 'Shift needs this many answered verdicts on the day and in its baseline, the 14 days before; abstain this many answers on both; '
   + 'disagree this many answered verdicts from each vendor that day.';
