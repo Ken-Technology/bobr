@@ -29,7 +29,7 @@ describe('agents', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
     expect(within(panel).getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
-    expect(await screen.findByRole('table', { name: 'Keys and agents' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'API keys' })).toBeTruthy();
   });
 
   it('shows the MCP URL and a setup block per client', async () => {

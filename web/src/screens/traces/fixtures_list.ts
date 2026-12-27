@@ -139,6 +139,31 @@ export function matcher(q: string): ((t: TraceSummary) => boolean) | string {
   return (t) => tests.every((f) => f(t));
 }
 
+const SESSION_KEYS = ['cost', 'environment', 'env', 'tag', 'user'];
+
+// sessionMatcher reads the session filter as the server does: user and cost from the session's line,
+// environment and tag from its traces, with a comma list, a trailing * and a leading -. Any other key is
+// the server's 400.
+export function sessionMatcher(q: string): ((s: SessionSummary) => boolean) | string {
+  const tests: ((s: SessionSummary) => boolean)[] = [];
+  for (const term of q.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []) {
+    const m = /^(-?)([^:]+):(.*)$/.exec(term);
+    if (!m) return `cannot read "${term}": a term is key:value`;
+    const key = m[2];
+    if (!SESSION_KEYS.includes(key)) return `unknown key ${key}`;
+    const values = m[3].replace(/"/g, '').split(',');
+    const any = (have: string[]) => values.some((v) => have.some((x) => (v.endsWith('*') ? x.startsWith(v.slice(0, -1)) : x === v)));
+    const cmp = /^(>=|<=|>|<)?(.*)$/.exec(m[3])!;
+    const traces = (s: SessionSummary) => TRACES.filter((t) => t.session_id === s.session_id);
+    const hit = key === 'cost' ? (s: SessionSummary) => COMPARE[cmp[1] ?? ''](s.cost_usd, Number(cmp[2]))
+      : key === 'user' ? (s: SessionSummary) => any([s.user_id ?? ''])
+        : key === 'tag' ? (s: SessionSummary) => any(traces(s).flatMap((t) => t.tags))
+          : (s: SessionSummary) => any(traces(s).map((t) => t.environment || 'default'));
+    tests.push(m[1] ? (s) => !hit(s) : hit);
+  }
+  return (s) => tests.every((f) => f(s));
+}
+
 const ORDER: Record<string, (a: TraceSummary, b: TraceSummary) => number> = {
   '-started_at': (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at),
   started_at: (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
@@ -169,7 +194,15 @@ export const listFixtures: FixtureRoute[] = [
       return page(rows.sort(ORDER[req.query.get('order') ?? ''] ?? ORDER['-started_at']), req.query, 'traces');
     },
   },
-  { method: 'GET', path: '/admin/v1/sessions', reply: (req) => page(SESSIONS.filter((s) => inWindow(s.last_at, req.query)), req.query, 'sessions') },
+  {
+    method: 'GET',
+    path: '/admin/v1/sessions',
+    reply: (req) => {
+      const match = sessionMatcher(req.query.get('q') ?? '');
+      if (typeof match === 'string') return { status: 400, body: { error: { code: 'invalid', message: match } } };
+      return page(SESSIONS.filter((s) => match(s) && inWindow(s.last_at, req.query)), req.query, 'sessions');
+    },
+  },
   {
     method: 'GET',
     path: /^\/admin\/v1\/sessions\/([^/]+)$/,

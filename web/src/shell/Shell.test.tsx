@@ -86,7 +86,7 @@ describe('shell', () => {
       'Home', 'Inbox', '|', 'Agents', 'Operations', 'Models', '|', 'Calls', 'Monitoring', 'Evals', 'Spend',
     ]);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
-    expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('#/keys');
+    expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('#/agents');
     expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('#/dashboards');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('button', { name: 'Project demo' }).textContent).toBe('bobr/demo');
@@ -386,27 +386,29 @@ describe('shell', () => {
   });
 
   it('sends an old address to its new place', async () => {
-    renderWithApp({ hash: '#/agents?from=mail' });
-    await screen.findByRole('navigation', { name: 'Sections' });
-    await waitFor(() => expect(window.location.hash).toBe('#/keys/connect?from=mail'));
-    const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+    renderWithApp({ hash: '#/observability/channels?from=mail' });
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    await waitFor(() => expect(window.location.hash).toBe('#/channels?from=mail'));
+    await waitFor(() => expect(within(menu).getByRole('link', { name: 'Channels' }).getAttribute('aria-current')).toBe('page'));
   });
 
   it('puts the new address in place of the old one, so Back goes to the page before', async () => {
     renderWithApp({ hash: '#/models' });
-    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    await screen.findByRole('navigation', { name: 'Sections' });
     act(() => {
-      location.hash = '#/agents';
+      location.hash = '#/observability/channels';
     });
-    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
-    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page'));
+    await waitFor(() => expect(location.hash).toBe('#/channels'));
+    // Settings opens with its own menu in place of the sidebar.
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    await waitFor(() => expect(within(menu).getByRole('link', { name: 'Channels' }).getAttribute('aria-current')).toBe('page'));
     act(() => history.back());
     await waitFor(() => expect(location.hash).toBe('#/models'));
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page'));
     // Forward comes back to the new address, never to the old one.
     act(() => history.forward());
-    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
+    await waitFor(() => expect(location.hash).toBe('#/channels'));
   });
 
   it('leaves an address that has not moved where it is', async () => {

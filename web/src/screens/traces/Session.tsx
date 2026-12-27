@@ -1,26 +1,40 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One session's page, #/traces/sessions/<session_id>: its totals, its traces in start order with the
-// root's input and output text (none when the trace is sensitive or has none), and its calls outside
-// any trace.
+// One session's page, #/traces/sessions/<session_id>: its totals as tiles, its facts, its traces in start
+// order with the root's input and output text as message cards (no text when the trace is sensitive or has
+// none), and its calls outside any trace as a table in a card.
 import type { CallRow } from '../../api/types';
-import { count, duration, money, utcStamp } from '../../lib/format';
+import { count, money, NONE, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { ErrorState, PageHeader, Status } from '../../ui/kit';
+import { CostChip, DurationChip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { termOf } from '../../ui/filter';
+import { Button, Card, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { MessageCard } from '../../ui/MessageCard';
+import { StatTile } from '../../ui/StatTile';
+import { StatusMark } from '../../ui/StatusIcon';
+import { KeyValues } from '../../ui/ValueRows';
 import { EvalActions } from './evalActions';
-import { at, type SessionDetail } from './list';
-import { Totals } from './Sessions';
-import { IdLink, Table } from './TraceList';
+import { at, listHref, type SessionDetail } from './list';
+import { ErrorsMark } from './Sessions';
 
 const CRUMBS = [{ label: 'Sessions', href: '#/traces/sessions' }];
-const TONE = { ok: 'ok', error: 'fail', refused: 'warn' } as const;
 const callHref = (c: CallRow) => href('calls', c.call_id || c.id || '');
 
-function Text({ label, text }: { label: string; text: string | null }) {
-  return <div className="tl-text"><small>{label}</small>{text ? <pre>{text}</pre> : <p>No text</p>}</div>;
-}
+// A call outside any trace, as the calls list draws one: the status mark, the operation (the row's title
+// and its link), when it started, the model as a tag, and the cost of this one call as a chip.
+// tl-tag keeps the tag the kit's chip: list.css gives every other link in a cell the colour of its text.
+const CALL_COLUMNS: Column<CallRow>[] = [
+  { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (c) => <StatusMark value={c.status} /> },
+  { key: 'operation', header: 'Operation', cell: (c) => c.operation },
+  { key: 'started', header: 'Started (UTC)', phone: 'end', cell: (c) => (c.started_at ? <span className="tl-muted">{utcStamp(c.started_at)}</span> : null) },
+  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
+    cell: (c) => (c.model ? <EntityLink kind="model" name={c.model} variant="tag" className="tl-tag" /> : null) },
+  { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (c) => <CostChip usd={c.cost_usd ?? 0} /> },
+];
 
 export function Session({ id }: { id: string }) {
   const { data, error, reload } = useApi<SessionDetail>(`/admin/v1/sessions/${encodeURIComponent(id)}`);
@@ -32,34 +46,50 @@ export function Session({ id }: { id: string }) {
     body = <div className="tl-wait" aria-busy="true" aria-label="Loading" />;
   } else {
     const s = data.session;
-    const traces = byStart;
+    // The session's traces in the trace list, from its first time on: the list's own range is 24 hours.
+    const traces = (more = '') => listHref({ q: termOf({ key: 'session', op: 'eq', values: [s.session_id] }) + more, since: s.first_at });
     body = (
       <div className="scroll">
         <div className="content">
-          <Totals items={[
-            ['Traces', count(s.traces)], ['Calls', count(s.calls)], ['Cost', money(s.cost_usd)], ['Errors', count(s.errors)],
-            ['User', <IdLink kind="users" id={s.user_id} />], ['First', at(s.first_at)], ['Last', at(s.last_at)],
+          <div className="tiles tl-tiles">
+            <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
+            <StatTile label="Calls" value={count(s.calls)} />
+            <StatTile label="Cost" value={money(s.cost_usd)} />
+            <StatTile label="Errors" value={count(s.errors)} href={s.errors > 0 ? traces(' status:error') : undefined} />
+          </div>
+          <KeyValues plain className="tl-facts" rows={[
+            ['User', s.user_id ? <EntityLink kind="user" name={s.user_id} mono /> : NONE], ['First', at(s.first_at)], ['Last', at(s.last_at)],
           ]} />
-          <ol className="tl-traces" aria-label="Traces of this session">
-            {traces.map((t) => (
-              <li key={t.trace_id} className="card tl-trace">
-                <div className="tl-card-h">
-                  <a className="ent" href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
-                  <Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status>
-                </div>
-                <div className="tl-card-m"><span>{at(t.started_at)}</span><span>{duration(t.duration_ms)}</span><span>{money(t.cost_usd)}</span></div>
-                <Text label="Input" text={t.input} />
-                <Text label="Output" text={t.output} />
-              </li>
-            ))}
-          </ol>
-          {data.calls.length > 0 && <h2 className="tl-head">Calls outside traces</h2>}
+          {byStart.length === 0 ? (
+            <EmptyState className="sm" icon="hist" title="No traces in this session" action={<Button size="sm" href="#/traces/sessions">All sessions</Button>}>
+              Its calls were sent with this session id but outside any trace.
+            </EmptyState>
+          ) : (
+            <ol className="tl-traces" aria-label="Traces of this session">
+              {byStart.map((t) => (
+                <li key={t.trace_id} className="tl-trace">
+                  <div className="tl-trace-h">
+                    <StatusMark value={t.status} />
+                    <a className="ent" href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
+                    <DurationChip ms={t.duration_ms} />
+                    <CostChip usd={t.cost_usd} />
+                    <span className="tl-trace-at">{at(t.started_at)}</span>
+                  </div>
+                  <MessageCard role="Input" text={t.input} />
+                  <MessageCard role="Output" text={t.output} />
+                </li>
+              ))}
+            </ol>
+          )}
           {data.calls.length > 0 && (
-            <Table label="Calls outside traces" className="tl-section" rows={data.calls} to={callHref} cols={[
-              ['Time (UTC)', (c) => <a href={callHref(c)}>{c.started_at ? utcStamp(c.started_at) : ''}</a>], ['Operation', (c) => c.operation, 'mono'],
-              ['Model', (c) => c.model, 'mono'], ['Status', (c) => <Status tone={TONE[c.status ?? 'error']}>{c.status}</Status>],
-              ['Cost', (c) => money(c.cost_usd ?? 0), 'r'],
-            ]} />
+            <>
+              <h2 className="tl-head">Calls outside traces</h2>
+              <Card className="tl-block">
+                {/* A call's attempts share its page, so a row is keyed by its place. */}
+                <DataTable label="Calls outside traces" rows={data.calls} columns={CALL_COLUMNS} rowKey={(c) => String(data.calls.indexOf(c))}
+                  rowHref={callHref} />
+              </Card>
+            </>
           )}
         </div>
       </div>
@@ -68,7 +98,7 @@ export function Session({ id }: { id: string }) {
   return (
     <div className="tl">
       {/* The from-traces and enqueue routes take at most 100 ids: a longer session sends its first 100 by start. */}
-      <PageHeader icon="hist" title={id} crumbs={CRUMBS} actions={data && (
+      <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.session.errors} word />} actions={data && (
         <EvalActions subject="session" traceIds={byStart.slice(0, 100).map((t) => t.trace_id)}
           sensitive={byStart.some((t) => t.sensitive)} name={data.session.session_id} />
       )} />

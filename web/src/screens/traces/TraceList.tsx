@@ -18,22 +18,21 @@
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
 // trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
-// The header with sub-tabs, the range switch, the old table, the cards and the paged body still serve the
-// sessions and users pages.
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+// The scope switch, the clock (useNow) and the id link serve the sessions and users pages too.
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Button, EmptyState, ErrorState, Icon, Segmented, Status } from '../../ui/kit';
+import { Icon, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
 import { RangeChip, shortRange } from '../../ui/RangeChip';
@@ -44,8 +43,8 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
-import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, RANGES, sortOf, summaryStatus,
-  type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus, type TraceSummary,
+  traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import { TracePeek } from './TracePeek';
 import './list.css';
 
@@ -54,15 +53,6 @@ const TABS = [
   { value: 'sessions', label: 'Sessions', href: '#/traces/sessions' },
   { value: 'users', label: 'Users', href: '#/traces/users' },
 ];
-
-export function TracesHeader({ tab, actions }: { tab: string; actions?: ReactNode }) {
-  return (
-    <>
-      <SectionHeader tab="traces" actions={actions} />
-      <SubTabs label="Traces" value={tab} tabs={TABS} />
-    </>
-  );
-}
 
 // ScopeSwitch is the toolbar's scope: every trace, or the traces grouped by session or by user. Beside an open
 // trace it is hidden, as the toolbar's other pickers are.
@@ -80,78 +70,8 @@ export function useNow(key: string): Date {
   return clock.current.now;
 }
 
-export function RangePick({ value, onChange }: { value: string; onChange(range: string): void }) {
-  return <Segmented<string> label="Time range" value={value} options={RANGES} onChange={onChange} />;
-}
-
 export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }) {
   return id ? <a className="ent mono" href={href('traces', kind, id)}>{id}</a> : null;
-}
-
-export const Errors = ({ n }: { n: number }) => (n > 0 ? <Status tone="fail">{count(n)}</Status> : count(n));
-export const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
-
-// Table is a list's table: a column is its header, its cell and an optional class ("r" for a number).
-// A row opens to(row); a link in a cell opens its own page instead. Rows are keyed by place, as two can
-// open the same page (a call's attempts, a trace a later page repeats) and a row holds no state.
-export function Table<T>({ label, rows, to, cols, className = 'tl-wrap' }: {
-  label: string; rows: T[]; to(row: T): string; cols: [string, (row: T) => ReactNode, string?][]; className?: string;
-}) {
-  return (
-    <div className={className}>
-      <table className="tl-table" aria-label={label}>
-        <thead><tr>{cols.map(([h, , c]) => <th key={h} className={c}>{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} onClick={(e) => !(e.target as Element).closest('a') && navigate(to(row))}>
-              {cols.map(([h, cell, c]) => <td key={h} className={c}>{cell(row)}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// Cards are a list's rows on a phone: each a link to(row) with its head and facts, then the row's own
-// links; keyed by place, as Table's rows are.
-export function Cards<T>({ label, rows, to, head, facts, links }: {
-  label: string; rows: T[]; to(row: T): string; head(row: T): ReactNode; facts(row: T): ReactNode[]; links?(row: T): ReactNode;
-}) {
-  return (
-    <ul className="tl-cards" aria-label={label}>
-      {rows.map((row, i) => (
-        <li key={i}>
-          <a className="tl-card" href={to(row)}>
-            <span className="tl-card-h">{head(row)}</span>
-            <span className="tl-card-m">{facts(row).map((f, i) => <span key={i}>{f}</span>)}</span>
-          </a>
-          {links && <span className="tl-card-m">{links(row)}</span>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Paged is a paged list's body: a quiet placeholder until the first page, the error when no row is
-// shown, empty (with emptyAction under it), or the rows with Load more while the server has more (or
-// the error of the last page asked).
-export function Paged({ list, empty, emptyAction, children }: {
-  list: { rows: unknown[]; next: string; loading: boolean; error?: unknown; more(): void; retry(): void }; empty: string;
-  emptyAction?: ReactNode; children: ReactNode;
-}) {
-  if (list.error && !list.rows.length) return <ErrorState error={list.error} onRetry={list.retry} />;
-  if (!list.rows.length) {
-    return list.loading ? <div className="tl-wait" aria-busy="true" aria-label="Loading" /> : <EmptyState title={empty} action={emptyAction || undefined} />;
-  }
-  return (
-    <div className="scroll">
-      {children}
-      {list.error ? <ErrorState className="tl-more" error={list.error} onRetry={list.retry} /> : list.next && (
-        <div className="tl-more"><Button size="sm" disabled={list.loading} onClick={list.more}>{list.loading ? 'Loading' : 'Load more'}</Button></div>
-      )}
-    </div>
-  );
 }
 
 // Search is the toolbar's search field over the filter text. The field it searches follows the filter: field
