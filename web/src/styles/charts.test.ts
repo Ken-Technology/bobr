@@ -116,6 +116,17 @@ describe('tokens.css', () => {
     expect(await sheet('charts.css')).toContain('.ch-plot text,.ch-tip b,.ch-pin b,.ch-tip-a,.ch-more,.ch-lv,.hb-v{font-variant-numeric:tabular-nums}');
   });
 
+  it('keeps the numbers of the older screens in line, where a table is drawn as a grid of boxes', async () => {
+    // With the numerals off the body, the Calls list, the Spend breakdown and its figures, the Cache list and a
+    // tenant's tables lost theirs: none of them is a table in the page. One rule names their number cells, and an axis of any plot.
+    const css = await sheet('tokens.css');
+    const rules = [...css.matchAll(/\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/g)].map((m) => m[1].split(','));
+    expect(rules).toHaveLength(2);
+    expect(rules[1]).toEqual(['.ctr > .r', '.ctr > .c-time', '.pstats', '.spend-bd .tr > :nth-child(n+2)', '.stat', '.cr-tr > :nth-child(n+2)', '.cr-fig .val', '.tn-tr > .tn-r', 'svg text']);
+    // A name's own cell, the first of a row, keeps its hyphen.
+    for (const sel of rules[1]) expect(sel).not.toMatch(/^\.(ctr|tr|cr-tr|tn-tr)$/);
+  });
+
   it('keeps the dark red of the design, and raises only the failing chip and the red pill', async () => {
     const { light, dark } = await themes();
     // The design's reds: text and marks, the dot and so a failing series, and the box behind red text.

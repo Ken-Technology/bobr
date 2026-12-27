@@ -82,6 +82,8 @@
      allows (after a dot, a dash or a slash). */
   .oe-sheet .ph-t .oe-title{display:inline}
   .oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}
+  /* A box of its own does not take the line the sheet draws under a title that has the focus: it draws the same. */
+  .oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
   .oe-sheet .ph-t .oe-kind{font-size:inherit;font-weight:inherit}
   /* Stacked, the summary has the one column, and Name's row needs no title above the field's own label. */
   .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}

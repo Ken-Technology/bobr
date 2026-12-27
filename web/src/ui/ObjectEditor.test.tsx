@@ -202,6 +202,8 @@ describe('ObjectEditor', () => {
     // On a phone the kind keeps the first line when the name needs the second: the name moves there whole.
     expect(phone).toContain('.oe-sheet .ph-t .oe-title{display:inline}');
     expect(phone).toContain('.oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}');
+    // The name's box carries the title's focus mark itself: a line under a box's parent is not drawn under the box.
+    expect(phone).toContain('.oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
   });
 
   it('takes a title in place of the noun and the name, and keeps the review title', async () => {
