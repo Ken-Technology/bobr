@@ -87,7 +87,7 @@ describe('shell', () => {
     ]);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('#/keys');
-    expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('#/analytics');
+    expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('#/dashboards');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('button', { name: 'Project demo' }).textContent).toBe('bobr/demo');
     expect(within(side).getByRole('button', { name: 'Search' })).toBeTruthy();

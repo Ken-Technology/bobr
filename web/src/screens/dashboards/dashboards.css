@@ -1,0 +1,27 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The dashboards screen. Every class here starts with dash-, so nothing reaches another screen or a kit sheet. */
+.dash{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* the bar: the strip of dashboards, then the controls */
+.dash-bar{display:flex;flex-direction:column;flex:none;min-width:0}
+.dash-tabs{display:flex;align-items:center;gap:2px;flex:none;min-width:0;padding:10px 14px 8px 20px;overflow-x:auto;scrollbar-width:none}
+.dash-tabs::-webkit-scrollbar{display:none}
+.dash-tab{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;text-decoration:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.dash-tab:hover{background:var(--hover);color:var(--text)}
+.dash-tab.on{background:var(--violet-tint);color:var(--violet)}
+.dash-tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.dash-sep{flex:none;width:1px;height:18px;margin:0 6px;background:var(--line)}
+.dash-tb{padding-top:0}
+
+/* the body: the tiles and the grid scroll under the bar */
+.dash-body{flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
+.dash-tiles{margin-bottom:14px}
+.dash-num{margin:auto 0;padding:18px 0;color:var(--text);font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+
+@media (max-width:767px){
+  .dash-tabs{padding:10px 12px 8px 16px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+  .dash-tab{height:32px}
+  .dash-body{padding:12px 12px 24px}
+}
