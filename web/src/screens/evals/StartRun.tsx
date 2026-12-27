@@ -339,7 +339,7 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
   const splitLabel = (label: string, n: number | undefined) => (n === undefined ? label : <>{label} <span className="sr-n">{count(n)}</span></>);
 
   return createPortal(
-    <Sheet title="Start a run" className="sr" onClose={close} aria-busy={busy ? true : undefined}
+    <Sheet title="Start a run" className="ev-run" onClose={close} aria-busy={busy ? true : undefined}
       primary={
         <>
           <Button variant={preview ? 'outline' : 'primary'} held={!!busy} onClick={() => void send(true)}>
