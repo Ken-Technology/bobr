@@ -28,6 +28,8 @@
 .dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
 .dash-tiles{flex:none;margin-bottom:14px}
 .dash-grid{flex:none}
+/* Under the cards of a dashboard whose every card is empty: when calls show up, and the way to ask again. */
+.dash-again{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;flex:none;margin:18px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
 .dash-num{margin:auto 0;padding:18px 0;color:var(--text);font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 /* a range with no value: the faint dash of an empty cell, so it does not read as a minus sign */
 .dash-num.dash-none{color:var(--faint)}

@@ -364,7 +364,6 @@ describe("the project's own dashboards", () => {
     // Not the page-level empty state: the card says it has nothing, and keeps its menu.
     expect(cards()).toEqual(['Quiet']);
     expect(within(box('Quiet')).getByText('No calls match this filter')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     expect(filled()).toEqual(['Add chart']);
     await menu(user, 'More for Quiet', 'Edit chart');
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
@@ -372,6 +371,41 @@ describe("the project's own dashboards", () => {
     await menu(user, 'More for Quiet', 'Remove chart');
     expect(await screen.findByText('No charts yet')).toBeTruthy();
     expect(writes(calls).at(-1)![3]).toEqual([]);
+  });
+
+  it('keep Refresh when no chart has anything to draw, under the cards, and ask every chart again', async () => {
+    const quiet = (title: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: ['calls'], where: 'operation:no.such.operation' } });
+    const { calls, user } = await renderSettled({ routes: withViews(shared('team', [quiet('Quiet'), quiet('Still')])), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Quiet', 'Still']);
+    // One line under the grid says when calls show up, with the way to ask again: a quiet button, not a filled one.
+    const again = screen.getByText('Calls made through bobr show up here within a minute.').closest('.dash-again') as HTMLElement;
+    expect(again.previousElementSibling?.classList.contains('dash-grid')).toBe(true);
+    const refresh = within(again).getByRole('button', { name: 'Refresh' });
+    expect(filled()).toEqual(['Add chart']);
+    // Every request of the dashboard is sent once more (the two charts share one).
+    const asked = queries(calls).length;
+    expect(asked).toBeGreaterThan(0);
+    await user.click(refresh);
+    await waitFor(() => expect(queries(calls).length).toBe(asked * 2));
+    expect(queries(calls).slice(asked).map((q) => [q.measures, q.where])).toEqual(queries(calls).slice(0, asked).map((q) => [q.measures, q.where]));
+    expect(cards()).toEqual(['Quiet', 'Still']);
+  });
+
+  it('offer no Refresh while a chart draws something, with no chart yet, or under a filter of the address', async () => {
+    const quiet: DashboardChart = { title: 'Quiet', type: 'line', span: 1, query: { measures: ['calls'], where: 'operation:no.such.operation' } };
+    await renderSettled({ routes: withViews(shared('team', [quiet, calls1]), shared('bare', [])), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Quiet', 'Calls']);
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    // No chart: nothing to ask again, and the empty state's Add chart is the one way on.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('bare', [])), hash: '#/dashboards/bare' });
+    expect(screen.getByText('No charts yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    // A filter of the address that matches nothing is cleared in the bar, where it stands: each card says it.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team?where=operation%3Anothing.here' });
+    expect(within(box('Calls')).getByText('No calls match this filter')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
   it('keep the cards under a filter of the address that matches nothing', async () => {
