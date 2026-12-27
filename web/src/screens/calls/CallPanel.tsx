@@ -15,15 +15,17 @@ import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
-import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Pill, Status } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Status } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
+import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
-import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, zeroRetention } from './calls';
+import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
 import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
+import { StaleChip } from './columns';
 import { parseRequest, parseResponse } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
@@ -105,10 +107,9 @@ function AttemptNotes({ attempts, modelOf }: { attempts: CallRow[]; modelOf: Mod
   });
   if (!rows.length) return null;
   return (
-    <>
-      <h3 className="ps-h">Attempt notes</h3>
+    <Section title="Attempt notes">
       <KeyValues plain className="sd-at-rows sd-at-notes" rows={rows} />
-    </>
+    </Section>
   );
 }
 
@@ -126,30 +127,32 @@ function tokenBoxes(a: CallRow): [string, number][] {
   return boxes;
 }
 
+// Tokens are the kit's tiles, a tile a kind, and under them what the vendor itself reported, folded away.
 function Tokens({ a }: { a: CallRow }) {
   const raw = a.usage?.raw;
   return (
-    <div className="tk">
-      <div className="toks">
-        {tokenBoxes(a).map(([label, n]) => <div key={label}><small>{label}</small><b>{tokens(n)}</b></div>)}
+    <Section title="Tokens">
+      <div className="tiles ptoks">
+        {tokenBoxes(a).map(([label, n]) => <StatTile key={label} label={label} value={tokens(n)} />)}
       </div>
       {raw && (
-        <details className="vusage">
-          <summary>Vendor's usage</summary>
+        <Section fold defaultOpen={false} className="vusage" title="Vendor's usage">
           <ValueRows value={raw} />
-        </details>
+        </Section>
       )}
-    </div>
+    </Section>
   );
 }
 
+// Note is the kit's note (styles/kit-more.css, .note): an icon, a title and its sentence. pnote is this screen's
+// class beside it, for where a call places it.
 function Note({ icon, title, children }: { icon: IconName; title: string; children?: string }) {
   return (
-    <div className="ns">
+    <div className="note pnote">
       <Icon name={icon} size={14} />
       <div>
         <b>{title}</b>
-        {children && <span className="muted">{children}</span>}
+        {children && <>{' '}<span>{children}</span></>}
       </div>
     </div>
   );
@@ -168,28 +171,23 @@ function KeyHint({ tenant, id }: { tenant?: string; id?: string }) {
   return <span className="mono">{key ? `key ${id}, hint ...${key.hint}` : `key ${id}`}</span>;
 }
 
-// TraceLine is the call's trace id, a Copy button when the browser has a clipboard, and "Open trace":
-// a new tab at the project's trace_url when it makes a link of the id (see traceLink), else bobr's own
-// trace view for a trace id of 32 lowercase hex.
+// TraceLine is the call's trace: its id, which a press copies (the kit's IdChip), then "Open trace", which is
+// always bobr's own trace view, for a trace id of 32 lowercase hex. When the project's trace_url makes a link
+// of the id (see traceLink), "Open in <tool>" sits beside it and opens that tool in a new tab: the way to
+// bobr's trace stays.
 function TraceLine({ id, template }: { id: string; template?: string }) {
-  const [copied, setCopied] = useState(false);
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
   const external = traceLink(template, id);
-  const own = !external && /^[0-9a-f]{32}$/.test(id) ? href('traces', 't', id) : undefined;
+  const own = /^[0-9a-f]{32}$/.test(id) ? href('traces', 't', id) : undefined;
   return (
     <div className="ptrace">
       <span>Trace</span>
-      <span className="mono">{id}</span>
-      {clipboard?.writeText && (
-        <Button
-          size="xs" variant="ghost" icon={copied ? 'check' : 'copy'} aria-label="Copy trace id"
-          onClick={() => clipboard.writeText(id).then(() => setCopied(true), () => undefined)}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
-      )}
-      {external && <a className="link" href={external} target="_blank" rel="noopener noreferrer">Open trace</a>}
+      <IdChip value={id} label="trace id" maxWidth={168} />
       {own && <a className="link" href={own}>Open trace</a>}
+      {external && (
+        <a className="link" href={external} target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+          Open in {traceTool(template)}<Icon name="ext" size={12} />
+        </a>
+      )}
     </div>
   );
 }
@@ -266,14 +264,14 @@ function whoFacts(id: string, first: CallRow, last: CallRow): ReactElement[] {
     pick && (
       <span key="pick">
         Picked <span className="mono">{pick.picked}</span>
-        {pick.stale && <> <Pill tone="amber" title={`${last.model} ran: the pick is no longer allowed`}>stale</Pill></>}
+        {pick.stale && <> <StaleChip row={last} /> {`${last.model} ran: the pick is no longer allowed`}</>}
       </span>
     ),
   ];
   return facts.filter((f): f is ReactElement => Boolean(f));
 }
 
-// factCount is how many facts a call's attributes hold, for the section's tab, as a span's step counts its own:
+// factCount is how many facts a call's attributes hold, for the section's link, as a span's step counts its own:
 // the first lines (whoFacts), the trace, the three stats, "Left out" and a box a kind of tokens. The route, the
 // media facts and the verdicts have reads and sections of their own and are not counted.
 function factCount(id: string, attempts: CallRow[]): number {
@@ -294,28 +292,23 @@ function Detail({ id, attempts, traceUrl, notes }: { id: string; attempts: CallR
     <>
       <div className="pmeta">{whoFacts(id, first, last)}</div>
       {traceId && <TraceLine id={traceId} template={traceUrl} />}
-      <div className="pstats">
-        <div><small>Cost</small><b>{money(cost)}</b></div>
-        <div><small>Latency</small><b>{duration(span(first, last))}</b></div>
-        <div>
-          <small>Variant</small>
-          <b>{last.variant || 'default'}</b>
-          {last.prompt_name && <span className="pv">prompt {last.prompt_name} v{last.prompt_version}</span>}
-        </div>
+      {/* The kit's tiles. Duration is the list's word for how long a call took, so it is this tile's too. */}
+      <div className="tiles pstats">
+        <StatTile label="Cost" value={money(cost)} />
+        <StatTile label="Duration" value={duration(span(first, last))} />
+        <StatTile label="Variant" value={last.variant || 'default'} hint={last.prompt_name ? `prompt ${last.prompt_name} v${last.prompt_version}` : undefined} />
       </div>
       <CallRoute attempts={attempts} />
       {notes}
       {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
-      <h3 className="ps-h">Tokens</h3>
       <Tokens a={last} />
       <MediaFacts a={last} />
       {last.type === 'evaluation' && last.status === 'ok' && (
-        <>
-          <h3 className="ps-h">Verdicts</h3>
+        <Section title="Verdicts">
           {last.sensitive
             ? <Note icon="lock" title="Not stored">{`${last.operation} is marked sensitive. bobr keeps no verdicts for it.`}</Note>
             : <Verdicts callId={last.call_id || id} />}
-        </>
+        </Section>
       )}
     </>
   );
@@ -335,6 +328,19 @@ export function useCall(id: string): { attempts: CallRow[]; last: CallRow | unde
 export type Call = ReturnType<typeof useCall>;
 
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
+
+// NoCall is what stands in for a call the ledger does not have: the kit's empty state, with the way back to the
+// list. onBack closes the peek that holds it and keeps the list's filter; without it the button is a link to
+// the list. Under a holder (a trace's step) there is no list to go back to, and the holder has its own way out.
+function NoCall({ onBack }: { onBack?(): void }): ReactElement {
+  const held = useContext(StepHolder);
+  const back = held ? undefined : onBack ? <Button onClick={onBack}>Back to Calls</Button> : <Button href={href('calls')}>Back to Calls</Button>;
+  return (
+    <EmptyState gone icon="calls" title="No call with this id" action={back}>
+      The ledger holds no call with this id. Check the address, or find the call in the list.
+    </EmptyState>
+  );
+}
 
 function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: { id: string; attempts: CallRow[] } & StepProps) {
   const first = attempts[0];
@@ -384,10 +390,11 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: {
   );
 }
 
-// CallView is a call's detail from a call already read: "No call with this id.", the read's error, or
-// the step frame. traceUrl is the project's observability.trace_url, read once by the screen.
-export function CallView({ id, call, ...step }: { id: string; call: Call } & StepProps): ReactElement | null {
-  if (call.missing) return <EmptyState title="No call with this id." />;
+// CallView is a call's detail from a call already read: "No call with this id" (NoCall; onBack is its way
+// back), the read's error, or the step frame. traceUrl is the project's observability.trace_url, read once by
+// the screen.
+export function CallView({ id, call, onBack, ...step }: { id: string; call: Call; onBack?(): void } & StepProps): ReactElement | null {
+  if (call.missing) return <NoCall onBack={onBack} />;
   if (call.error) return <ErrorState error={call.error} onRetry={call.reload} />;
   if (!call.last) return null;
   // A new call starts a new detail (its key), so no tab, fold or format of the last one shows under it.
@@ -429,7 +436,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
       idChip={<IdChip className="calls-id" value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
       onCopyLink={copyLink}>
-      <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} />
+      <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} onBack={onClose} />
     </Peek>
   );
 }

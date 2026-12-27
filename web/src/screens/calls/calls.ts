@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The call list's pure parts: grouping ledger rows into calls, the filter text and the list
-// request's query, the trace link, the words for an error kind and a finish reason, and an attempt's
-// thinking level in words.
+// request's query, the list's address with its range and its sort, the trace link, the words for an
+// error kind and a finish reason, and an attempt's thinking level in words.
 import type { Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { CallRow, ModelThinking } from '../../api/types';
 import { type Facet, parseFilter } from '../../ui/filter';
+import { shortRange } from '../../ui/RangeChip';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 
 // CallGroup is one call in the list. latest is the call's first row in the list, which is its
@@ -175,48 +176,123 @@ export const textFromUrl = (query: URLSearchParams): string => textOf(viewFromUr
 
 type QuerySpec = components['schemas']['QuerySpec'];
 
-// RANGES are the range chip's picks. All time asks for no start and is the address's default, so a link that
-// names no range lists what it always listed.
+// RANGES are the range chip's picks, the trace list's four and all time, which asks for no start. The last 24
+// hours is the address's default, as on the trace list: a link that names no range lists the last day.
 export const RANGES = [
-  { value: 'all', label: 'All time', hours: 0 },
   { value: '1h', label: 'Last hour', hours: 1 }, { value: '24h', label: 'Last 24 hours', hours: 24 },
   { value: '7d', label: 'Last 7 days', hours: 168 }, { value: '30d', label: 'Last 30 days', hours: 720 },
+  { value: 'all', label: 'All time', hours: 0 },
 ];
-const hoursOf = (range: string | undefined) => RANGES.find((r) => r.value === range)?.hours || 0;
+const DEFAULT_RANGE = '24h';
+const ALL_TIME = 'all';
 
-// Place is the list's whole address: the view, the range chip's pick and the open saved view's name.
-export type Place = View & { range?: string; view?: string };
+// SORTS are the orders the list has, as the address and a saved view write them: a column's key, lowest first, or
+// with a minus, highest first, as the API writes an order. Newest first is the default and is written as nothing.
+const SORT_KEYS = ['started', 'duration', 'cost'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+const DEFAULT_SORT = '-started';
+const knownSort = (sort: string | undefined): sort is string =>
+  !!sort && sort !== DEFAULT_SORT && SORT_KEYS.some((k) => k === (sort.startsWith('-') ? sort.slice(1) : sort));
 
-// placeFromUrl reads the address. A range that is not one of RANGES, or all time, is no range.
+// Place is the list's whole address: the view, the range chip's pick (none is the last 24 hours), the sort (none
+// is newest first) and the open saved view's name.
+export type Place = View & { range?: string; sort?: string; view?: string };
+
+// rangeOf is the range a place asks for; with dates in the place they are asked for in its stead.
+export function rangeOf(p: Place): (typeof RANGES)[number] {
+  return RANGES.find((r) => r.value === (p.range ?? DEFAULT_RANGE)) ?? RANGES[1];
+}
+
+// placeFromUrl reads the address. A range that is not one of RANGES is the default one, and so is a sort that
+// is no order of the list; each default is no value.
 export function placeFromUrl(query: URLSearchParams): Place {
   const range = query.get('range') ?? undefined;
-  return { ...viewFromUrl(query), range: hoursOf(range) ? range : undefined, view: query.get('view') || undefined };
+  const sort = query.get('sort') ?? undefined;
+  return {
+    ...viewFromUrl(query), range: range !== DEFAULT_RANGE && RANGES.some((r) => r.value === range) ? range : undefined,
+    sort: knownSort(sort) ? sort : undefined, view: query.get('view') || undefined,
+  };
 }
 
 // stamp is a since or until as the API takes it: a date is its UTC midnight.
 const stamp = (v: string) => (isDate(v) ? `${v}T00:00:00Z` : v);
 
 // placeQuery is the list request of a place at now: the view's own, and the range's start when it has no dates.
+// The sort is not asked for: the API answers a page newest first, and the page orders the calls it has loaded.
 export function placeQuery(p: Place, now: Date): Query {
   const q = callQuery(p);
-  const hours = hoursOf(p.range);
+  const { hours } = rangeOf(p);
   if (hours && !p.since && !p.until) q.since = new Date(now.getTime() - hours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
   return q;
 }
 
-// viewSpec is what a saved view keeps of a place: the filter, and its dates or its range. measures holds calls
-// because a view needs one known measure. All / Failed and a batch job are not part of a query, so a view has neither.
-export function viewSpec(p: Place): QuerySpec {
-  const dates = p.since || p.until
-    ? { ...(p.since ? { since: stamp(p.since) } : {}), ...(p.until ? { until: stamp(p.until) } : {}) }
-    : hoursOf(p.range) ? { window: p.range } : {};
-  return { measures: ['calls'], ...(p.q ? { where: p.q } : {}), ...dates };
+// sortOf is a sort as the table shows it: the column and the direction. None, or one the list does not have, is
+// newest first.
+export function sortOf(sort: string | undefined): { key: string; dir: 'asc' | 'desc' } {
+  const s = knownSort(sort) ? sort : DEFAULT_SORT;
+  return s.startsWith('-') ? { key: s.slice(1), dir: 'desc' } : { key: s, dir: 'asc' };
 }
 
-// placeOfView is the address a saved view opens. A window that is not one of the ranges opens all time.
+// sortParam is a header press as the address writes it; undefined is newest first, and a column the list does
+// not order by.
+export function sortParam(s: { key: string; dir: 'asc' | 'desc' }): string | undefined {
+  const sort = `${s.dir === 'desc' ? '-' : ''}${s.key}`;
+  return knownSort(sort) ? sort : undefined;
+}
+
+// What each sort key reads of a call: when it started, how long it took, what it cost.
+const SORT_VALUE: Record<SortKey, (g: CallGroup) => number> = {
+  started: (g) => at(g.latest.started_at) || 0,
+  duration: (g) => span(g.first, g.latest),
+  cost: (g) => g.cost,
+};
+
+// compareCalls orders two calls by a sort key, lowest first: what a sortable column of a table of calls sorts by.
+export const compareCalls = (key: 'started' | 'duration' | 'cost') => (a: CallGroup, b: CallGroup): number => SORT_VALUE[key](a) - SORT_VALUE[key](b);
+
+// sortCalls is the loaded calls in the order a sort asks for, in a new list. The API pages the ledger newest
+// first and takes no order, so this orders what is loaded: "Load more" brings older calls into their places.
+// Calls that read the same keep the order they came in.
+export function sortCalls(groups: CallGroup[], sort: string | undefined): CallGroup[] {
+  if (!knownSort(sort)) return groups;
+  const { key, dir } = sortOf(sort);
+  const value = SORT_VALUE[key as SortKey];
+  const sign = dir === 'desc' ? -1 : 1;
+  return [...groups].sort((a, b) => sign * (value(a) - value(b)));
+}
+
+// rangeWords is the range as the footer's sentence ends: "46 calls in the last 24 hours". Dates read as the
+// range chip writes them, in UTC: "from Nov 20 to 21", "on Nov 20", "since Nov 20". All time adds nothing.
+export function rangeWords(p: Place, now: Date = new Date()): string {
+  if (p.since || p.until) {
+    const dates = shortRange(p.since && stamp(p.since), p.until && stamp(p.until), now);
+    if (!dates) return '';
+    if (/^(Since|Until) /.test(dates)) return dates[0].toLowerCase() + dates.slice(1);
+    return `${dates.includes(' to ') ? 'from' : 'on'} ${dates}`;
+  }
+  const range = rangeOf(p);
+  return range.value === ALL_TIME ? '' : `in the ${range.label.toLowerCase()}`;
+}
+
+// viewSpec is what a saved view keeps of a place: the filter, its dates or its range, and a sort that is not the
+// default. All time is a view with no window, which is what a view saved before the list had a default range
+// holds. measures holds calls because a view needs one known measure. All / Errors and a batch job are not part
+// of a query, so a view has neither.
+export function viewSpec(p: Place): QuerySpec {
+  const range = rangeOf(p).value;
+  const dates = p.since || p.until
+    ? { ...(p.since ? { since: stamp(p.since) } : {}), ...(p.until ? { until: stamp(p.until) } : {}) }
+    : range === ALL_TIME ? {} : { window: range };
+  return { measures: ['calls'], ...(p.q ? { where: p.q } : {}), ...dates, ...(knownSort(p.sort) ? { order: p.sort } : {}) };
+}
+
+// placeOfView is the address a saved view opens. A view with no window and no dates lists all time; a window
+// that is not one of the ranges opens the default one.
 export function placeOfView(v: { name: string; query: QuerySpec }): Place {
   const q = v.query;
-  return { q: q.where ?? '', since: q.since || undefined, until: q.until || undefined, range: hoursOf(q.window) ? q.window : undefined, view: v.name };
+  const dated = !!(q.since || q.until);
+  const range = dated ? undefined : !q.window ? ALL_TIME : q.window !== DEFAULT_RANGE && RANGES.some((r) => r.value === q.window) ? q.window : undefined;
+  return { q: q.where ?? '', since: q.since || undefined, until: q.until || undefined, range, sort: knownSort(q.order) ? q.order : undefined, view: v.name };
 }
 
 // placeKey is what a saved view holds of a place, as one text: two places with the same key are the same view.
@@ -235,6 +311,16 @@ export function viewPath(name: string, shared: boolean): string {
 export function traceLink(template: string | undefined, traceId: string): string | undefined {
   if (!template || !/^https?:\/\//i.test(template) || !template.includes('{trace_id}')) return undefined;
   return template.split('{trace_id}').join(encodeURIComponent(traceId));
+}
+
+// traceTool names the tool a trace_url opens, for "Open in <tool>": the address's host, which is all the project's
+// settings say about it. '' for a template that is no address.
+export function traceTool(template: string | undefined): string {
+  try {
+    return template ? new URL(template.split('{trace_id}').join('0')).host : '';
+  } catch {
+    return '';
+  }
 }
 
 const ERROR_WORDS: Record<string, string> = {

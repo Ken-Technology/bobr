@@ -6,7 +6,7 @@
 // and a term typed by hand is the same text. job_id is the batch job, which the page sends as its own parameter.
 //
 // A key has a label in sentence case ("Error kind"), and a value is written as the list's column writes it
-// (format, through lib/format.ts and ui/status.ts), so a chip reads "Latency ≥ 3.0 s" and "Status is Error" while
+// (format, through lib/format.ts and ui/status.ts), so a chip reads "Duration ≥ 3.0 s" and "Status is Error" while
 // the text keeps latency:>=3000 and status:error.
 import { count, duration, money } from '../../lib/format';
 import type { FilterField } from '../../ui/FilterBuilder';
@@ -22,17 +22,29 @@ const text = (key: string, label: string): FilterField => ({ key, label, ops: TE
 const number = (key: string, label: string, write: (n: number) => string = count): FilterField =>
   ({ key, label, ops: NUMBER, number: true, format: written(write) });
 
-// CALL_FIELDS are the keys "Add filter" offers, the common ones first. The grammar has more (variant, prompt,
-// finish_reason, run and others): those are typed by hand, and their chips show the text as typed.
+// typed is a key that is only typed: it names its chips and the builder does not offer it.
+const typed = (key: string, label: string, more: Partial<FilterField> = {}): FilterField => ({ key, label, typed: true, ...more });
+const YES_NO = { values: ['true', 'false'], words: { true: 'Yes', false: 'No' } };
+
+// CALL_FIELDS are the keys "Add filter" offers, the common ones first, then every other key the server's grammar
+// reads (internal/core/observability.go: Dimensions and FilterAliases), which are typed by hand: each has a name,
+// so its chip reads in words like any other ("Finish reason is length", not finish_reason:length). One measure
+// has one word: the list's column is Duration, so the latency key is Duration here too.
 export const CALL_FIELDS: FilterField[] = [
   // The builder starts on the failed ones: that is the filter a person comes for.
   { key: 'status', label: 'Status', values: ['ok', 'error', 'refused'], ops: ['eq'], negatable: true, first: 'error', format: (v) => statusOf(v).word },
   text('operation', 'Operation'), text('model', 'Model'), text('vendor', 'Vendor'), text('caller', 'Caller'), text('group', 'Group'),
   number('tier', 'Tier'), number('attempt', 'Attempt'), text('cache', 'Cache'), text('error', 'Error kind'),
-  number('cost', 'Cost', money), number('latency', 'Latency', duration), number('ttft', 'TTFT', duration), number('tokens', 'Tokens'),
+  number('cost', 'Cost', money), number('latency', 'Duration', duration), number('ttft', 'TTFT', duration), number('tokens', 'Tokens'),
   text('tenant', 'Tenant'), { key: 'payer', label: 'Payer', values: ['operator', 'tenant'], ops: ['eq'] },
   text('trace_id', 'Trace id'), text('session_id', 'Session'),
   { key: 'job_id', label: 'Batch job', ops: ['eq'] },
+  // The short keys' long forms and the server's own short key for the operation, then the rest of the grammar.
+  typed('op', 'Operation'), typed('error_kind', 'Error kind'), typed('cache_status', 'Cache'),
+  typed('variant', 'Variant'), typed('vendor_model', 'Vendor model'), typed('thinking_sent', 'Thinking sent'), typed('prompt', 'Prompt'),
+  typed('finish_reason', 'Finish reason'), typed('stream', 'Streamed', YES_NO), typed('entity', 'Entity'), typed('source', 'Source'),
+  typed('trusted', 'Trusted', YES_NO), typed('run', 'Run'), typed('experiment', 'Experiment'), typed('lane', 'Lane'), typed('family', 'Family'),
+  typed('call_id', 'Call id'), typed('model_version', 'Model version', { number: true, format: written(count) }), typed('tagged', 'Tagged', YES_NO),
 ];
 
 // SEARCH_FIELDS are what the search field searches, each by the start of its value.
@@ -49,9 +61,33 @@ export function isSearchTerm(f: Filter | undefined, field: string): boolean {
 export function searchPlace(q: string, field: string): number {
   return splitTerms(q).findIndex((t) => isSearchTerm(parseTerm(t), field));
 }
-// A word that is itself a term: key:value, with an optional leading -. An address (http://shop.example) is not.
-const TERM = /^-?[A-Za-z][\w.]*:(?!\/\/)./;
-export const isTerm = (word: string): boolean => TERM.test(word) && parseTerm(word) !== undefined;
+// The keys the page reads itself, from the text and the address (calls.ts, OWN), beside the server's.
+const OWN_KEYS = ['since', 'until', 'outcome'];
+const knownKey = (key: string) => OWN_KEYS.includes(key) || CALL_FIELDS.some((f) => f.key === key);
+
+// isTerm says a typed word is itself a term: key:value on a key the call filter has, with an optional leading -.
+// Any other word with a colon in it is text to search for, as on the trace list: a model named llama3:8b, an
+// operation named chat:completion, an address (http://shop.example).
+export function isTerm(word: string): boolean {
+  const f = parseTerm(word);
+  return f !== undefined && knownKey(f.key);
+}
+
+// startsTerm says a typed word is a term or the start of one: a key of the filter and its colon, with a value
+// or none yet (status:). The search field waits on such a word, as it may be half typed.
+export function startsTerm(word: string): boolean {
+  const body = word.startsWith('-') ? word.slice(1) : word;
+  const colon = body.indexOf(':');
+  return colon > 0 && knownKey(body.slice(0, colon));
+}
+
+// refusedLine is the server's answer to a filter it refuses, as one line under the search field. For a key it
+// does not know the server lists every key it has, three lines of them: the line says the key, and the search
+// field's help and "Add filter" say the keys.
+export function refusedLine(message: string | undefined): string | undefined {
+  const unknown = message === undefined ? null : /^unknown key (\S+?); the keys are /.exec(message);
+  return unknown ? `${unknown[1]} is not a filter key.` : message;
+}
 
 // searchOf is the text the search field shows for a field: the value of the term it wrote into q.
 export function searchOf(q: string, field: string): string {

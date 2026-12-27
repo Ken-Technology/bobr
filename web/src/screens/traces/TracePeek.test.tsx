@@ -40,7 +40,7 @@ describe('trace peek', () => {
     expect(stepRow(list, 0).getAttribute('aria-pressed')).toBe('true');
     const step = within(p).getByRole('region', { name: 'Step' });
     expect(within(step).getByRole('heading', { name: 'invoke_agent support-bot', level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();
+    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
     // The list is still there, its open row marked.
     expect(name.closest('tr')!.getAttribute('aria-current')).toBeTruthy();
     expect(document.querySelector('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
@@ -237,7 +237,7 @@ describe('trace peek', () => {
     expect(input.textContent).toContain('"system": [');
     // Attributes and Feedback start folded beside the list; a tab opens one and is kept in the address.
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('false');
-    await user.click(within(step).getByRole('tab', { name: /^Attributes/ }));
+    await user.click(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('true');
     // Picking another step drops the tab.
@@ -253,7 +253,7 @@ describe('trace peek', () => {
     const p = await peek();
     const step = await within(p).findByRole('region', { name: 'Step' });
     expect(await within(step).findByRole('heading', { name: S5.name, level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
     expect(within(step).getByRole('button', { name: 'Feedback' }).getAttribute('aria-expanded')).toBe('true');
     expect(stepRow(await steps(), 4).getAttribute('aria-pressed')).toBe('true');
     expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}?span=${S5.span_id}`);
@@ -365,7 +365,7 @@ describe('trace peek', () => {
     await user.click(within(ledger).getByRole('button', { name: 'Attempts' })); // folded while the call answered
     expect(within(ledger).getByText('Attempt 1, tier 0')).toBeTruthy();
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' })).toBeTruthy();
-    expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();
+    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
   });
 
   it('shows the steps as a timeline, with the same step picked', async () => {

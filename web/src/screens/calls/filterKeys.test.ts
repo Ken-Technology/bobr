@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, withSearch } from './filterKeys';
+import { CALL_FIELDS, isSearchTerm, isTerm, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 
 describe('the call filter keys', () => {
   it('offers the common keys first, each once, named in sentence case', () => {
@@ -16,7 +16,7 @@ describe('the call filter keys', () => {
     expect(status.first).toBe('error');   // the panel starts on the failed ones
     expect(status.values!.map((v) => status.format!(v))).toEqual(['Success', 'Error', 'Refused']);
     expect(CALL_FIELDS.find((f) => f.key === 'job_id')!.label).toBe('Batch job');
-    expect(CALL_FIELDS.filter((f) => f.number).map((f) => f.key)).toEqual(['tier', 'attempt', 'cost', 'latency', 'ttft', 'tokens']);
+    expect(CALL_FIELDS.filter((f) => f.number).map((f) => f.key)).toEqual(['tier', 'attempt', 'cost', 'latency', 'ttft', 'tokens', 'model_version']);
     expect(SEARCH_FIELDS.map((f) => f.value)).toEqual(['operation', 'model', 'caller']);
   });
 
@@ -65,5 +65,41 @@ describe('the call filter keys', () => {
     expect(isTerm('job_id:j1')).toBe(true);
     expect(isTerm('reply')).toBe(false);
     expect(isTerm('http://shop.example')).toBe(false);   // an address is not a term
+  });
+
+  // Audit finding 1: a model named llama3:8b, an operation named chat:completion and an address are words to
+  // search for. Only a key the call filter has makes a word a term.
+  it('searches for a word with a colon whose key is no filter key, as the trace list does', () => {
+    for (const word of ['llama3:8b', 'chat:completion', 'colour:red', 'env:prod', 'http://shop.example']) expect(isTerm(word), word).toBe(false);
+    expect(withSearch('', 'model', 'llama3:8b')).toBe('model:llama3:8b*');
+    expect(searchOf('model:llama3:8b*', 'model')).toBe('llama3:8b');
+    expect(withSearch('status:error', 'operation', 'chat:completion vendor:fake-a')).toBe('status:error vendor:fake-a operation:chat:completion*');
+    // Every key the server's grammar reads is a term, its short keys and the page's own too.
+    for (const word of ['op:support.reply', 'error:timeout', 'cache:hit', 'variant:low-thinking', 'finish_reason:length', 'run:r1', 'outcome:failed',
+      'since:2026-11-20', '-status:ok', 'cost:>0.01']) expect(isTerm(word), word).toBe(true);
+  });
+
+  it('waits on a word that is a term or the start of one, and on no other word with a colon', () => {
+    expect(startsTerm('status:')).toBe(true);
+    expect(startsTerm('-vendor:fake')).toBe(true);
+    expect(startsTerm('since:')).toBe(true);
+    expect(startsTerm('llama3:8b')).toBe(false);
+    expect(startsTerm('reply')).toBe(false);
+  });
+
+  it('names every key the grammar reads, so a term typed by hand is a chip in words', () => {
+    const typed = CALL_FIELDS.filter((f) => f.typed).map((f) => f.key);
+    expect(typed).toEqual(['op', 'error_kind', 'cache_status', 'variant', 'vendor_model', 'thinking_sent', 'prompt', 'finish_reason', 'stream', 'entity',
+      'source', 'trusted', 'run', 'experiment', 'lane', 'family', 'call_id', 'model_version', 'tagged']);
+    expect(CALL_FIELDS.find((f) => f.key === 'op')!.label).toBe('Operation');
+    expect(CALL_FIELDS.find((f) => f.key === 'stream')!.words).toEqual({ true: 'Yes', false: 'No' });
+    // One word for one measure: the column is Duration, so the latency key is too.
+    expect(CALL_FIELDS.find((f) => f.key === 'latency')!.label).toBe('Duration');
+  });
+
+  it("says a refused filter in one line: the server's list of every key is left out", () => {
+    expect(refusedLine('unknown key colour; the keys are attempt, cache, cache_status, call_id, caller, cost')).toBe('colour is not a filter key.');
+    expect(refusedLine('tier takes a number')).toBe('tier takes a number');
+    expect(refusedLine(undefined)).toBeUndefined();
   });
 });

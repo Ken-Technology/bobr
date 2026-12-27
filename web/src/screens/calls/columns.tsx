@@ -10,19 +10,30 @@ import { duration, utcStamp, utcTime } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import type { Column } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { Icon, IconButton } from '../../ui/kit';
+import { Term } from '../../ui/form';
+import { IconButton } from '../../ui/kit';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { dayOf } from '../traces/list';
-import { type CallGroup, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
+import { type CallGroup, compareCalls, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
 
 // A call slower than this draws its duration as slow.
 export const SLOW_MS = 5000;
-// The heads that are not plain words say what they mean on hover.
+// The heads that are not plain words say what they mean, on hover and on keyboard focus (the kit's Term).
 const TIER_NOTE = 'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.';
 const ATTEMPT_NOTE = 'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.';
 const TTFT_NOTE = 'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.';
 const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
+
+// StaleChip marks a call whose pick did not run: the model that ran is not the one picked, as the pick is no
+// longer allowed. The list and the call's own detail draw this one chip; its word is on it, and its tooltip
+// says which model was picked and which ran.
+export function StaleChip({ row }: { row: CallRow }): ReactElement {
+  return <Chip size="sm" tone="warn" title={staleTitle(row)}>Stale pick</Chip>;
+}
+
+// lockNote is why a call's text is not stored.
+export const lockNote = (r: CallRow): string => (zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive');
 
 export const callId = (g: CallGroup): string => g.latest.call_id || g.latest.id || '';
 // The tier counted from 0, as the ledger, a filter, the CLI and the API count it; the response cache's word, off
@@ -53,11 +64,13 @@ export interface CallColumnsOptions {
   now: Date;                       // today, for callDay and a dated cell
   href(id: string): string;        // the address that opens a call
   days?: boolean;                  // the rows sit under their day (groupBy={callDay}): Started is the time alone. Without it, the date and the time
+  sortable?: boolean;              // Started, Duration and Cost have a header that sorts, highest or newest on the first press
   open?: ReadonlySet<string>;      // the calls whose attempts show, by callId
   onToggle?(id: string): void;     // with it a call with more than one loaded row has the Show attempts button, and Attempt cannot be hidden
 }
 
-export function callColumns({ href, days, open, onToggle }: CallColumnsOptions): Column<CallGroup>[] {
+export function callColumns({ href, days, sortable, open, onToggle }: CallColumnsOptions): Column<CallGroup>[] {
+  const sorts = (key: 'started' | 'duration' | 'cost'): Pick<Column<CallGroup>, 'sort' | 'sortFirst'> => (sortable ? { sort: compareCalls(key), sortFirst: 'desc' } : {});
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
@@ -70,28 +83,25 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
         return (
           <span className="calls-name">
             {id ? <a className="ent" href={href(id)} title={name}>{name}</a> : <span title={name}>{name}</span>}
-            {r.sensitive && (
-              <span className="calls-lk" title={zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive'}>
-                <Icon name="lock" size={12} />
-              </span>
-            )}
+            {/* The lock carries its words: a tooltip alone says nothing on a phone or to a keyboard. */}
+            {r.sensitive && <Chip size="sm" outline icon="lock" className="calls-lk" title={lockNote(r)}>Not stored</Chip>}
           </span>
         );
       } },
-    { key: 'started', header: 'Started (UTC)', label: 'Started', keep: true, phone: 'end',
+    { key: 'started', header: 'Started (UTC)', label: 'Started', keep: true, phone: 'end', ...sorts('started'),
       cell: (g) => {
         const at = g.latest.started_at;
         return at ? <span className="calls-muted" title={`${utcStamp(at, true)} UTC`}>{days ? utcTime(at) : utcStamp(at, true)}</span> : null;
       } },
-    { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} /> },
+    { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, ...sorts('duration'), cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null) },
     // A call that did not answer and cost nothing has no cost to show; one that answered for free shows its zero.
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
     { key: 'model', header: 'Model', phone: 'hide', phoneLabel: false,
       cell: (g) => (g.latest.model ? (
         <span className="calls-cell">
           <EntityLink kind="model" name={g.latest.model} variant="tag" />
-          {pickOf(g.latest)?.stale && <Chip size="sm" tone="warn" title={staleTitle(g.latest)}>stale</Chip>}
+          {pickOf(g.latest)?.stale && <StaleChip row={g.latest} />}
         </span>
       ) : null) },
     // The vendor is a plain link, not a tag: the cell holds up to three chips beside it. On a phone its label
@@ -113,10 +123,10 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
       } },
     // A caller can be a person's address: it is cut at 160px, with all of it in its tooltip.
     { key: 'caller', header: 'Caller', phone: 'hide', maxWidth: '160px', cell: (g) => g.latest.caller || null },
-    { key: 'tier', header: <span title={TIER_NOTE}>Tier</span>, label: 'Tier', align: 'right', phone: 'hide', cell: (g) => tierOf(g.latest) },
+    { key: 'tier', header: <Term help={TIER_NOTE}>Tier</Term>, label: 'Tier', align: 'right', phone: 'hide', cell: (g) => tierOf(g.latest) },
     // The button that shows a call's attempts sits here and not in the title, which holds a link: so with it the
     // column cannot be hidden.
-    { key: 'attempt', header: <span title={ATTEMPT_NOTE}>Attempt</span>, label: 'Attempt', align: 'right', phone: 'hide', ...(onToggle ? { hideable: false } : {}),
+    { key: 'attempt', header: <Term help={ATTEMPT_NOTE}>Attempt</Term>, label: 'Attempt', align: 'right', phone: 'hide', ...(onToggle ? { hideable: false } : {}),
       cell: (g) => {
         const id = callId(g);
         const shown = !!open?.has(id);
@@ -133,7 +143,7 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
     // Cache and TTFT start hidden (the columns menu turns them on): only a project with the response cache on has
     // the first and only a streamed call the second, and without them the list fits a 1280px window.
     { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
-    { key: 'ttft', header: <span title={TTFT_NOTE}>TTFT</span>, label: 'TTFT', align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
+    { key: 'ttft', header: <Term help={TTFT_NOTE}>TTFT</Term>, label: 'TTFT', align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
   ];
 }
 
