@@ -5,7 +5,7 @@
 // deadline, its rows by state, its events, and a link to its calls. The job comes from the admin job
 // read; the chunks and events from the explain route, which a server may not have built yet.
 import { ApiError } from '../../api/client';
-import { count, money, utcWhen } from '../../lib/format';
+import { count, money, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ChartCard } from '../../ui/ChartCard';
@@ -73,13 +73,21 @@ function Counts({ job }: { job: Job }) {
   );
 }
 
+// eventTime is an event's time to the second, in UTC: the time of day on now's UTC day, as utcWhen writes it, else
+// the date with it.
+function eventTime(iso: string, now: Date): string {
+  const time = utcTime(iso);
+  return utcWhen(iso, now) === time ? time : utcStamp(iso, true);
+}
+
 // Events are the job's events, oldest first, on the kit's table: a phone gets each as a two-line row, the time
 // and the kind, then the chunk, the rows and the detail.
 function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onRefresh(): void }) {
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
   const columns: Column<JobEvent>[] = [
-    // UTC, as the lists write a time: "14:03:12" on today's UTC day, else "Nov 23, 14:03".
-    { key: 'time', header: 'Time (UTC)', label: 'Time', cell: (e) => utcWhen(e.at, now) },
+    // UTC, as the lists write a time: "14:03:12" on today's UTC day. On another day the date comes first and the
+    // seconds stay, "Nov 23, 14:03:12": a job plans, submits and escalates seconds apart, on whatever day it ran.
+    { key: 'time', header: 'Time (UTC)', label: 'Time', cell: (e) => eventTime(e.at, now) },
     { key: 'kind', header: 'Kind', phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
     { key: 'chunk', header: 'Chunk', mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
     { key: 'rows', header: 'Rows', align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
