@@ -515,6 +515,10 @@ describe('the demo fixture of task 20', () => {
 
     expect((await call('DELETE', '/admin/v1/views/my-costs')).status).toBeUndefined();
     expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
+    // A name the person has no view of, while the project has: the server's 409, and nothing is deleted.
+    expect(await call('DELETE', '/admin/v1/views/team')).toEqual({
+      status: 409, body: { error: { code: 'conflict', message: "view team is the project's shared view, not your own: send the delete with shared=true" } },
+    });
     const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
     expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
     expect(await list()).toHaveLength(15);

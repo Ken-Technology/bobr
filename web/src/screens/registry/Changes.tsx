@@ -10,7 +10,7 @@ import './changes.css';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
 import { changeSetSummary, historyHref, howMany, setUndoable } from '../../lib/changeSets';
-import { code, describeChange, namesIn } from '../../lib/describeChange';
+import { asReview, code, describeChange, namesIn } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
@@ -65,7 +65,7 @@ function refusal(e: unknown): string {
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
   const lines = [
     ...(renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : []),
-    ...describeChange(c.kind, now, c.before),
+    ...asReview(describeChange(c.kind, now, c.before)),
   ];
   return (
     <>

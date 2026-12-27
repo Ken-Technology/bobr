@@ -8,7 +8,7 @@ import { type ApiRequest, setTransport } from '../../api/client';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -145,7 +145,7 @@ describe('model form', () => {
     await setNumber(user, output, '12');
     await review(user, drawer);
     const after = { ...LARGE, price: { ...LARGE.price, output: 12 } };
-    expect(reviewLines(drawer)).toEqual(describeChange('model', LARGE, after).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('model', LARGE, after)).map(plain));
     await save(user, drawer);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'model large-1' })).toBeNull());
     expect(puts(writes)).toHaveLength(2);
@@ -252,7 +252,7 @@ describe('model form', () => {
     await review(user, drawer);
     const price = { input: 2.5, output: 15, source: 'manual', as_of: '2026-11-01' };
     expect(lastSpec(writes).price).toEqual(price);
-    expect(reviewLines(drawer)).toEqual(describeChange('model', CAT, { ...CAT, price }).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('model', CAT, { ...CAT, price })).map(plain));
     // A person who picks Set by keeps their pick when they change a price after it.
     await user.click(button(drawer, 'Back'));
     await user.selectOptions(setBy, 'catalog');
