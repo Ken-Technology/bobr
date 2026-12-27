@@ -11,9 +11,11 @@
 /* the footer: the count at the left, Load more at the right. Its top line is drawn over the last row's own, so a
    list that ends at the footer has one line there, and a shorter one keeps the line under its last row. */
 .lbody-foot{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:auto;padding:10px 16px 10px 20px;box-shadow:0 -1px 0 var(--line);background:var(--surface);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.lbody-foot > .btn{margin-left:auto}
+.lbody-foot > .btn{flex:none;margin-left:auto}
+/* the count is one line: in a narrow footer the reason beside it wraps, never "30" over "loaded" */
+.lbody-foot > [role="status"]{flex:none;white-space:nowrap}
 /* a later page that failed: the reason beside the count, in the text's color, then Try again */
-.lbody-bad{min-width:0;color:var(--text-2)}
+.lbody-bad{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}
 /* a list that did not load: the icon's square is red, as the failing mark is everywhere */
 .lbody-err .empty-i{background:var(--red-bg);box-shadow:none;color:var(--red)}
 
@@ -43,7 +45,8 @@
   .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}
 }
 
-/* a phone: the footer ends the list, and a skeleton row is a table row's two lines */
+/* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips
+   on its second line (21px, 12px between, 22.5px), so the list does not shift when it loads */
 @media (max-width:767px){
   .lbody-foot{padding-left:16px}
   .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child{border-bottom:1px solid var(--line)}
@@ -52,8 +55,8 @@
   .lbody-b.dot{position:absolute;top:13px;left:16px}
   .lbody-sk1{display:flex;align-items:center;height:21px}
   .lbody-sk1 > .lbody-b:first-child{margin-right:0}
-  .lbody-sk2{display:flex;align-items:center;gap:8px;height:22px;margin-top:6px}
+  .lbody-sk2{display:flex;align-items:center;gap:8px;height:22.5px;margin-top:12px}
   .lbody-sk.compact .lbody-skr{height:auto;padding-top:8px;padding-bottom:8px}
   .lbody-sk.compact .lbody-b.dot{top:10px}
-  .lbody-sk.compact .lbody-sk2{margin-top:4px}
+  .lbody-sk.compact .lbody-sk2{margin-top:8px}
 }

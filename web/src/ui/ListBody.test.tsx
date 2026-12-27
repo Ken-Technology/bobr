@@ -48,6 +48,11 @@ describe('ListBody', () => {
     expect(css).toContain('.lbody-sk.compact .lbody-skr{height:36px}');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.lbody-skr{display:block;position:relative;height:auto;padding:11px 16px 12px 44px}');
+    // As tall as a real row there, 79.5px (68.5px compact): 11 + 21 + 12 + 22.5 + 12 and the line under it.
+    expect(phone).toContain('.lbody-sk1{display:flex;align-items:center;height:21px}');
+    expect(phone).toContain('.lbody-sk2{display:flex;align-items:center;gap:8px;height:22.5px;margin-top:12px}');
+    expect(phone).toContain('.lbody-sk.compact .lbody-skr{height:auto;padding-top:8px;padding-bottom:8px}');
+    expect(phone).toContain('.lbody-sk.compact .lbody-sk2{margin-top:8px}');
     // It does not pulse for someone who asked for less motion.
     expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{\s*\.lbody-b\{animation:none\}/);
   });
@@ -67,9 +72,26 @@ describe('ListBody', () => {
     expect(screen.getByText('This did not load')).toBeTruthy();
     expect(screen.getByText('Full-text search is off for this project.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    rerender(<ListBody error={new TypeError('x is undefined')}>{ROWS}</ListBody>);
+    // An error with no words of its own is one plain line.
+    rerender(<ListBody error={{ code: 7 }}>{ROWS}</ListBody>);
     expect(screen.getByText('Something went wrong.')).toBeTruthy();
-    expect(screen.queryByText('x is undefined')).toBeNull();
+    rerender(<ListBody label="Traces" error={new Error('')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Something went wrong.')).toBeTruthy();
+  });
+
+  it('says a plain error in its own words, after what could not be loaded', () => {
+    const { container, rerender } = render(<ListBody label="Traces" error={new Error('socket hang up')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Traces did not load')).toBeTruthy();
+    expect(screen.getByText('Could not load traces: socket hang up.')).toBeTruthy();
+    expect(screen.queryByText('Something went wrong.')).toBeNull();
+    // Its own full stop is kept, not doubled; a list with no label is "the list".
+    rerender(<ListBody label="API keys" error={new TypeError('Failed to fetch.')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Could not load API keys: Failed to fetch.')).toBeTruthy();
+    rerender(<ListBody error={new Error('socket hang up')}>{ROWS}</ListBody>);
+    expect(screen.getByText('Could not load the list: socket hang up.')).toBeTruthy();
+    // The same words in the footer when a later page failed.
+    rerender(<ListBody label="Traces" count={30} error={new Error('socket hang up')}>{ROWS}</ListBody>);
+    expect(container.querySelector('.lbody-foot [role="alert"]')!.textContent).toBe('Could not load traces: socket hang up.');
   });
 
   it('draws the empty state when no row is loaded: an icon, a title, one sentence and one action', () => {
@@ -126,6 +148,38 @@ describe('ListBody', () => {
     rerender(<ListBody count={14} total={32}>{ROWS}</ListBody>);
     expect(said()).toBe('14 of 32');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('says one row in the singular from the label alone, and the rows there are when they pass the total', () => {
+    const { container, rerender } = render(<ListBody label="Traces" count={1} total={1}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    expect(said()).toBe('1 trace');
+    rerender(<ListBody label="Traces" count={1} total={12}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 of 12 traces');
+    for (const [label, one] of [['API keys', '1 API key'], ['Batches', '1 batch'], ['Queries', '1 query'], ['Aliases', '1 alias'], ['Batch jobs', '1 batch job'], ['Suites', '1 suite']]) {
+      rerender(<ListBody label={label} count={1} total={1}>{ROWS}</ListBody>);
+      expect(said(), label).toBe(one);
+    }
+    // A word it cannot tell stays as given; noun says it.
+    rerender(<ListBody label="Status" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 status');
+    rerender(<ListBody label="People" noun={['person', 'people']} count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 person');
+    // one string for both is the caller's word
+    rerender(<ListBody label="Traces" noun="traces" count={1} total={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 traces');
+    // The total was counted before the last rows came: the rows on screen are what there is.
+    rerender(<ListBody label="Traces" count={5} total={3}>{ROWS}</ListBody>);
+    expect(said()).toBe('5 traces');
+    rerender(<ListBody label="Traces" count={1} total={0}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 trace');
+  });
+
+  it('keeps the count on one line in a narrow footer: the reason beside it is what wraps', async () => {
+    const css = await sheet();
+    expect(css).toContain('.lbody-foot > [role="status"]{flex:none;white-space:nowrap}');
+    expect(css).toContain('.lbody-bad{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--text-2)}');
+    expect(css).toContain('.lbody-foot > .btn{flex:none;margin-left:auto}');
   });
 
   it('loads more from the footer, and holds the button without losing the focus while a page is on its way', async () => {
