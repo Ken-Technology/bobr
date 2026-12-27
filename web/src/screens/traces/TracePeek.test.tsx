@@ -117,11 +117,18 @@ describe('trace peek', () => {
     expect(screen.queryByText(/^\d+ of \d+$/)).toBeNull();
   });
 
-  it('a change of the filter closes the open trace', async () => {
+  it('a search keeps the open trace and its step; another change of the list closes it', async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=${S2.span_id}` });
     await peek();
     await user.type(screen.getByRole('textbox', { name: 'Search traces' }), 'invoke_agent{Enter}');
     await waitFor(() => expect(hashQuery().get('q')).toBe('name:invoke_agent*'));
+    expect(hashQuery().get('peek')).toBe(AGENT_TRACE);
+    expect(hashQuery().get('span')).toBe(S2.span_id);
+    expect(await peek()).toBeTruthy();
+    // A new order is a change of the list: the trace's row may be gone, so the trace closes.
+    await user.click(within(await table()).getByRole('button', { name: /Started/ }));
+    await waitFor(() => expect(hashQuery().get('order')).toBe('started_at'));
+    expect(hashQuery().get('q')).toBe('name:invoke_agent*');
     expect(hashQuery().get('peek')).toBeNull();
     expect(hashQuery().get('span')).toBeNull();
     await waitFor(() => expect(document.querySelector('.peek')).toBeNull());
