@@ -20,7 +20,7 @@ import { ShellPalette } from './palette';
 import { forget, moved as movedRecent, pageOf, remember } from './recent';
 import { redirectFor } from './redirects';
 import { href, onReplaced, parseHash, replaceHash, useRoute } from './route';
-import { findScreen } from './screens';
+import { findScreen, navOf, pageKey } from './screens';
 import { SectionHeader } from './SectionHeader';
 import { phoneBar, SECTIONS, SETTINGS, type Section, sectionOf, visibleTabs } from './sections';
 import { type Theme, useTheme } from './theme';
@@ -383,7 +383,10 @@ export function Shell() {
     if (moved) replaceHash(moved);
   }, [moved]);
   const screen = moved ? undefined : findScreen(route.path);
-  const section = sectionOf(screen?.nav ?? route.path);
+  // The tab the page lights: the screen's nav, which may depend on the address (a sheet over the page it was
+  // opened from), else the address's own first word.
+  const tab = navOf(screen, route);
+  const section = sectionOf(tab);
   const active = section?.key;
   const sections = shown(s);
   const bar = phoneBar(sections);
@@ -393,7 +396,7 @@ export function Shell() {
   // (#/observability/ingest).
   const inSettings = active === SETTINGS.key;
   const settingsTabs = visibleTabs(SETTINGS, s);
-  const settingsTab = screen?.nav ?? route.path;
+  const settingsTab = tab;
 
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
@@ -508,7 +511,8 @@ export function Shell() {
       <main className="main" ref={main}>
         <HeaderRoot.Provider value={header}>
           <SectionCounts section={section} open={route.path}>
-            <section className="view" key={route.path}>{page}</section>
+            {/* A page is drawn anew at each new path, but under a sheet that draws itself over it (ScreenDef over). */}
+            <section className="view" key={pageKey(screen, route)}>{page}</section>
           </SectionCounts>
         </HeaderRoot.Provider>
       </main>

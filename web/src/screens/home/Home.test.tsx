@@ -9,7 +9,9 @@ import { renderSettled } from '../../test/render';
 import { inboxRoutes } from '../inbox/fixtures';
 import { sentenceText } from '../inbox/Sentence';
 import type { InboxList } from '../inbox/types';
+import { navigate } from '../../shell/route';
 import { AGAIN_MS, SUMMARY_MS } from './Home';
+import { QUICKSTART } from './links';
 
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
 const NO_INBOX = get('/admin/v1/inbox', { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: false });
@@ -307,6 +309,32 @@ describe('Home', () => {
     const { calls } = await renderSettled({ hash: '#/home', routes: [me, NO_INBOX, ...project()] });
     expect(started()).toBeNull();
     expect(calls.filter((c) => ROW.includes(c.path)).map((c) => c.path)).toEqual(['/admin/v1/keys', '/admin/v1/budgets']);
+  });
+
+  it('stays as it is under the sheet that sends a call: not drawn anew, and none of its lists read again', async () => {
+    const { calls } = await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project(EVERYTHING)] });
+    const page = document.querySelector('.hm')!;
+    const region = screen.getByRole('region', { name: 'Budgets' });
+    // Home's reads that the sheet does not make itself (it reads the models and the newest call for its own steps).
+    // The traces are left out: Home reads them once more by its own timer (SUMMARY_MS).
+    const HOME = ['/admin/v1/objects/vendor', '/admin/v1/budgets', '/admin/v1/eval/runs', '/admin/v1/query', '/admin/v1/spend'];
+    const mine = () => calls.filter((c) => HOME.includes(c.path)).map((c) => `${c.method} ${c.path}`);
+    const before = mine();
+    expect(before).toHaveLength(6);
+    // The sheet has its own address, and opens over Home.
+    act(() => navigate(QUICKSTART));
+    await screen.findByRole('dialog', { name: /^Send / });
+    await act(async () => {});
+    expect(document.querySelector('.hm')).toBe(page);
+    expect(screen.getByRole('region', { name: 'Budgets' })).toBe(region);
+    expect(mine()).toEqual(before);
+    // Closing it leaves Home as it was, too.
+    act(() => history.back());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Send / })).toBeNull());
+    await act(async () => {});
+    expect(location.hash).toBe('#/home');
+    expect(document.querySelector('.hm')).toBe(page);
+    expect(mine()).toEqual(before);
   });
 
   describe('Needs you', () => {

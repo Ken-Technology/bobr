@@ -2,21 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ReactNode, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError } from '../api/client';
 import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
 import { EmptyState, ErrorState, HeaderRoot, PageHeader } from '../ui/kit';
 import { recent } from './recent';
-import { guardNavigation, replaceHash } from './route';
+import { guardNavigation, navigate, parseHash, replaceHash } from './route';
+import { navOf } from './screens';
 import { SectionHeader } from './SectionHeader';
 import { initials } from './Shell';
 import { phoneBar, SECTIONS } from './sections';
 
 // The shell's own tests use the real sections but render no screen, so they hold however many
 // screen folders exist. A test that needs a page sets found.screen.
-const found = vi.hoisted(() => ({ screen: undefined as undefined | { path: string; nav?: string; render(): ReactNode } }));
+const found = vi.hoisted(() => ({ screen: undefined as undefined | import('./screens').ScreenDef }));
 vi.mock('./screens', async (importOriginal) => ({ ...(await importOriginal<typeof import('./screens')>()), findScreen: () => found.screen }));
 
 const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
@@ -522,6 +523,44 @@ describe('shell', () => {
     expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
     const strip = await screen.findByRole('navigation', { name: 'Monitoring' });
     expect(within(strip).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map(tabLabel)).toEqual(['Alerts']);
+  });
+
+  it("lights the tab a screen's nav answers for the address, when nav is a function of the route", async () => {
+    // A sheet with an address of its own stands over the page it names, and that page's tab stays lit.
+    found.screen = { path: 'probe', nav: (route) => route.query.get('over') ?? 'calls', render: () => <p>The sheet</p> };
+    renderWithApp({ hash: '#/probe?over=vendors' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    const lit = () => within(nav).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent);
+    expect(lit()).toEqual(['Models']);
+    act(() => navigate('#/probe'));
+    await waitFor(() => expect(lit()).toEqual(['Calls']));
+    // The palette's row for the address has the same section.
+    expect(navOf(found.screen, parseHash('#/probe?over=budgets'))).toBe('budgets');
+    expect(navOf({ path: 'budget', nav: 'budgets', render: () => null }, parseHash('#/budget/support'))).toBe('budgets');
+    expect(navOf({ path: 'spend', render: () => null }, parseHash('#/spend'))).toBe('spend');
+  });
+
+  it('keeps the page a screen draws itself over as it is: the page is not drawn anew when the address changes over it', async () => {
+    const drawn = { times: 0 };
+    function Page() {
+      useEffect(() => {
+        drawn.times++;
+      }, []);
+      return <p>The page</p>;
+    }
+    // One screen for both addresses: #/probe is the page, and #/sheet a sheet that draws itself over it.
+    found.screen = { path: 'probe', over: (route) => (route.path === 'sheet' ? 'probe' : undefined), render: () => <Page /> };
+    renderWithApp({ hash: '#/probe' });
+    const page = await screen.findByText('The page');
+    expect(drawn.times).toBe(1);
+    act(() => navigate('#/sheet'));
+    await waitFor(() => expect(location.hash).toBe('#/sheet'));
+    await act(async () => {});
+    expect([drawn.times, screen.getByText('The page')]).toEqual([1, page]);
+    // Any other address is a page of its own, drawn anew.
+    act(() => navigate('#/other'));
+    await waitFor(() => expect(drawn.times).toBe(2));
+    expect(screen.getByText('The page')).not.toBe(page);
   });
 
   it('opens Settings as a page of its own: its menu takes the place of the sidebar and of the phone bar', async () => {
