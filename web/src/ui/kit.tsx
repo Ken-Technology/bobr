@@ -194,8 +194,8 @@ export const HeaderRoot = createContext<{
   end?: ReactNode;
 } | null>(null);
 
-// PageHeader opens every page. A line of crumbs comes first: the shell's project and root, the page's crumbs, each
-// a link, then the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
+// PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
+// the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
 // with no crumbs under no root draws the bar alone. The page's name in the crumb line is printed by CSS from
 // data-label, so the document holds the name once, in the h1. label is that name, for the crumb line and for viewed,
 // when the title holds more than it (a suite before a run's id, pills after a prompt's name); without it the name is

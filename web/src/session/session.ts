@@ -4,7 +4,7 @@
 // Who is signed in. The app first reads GET /healthz for sign_in, then asks GET /admin/v1/me:
 // with the browser's cookie in oidc mode, with the stored API key in key mode. Before that answers,
 // the app fetches nothing else and shows no data.
-import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
 import { forgetRecent } from '../shell/recent';
@@ -101,21 +101,25 @@ export function SessionProvider(props: { children: ReactNode }) {
   }, [error]);
 
   // Any 401 after signing in returns to the sign-in screen. The session ended, so what it kept in this
-  // browser about the person (the pages they viewed) goes with it, as on signing out.
+  // browser about the person (the pages they viewed) goes with it, as on signing out. That is done before
+  // the state changes, not inside the change: it tells the readers of the list, which must not hear while
+  // React draws.
+  const signedIn = useRef(false);
+  signedIn.current = s.status === 'signed-in';
   useEffect(
     () =>
-      onUnauthorized(() =>
+      onUnauthorized(() => {
+        if (signedIn.current) forgetRecent();
         setS((prev) => {
           if (prev.status !== 'signed-in') return prev;
           if (prev.mode === 'key') forgetKey();
-          forgetRecent();
           return {
             status: 'signed-out',
             mode: prev.mode,
             message: prev.mode === 'key' ? KEY_REFUSED : 'You were signed out. Sign in again.',
           };
-        }),
-      ),
+        });
+      }),
     [],
   );
 

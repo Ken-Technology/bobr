@@ -49,8 +49,10 @@ function marked(label: string, words: string[]): ReactNode {
   const low = label.toLowerCase();
   // A letter whose lower case is longer would move every place after it.
   if (!words.length || low.length !== label.length) return label;
+  const found = words.map((w) => ({ from: low.indexOf(w), n: w.length })).filter((x) => x.from >= 0).sort((a, b) => a.from - b.from);
   const spans: [number, number][] = [];
-  for (const [from, to] of words.map((w) => [low.indexOf(w), low.indexOf(w) + w.length]).filter(([from]) => from >= 0).sort((a, b) => a[0] - b[0])) {
+  for (const { from, n } of found) {
+    const to = from + n;
     const last = spans.at(-1);
     if (last && from <= last[1]) last[1] = Math.max(last[1], to);
     else spans.push([from, to]);

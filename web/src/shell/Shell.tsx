@@ -45,17 +45,17 @@ export function initials(name: string): string {
   return two.toUpperCase();
 }
 
-function ThemeSwitch({ iconOnly }: { iconOnly?: boolean }) {
+// ThemeSwitch is the theme as a segmented control with its words, for the phone's More sheet.
+function ThemeSwitch() {
   const [theme, setTheme] = useTheme();
   return (
     <Segmented<Theme>
       label="Theme"
-      iconOnly={iconOnly}
       value={theme}
       onChange={setTheme}
       options={[
-        { value: 'light', title: 'Light theme', label: <><Icon name="sun" size={14} />{!iconOnly && 'Light'}</> },
-        { value: 'dark', title: 'Dark theme', label: <><Icon name="moon" size={14} />{!iconOnly && 'Dark'}</> },
+        { value: 'light', title: 'Light theme', label: <><Icon name="sun" size={14} />Light</> },
+        { value: 'dark', title: 'Dark theme', label: <><Icon name="moon" size={14} />Dark</> },
       ]}
     />
   );
@@ -95,9 +95,9 @@ interface Menu {
 // useMenu is a menu's open state, the box it lives in and its keys. Opening moves the focus to the first
 // line, or to the last when ArrowUp on the button opened it. ArrowDown and ArrowUp walk the lines around
 // the ends, Home and End go to the first and the last, and a typed letter goes to the next line that
-// starts with it, or with the letters typed in a row. Escape closes it and puts the focus back on its button, without reaching a
-// panel open under it. A press outside the box closes it, and so does the focus moving to anything
-// outside (Tab, the other menu, the palette), so one menu is open at a time.
+// starts with it, or with the letters typed in a row. Escape closes it and puts the focus back on its
+// button, without reaching a panel open under it. A press outside the box closes it, and so does the
+// focus moving to anything outside (Tab, the other menu, the palette), so one menu is open at a time.
 function useMenu(): Menu {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
