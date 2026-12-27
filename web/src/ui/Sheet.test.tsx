@@ -97,6 +97,45 @@ describe('Sheet', () => {
     expect(document.activeElement?.classList.contains('ph-t')).toBe(true);
   });
 
+  it('puts the focus on the page when it closes after what opened it left: the first row, or the heading', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [rows, setRows] = useState(['latency-high', 'spend-daily']);
+      const [open, setOpen] = useState<string>();
+      return (
+        <section className="view">
+          <header className="hdr"><h1 className="title">Alerts</h1></header>
+          <table className="dtbl">
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r} className="dtbl-row">
+                  <td><a className="dtbl-link" href={`#/alerts/${r}`}>{r}</a></td>
+                  <td><button type="button" onClick={() => setOpen(r)}>Edit {r}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {open && (
+            <Sheet title={`Alert ${open}`} onClose={() => setOpen(undefined)}>
+              <button type="button" onClick={() => {
+                setRows(rows.filter((r) => r !== open));
+                setOpen(undefined);
+              }}>Delete the alert</button>
+            </Sheet>
+          )}
+        </section>
+      );
+    }
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'Edit spend-daily' }));
+    await user.click(screen.getByRole('button', { name: 'Delete the alert' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'latency-high' }));
+    await user.click(screen.getByRole('button', { name: 'Edit latency-high' }));
+    await user.click(screen.getByRole('button', { name: 'Delete the alert' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Alerts' }));
+  });
+
   it('makes the page behind it inert', () => {
     render(
       <>

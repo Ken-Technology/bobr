@@ -564,6 +564,37 @@ describe('ObjectEditor', () => {
     });
   });
 
+  it('says the latest version already holds the changes when it does, and puts the focus on the title, not on a button that is off', async () => {
+    // Someone else saved the same limit meanwhile: on top of version 4 the draft changes nothing.
+    const latest = { ...STORED, version: 4, spec: { ...(STORED.spec as object), limit: 150 } as unknown as ApiObject['spec'], updated_by: 'bo@example.com' };
+    const { user } = await setup({ put: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ body: latest }) });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
+    const note = await within(footer()).findByText(/Loaded version 4/);
+    expect(note.textContent).toMatch(/by bo@example\.com\. It already holds your changes: nothing is left to save\.$/);
+    expect(note.textContent).not.toMatch(/review them again/);
+    expect(limit().value).toBe('150');
+    // Review changes has nothing to review, so it is off and cannot take the focus: the sheet's title does.
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
+    expect(sheet().querySelector('.ph-t')!.textContent).toMatch(/support-cap/);
+    // A change after that is reviewed against version 4.
+    await setLimit(user, '175');
+    expect(goButton().disabled).toBe(false);
+  });
+
+  it('puts the focus on the title when Create it again leaves required fields to fill, not on a button that is off', async () => {
+    const notFound = { status: 404, body: { error: { code: 'not_found', message: 'budget support-cap not found' } } };
+    const { user } = await setup({ put: () => notFound, props: { ready: (d) => d.window === 'day' } });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Create it again' }));
+    expect(screen.getByRole('dialog', { name: /New budget/ })).toBeTruthy();
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
+  });
+
   it('says an object someone deleted meanwhile is gone, and creates it again from the draft', async () => {
     const notFound = { status: 404, body: { error: { code: 'not_found', message: 'budget support-cap not found' } } };
     const { user, calls, onSaved } = await setup({
