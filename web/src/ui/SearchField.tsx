@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type InputHTMLAttributes, type ReactNode, useId, useRef } from 'react';
+import { type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from 'react';
 import { Icon } from './kit';
 import { Popover } from './Popover';
 import '../styles/toolbar.css';
@@ -17,12 +17,16 @@ const GRAMMAR: [string, string][] = [
 // onField) and the field, named by its placeholder. It is controlled, so it shows what value says, also when the
 // address changes under it: each keystroke goes to onChange, and onCommit gets the settled text, on Enter and
 // when the focus leaves the field with a text it did not come in with. A screen replaces the address on the
-// first and adds a step to the history on the second. error turns the box red and reads under it; in a Toolbar
-// the message takes a line of its own. help adds an info button at the field's end whose panel explains the
-// typed grammar (key:value, a leading - to leave out, a trailing * for a prefix) and then shows help itself: the
-// keys the screen takes only typed. help as true is the grammar alone. Beside a peek the picker and the help are
-// hidden. Extra props go to the input: an id replaces the field's own, an aria-describedby is read before the
-// error, and onKeyDown, onFocus and onBlur are called before the field's own.
+// first and adds a step to the history on the second. A value that changes under the focused field without a
+// keystroke (the address changed) is the screen's text, not the person's: leaving with it commits nothing. The
+// Enter that ends a composition (an input method picking its candidate) commits nothing either. The violet ring
+// is the field's while its text or its picker has the focus; the help button has a ring of its own. error turns
+// the box red and reads under it; in a Toolbar the message takes a line of its own. help adds an info button at
+// the field's end whose panel explains the typed grammar (key:value, a leading - to leave out, a trailing * for
+// a prefix) and then shows help itself: the keys the screen takes only typed. help as true is the grammar alone.
+// Beside a peek the picker and the help are hidden. Extra props go to the input: an id replaces the field's own,
+// an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
+// own.
 export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, error, help, id: given,
   'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
@@ -39,12 +43,21 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   const id = given ?? own;
   const errId = `${id}-err`;
   const input = useRef<HTMLInputElement>(null);
-  // The text the field came in with, or the one last committed: leaving with it says nothing new.
+  // The text the field came in with, the one last committed, or the one the screen put under it: leaving with
+  // it says nothing new.
   const settled = useRef(value);
   const commit = (text: string) => {
     settled.current = text;
     onCommit?.(text);
   };
+  // typing is set by a keystroke until the render it causes: a value that arrives without one is the screen's.
+  const typing = useRef(false);
+  const seen = useRef(value);
+  useEffect(() => {
+    if (value !== seen.current && !typing.current) settled.current = value;
+    seen.current = value;
+    typing.current = false;
+  });
   const picked = fields?.find((f) => f.value === field) ?? fields?.[0];
   const helped = help !== undefined && help !== null && help !== false && help !== '';
   return (
@@ -70,18 +83,24 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
           <input type="text" autoComplete="off" spellCheck={false} aria-label={placeholder} {...rest} ref={input} id={id} value={value}
             placeholder={placeholder} aria-invalid={error ? true : undefined}
             aria-describedby={[described, error ? errId : undefined].filter(Boolean).join(' ') || undefined}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              typing.current = true;
+              onChange(e.target.value);
+            }}
             onFocus={(e) => {
               onFocus?.(e);
               settled.current = value;
             }}
             onKeyDown={(e) => {
               onKeyDown?.(e);
-              if (e.key === 'Enter' && !e.defaultPrevented) commit(value);
+              // Not the Enter that picks an input method's candidate: the text is not settled yet.
+              if (e.key === 'Enter' && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) commit(value);
             }}
             onBlur={(e) => {
               onBlur?.(e);
               if (value !== settled.current) commit(value);
+              // A keystroke the screen did not take is over with the visit: what comes next is the screen's.
+              typing.current = false;
             }} />
         </label>
         {helped && (

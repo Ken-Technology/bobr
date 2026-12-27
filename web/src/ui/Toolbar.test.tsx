@@ -4,7 +4,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { Toolbar } from './Toolbar';
+
+// FOLD is the selector that hides a marked part beside an open peek, and LINE the one that shows the summary
+// line there: under an ancestor marked data-peek, and never inside the peek's own panel.
+const FOLD = '[data-peek] .pk-hide:not(.panel.peek *)';
+const LINE = '[data-peek] .tb-sum:not(.panel.peek *)';
 
 // jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
 async function look(): Promise<string> {
@@ -78,10 +84,80 @@ describe('Toolbar', () => {
   it('shows the summary only under an ancestor marked data-peek, where every part with pk-hide is gone', async () => {
     const sheet = await look();
     // Any ancestor, not only the peek's own layout: a screen draws its toolbar over the list and the peek.
-    expect(sheet).toContain('[data-peek] .pk-hide{display:none !important}');
+    expect(sheet).toContain(`${FOLD}{display:none !important}`);
     expect(sheet).toContain('.tb-sum{display:none}');
-    expect(sheet).toMatch(/\[data-peek\] \.tb-sum\{display:block;[^}]*color:var\(--muted\)/);
+    expect(sheet).toContain(`${LINE}{display:block;`);
+    expect(sheet.slice(sheet.indexOf(`${LINE}{`)).split('}')[0]).toContain('color:var(--muted)');
     // The rule that shows it comes after the one that hides it.
-    expect(sheet.indexOf('[data-peek] .tb-sum{')).toBeGreaterThan(sheet.indexOf('.tb-sum{display:none}'));
+    expect(sheet.indexOf(`${LINE}{`)).toBeGreaterThan(sheet.indexOf('.tb-sum{display:none}'));
+  });
+
+  it('folds the list side only: a range chip or a filter inside the peek\'s own panel stays', async () => {
+    const sheet = await look();
+    // No rule hides a marked part under any ancestor at all.
+    expect(sheet).not.toContain('[data-peek] .pk-hide{');
+    expect(sheet).not.toContain('[data-peek] .tb-sum{');
+    // The sheet's own selectors, run against a layout as drawn: a toolbar in the layout's slot, one over the
+    // layout in a screen that marks itself, and the same parts inside the open peek.
+    const { container } = render(
+      <div data-peek="">
+        <div className="tb" id="over"><span className="pk-hide" /><div className="tb-sum" /></div>
+        <div className="peek-layout" data-peek="">
+          <div className="peek-side">
+            <div className="tb" id="slot"><span className="pk-hide" /><div className="tb-sum" /></div>
+            <div className="peek-list"><span className="pk-hide" id="in-list" /></div>
+          </div>
+          <aside className="panel peek">
+            <div className="tb" id="in-peek"><span className="pk-hide" /><div className="tb-sum" /></div>
+          </aside>
+        </div>
+      </div>,
+    );
+    const folded = (sel: string) => [...container.querySelectorAll(sel)].map((el) => el.id || el.parentElement!.id);
+    expect(folded(FOLD)).toEqual(['over', 'slot', 'in-list']);
+    expect(folded(LINE)).toEqual(['over', 'slot']);
+    // Without the mark nothing folds.
+    container.querySelectorAll('[data-peek]').forEach((el) => el.removeAttribute('data-peek'));
+    expect(folded(FOLD)).toEqual([]);
+    expect(folded(LINE)).toEqual([]);
+  });
+
+  it('gives the focus to the row that was open when the summary line closes the peek, not to the page', async () => {
+    const user = userEvent.setup();
+    // Beside is a list beside its peek: the line closes the peek, and hides itself with it.
+    function Beside({ row }: { row: 'opens' | 'links' | 'none' }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <div data-peek={open ? '' : undefined}>
+          <Toolbar label="Traces" summary="All traces · Last 24 hours" onSummary={() => setOpen(false)}>
+            <div className="srch"><input aria-label="Search traces" /></div>
+          </Toolbar>
+          <table>
+            <tbody>
+              <tr><th>support.reply</th></tr>
+              {row === 'opens' && <tr tabIndex={0} aria-current={open ? 'true' : undefined} aria-label="open row"><th>docs.answer</th></tr>}
+              {row === 'links' && <tr aria-current={open ? 'true' : undefined}><th><a href="#/traces/t1">docs.answer</a></th></tr>}
+            </tbody>
+          </table>
+          {open && <aside className="panel peek"><ul><li aria-current="true" tabIndex={0}>a picked step</li></ul></aside>}
+        </div>
+      );
+    }
+    const { unmount } = render(<Beside row="opens" />);
+    screen.getByRole('button', { name: 'All traces · Last 24 hours' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText('a picked step')).toBeNull();
+    // The row of the list, not the step the peek itself marked.
+    expect(document.activeElement).toBe(screen.getByRole('row', { name: 'open row' }));
+    unmount();
+    // A row that takes no focus itself gives it to its link.
+    const b = render(<Beside row="links" />);
+    await user.click(screen.getByRole('button', { name: 'All traces · Last 24 hours' }));
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'docs.answer' }));
+    b.unmount();
+    // With no open row in sight, the search is what stays of the toolbar.
+    render(<Beside row="none" />);
+    await user.click(screen.getByRole('button', { name: 'All traces · Last 24 hours' }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search traces' }));
   });
 });

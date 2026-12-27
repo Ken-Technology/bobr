@@ -521,7 +521,8 @@ describe('PeekLayout', () => {
     // The table's own sheet hides the cells a peek leaves no room for; the layout's marks are the ones it reads.
     expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}');
     const css = await sheet('peek.css');
-    expect(css).toContain('.peek-layout[data-peek] .pk-hide{display:none !important}');
+    // The fold is for the list side: a marked part inside the peek's own panel stays.
+    expect(css).toContain('.peek-layout[data-peek] .pk-hide:not(.panel.peek *){display:none !important}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}');
   });

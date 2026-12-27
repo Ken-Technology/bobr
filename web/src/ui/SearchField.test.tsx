@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { SearchField } from './SearchField';
@@ -14,6 +14,9 @@ async function look(): Promise<string> {
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
   return fs.readFileSync(`${dir}/../styles/toolbar.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
+
+// RING is the selector that lights the whole field: the focus is on its text or its picker, not on the help.
+const RING = '.srch:has(.srch-in :focus)';
 
 // Bound is a screen that keeps the text.
 function Bound({ onChange, error }: { onChange?: (text: string) => void; error?: string }) {
@@ -95,13 +98,38 @@ describe('SearchField', () => {
 
   it('draws the violet focus ring outside the red one while it has an error', async () => {
     const sheet = await look();
-    expect(sheet).toContain('.srch:focus-within{box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}');
+    expect(sheet).toContain(`${RING}{box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}`);
     expect(sheet).toContain('.srch.err{box-shadow:inset 0 0 0 1.5px var(--red)}');
-    const both = '.srch.err:focus-within{box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}';
+    const both = `.srch.err${RING.slice('.srch'.length)}{box-shadow:inset 0 0 0 1.5px var(--red),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}`;
     expect(sheet).toContain(both);
-    // The rule for both comes last: the three have one weight, so the last one wins.
+    // The rule for both comes last, and weighs more than either.
     expect(sheet.indexOf(both)).toBeGreaterThan(sheet.indexOf('.srch.err{'));
-    expect(sheet.indexOf(both)).toBeGreaterThan(sheet.indexOf('.srch:focus-within{'));
+    expect(sheet.indexOf(both)).toBeGreaterThan(sheet.indexOf(`${RING}{`));
+  });
+
+  it('rings the field for the text and its picker only: the info button has the ring alone when the focus is on it', async () => {
+    const user = userEvent.setup();
+    const sheet = await look();
+    // No rule lights the whole field for a focus anywhere inside it.
+    expect(sheet).not.toContain('.srch:focus-within');
+    expect(sheet).not.toContain('.srch.err:focus-within');
+    expect(sheet).toContain('.srch-q:focus-visible{outline:2px solid var(--focus);outline-offset:1px}');
+    render(<SearchField value="" placeholder="Search traces" onChange={() => undefined} help fields={[{ value: 'name', label: 'Name' }]} field="name" />);
+    const box = document.querySelector<HTMLElement>('.srch')!;
+    // The sheet's own selector, run against the field as drawn.
+    const lit = () => box.matches(RING);
+    expect(lit()).toBe(false);
+    await user.click(screen.getByRole('textbox', { name: 'Search traces' }));
+    expect(lit()).toBe(true);
+    screen.getByRole('combobox', { name: 'Search in' }).focus();
+    expect(lit()).toBe(true);
+    screen.getByRole('button', { name: 'Search help' }).focus();
+    expect(lit()).toBe(false);
+    // Nor for a focus inside the open help.
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Search help' })).toBeTruthy();
+    expect(box.contains(document.activeElement)).toBe(true);
+    expect(lit()).toBe(false);
   });
 
   it('sends a settled value apart from the keystrokes: on Enter, and on leaving the field when it changed', async () => {
@@ -140,6 +168,73 @@ describe('SearchField', () => {
     // The caller's own handlers still hear the keys and the blur.
     expect(onKeyDown).toHaveBeenCalled();
     expect(onBlur).toHaveBeenCalled();
+  });
+
+  it('commits nothing on leaving when the value changed under the focused field, and what was typed after it when something was', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    let setText: (t: string) => void = () => undefined;
+    function Screen() {
+      const [text, set] = useState('refund');
+      setText = set;
+      return (
+        <>
+          <SearchField value={text} placeholder="Search traces" onChange={set} onCommit={onCommit} />
+          <button type="button">Elsewhere</button>
+        </>
+      );
+    }
+    render(<Screen />);
+    const input = screen.getByRole('textbox', { name: 'Search traces' }) as HTMLInputElement;
+    await user.click(input);
+    // The address changed while the field had the focus: a saved view opened by a shortcut, Back.
+    act(() => setText('order 1042'));
+    expect(input.value).toBe('order 1042');
+    expect(document.activeElement).toBe(input);
+    await user.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(onCommit).not.toHaveBeenCalled();
+    // The same, then the person types: what they typed is theirs to commit.
+    await user.click(input);
+    act(() => setText('late'));
+    await user.type(input, 'r');
+    await user.tab();
+    expect(onCommit.mock.calls).toEqual([['later']]);
+    // Typed, then replaced under the field: the replacement is not the person's.
+    await user.click(input);
+    await user.type(input, '!');
+    act(() => setText('other'));
+    await user.tab();
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits what was typed when the screen writes it another way: the typing is still the person\'s', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    function Upper() {
+      const [text, set] = useState('');
+      return <SearchField value={text} placeholder="Search traces" onChange={(t) => set(t.toUpperCase())} onCommit={onCommit} />;
+    }
+    render(<Upper />);
+    await user.type(screen.getByRole('textbox', { name: 'Search traces' }), 'ref');
+    await user.tab();
+    expect(onCommit.mock.calls).toEqual([['REF']]);
+  });
+
+  it('does not commit on the Enter that ends a composition', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const onKeyDown = vi.fn();
+    render(<SearchField value="にほん" placeholder="Search traces" onChange={() => undefined} onCommit={onCommit} onKeyDown={onKeyDown} />);
+    const input = screen.getByRole('textbox', { name: 'Search traces' });
+    await user.click(input);
+    // Enter picks the candidate: the browser marks the key as part of the composition, or sends key code 229.
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onCommit).not.toHaveBeenCalled();
+    // The caller still hears the keys, and the next Enter is the person's.
+    expect(onKeyDown).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onCommit.mock.calls).toEqual([['にほん']]);
   });
 
   it('follows its value when the address changes under it, and commits nothing for a change it did not make', async () => {
