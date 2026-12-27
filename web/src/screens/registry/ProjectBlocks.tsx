@@ -317,6 +317,7 @@ function blockSection(def: BlockDef): ProjectSectionDef {
   return {
     title,
     hint,
+    keys: items.map((it) => it.key),
     draw: (draft, set, ctx) => <Items items={items} block={block} draft={draft} set={set} ctx={ctx} />,
     problem(d, stored) {
       const extra = def.extra?.(d);

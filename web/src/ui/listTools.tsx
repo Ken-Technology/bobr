@@ -129,7 +129,8 @@ function oneOf(items: string[]): string {
 
 // termFor reads a token of field's key: the term, or the sentence that says why the field refuses it. A value
 // the field does not list is refused only when listed is true: text a person typed. In an address it is a term
-// like any other, which no row passes.
+// like any other, which no row passes. A free field's values are suggestions (FilterBuilder), so a typed value
+// that is not among them is taken here as Add filter takes it.
 function termFor(token: string, field: FilterField, listed: boolean): Filter | string {
   const f = parseTerm(token);
   if (!f) {
@@ -142,7 +143,7 @@ function termFor(token: string, field: FilterField, listed: boolean): Filter | s
   if (compares && !field.number) return `${field.label} is not a number, so it takes no < or >.`;
   if (field.number && (f.op === 'prefix' || f.values.some((v) => v !== '' && !isFilterNumber(v)))) return `${field.label} takes a number.`;
   const values = f.values.map((v) => valueOf(field, v));
-  if (listed && f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
+  if (listed && !field.free && f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
     return `${field.label} takes ${oneOf(field.values.map((v) => lookup(field.words, v) ?? v))}.`;
   }
   for (const v of values) {
