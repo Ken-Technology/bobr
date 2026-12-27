@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
@@ -11,6 +11,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
+import { SettingsRows } from './Settings';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -355,7 +356,7 @@ describe('registry: screens', () => {
     }
   });
 
-  it('shows the project settings: the 30-day default and the webhook, and no members', async () => {
+  it('draws the project settings as a form on Settings > General: their values in the fields, and no members', async () => {
     const settings: Objects = {
       ...OBJECTS,
       settings: [obj('settings', 'project', {
@@ -363,33 +364,25 @@ describe('registry: screens', () => {
         members: { 'bo@example.com': 'read', 'ana@example.com': 'admin', '@example.com': 'read' },
       })],
     };
-    const { user } = renderWithApp({ routes: routes([], settings), hash: '#/settings' });
-    expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
-    expect(screen.getByText('https://hooks.example.com/bobr')).toBeTruthy();
-    expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
-    expect(screen.queryByText('Members')).toBeNull(); // they are on Settings > Access
-    const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
-    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set: off');
-    expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('ThinkingLow');
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
-    expectFormFirst(drawer);
-    expect([...drawer.querySelectorAll<HTMLInputElement>('[aria-label^="Email or domain"]')].map((i) => i.value))
-      .toEqual(['bo@example.com', 'ana@example.com', '@example.com']);
+    renderWithApp({ routes: routes([], settings), hash: '#/settings' });
+    const form = await screen.findByRole('group', { name: 'Project settings' });
+    // No days stored: the field is empty and shows the 30-day default.
+    const days = within(form).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
+    expect([days.value, days.placeholder]).toEqual(['', '30']);
+    expect((within(form).getByRole('textbox', { name: 'URL' }) as HTMLInputElement).value).toBe('https://hooks.example.com/bobr');
+    expect((within(form).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).value).toBe('low');
+    // The members are on Settings > Access, and the page has no Edit: its one filled button saves the form.
+    expect(within(form).queryByRole('region', { name: 'Members' })).toBeNull();
+    expect(screen.queryByText('ana@example.com')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect([...document.querySelectorAll('.view .btn.pri')].map((b) => b.textContent)).toEqual(['Save changes']);
   });
 
-  it("says the project's defaults in words, names in mono", async () => {
-    const settings: Objects = {
-      ...OBJECTS,
-      settings: [obj('settings', 'project', {
-        defaults: {
-          model: 'small-1', vendors: ['fake-a', 'fake-b'], thinking: 'high', max_tokens: 1024, cache: {}, capture: true, eval_gate: 'required',
-        },
-      })],
-    };
-    renderWithApp({ routes: routes([], settings), hash: '#/settings' });
-    const defaults = (await screen.findByText('Defaults')).closest('.card') as HTMLElement;
-    const row = (label: string) => within(defaults).getByText(label, { selector: 'dt' }).parentElement as HTMLElement;
+  it("says a Settings object's fields in words, names in mono", () => {
+    const { container } = render(<SettingsRows settings={{
+      model: 'small-1', vendors: ['fake-a', 'fake-b'], thinking: 'high', max_tokens: 1024, cache: {}, capture: true, eval_gate: 'required',
+    }} />);
+    const row = (label: string) => within(container).getByText(label, { selector: 'dt' }).parentElement as HTMLElement;
     expect(row('Thinking').textContent).toBe('ThinkingHigh');
     expect(row('Cache').textContent).toBe('CacheNo response cache');
     expect(row('Capture').textContent).toBe('CaptureOn');
@@ -398,7 +391,11 @@ describe('registry: screens', () => {
     expect(row('Temperature').textContent).toBe('TemperatureNot set');
     expect(row('Model').querySelector('.mono')?.textContent).toBe('small-1');
     expect(row('Vendors').querySelector('.mono')?.textContent).toBe('fake-a, fake-b');
-    expect(defaults.querySelectorAll('dd.mono')).toHaveLength(0);
+    expect(container.querySelectorAll('dd.mono')).toHaveLength(0);
+    cleanup();
+    // With nothing set, the eval gate says what that means: off.
+    const none = render(<SettingsRows settings={{ thinking: 'low' }} />).container;
+    expect(within(none).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set: off');
   });
 
   it('lists the members on Settings > Access, with a way to the keys', async () => {
@@ -518,15 +515,13 @@ describe('registry: screens', () => {
     expect(within(within(drawer).getByRole('region', { name: 'Members' })).getByText('No one can sign in to this project yet.')).toBeTruthy();
   });
 
-  it('Edit creates the settings object when there is none', async () => {
+  it('Save changes creates the settings object when there is none', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/settings' });
-    expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
-    expect(within(drawer).queryByLabelText('Name')).toBeNull();
-    await user.type(within(drawer).getByRole('spinbutton', { name: 'Keep captured text for' }), '14');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    const form = await screen.findByRole('group', { name: 'Project settings' });
+    expect(within(form).queryByLabelText('Name')).toBeNull();
+    await user.type(within(form).getByRole('spinbutton', { name: 'Keep captured text for' }), '14');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/settings/project');
     expect(writes[0].query.get('dry_run')).toBe('true');

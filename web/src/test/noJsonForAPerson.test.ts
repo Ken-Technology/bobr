@@ -21,6 +21,7 @@ export const ALLOWED: Record<string, string> = {
   '../screens/registry/VendorForm.tsx': "a privacy rule's request body, in its code field",
   '../screens/registry/VendorMapping.tsx':
     "a mapped vendor's sample request and response: their code fields, and the request and answer a test run built from them",
+  '../screens/settings/General.tsx': "the More menu's Copy as JSON, as the sheet's",
   '../ui/ObjectEditor.tsx': "the More menu's Copy as JSON",
   '../ui/MessageCard.tsx': "a message's JSON side, behind the format switch of a step's input and output",
 };
