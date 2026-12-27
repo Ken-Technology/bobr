@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, count, dateShort, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
+  ago, compact, count, dateShort, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime, utcWhen,
 } from './format';
 
 // The tests run in Node, which reads TZ; the app's types leave Node's out.
@@ -62,6 +62,33 @@ describe('format', () => {
     expect(tokens(123456)).toBe('123k');
     expect(tokens(999_999)).toBe('1M');
     expect(tokens(3_400_000)).toBe('3.4M');
+  });
+
+  it('writes a count whole under a million and compact from there: one decimal and M, then B', () => {
+    expect(compact(0)).toBe('0');
+    expect(compact(1204)).toBe('1,204');
+    expect(compact(999_999)).toBe('999,999');
+    // A count that rounds to a million is one.
+    expect(compact(999_999.6)).toBe('1.0M');
+    expect(compact(1_000_000)).toBe('1.0M');
+    expect(compact(65_955_150)).toBe('66.0M');
+    expect(compact(724_912_345)).toBe('724.9M');
+    // What one decimal rounds to a thousand millions is a billion, never "1000.0M".
+    expect(compact(999_960_000)).toBe('1.0B');
+    expect(compact(1_340_000_000)).toBe('1.3B');
+    expect(compact(2_500_000_000_000)).toBe('2,500.0B');
+    expect(compact(-724_912_345)).toBe('-724.9M');
+    expect(compact(-1204)).toBe('-1,204');
+  });
+
+  it('writes a score with two decimals, as toFixed(2) did, and no sign on what rounds to nothing', () => {
+    expect(twoDecimals(0.8249)).toBe('0.82');
+    expect(twoDecimals(3)).toBe('3.00');
+    expect(twoDecimals(0.005)).toBe('0.01');
+    expect(twoDecimals(-0.25)).toBe('-0.25');
+    expect(twoDecimals(1234.5)).toBe('1,234.50');
+    expect(twoDecimals(0)).toBe('0.00');
+    expect(twoDecimals(-0.001)).toBe('0.00');
   });
 
   it('writes fractions', () => {
