@@ -24,15 +24,36 @@ describe('Checklist', () => {
     expect(within(row).queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
 
-  it('draws the done steps in a row of their own, over the steps still to do', () => {
+  it('draws every step in one grid, in the order given: done, next and still to do', () => {
     render(<Checklist title="Get started" steps={STEPS} />);
-    const done = screen.getByRole('list', { name: 'Done' });
-    const todo = screen.getByRole('list', { name: 'To do' });
-    expect(done.className).toBe('cl-done');
-    expect(todo.className).toBe('cl-steps');
-    expect([...done.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['Add a vendor key']);
-    expect([...todo.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['Add a model', 'Send your first call']);
-    expect(done.compareDocumentPosition(todo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const lists = screen.getAllByRole('list');
+    expect(lists).toHaveLength(1);
+    expect(lists[0].className).toBe('cl-steps');
+    expect(document.querySelector('.cl-done')).toBeNull();
+    expect([...lists[0].querySelectorAll(':scope > li > .stepc')].map((c) => c.className)).toEqual(['stepc done', 'stepc next', 'stepc']);
+    expect([...lists[0].querySelectorAll('b')].map((b) => b.textContent)).toEqual(['Add a vendor key', 'Add a model', 'Send your first call']);
+    expect(document.querySelector('.cl')!.className).toBe('cl');
+  });
+
+  it('folds to one row for a project that has calls: the same steps, the block marked fold', () => {
+    render(<Checklist title="Get started" steps={STEPS} folded />);
+    const row = screen.getByRole('region', { name: 'Get started' });
+    expect(row.className).toBe('cl fold');
+    expect([...row.querySelectorAll('.cl-steps > li > .stepc')].map((c) => c.className)).toEqual(['stepc done', 'stepc next', 'stepc']);
+    // A done chip is still a link, named for a screen reader by its step and its fact.
+    const done = screen.getByRole('link', { name: /Add a vendor key/ });
+    expect(done.textContent).toBe('Step 1Add a vendor key3 vendors');
+    expect(within(done).getByRole('img', { name: 'Done' })).toBeTruthy();
+    // The next step keeps its sentence and its name, which the sheet draws as the one filled button.
+    const next = screen.getByRole('link', { name: /Add a model/ });
+    expect(next.className).toBe('stepc next');
+    expect(within(next).getByText('Pick models from the catalog.')).toBeTruthy();
+    expect(within(row).getByText('1 of 3 done')).toBeTruthy();
+  });
+
+  it('holds a name too long for its card whole in its title', () => {
+    render(<Checklist title="Get started" steps={[{ ...STEPS[1], title: 'support.reply.classify.escalate.billing.refund' }]} />);
+    expect(screen.getByText('support.reply.classify.escalate.billing.refund').getAttribute('title')).toBe('support.reply.classify.escalate.billing.refund');
   });
 
   it('shows a done step with its check and its fact, not its hint', () => {
@@ -96,21 +117,26 @@ describe('Checklist', () => {
   it('holds its title, its progress and Dismiss in the head, with nothing between them that takes a gap', () => {
     render(<Checklist title="Get started" steps={STEPS} onDismiss={() => undefined} />);
     const head = document.querySelector('.cl-h')!;
-    expect([...head.children].map((c) => c.tagName)).toEqual(['H2', 'SPAN', 'BUTTON']);
-    expect(head.children[1].className).toBe('cl-prog');
+    expect([...head.children].map((c) => c.tagName)).toEqual(['svg', 'H2', 'SPAN', 'BUTTON']);
+    expect(head.children[0].getAttribute('aria-hidden')).toBe('true');
+    expect(head.children[2].className).toBe('cl-prog');
   });
 
   it('fills no card when every step is done, and a done step with no fact keeps its hint', () => {
     render(<Checklist title="Get started" steps={STEPS.map((s) => ({ ...s, done: true }))} />);
     expect(screen.getByText('3 of 3 done')).toBeTruthy();
     expect(document.querySelector('.stepc.next')).toBeNull();
-    expect(within(card('Add a model')).getByText('Pick models from the catalog.')).toBeTruthy();
-    expect(screen.queryByRole('list', { name: 'To do' })).toBeNull();
+    const hint = within(card('Add a model')).getByText('Pick models from the catalog.');
+    // The sentence is marked, so a chip can show the step's name in its place; a fact is not.
+    expect(hint.hasAttribute('data-hint')).toBe(true);
+    expect(within(card('Add a vendor key')).getByText('3 vendors').hasAttribute('data-hint')).toBe(false);
+    expect([...document.querySelectorAll('.stepc')].map((c) => c.className)).toEqual(['stepc done', 'stepc done', 'stepc done']);
   });
 
-  it('draws no row of done steps while none is done', () => {
+  it('fills the first card of a new project, with none done', () => {
     render(<Checklist title="Get started" steps={STEPS.map((s) => ({ ...s, done: false }))} />);
-    expect(screen.queryByRole('list', { name: 'Done' })).toBeNull();
+    expect(screen.getByText('0 of 3 done')).toBeTruthy();
+    expect([...document.querySelectorAll('.stepc')].map((c) => c.className)).toEqual(['stepc next', 'stepc', 'stepc']);
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 

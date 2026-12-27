@@ -2,10 +2,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* Toast: the confirmation after a create, a save or a delete. Bottom right, dark, over a sheet and under a dialog.
-   .toasts.static draws them in the flow of a page (the kit page). In the dark theme the done mark is a green
-   disc and the failed mark is bare red. */
+   .toasts.static draws them in the flow of a page (the kit page), in no layer of their own: as a flex item they
+   would lie over an open sheet. In the dark theme the done mark is a green disc and the failed mark is bare red.
+   While a sheet is open the host sets the stack's bottom itself, over the sheet's footer (Toast.tsx). */
 .toasts{position:fixed;right:20px;bottom:20px;z-index:70;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
-.toasts.static{position:static;align-items:flex-start;pointer-events:auto}
+.toasts.static{position:static;z-index:auto;align-items:flex-start;pointer-events:auto}
 .toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:420px;padding:8px 8px 8px 14px;border-radius:10px;background:var(--fill);color:var(--on-fill);box-shadow:var(--sh-menu);font-size:13.5px;pointer-events:auto;animation:toast-in 240ms var(--ease) backwards}
 .toasts.static .toast{animation:none}
 .toast > svg{color:var(--green-dot);flex:none}
