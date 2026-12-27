@@ -10,6 +10,7 @@ import { type ReactElement, useState } from 'react';
 import type { Change, ChangeSetWriteItem } from '../../api/types';
 import { howMany, sendWrites } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
+import { lookup } from '../../lib/lookup';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { Select } from '../../ui/form';
@@ -39,9 +40,10 @@ export function describeLabels(c: Change): string[] | undefined {
   const before = of(c.before);
   const after = of(c.after);
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap((l) => {
-    if (before[l] === after[l]) return [];
-    if (after[l] === undefined) return [`Removed ${code(l)} (was v${before[l]}).`];
-    return [before[l] === undefined ? `Pointed ${code(l)} at v${after[l]}.` : `Pointed ${code(l)} at v${after[l]} (was v${before[l]}).`];
+    const [was, now] = [lookup(before, l), lookup(after, l)];
+    if (was === now) return [];
+    if (now === undefined) return [`Removed ${code(l)} (was v${was}).`];
+    return [was === undefined ? `Pointed ${code(l)} at v${now}.` : `Pointed ${code(l)} at v${now} (was v${was}).`];
   });
 }
 

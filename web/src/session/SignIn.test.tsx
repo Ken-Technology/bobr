@@ -15,7 +15,8 @@ describe('sign-in', () => {
   });
 
   it('leaves Recently viewed as it is when the session had ended before the page loaded, as when it ends with the page open', async () => {
-    const lists = { 'bobr-recent:demo:ana%40example.com': '[{"href":"#/models/large-1","label":"large-1","at":1}]', 'bobr-recent:demo:bo%40example.com': '[]' };
+    const viewed = JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: Date.now() }]);
+    const lists = { 'bobr-recent:demo:ana%40example.com': viewed, 'bobr-recent:demo:bo%40example.com': viewed };
     renderWithApp({ search: '?fixture=signed-out' });
     // Kept from an earlier visit, before the server has answered who is asking (the render starts from an empty store).
     for (const [key, list] of Object.entries(lists)) localStorage.setItem(key, list);

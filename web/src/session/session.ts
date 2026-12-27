@@ -38,7 +38,7 @@ export function can(s: Session, needed: Role4Key): boolean {
 // signInError reads ?error= that /auth/callback sends the browser back with.
 function signInError(): string | undefined {
   const e = new URLSearchParams(location.search).get('error');
-  return e ? (SIGN_IN_ERRORS[e] ?? SIGN_IN_ERRORS.unauthorized) : undefined;
+  return e ? (Object.hasOwn(SIGN_IN_ERRORS, e) ? SIGN_IN_ERRORS[e] : SIGN_IN_ERRORS.unauthorized) : undefined;
 }
 
 // dropSignInError removes error from the address bar, keeping the rest of the query and the hash.

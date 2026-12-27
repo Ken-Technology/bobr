@@ -7,6 +7,7 @@
 // "Agent"), or the section a page is in.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey } from '../api/types';
+import { lookup } from '../lib/lookup';
 import { useObjects } from '../lib/objects';
 import { useApi } from '../lib/useApi';
 import { kindOf } from '../screens/keys/spenders';
@@ -72,8 +73,8 @@ const TRACED: Record<string, { one: string; icon: IconName }> = {
 
 // objectOf is what the address of one object is the page of; a list or a tab is none.
 function objectOf(r: Route): { one: string; icon: IconName } | undefined {
-  if (r.path === 'traces') return r.rest.length > 1 ? TRACED[r.rest[0]] : undefined;
-  return r.rest.length > 0 ? OBJECTS[r.path] : undefined;
+  if (r.path === 'traces') return r.rest.length > 1 ? lookup(TRACED, r.rest[0]) : undefined;
+  return r.rest.length > 0 ? lookup(OBJECTS, r.path) : undefined;
 }
 
 // recentItems are the viewed pages as lines. An object says its kind, the one it was kept with or the one its

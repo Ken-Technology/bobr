@@ -702,7 +702,7 @@ describe('shell', () => {
     });
     // Another person's list on this browser (the render starts from an empty store): an ended session of Ana's is
     // no reason to lose it.
-    localStorage.setItem('bobr-recent:demo:bo%40example.com', JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: 1 }]));
+    localStorage.setItem('bobr-recent:demo:bo%40example.com', JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: Date.now() }]));
     await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
     await act(() => api.get('/admin/v1/ended').catch(() => undefined));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();

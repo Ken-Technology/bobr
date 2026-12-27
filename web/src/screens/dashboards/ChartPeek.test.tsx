@@ -99,6 +99,15 @@ describe('a chart opened large', () => {
     expect(location.hash).toBe('#/calls/call-2');
   });
 
+  it('draws the calls with the call list\'s cells, and no calls page around them', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    const table = peek().getByRole('table', { name: 'Calls behind this chart' });
+    // The cells are styled under the table itself (screens/calls/calls.css), so the peek wraps it in its own box only.
+    expect(table.querySelector('.calls-name')).toBeTruthy();
+    expect(table.closest('.dash-pk-calls')).toBeTruthy();
+    expect(document.querySelector('.calls-page')).toBeNull();
+  });
+
   it('narrows the plot and the calls to a line of the table, and to what the named keys leave for Others', async () => {
     const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     const value = (row: HTMLElement) => within(row).getAllByText(/^\$/, { selector: '.dtbl-v' })[0];
