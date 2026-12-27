@@ -18,13 +18,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-const keyColumns = `id, project, name, role, prefix, created_at, revoked_at, tenant, grants`
+const keyColumns = `id, project, name, role, prefix, created_at, revoked_at, tenant, grants, client`
 
 // scanKey scans a row of keyColumns, then the columns after them into more.
 func scanKey(row pgx.Row, more ...any) (core.APIKey, error) {
 	var k core.APIKey
 	var role, grants string
-	err := row.Scan(append([]any{&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt, &k.Tenant, &grants}, more...)...)
+	err := row.Scan(append([]any{&k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt, &k.Tenant, &grants, &k.Client}, more...)...)
 	k.Role, k.Grants = core.Role4Key(role), splitGrants(grants)
 	k.CreatedAt = k.CreatedAt.UTC()
 	if k.RevokedAt != nil {
@@ -45,22 +45,27 @@ func splitGrants(s string) []string {
 	return grants
 }
 
-// keyJSON is what a key's change row holds: its name and role, and its tenant and grants when it has them, never
-// the key. A key with neither holds exactly {"name","role"}, as it always has.
+// keyJSON is what a key's change row holds: its name and role, and its client, tenant and grants when it has them,
+// never the key. A key with none of them holds exactly {"name","role"}, as it always has.
 func keyJSON(k core.APIKey) []byte {
 	b, _ := json.Marshal(struct {
 		Name   string        `json:"name"`
 		Role   core.Role4Key `json:"role"`
+		Client string        `json:"client,omitempty"`
 		Tenant string        `json:"tenant,omitempty"`
 		Grants []string      `json:"grants,omitempty"`
-	}{k.Name, k.Role, k.Tenant, k.Grants})
+	}{k.Name, k.Role, k.Client, k.Tenant, k.Grants})
 	return b
 }
 
-// checkKeyBinding refuses a tenant or grants the key may not carry: a tenant no call can carry (core.ValidTenant);
-// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change; tenant_data
-// on a key bound to a tenant. The API checks the same rules with the same messages.
+// checkKeyBinding refuses a client, a tenant or grants the key may not carry: a client out of core.KeyClientPattern;
+// a tenant no call can carry (core.ValidTenant); a grant that is not core.ValidGrant, or one given twice; a tenant
+// or grants on a role other than call or change; tenant_data on a key bound to a tenant. The API checks the same
+// rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
+	if !core.ValidKeyClient(key.Client) {
+		return core.Errorf(core.ErrInvalid, "%s", core.KeyClientRule)
+	}
 	if !core.ValidTenant(key.Tenant) {
 		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text, with no space at either end")
 	}
@@ -128,21 +133,29 @@ func auditedChange(ctx context.Context, tx pgx.Tx, project string, kind core.Kin
 	})
 }
 
-// insertKey writes a key's row. A key with no tenant and no grants names only the columns of 0001, as it always
-// did, so a project is still created on a schema an older release left (both columns default to empty).
+// insertKey writes a key's row. A key with no tenant, no grants and no client names only the columns of 0001, as it
+// always did, so a project is still created on a schema an older release left (the later columns default to empty).
 func insertKey(ctx context.Context, tx pgx.Tx, key core.APIKey, sha256Hex string) error {
-	sql := `INSERT INTO api_keys (id, project, name, role, sha256, prefix) VALUES ($1, $2, $3, $4, $5, $6)`
+	cols := []string{"id", "project", "name", "role", "sha256", "prefix"}
 	args := []any{key.ID, key.Project, key.Name, string(key.Role), sha256Hex, key.Prefix}
 	if key.Tenant != "" || len(key.Grants) > 0 {
-		sql = `INSERT INTO api_keys (id, project, name, role, sha256, prefix, tenant, grants) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		cols = append(cols, "tenant", "grants")
 		args = append(args, key.Tenant, strings.Join(key.Grants, ","))
 	}
-	_, err := tx.Exec(ctx, sql, args...)
+	if key.Client != "" {
+		cols = append(cols, "client")
+		args = append(args, key.Client)
+	}
+	marks := make([]string, len(args))
+	for i := range marks {
+		marks[i] = fmt.Sprintf("$%d", i+1)
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO api_keys (`+strings.Join(cols, ", ")+`) VALUES (`+strings.Join(marks, ", ")+`)`, args...)
 	return pgError(err, "", fmt.Sprintf("key %s already exists", key.Name))
 }
 
-// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding),
-// and a former name of a renamed key.
+// CreateKey stores a new key and its change row. It refuses a client, a tenant or grants the key may not carry
+// (checkKeyBinding), and a former name of a renamed key.
 func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err

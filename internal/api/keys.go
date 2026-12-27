@@ -24,8 +24,8 @@ func (a *API) listKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, keys)
 }
 
-// createKey mints a key with one role, and on a call or change key a tenant it is bound to and grants. The key is
-// answered this once; only its SHA-256 is stored.
+// createKey mints a key with one role, its client when one is given, and on a call or change key a tenant it is
+// bound to and grants. The key is answered this once; only its SHA-256 is stored.
 func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 	reason, onBehalfOf, dryRun, err := audited(r)
 	if err != nil {
@@ -35,6 +35,7 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name   string        `json:"name"`
 		Role   core.Role4Key `json:"role"`
+		Client string        `json:"client"`
 		Tenant string        `json:"tenant"`
 		Grants []string      `json:"grants"`
 	}
@@ -54,6 +55,10 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "role must be call, read, change or admin")
 		return
 	}
+	if !core.ValidKeyClient(body.Client) {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.KeyClientRule)
+		return
+	}
 	if msg := keyBindingProblem(body.Role, body.Tenant, body.Grants); msg != "" {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg)
 		return
@@ -62,7 +67,7 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
 	if dryRun {
-		ch, err := a.keyDryRun(r, p.Project, core.APIKey{Name: body.Name, Role: body.Role, Tenant: body.Tenant, Grants: body.Grants}, true, audit)
+		ch, err := a.keyDryRun(r, p.Project, core.APIKey{Name: body.Name, Role: body.Role, Client: body.Client, Tenant: body.Tenant, Grants: body.Grants}, true, audit)
 		if err != nil {
 			a.writeStoreError(w, FormatAdmin, err)
 			return
@@ -79,7 +84,7 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := core.APIKey{ID: core.NewID(), Project: p.Project, Name: body.Name, Role: body.Role, Prefix: prefix,
-		Tenant: body.Tenant, Grants: body.Grants}
+		Client: body.Client, Tenant: body.Tenant, Grants: body.Grants}
 	ch, err := a.p.Store.CreateKey(r.Context(), key, sha256Hex, audit)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -94,6 +99,9 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		stored = &key
 	}
 	attrs := []any{"project", p.Project, "name", body.Name, "role", body.Role}
+	if body.Client != "" {
+		attrs = append(attrs, "client", body.Client)
+	}
 	if body.Tenant != "" {
 		attrs = append(attrs, "tenant", body.Tenant)
 	}
@@ -189,7 +197,8 @@ func keyBindingProblem(role core.Role4Key, tenant string, grants []string) strin
 
 // keyDryRun is the change CreateKey (create) or RevokeKey would write for key, with ID 0, and refuses what they
 // would refuse: a taken name (ErrExists) or the project's last live admin key (ErrConflict). It writes nothing.
-// The change holds the key's name and role, and its tenant and grants when it has them, as the store writes it.
+// The change holds the key's name and role, and its client, tenant and grants when it has them, as the store writes
+// it.
 func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create bool, audit core.Audit) (*core.Change, error) {
 	keys, err := a.p.Store.ListKeys(r.Context(), project)
 	if err != nil {
@@ -199,9 +208,10 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 	keyFields, _ := json.Marshal(struct {
 		Name   string        `json:"name"`
 		Role   core.Role4Key `json:"role"`
+		Client string        `json:"client,omitempty"`
 		Tenant string        `json:"tenant,omitempty"`
 		Grants []string      `json:"grants,omitempty"`
-	}{name, role, key.Tenant, key.Grants})
+	}{name, role, key.Client, key.Tenant, key.Grants})
 	ch := &core.Change{Project: project, Kind: core.KindKey, Name: name, Version: 1,
 		Reason: audit.Reason, Actor: audit.Actor, ActorKind: audit.ActorKind, OnBehalfOf: audit.OnBehalfOf,
 		CreatedAt: a.p.Clock.Now()}
