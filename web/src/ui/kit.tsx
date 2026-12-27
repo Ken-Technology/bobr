@@ -6,18 +6,21 @@
 import {
   type ButtonHTMLAttributes,
   cloneElement,
+  createContext,
   Fragment,
   type HTMLAttributes,
   isValidElement,
   type ReactElement,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { ApiError } from '../api/client';
-import { Icon, type IconName, Mark } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { useSideScroll } from './sideScroll';
 
 export { Icon, Mark, type IconName } from './Icon';
@@ -124,40 +127,92 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   );
 }
 
-// PageHeader is the 48px bar every page opens with. On a phone the icon, the separators and all but
-// the last crumb are hidden: the last crumb is a back link in the icon's place, and a page with no
-// crumbs shows the mark there.
-export function PageHeader({ icon, title, crumbs, tabs, actions, className, ...rest }: {
+// IdChip shows an id in the code font and copies it on a click. label says what the id is ("key id").
+export function IdChip({ value, label = 'id', className, onClick, ...rest }: { value: string; label?: string } & HTMLAttributes<HTMLButtonElement>) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <button
+      type="button" title={`Copy the ${label}`} {...rest} className={cx('idchip', className)}
+      aria-label={copied ? `Copied ${value}` : `Copy the ${label} ${value}`}
+      onClick={(e) => {
+        onClick?.(e);
+        const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+        clipboard?.writeText?.(value).then(() => {
+          setCopied(true);
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => setCopied(false), 1500);
+        }, () => undefined);
+      }}
+    >
+      {value}
+      <Icon name={copied ? 'check' : 'copy'} size={12} />
+    </button>
+  );
+}
+
+// HeaderRoot is what the shell tells every PageHeader under it. root is the first crumb of each page, drawn unless
+// the page's own first crumb, or the title of a page with no crumbs, already has its label. viewed hears each page
+// that has crumbs, for the list of recently viewed pages; it must be a stable function. With no provider a header
+// draws only its own crumbs.
+export const HeaderRoot = createContext<{ root?: { label: string; href: string }; viewed?(v: { href: string; label: string }): void } | null>(null);
+
+// PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
+// the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
+// with no crumbs under no root draws the bar alone. The page's name in the crumb line is printed by CSS from
+// data-label, so the document holds the name once, in the h1.
+export function PageHeader({ icon, title, crumbs, tabs, actions, idChip, status, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
   crumbs?: { label: string; href: string }[];
   tabs?: ReactNode;
   actions?: ReactNode;
+  idChip?: string;
+  status?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
+  const ctx = useContext(HeaderRoot);
+  const h1 = useRef<HTMLHeadingElement>(null);
+  const [read, setRead] = useState('');
+  // A title that is not text (a name in the code font, a name with a pill) is read from the h1 once it is drawn.
+  useLayoutEffect(() => {
+    if (typeof title !== 'string') setRead(h1.current?.textContent ?? '');
+  });
+  const label = typeof title === 'string' ? title : read;
+  const deep = !!crumbs?.length;
+  const root = ctx?.root && ctx.root.label !== (deep ? crumbs![0].label : label) ? ctx.root : undefined;
+  const viewed = ctx?.viewed;
+  useEffect(() => {
+    if (deep && label && viewed) viewed({ href: window.location.hash, label });
+  }, [deep, label, viewed]);
   return (
     <header {...rest} className={cx('hdr', className)}>
-      {!crumbs?.length && (
-        <span className="only-phone hdr-mark">
-          <Mark size={18} />
-        </span>
+      {(root || deep) && (
+        <nav className="hdr-crumbs" aria-label="Breadcrumb">
+          {root && (
+            <>
+              <a className="crumb-root" href={root.href}>{root.label}</a>
+              <span className="sep" aria-hidden="true">/</span>
+            </>
+          )}
+          {crumbs?.map((c) => (
+            <Fragment key={c.href}>
+              <a className="crumb" href={c.href}>{c.label}</a>
+              <span className="sep" aria-hidden="true">/</span>
+            </Fragment>
+          ))}
+          <span className="crumb-here" aria-hidden="true" data-label={label} />
+        </nav>
       )}
-      {icon && <Icon name={icon} className="hide-phone" />}
-      {crumbs?.map((c, i) => {
-        const last = i === crumbs.length - 1;
-        return (
-          <Fragment key={c.href}>
-            <a className={last ? 'crumb back' : 'crumb hide-phone'} href={c.href}>
-              {last && <Icon name="chevr" size={14} className="only-phone" />}
-              {c.label}
-            </a>
-            <Icon name="chevr" size={12} className="sep hide-phone" />
-          </Fragment>
-        );
-      })}
-      <h1 className="title">{title}</h1>
-      {tabs}
-      <span className="sp" />
-      {actions && <div className="acts">{actions}</div>}
+      <div className="hdr-bar">
+        {icon && <Icon name={icon} size={18} className="hide-phone" />}
+        <h1 className="title" ref={h1}>{title}</h1>
+        {idChip && <IdChip value={idChip} />}
+        {status}
+        {tabs}
+        <span className="sp" />
+        {actions && <div className="acts">{actions}</div>}
+      </div>
     </header>
   );
 }
@@ -295,13 +350,26 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
   );
 }
 
-export function EmptyState({ title, children, action, className, ...rest }:
-  { title: string; children?: ReactNode; action?: ReactNode } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
+// EmptyState says a list or a page has nothing yet: an icon in a soft square, a title, one sentence (children), then
+// the one button (action) and at most one quiet link beside it. className "sm" is the small form for a card.
+export function EmptyState({ icon, title, children, action, link, className, ...rest }: {
+  icon?: IconName;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  link?: { label: string; href: string };
+} & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   return (
     <div {...rest} className={cx('empty', className)}>
+      {icon && <span className="empty-i"><Icon name={icon} size={20} /></span>}
       <p className="empty-t">{title}</p>
       {children && <div className="empty-b">{children}</div>}
-      {action}
+      {(action || link) && (
+        <div className="empty-a">
+          {action}
+          {link && <a className="qlink" href={link.href}>{link.label}</a>}
+        </div>
+      )}
     </div>
   );
 }

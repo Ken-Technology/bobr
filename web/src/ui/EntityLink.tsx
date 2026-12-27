@@ -175,13 +175,17 @@ function place(anchor: DOMRect, card: { w: number; h: number }): { left: number;
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 
+// MONO are the kinds whose name is an id: a catalog model id, and the ids of a run, a trace and a batch.
+const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch'];
+
 // EntityLink names kind's name and links to its page. children replace the name as the text (the name
-// stays the preview's title). mono (default true) sets the name in the code font, as names people typed
-// are. preview (default: the kinds that have one) opens the preview card on hover and on keyboard
-// focus; Escape or leaving closes it. With the card open, the down arrow moves focus to its first link,
-// and Escape, Tab past its last link or Shift+Tab before its first brings focus back to the name and
-// closes it. A link drawn inside another link's preview has none.
-export function EntityLink({ kind, name, children, mono = true, preview, className, ...rest }:
+// stays the preview's title). mono sets the name in the code font; by default only an id is (a model, a
+// run, a trace, a batch), and the name of anything else is plain. preview (default: the kinds that have
+// one) opens the preview card on hover and on keyboard focus; Escape or leaving closes it. With the card
+// open, the down arrow moves focus to its first link, and Escape, Tab past its last link or Shift+Tab
+// before its first brings focus back to the name and closes it. A link drawn inside another link's
+// preview has none.
+export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, className, ...rest }:
   { kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean } & LinkProps) {
   const has = (preview ?? true) && PREVIEW.includes(kind);
   const [open, setOpen] = useState(false);

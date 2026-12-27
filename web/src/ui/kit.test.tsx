@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
-import { ErrorState, Field, Mark, PageHeader, Panel, Segmented, Tabs } from './kit';
+import { EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -336,18 +336,107 @@ describe('kit', () => {
     });
   });
 
-  it('keeps the last crumb on a phone, as a back link in the mark\'s place', () => {
-    // jsdom applies no stylesheet, so this reads the classes kit.css hides and shows by.
-    const { container, rerender } = render(<PageHeader icon="ops" title="support.reply"
+  it('draws the crumbs on a line above the bar, each a link, and the page itself last without a second text', () => {
+    const { container } = render(<PageHeader icon="ops" title="support.reply"
       crumbs={[{ label: 'Registry', href: '#/registry' }, { label: 'Operations', href: '#/operations' }]} />);
-    const back = screen.getByRole('link', { name: 'Operations' });
-    expect(back.getAttribute('href')).toBe('#/operations');
-    expect(back.classList.contains('hide-phone')).toBe(false);
-    expect(back.querySelector('svg.only-phone')).not.toBeNull();
-    expect(screen.getByRole('link', { name: 'Registry' }).classList.contains('hide-phone')).toBe(true);
+    const line = container.querySelector('.hdr > nav.hdr-crumbs')!;
+    expect(line.getAttribute('aria-label')).toBe('Breadcrumb');
+    expect([...line.querySelectorAll('a')].map((a) => [a.className, a.getAttribute('href'), a.textContent])).toEqual([
+      ['crumb', '#/registry', 'Registry'],
+      ['crumb', '#/operations', 'Operations'],
+    ]);
+    // On a phone too: no crumb hides, and none turns into a back link.
+    expect(line.querySelector('.hide-phone, .only-phone, .back')).toBeNull();
+    // The page's own name ends the line as a picture of the title: CSS prints data-label, so the name is one text.
+    const here = line.lastElementChild!;
+    expect([here.className, here.getAttribute('data-label'), here.getAttribute('aria-hidden'), here.textContent]).toEqual(['crumb-here', 'support.reply', 'true', '']);
+    expect(screen.getAllByText('support.reply')).toHaveLength(1);
+    expect(container.querySelector('.hdr > .hdr-bar > h1.title')!.textContent).toBe('support.reply');
+  });
+
+  it('draws the bar alone for a page with no crumbs under no root: icon, title, tabs, spacer, actions', () => {
+    const { container } = render(<PageHeader icon="ops" title="Operations" tabs={<nav className="tabs" />} actions={<button type="button">New</button>} />);
+    expect(container.querySelector('.hdr-crumbs')).toBeNull();
     expect(container.querySelector('.hdr-mark')).toBeNull();
-    rerender(<PageHeader icon="ops" title="Operations" />);
-    expect(container.querySelector('.hdr-mark')).not.toBeNull();
+    expect([...container.querySelector('.hdr > .hdr-bar')!.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class')}`)).toEqual([
+      'svg.i s18 hide-phone', 'h1.title', 'nav.tabs', 'span.sp', 'div.acts',
+    ]);
+  });
+
+  it("draws the shell's root first, unless the page's first crumb or its own title already names it", () => {
+    const root = { label: 'Registry', href: '#/operations' };
+    const links = (ui: ReactNode) => {
+      const { container, unmount } = render(<HeaderRoot.Provider value={{ root }}>{ui}</HeaderRoot.Provider>);
+      const found = [...container.querySelectorAll('.hdr-crumbs a')].map((a) => `${a.className} ${a.textContent} ${a.getAttribute('href')}`);
+      const here = container.querySelector('.crumb-here')?.getAttribute('data-label');
+      unmount();
+      return [found, here];
+    };
+    expect(links(<PageHeader title="large-1" crumbs={[{ label: 'Models', href: '#/models' }]} />))
+      .toEqual([['crumb-root Registry #/operations', 'crumb Models #/models'], 'large-1']);
+    expect(links(<PageHeader title="support.reply" crumbs={[{ label: 'Registry', href: '#/registry' }]} />))
+      .toEqual([['crumb Registry #/registry'], 'support.reply']);
+    expect(links(<PageHeader title="Models" />)).toEqual([['crumb-root Registry #/operations'], 'Models']);
+    // The root's own page has nothing above it to show.
+    expect(links(<PageHeader title="Registry" />)).toEqual([[], undefined]);
+  });
+
+  it('tells the shell which page was opened: only a page with crumbs, by the text of its title', () => {
+    history.replaceState(null, '', '/#/models/large-1');
+    const viewed = vi.fn();
+    const { container, rerender } = render(
+      <HeaderRoot.Provider value={{ viewed }}>
+        <PageHeader title={<span className="mono">large-1</span>} crumbs={[{ label: 'Models', href: '#/models' }]} />
+      </HeaderRoot.Provider>,
+    );
+    expect(viewed.mock.calls).toEqual([[{ href: '#/models/large-1', label: 'large-1' }]]);
+    expect(container.querySelector('.crumb-here')!.getAttribute('data-label')).toBe('large-1');
+    rerender(<HeaderRoot.Provider value={{ viewed }}><PageHeader title="Models" /></HeaderRoot.Provider>);
+    expect(viewed).toHaveBeenCalledTimes(1);
+    history.replaceState(null, '', '/');
+  });
+
+  it('shows an id chip that copies the id, then a status, after the title', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<PageHeader title="Nightly batch" idChip="batch_7c1e" status={<span className="pill gr">Done</span>} />);
+    const chip = screen.getByRole('button', { name: 'Copy the id batch_7c1e' });
+    expect([chip.className, chip.textContent, chip.getAttribute('type')]).toEqual(['idchip', 'batch_7c1e', 'button']);
+    expect(chip.previousElementSibling).toBe(container.querySelector('h1.title'));
+    expect(chip.nextElementSibling!.textContent).toBe('Done');
+    await user.click(chip);
+    expect(await navigator.clipboard.readText()).toBe('batch_7c1e');
+    expect(await screen.findByRole('button', { name: 'Copied batch_7c1e' })).toBe(chip);
+  });
+
+  it('names what an id chip copies, and runs the caller\'s click too', async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(<IdChip value="key_4c1e" label="key id" onClick={onClick} className="mine" />);
+    const chip = screen.getByRole('button', { name: 'Copy the key id key_4c1e' });
+    expect([chip.className, chip.title]).toEqual(['idchip mine', 'Copy the key id']);
+    await user.click(chip);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(await navigator.clipboard.readText()).toBe('key_4c1e');
+  });
+
+  it('draws an empty state as icon, title, one sentence, then the button and one quiet link', () => {
+    const { container } = render(
+      <EmptyState icon="pulse" title="No traces yet" action={<button type="button">Set up tracing</button>}
+        link={{ label: 'Read the guide', href: '#/observability' }}>
+        Traces appear when an agent sends its first span.
+      </EmptyState>,
+    );
+    const box = container.querySelector('.empty')!;
+    expect([...box.children].map((c) => `${c.tagName.toLowerCase()}.${c.className}`)).toEqual(['span.empty-i', 'p.empty-t', 'div.empty-b', 'div.empty-a']);
+    expect(box.querySelector('.empty-i svg')!.getAttribute('class')).toBe('i s20');
+    const link = screen.getByRole('link', { name: 'Read the guide' });
+    expect([link.className, link.getAttribute('href')]).toEqual(['qlink', '#/observability']);
+    expect(link.previousElementSibling!.textContent).toBe('Set up tracing');
+  });
+
+  it('keeps an empty state with a title alone as it was', () => {
+    const { container } = render(<EmptyState title="Nothing here" className="sm" />);
+    expect(container.innerHTML).toBe('<div class="empty sm"><p class="empty-t">Nothing here</p></div>');
   });
 
   it('gives each mark its own mask id', () => {
