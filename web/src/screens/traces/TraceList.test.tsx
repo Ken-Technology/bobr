@@ -183,6 +183,13 @@ describe('trace list', () => {
     // A chip says what it is: no column name before it.
     for (const h of ['Duration', 'Tokens', 'Cost']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(false);
     for (const h of ['Calls', 'User', 'Session', 'Tags', 'Environment']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
+    // A failed row's failed step is in the row once, after its name and before the measures: list.css draws it
+    // at the start of the second line.
+    const why = within(rows()[0]).getByText('execute_tool refund');
+    expect(why.classList.contains('tl-why')).toBe(true);
+    expect(why.previousElementSibling).toBe(within(rows()[0]).getByRole('link', { name: 'invoke_agent support-bot' }));
+    expect(why.compareDocumentPosition(cellOf('Duration')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rows()[1].querySelector('.tl-why')).toBeNull();
   });
 
   it('keeps the status, the name and Started beside an open trace', async () => {
@@ -309,6 +316,59 @@ describe('trace list', () => {
     expect(location.hash).toBe('#/traces?q=name%3Ashop*');
     history.back();
     await waitFor(() => expect(location.hash).toBe('#/traces'));
+  });
+
+  it('a search beside an open trace keeps the trace open and adds one step; Back from the field undoes it and the trace stays open', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(within(table()).getByText('2.4 s'));
+    await waitFor(() => expect(location.hash).toBe(`#/traces?peek=${T1.trace_id}`));
+    const before = history.length;
+    // Typing replaces the address, and the trace stays in it.
+    await user.type(search(), 'invoke_agent shop');
+    await waitFor(() => expect(hashQuery().get('q')).toBe('name:"invoke_agent shop"*'));
+    expect(hashQuery().get('peek')).toBe(T1.trace_id);
+    expect(history.length).toBe(before);
+    await user.keyboard('{Enter}');
+    expect(history.length).toBe(before + 1);
+    expect(location.hash).toBe(`#/traces?q=name%3A%22invoke_agent%20shop%22*&peek=${T1.trace_id}`);
+    // The trace's row left the list; the trace is still open beside it.
+    await waitFor(() => expect(names()).toEqual(['invoke_agent shop-search']));
+    expect(screen.getByRole('button', { name: `Copy the trace id ${T1.trace_id}` })).toBeTruthy();
+    // Back with the focus still in the field: the address before the search, and nothing after it.
+    expect(document.activeElement).toBe(search());
+    history.back();
+    await waitFor(() => expect(location.hash).toBe(`#/traces?peek=${T1.trace_id}`));
+    await waitFor(() => expect(search().value).toBe(''));
+    await waitFor(() => expect(names()).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']));
+    // Leaving the field then says nothing new: no step, and Forward is still the search.
+    search().blur();
+    expect(location.hash).toBe(`#/traces?peek=${T1.trace_id}`);
+    expect(history.length).toBe(before + 1);
+    history.forward();
+    await waitFor(() => expect(location.hash).toBe(`#/traces?q=name%3A%22invoke_agent%20shop%22*&peek=${T1.trace_id}`));
+  });
+
+  it('Enter in the empty search beside an open trace changes nothing and adds no step', async () => {
+    atEnd();
+    const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}&span=s2&tab=output` });
+    await screen.findByText('invoke_agent support-bot');
+    const [before, here] = [history.length, location.hash];
+    await user.click(search());
+    await user.keyboard('{Enter}');
+    expect(location.hash).toBe(here);
+    expect(history.length).toBe(before);
+    // Nor does leaving the field, nor Enter on a search that is already the address's.
+    await user.tab();
+    expect(location.hash).toBe(here);
+    window.location.hash = `#/traces?q=name%3Ashop*&peek=${T1.trace_id}`;
+    await waitFor(() => expect(search().value).toBe('shop'));
+    const settled = history.length;
+    await user.click(search());
+    await user.keyboard('{Enter}');
+    expect(location.hash).toBe(`#/traces?q=name%3Ashop*&peek=${T1.trace_id}`);
+    expect(history.length).toBe(settled);
   });
 
   it('opening a trace adds a step, and moving through the rows does not: one Back leaves the peek', async () => {
@@ -678,6 +738,8 @@ describe('trace list', () => {
     const loading = await screen.findByRole('status', { name: 'Loading traces' });
     expect(loading.querySelectorAll('.lbody-skr').length).toBeGreaterThan(3);
     expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+    // The skeleton is drawn before the request leaves: the answer is held from when it has.
+    await waitFor(() => expect(answer).toBeDefined());
     answer!();
     expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'Loading traces' })).toBeNull();
@@ -814,6 +876,35 @@ describe('trace list', () => {
     expect(within(bar()).getByRole('button', { name: 'View: All traces' })).toBeTruthy();
   });
 
+  it('a view in the address that no saved view has is not open: the picker shows the default and the address loses it, in place', async () => {
+    atEnd();
+    renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?q=status%3Aerror&view=nope&peek=${T1.trace_id}` });
+    const before = history.length;
+    await screen.findByText('invoke_agent support-bot');
+    // The rest of the address stays, the open trace too, and Back does not return to the unknown name.
+    await waitFor(() => expect(location.hash).toBe(`#/traces?q=status%3Aerror&peek=${T1.trace_id}`));
+    expect(history.length).toBe(before);
+    expect(within(bar()).getByRole('button', { name: 'View: All traces, changed' })).toBeTruthy();
+    expect(within(bar()).getByRole('button', { name: 'All traces · Last 24 hours' })).toBeTruthy();
+    expect(screen.queryByText(/Nope/)).toBeNull();
+    // A name only another page's view has is not a view of this list either.
+    window.location.hash = '#/traces?view=cost-by-operation';
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
+    expect(within(bar()).getByRole('button', { name: 'View: All traces' })).toBeTruthy();
+    // A saved view's name stays.
+    window.location.hash = '#/traces?q=env%3Astaging&order=-duration_ms&view=slow-runs';
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow runs' })).toBeTruthy();
+    expect(hashQuery().get('view')).toBe('slow-runs');
+  });
+
+  it('keeps the view the address names while the saved views cannot be read', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The views did not load.' } } }) };
+    renderWithApp({ routes: [traces(), down], hash: '#/traces?view=slow-runs' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow runs' })).toBeTruthy();
+    expect(location.hash).toBe('#/traces?view=slow-runs');
+  });
+
   it('with no view open, a filter marks the default view as changed', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
     await screen.findByText('invoke_agent support-bot');
@@ -918,12 +1009,18 @@ describe('trace list', () => {
     const name = within(form).getByRole('textbox', { name: 'Name' });
     await user.type(name, 'My costs');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(form.textContent).toContain('My costs is a view of the analytics page. Pick another name.');
+    // The reason is announced: it is the invalid field's description, or an alert.
+    const announced = () => {
+      const described = name.getAttribute('aria-invalid') === 'true'
+        ? (name.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '') : [];
+      return [...described, ...within(form).queryAllByRole('alert').map((a) => a.textContent ?? '')].filter(Boolean);
+    };
+    expect(announced()).toEqual(['My costs is a view of the analytics page. Pick another name.']);
     // A view of the person's own named like another page's shared one would open in its place there.
     await user.clear(name);
     await user.type(name, 'cost-by-operation');
     await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(form.textContent).toContain('Cost by operation is a view of the analytics page. Pick another name.');
+    expect(announced()).toEqual(['Cost by operation is a view of the analytics page. Pick another name.']);
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
