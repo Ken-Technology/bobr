@@ -8,6 +8,7 @@ import { useCallback, useRef } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, CallRow, SettingsSpec } from '../../api/types';
+import { utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 
 type S = components['schemas'];
@@ -105,6 +106,12 @@ export function useObservability(): Obs {
     reload,
     writeObservability,
   };
+}
+
+// utcDay is a UTC day the server names ("2026-11-25") as the app writes a date, "Nov 25": the date of the
+// app's UTC stamp of that day's first minute, so the month's word is lib/format.ts's own.
+export function utcDay(day: string): string {
+  return utcStamp(`${day}T00:00:00Z`).split(',')[0];
 }
 
 // messageOf is what a form says about a refused write or test.
