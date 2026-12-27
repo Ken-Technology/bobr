@@ -164,8 +164,9 @@ describe('alerts table', () => {
     // The footer counts the firing marks the rows carry: two, one of them on a muted alert.
     expect(t.getAllByRole('img', { name: /^Firing/ })).toHaveLength(2);
     expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 off']);
-    // The tab counts the alerts firing now, and the status header is for a screen reader only.
-    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 1' }).getAttribute('aria-current')).toBe('page');
+    // The tab counts the alerts, as every tab over a list does, not the ones firing; the status header is for a
+    // screen reader only.
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 7' }).getAttribute('aria-current')).toBe('page');
     expect(t.getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
 
     // The cells of a row: its checkbox, its status, its name (a th), its rule.

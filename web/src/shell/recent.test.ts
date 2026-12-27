@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { forgetRecent, pageOf, recent, remember, useRecent } from './recent';
+import { forget, forgetRecent, moved, pageOf, recent, remember, useRecent } from './recent';
 
 // T is a moment in the last minute: the pages of these tests were viewed just now, T + 1 before T + 2.
 const T = Date.now() - 60_000;
@@ -161,5 +161,45 @@ describe('recently viewed', () => {
     expect(recent('p-gone', 'ana@example.com')).toEqual([]);
     expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
     expect(localStorage.getItem('bobr-theme')).toBe('dark');
+  });
+
+  it('moves every page of a renamed object to its new name, where it stood, and renames the ones named after it', () => {
+    remember('p-moved', { href: '#/operations/support.reply/route', label: 'Route of support.reply' }, T + 1);
+    remember('p-moved', { href: '#/models/large-1', label: 'large-1' }, T + 2);
+    remember('p-moved', { href: '#/operations/support.reply', label: 'support.reply', kind: 'Operation' }, T + 3);
+    remember('p-moved', { href: '#/operations/support.classify', label: 'support.classify' }, T + 4);
+    moved('p-moved', '#/operations/support.reply?tab=x', '#/operations/support.answer');
+    expect(recent('p-moved')).toEqual([
+      { href: '#/operations/support.classify', label: 'support.classify', at: T + 4 },
+      { href: '#/operations/support.answer', label: 'support.answer', at: T + 3, kind: 'Operation' },
+      { href: '#/models/large-1', label: 'large-1', at: T + 2 },
+      { href: '#/operations/support.answer/route', label: 'Route of support.reply', at: T + 1 },
+    ]);
+  });
+
+  it('moves a page whose name needs encoding, and keeps a page already under the new address once', () => {
+    remember('p-enc', { href: '#/prompts/support%2Freply', label: 'support/reply' }, T + 1);
+    remember('p-enc', { href: '#/prompts/support%2Fanswer', label: 'support/answer' }, T + 2);
+    moved('p-enc', '#/prompts/support%2Freply', '#/prompts/support%2Fanswer');
+    expect(recent('p-enc')).toEqual([{ href: '#/prompts/support%2Fanswer', label: 'support/answer', at: T + 2 }]);
+  });
+
+  it('leaves the list alone when the address only changed its query, or went to another kind of page, or nothing was kept', () => {
+    remember('p-same', { href: '#/traces/t/abc', label: 'abc' }, T + 1);
+    const before = recent('p-same');
+    moved('p-same', '#/traces/t/abc?span=1', '#/traces/t/abc?span=2');
+    moved('p-same', '#/capacity', '#/models');
+    moved('p-same', '#/alerts/cost-spike', '#/alerts/support-errors');
+    moved('p-same', '#/traces/t/abc', '#/traces/t/abc/spans/s1');
+    expect(recent('p-same')).toEqual(before);
+  });
+
+  it('forgets one page by its address, whatever its query says', () => {
+    remember('p-one', { href: '#/operations/support.reply', label: 'support.reply' }, T + 1);
+    remember('p-one', { href: '#/models/large-1', label: 'large-1' }, T + 2);
+    forget('p-one', '#/operations/support.reply?tab=route');
+    expect(recent('p-one').map((r) => r.href)).toEqual(['#/models/large-1']);
+    forget('p-one', '#/vendors/fake-a');
+    expect(recent('p-one').map((r) => r.href)).toEqual(['#/models/large-1']);
   });
 });

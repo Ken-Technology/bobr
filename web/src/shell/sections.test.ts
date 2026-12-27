@@ -10,7 +10,7 @@ import { ALL_SECTIONS, phoneBar, SECTIONS, SETTINGS, sectionOf, visibleTabs } fr
 
 // OLD is every address the app had before the sections, one of each shape.
 const OLD = [
-  '#/spend', '#/budgets', '#/budget/support', '#/keys', '#/agents', '#/tenants', '#/tenants/tenant-a',
+  '#/spend', '#/budgets', '#/budget/support', '#/keys', '#/keys/connect', '#/inbox', '#/agents', '#/tenants', '#/tenants/tenant-a',
   '#/operations', '#/operations/support.reply', '#/operations/support.reply/route', '#/prompts', '#/prompts/support/reply',
   '#/prompt-edit', '#/playground', '#/experiments', '#/experiments/reply-tone',
   '#/models', '#/models/large-1', '#/vendors', '#/catalog', '#/catalog/acme/swift-3', '#/families', '#/families/acme-swift', '#/review', '#/capacity',
@@ -126,6 +126,30 @@ describe('sections', () => {
     // A lower rank pushes the highest one off the bar: no section changes when one is added.
     const first = { key: 'first', label: 'First', icon: 'bell' as const, bar: 0, tabs: [{ path: 'first', label: 'First' }] };
     expect(phoneBar([...SECTIONS, first]).map((s) => s.label)).toEqual(['First', 'Home', 'Inbox', 'Calls']);
+  });
+
+  // The addresses that mail, chat and notices still hold, and the section each opens in now.
+  it.each([
+    ['#/keys', 'agents'],
+    ['#/keys/connect', 'agents'],
+    ['#/keys/connect?from=mail', 'agents'],
+    ['#/analytics', 'monitoring'],
+    ['#/analytics?measure=calls', 'monitoring'],
+    ['#/alerts', 'monitoring'],
+    ['#/alerts/spend-high', 'monitoring'],
+    ['#/inbox', 'inbox'],
+    ['#/inbox?state=dismissed', 'inbox'],
+  ])('opens %s in its new place', (old, section) => {
+    const r = parseHash(old);
+    const to = redirectFor(r);
+    const at = to ? parseHash(to) : r;
+    // Where it lands has moved no further, and a screen draws it under the section's tabs.
+    expect(redirectFor(at)).toBeUndefined();
+    const s = findScreen(at.path);
+    expect(s).toBeTruthy();
+    expect(sectionOf(s!.nav ?? s!.path)?.key).toBe(section);
+    // The connect panel is the connect flow now, with what its address held.
+    if (r.rest[0] === 'connect') expect([at.path, at.rest, at.query.has('connect'), at.query.get('from')]).toEqual(['agents', [], true, r.query.get('from')]);
   });
 
   it('open every address the app had', () => {

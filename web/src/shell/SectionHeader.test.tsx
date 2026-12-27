@@ -57,10 +57,19 @@ describe('SectionHeader', () => {
     expect(models.querySelector('.n')!.textContent).toBe('1,204');
     const here = within(tabs).getByRole('link', { name: 'Vendors 3' });
     expect(here.getAttribute('aria-current')).toBe('page');
-    // A tab with no count is its label alone, and a count of zero is still said.
+    // A tab with no count is its label alone.
     expect(within(tabs).getByRole('link', { name: 'Catalog' }).querySelector('.n')).toBeNull();
     // The crumb line names the tab without its count.
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Vendors').textContent).toBe('Vendors');
+    Object.assign(page, { own: true, counts: undefined });
+  });
+
+  it('draws no number for a count of 0: an emptied list is its label alone', async () => {
+    Object.assign(page, { tab: 'vendors', own: false, counts: { models: 0, vendors: 0, catalog: 2 } });
+    renderWithApp({ hash: '#/vendors' });
+    const tabs = await screen.findByRole('navigation', { name: 'Models' });
+    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog 2']);
+    expect(tabs.querySelectorAll('.n')).toHaveLength(1);
     Object.assign(page, { own: true, counts: undefined });
   });
 
@@ -73,7 +82,7 @@ describe('SectionHeader', () => {
     Object.assign(page, { own: true });
   });
 
-  it('writes a count beside a tab of the row under the header, zero too', () => {
+  it('writes a count beside a tab of the row under the header, and none for 0', () => {
     render(<SubTabs label="Traces" value="traces" tabs={[
       { value: 'traces', label: 'Traces', href: '#/traces', count: 2927 },
       { value: 'sessions', label: 'Sessions', href: '#/traces/sessions', count: 0 },
@@ -81,7 +90,7 @@ describe('SectionHeader', () => {
     ]} />);
     const row = screen.getByRole('navigation', { name: 'Traces' });
     expect(within(row).getAllByRole('link').map((a) => [a.textContent, a.querySelector('.n')?.textContent])).toEqual([
-      ['Traces 2,927', '2,927'], ['Sessions 0', '0'], ['Users', undefined],
+      ['Traces 2,927', '2,927'], ['Sessions', undefined], ['Users', undefined],
     ]);
   });
 
