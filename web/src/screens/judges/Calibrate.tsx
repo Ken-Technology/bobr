@@ -10,6 +10,7 @@
 // A toast says a longer calibration started, with its run one press away, and that a calibration ended; a run
 // that ended without one is said in the card.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
@@ -82,18 +83,21 @@ function CalibrationRun({ run, onEnded }: { run: EvalRun; onEnded(r: EvalRun): v
 // afterRun is what a run that ended leaves to say: nothing once it is done, else the run.
 const afterRun = (r: EvalRun): EvalRun | null => (r.status === 'done' ? null : r);
 
-type Props = { overview: JudgeOverview; primary?: boolean; onDone(): void };
+type Props = { overview: JudgeOverview; primary?: boolean; onDone(): void; size?: 'md' | 'sm'; runInto?: HTMLElement | null };
 
 // CalibrateButton draws Calibrate where it can work: for a session that may change judges, on a judge the
-// server calibrates, with labelled answers to calibrate on. primary makes it the page's primary action.
-export function CalibrateButton({ overview, primary, onDone }: Props): ReactElement | null {
+// server calibrates, with labelled answers to calibrate on. primary makes it the page's primary action. size is
+// the button's (a page header's buttons are small). The line about its calibration run is drawn after the
+// button; with runInto it is drawn in that element instead, where the page has the room for a sentence (the
+// judge page's lead card, while the button is in the header), and nowhere while that element is not there yet.
+export function CalibrateButton({ overview, primary, onDone, size, runInto }: Props): ReactElement | null {
   const mayChange = can(useSession(), 'change');
   const { what, trust } = overview;
   if (!mayChange || what.runner || what.kind === 'pairwise' || trust.labels_now === 0) return null;
-  return <Calibrate overview={overview} primary={primary} onDone={onDone} />;
+  return <Calibrate overview={overview} primary={primary} onDone={onDone} size={size} runInto={runInto} />;
 }
 
-function Calibrate({ overview, primary, onDone }: Props): ReactElement {
+function Calibrate({ overview, primary, onDone, size, runInto }: Props): ReactElement {
   const { judge: name, version, trust, what } = overview;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -139,21 +143,22 @@ function Calibrate({ overview, primary, onDone }: Props): ReactElement {
   // button stays focusable (aria-disabled), so the focus the dialog gives back stays on it, and a
   // keyboard reaches its reason.
   const off = run?.status === 'running' ? 'A calibration is running.' : busy ? 'A calibration is starting.' : undefined;
+  const line = run && <CalibrationRun run={run} onEnded={(r) => {
+    endStarted();
+    if (r.status === 'done') toast(`Calibrated the judge ${name}.`);
+    setRun(afterRun(r));
+    onDone();
+  }} />;
   return (
     <>
-      <Button variant={primary ? 'primary' : 'outline'} aria-disabled={off !== undefined || undefined} title={off} onClick={() => {
+      <Button variant={primary ? 'primary' : 'outline'} size={size} aria-disabled={off !== undefined || undefined} title={off} onClick={() => {
         if (off !== undefined) return;
         setError(undefined);
         setAsking(true);
       }}>
         Calibrate
       </Button>
-      {run && <CalibrationRun run={run} onEnded={(r) => {
-        endStarted();
-        if (r.status === 'done') toast(`Calibrated the judge ${name}.`);
-        setRun(afterRun(r));
-        onDone();
-      }} />}
+      {runInto === undefined ? line : runInto && line ? createPortal(line, runInto) : null}
       {asking && (
         <ConfirmDialog title={`Calibrate ${name} v${version}?`} confirmLabel={busy ? 'Calibrating...' : 'Calibrate'} busy={busy} error={error}
           onConfirm={() => void calibrate()} onClose={() => setAsking(false)}>

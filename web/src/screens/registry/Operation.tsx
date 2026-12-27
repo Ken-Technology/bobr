@@ -1,30 +1,34 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One operation: what it runs (Overview), the route its calls run on (Route), and its history
-// (Changes).
+// One operation: its last 24 hours in numbers and what it runs (Overview), the route its calls run on (Route), and
+// its history (Changes). Its status, the list row's, is in the header.
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
+import type { ApiObject, ModelSpec, Settings, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
-import { ago, percent } from '../../lib/format';
+import { ago, count, duration, money, NONE, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Chip } from '../../ui/Chip';
-import { EntityLink } from '../../ui/EntityLink';
+import { callsHref, EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { StatTile } from '../../ui/StatTile';
+import { StatusMark } from '../../ui/StatusIcon';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
 import { DeleteObjectDialog } from './DeleteObject';
-import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
+import { OperationEditor, ownParts, PrivacyEditor, TYPE_LABEL } from './OperationForm';
+import { ModelTag } from './Operations';
 import { OverridesCard } from './OverridesCard';
+import { callsOf, health, healthWord, type OpUse, RANGE, useOpUse } from './opsUse';
 import { RenameSaid } from './RenameSaid';
 import { USE_WORDS } from './PrivacyFields';
 import {
@@ -64,8 +68,25 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
 }
 
+// OwnSettings is what a variant sets, in words, with what it names a link: "Thinking low, Model small-1".
+function OwnSettings({ r, settings }: { r: Registry; settings: Settings | undefined }) {
+  const parts = ownParts(settings);
+  if (!parts.length) return <>Runs the operation's settings.</>;
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={p.label}>
+          {i > 0 && ', '}{p.label}{' '}
+          {p.own?.[0] === 'model' ? <ModelTag r={r} name={String(p.own[1])} text />
+            : p.own?.[0] === 'vendors' || p.own?.[0] === 'prompt' ? settingValue(...p.own) : p.words}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 // ABTest shows the operation's variants: the split of the calls, and what each variant sets, in words.
-function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
+function ABTest({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: () => void }) {
   const variants = v.spec.variants ?? [];
   const total = variants.reduce((n, x) => n + x.weight, 0) || 1;
   return (
@@ -86,7 +107,7 @@ function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
               <span className="vn mono">{x.name}</span>
               <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
-            <div className="spec">{ownText(x.settings) || "Runs the operation's settings."}</div>
+            <div className="spec"><OwnSettings r={r} settings={x.settings} /></div>
           </div>
         ))}
       </div>
@@ -94,8 +115,8 @@ function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   );
 }
 
-// ModelCard shows the model the operation names, or the family it names and the model that family
-// runs now, and the vendors that serve it.
+// ModelCard shows the model the operation names, as the tag the list draws, or the family it names and the model that
+// family runs now, and the vendors that serve it.
 function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: () => void }) {
   const m = v.settings.model;
   const name = run.model;
@@ -113,10 +134,10 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
             {run.family ? (
               <span>
                 Family <EntityLink kind="family" name={run.family} preview={false} />, on{' '}
-                <EntityLink kind="model" name={name} preview={false} />
+                <EntityLink kind="model" name={name} variant="tag" />
               </span>
             ) : (
-              <EntityLink kind="model" name={name} preview={false} />
+              <EntityLink kind="model" name={name} variant="tag" />
             )}
             {m && <FromNote source={m.source} group={v.spec.group} />}
           </div>
@@ -399,9 +420,27 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-function Overview({ r, v, onTenancy, onOperation }: {
+// UseTiles is the operation's last 24 hours, the numbers of its row in the list, each a link to the calls it counts:
+// all of them, the slowest first, the ones that failed, the dearest first. With no call there is nothing to open.
+function UseTiles({ name, use, unread }: { name: string; use: OpUse; unread: boolean }) {
+  const loading = !unread && use.calls === undefined;
+  const hint = unread ? 'Could not be read' : `Last ${RANGE}`;
+  const link = (o?: Parameters<typeof callsOf>[1]) => (use.calls ? callsOf(name, o) : undefined);
+  const said = (n: number | undefined, words: (n: number) => string) => (n === undefined ? NONE : words(n));
+  return (
+    <div className="tiles op-tiles">
+      <StatTile label="Calls" value={said(use.calls, count)} hint={hint} href={link()} loading={loading} />
+      <StatTile label="p95" value={said(use.p95, duration)} hint={hint} href={link({ sort: 'duration' })} loading={loading} />
+      <StatTile label="Error rate" value={said(use.errorRate, percent)} hint={hint} href={use.errorRate ? link({ failed: true }) : undefined} loading={loading} />
+      <StatTile label="Cost" value={said(use.cost, money)} hint={hint} href={link({ sort: 'cost' })} loading={loading} />
+    </div>
+  );
+}
+
+function Overview({ r, v, day, onTenancy, onOperation }: {
   r: Registry;
   v: OpView;
+  day: ReturnType<typeof useOpUse>;
   onTenancy?: () => void;
   onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
 }) {
@@ -415,12 +454,13 @@ function Overview({ r, v, onTenancy, onOperation }: {
   };
   return (
     <>
-      <div className="two rg-first">
+      <UseTiles name={v.name} {...day} />
+      <div className="two">
         <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
         <ThinkingCard v={v} model={run.spec} run={run.model} onChange={onOperation && (() => onOperation('thinking'))} />
       </div>
       {(v.spec.variants?.length ?? 0) > 1
-        ? <ABTest v={v} onEdit={onOperation && (() => onOperation('variants'))} />
+        ? <ABTest r={r} v={v} onEdit={onOperation && (() => onOperation('variants'))} />
         : <RunningExperiments name={v.name} line />}
       <Card className="rg-gap">
         <CardHeader title="Settings">
@@ -504,6 +544,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   const canEdit = can(session, editRole('operation'));
   const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
+  const day = useOpUse(o && name);
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
@@ -540,11 +581,14 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
-  // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
-  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename and Delete, then
-  // the page's one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line
-  // of facts, a chip each: the version is not one of them, the chip beside the name says it.
+  // The header, in the kit's order: the crumb line (the shell's project, then Operations, then this name), the name,
+  // its version as an outlined chip that opens the Changes tab, its status in a word (what the word says of the last
+  // 24 hours is in its title), the tabs, then See its calls, and for an editor the More menu, which holds Rename and
+  // Delete, and last the page's one filled button, Edit. Under the bar is the line of facts, a chip each: the version
+  // is not one of them, the chip beside the name says it.
   const spec = o && opView(r, o).spec;
+  const mark = health(day.use, day.unread);
+  const state = healthWord(day.use, day.unread);
   const header = (
     <PageHeader
       icon="ops"
@@ -552,10 +596,13 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       title={name}
       label={name}
       status={o && (
-        <Chip mono href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
-          title={`Version ${o.version}, open its changes`}>
-          v{o.version}
-        </Chip>
+        <>
+          <Chip mono outline href={href('operations', name, 'changes')} aria-label={`Version ${o.version}, open its changes`}
+            title={`Version ${o.version}, open its changes`}>
+            v{o.version}
+          </Chip>
+          {state && <StatusMark value={mark.value} word={state} title={mark.label} />}
+        </>
       )}
       tabs={o && <Tabs value={tab} tabs={tabs} />}
       facts={o && spec && (
@@ -567,13 +614,14 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           <Fact label="Updated">{o.updated_by}, {ago(o.updated_at)}</Fact>
         </>
       )}
-      actions={o && canEdit && (
+      actions={o && (
         <>
-          <MoreMenu label={`More for operation ${name}`} items={[
+          <Button size="sm" icon="calls" href={callsHref({ operation: name })}>See its calls</Button>
+          {canEdit && <MoreMenu label={`More for operation ${name}`} items={[
             { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
             { key: 'delete', label: 'Delete', danger: true, run: () => setDeleting(true) },
-          ]} />
-          <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
+          ]} />}
+          {canEdit && <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>}
         </>
       )}
     />
@@ -605,6 +653,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <Overview
               r={r}
               v={v}
+              day={day}
               onOperation={canEdit ? openEditor : undefined}
               onTenancy={canEdit ? () => setTenancy(true) : undefined}
             />

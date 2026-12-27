@@ -132,8 +132,9 @@ function Checks({ checks, status }: { checks: RunCheck[]; status: boolean }) {
   );
 }
 
-// TestedCard is what a run tested, or what a run about to start will test: the facts (the operation, what one
-// case is when it is not one call, the dataset and its cases, then facts from the caller), what each side ran,
+// TestedCard is what a run tested, or what a run about to start will test: the facts (the operation and the
+// dataset as their tags, the shape each has in a list's cell, what one case is when it is not one call, the
+// dataset's cases, then facts from the caller), what each side ran,
 // the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended,
 // of total, the cases it reads, when that is known. pass replaces the gate's words, for a calibration run, and
 // judgeStatus says whether each judge's scores count.
@@ -143,10 +144,10 @@ export function TestedCard({ tested: t, facts, running = false, total, pass, jud
   return (
     <section className="card rt-card" aria-label="What was tested">
       <dl className="rt-props">
-        {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} /></Fact>}
+        {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} variant="tag" className="sm" /></Fact>}
         {t.subject && t.subject !== 'call' && <Fact label="Each case">{t.subject === 'trace' ? 'A whole trace' : 'A whole session'}</Fact>}
         <Fact label={t.dataset ? 'Dataset' : 'Cases'} className="rt-grow">
-          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} />{' '}<small>{casesWords(t, running, total)}</small></> : casesWords(t, running, total)}
+          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} variant="tag" className="sm" />{' '}<small>{casesWords(t, running, total)}</small></> : casesWords(t, running, total)}
         </Fact>
         {facts}
       </dl>

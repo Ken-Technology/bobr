@@ -8,13 +8,19 @@
    holds all of it. Privacy is the column that gives way: it takes the room the other columns leave (Vendors.tsx
    gives it width 100%, and max-width 0 lets it be narrower than its pills), so a long claim is cut and the list
    does not scroll sideways for it. Under 1440px a row has no room for the host beside the adapter's tag, and
-   the column's header says Adapter alone. Under 1280px the list leaves whole columns out (Vendors.tsx: Key and
-   headers, then Price changes under 1152px), so from 1024px up the row fits beside the sidebar. */
+   the column's header says Adapter alone, and the list leaves whole columns out (Vendors.tsx: Key and headers,
+   then Price changes under 1280px), so from 1024px up the row fits beside the sidebar. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-one{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
 .rg .vb-one > *{flex:none}
 .rg .vb-one > .vb-cut{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rg .vb-host,.rg .vb-where{font-size:12px}
+/* Why a row's mark is not green: plain text in the secondary tone after the vendor's name, on its line. A window
+   from 768px to 1151px has no room for it beside the columns that stay: the mark's tooltip says it there. */
+.rg .vb-why{color:var(--muted);font-weight:400;white-space:nowrap}
+@media (min-width:768px) and (max-width:1151px){
+  .rg .vb-list .vb-why{display:none}
+}
 .rg .vb-host{max-width:220px}
 .rg .vb-list .rg-badges{flex-wrap:nowrap;padding:0}
 .rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}

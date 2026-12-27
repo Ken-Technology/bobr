@@ -5,7 +5,8 @@
 // the row height) over every suite in one table, in the list's own scroll box with its count. A row is one line.
 // It leads with its last result as a status mark (the newest done run's verdict), then its name, the operation it
 // tests, its dataset, its checks counted by kind, the last result in words with the score it read, the trend of
-// its runs and its judges, each with the kit's word for how far it is trusted (the first, then "+N"). The row's
+// its runs and its judges, each a link with the kit's word for how far it is trusted (the first, then "+N"). The
+// operation and the dataset are their tags, the shape each has wherever it is named. The row's
 // two actions, Start a run (StartRun.tsx) and Edit (SuiteEditor.tsx), are in its More menu. On a phone a row is
 // two lines: the mark, the name and the menu, then the operation and the last result.
 // A suite has no page: its name opens the runs list filtered to it, and the row itself opens nothing.
@@ -159,18 +160,19 @@ function useCalibrations(judges: string[]): Record<string, JudgeRead> {
   return reads;
 }
 
-// JudgeChip is one judge as one chip: the kit's status mark for how far it is trusted, its name, and the kit's
-// word for that state ("Trusted", "Not trusted yet", "Not calibrated"), as the Judges tab says it. The reason the
-// calibration gave is the chip's title, and the judge's own page says it whole. A calibration that could not be
-// read leaves the name alone.
+// JudgeChip is one judge in a suite's row: the kit's status mark for how far it is trusted, its name as the
+// kit's link to its page, and the kit's word for that state ("Trusted", "Not trusted yet", "Not calibrated") in
+// plain text, as the Judges tab says it. The mark alone holds the state's color, so there is no chip around the
+// three. The reason the calibration gave is the title, and the judge's own page says it whole. A calibration that
+// could not be read leaves the name alone.
 function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
   const { data } = read ?? {};
   return (
-    <Chip size="sm" className="su-jc" title={data?.reason}>
+    <span className="su-jc" title={data?.reason}>
       {data && <StatusMark value={data.status} size={14} aria-hidden="true" />}
-      <span className="mono su-jn">{name}</span>
+      <EntityLink kind="judge" name={name} className="su-jn" />
       {data && <span className="su-jw">{statusOf(data.status).word}</span>}
-    </Chip>
+    </span>
   );
 }
 
@@ -305,7 +307,7 @@ export function SuitesPage(): ReactElement {
     { key: 'dataset', header: 'Dataset', phone: 'hide',
       cell: (o) => {
         const d = specOf(o).dataset;
-        return d ? <EntityLink kind="dataset" name={d} className="su-nw" /> : null;
+        return d ? <EntityLink kind="dataset" name={d} variant="tag" className="sm" /> : null;
       } },
     { key: 'checks', header: 'Checks', phone: 'hide', cell: (o) => <span className="su-nw" title={checksWords(specOf(o))}>{checksShort(specOf(o))}</span> },
     { key: 'last', header: 'Last result', phone: 'line', phoneLabel: false, cell: (o) => <SuiteLast suite={o.name} /> },

@@ -10,6 +10,7 @@
    name away, says it whole. */
 .rg .rg-band{display:flex;align-items:baseline;gap:8px;min-width:0}
 .rg .rg-band-n{flex:none;font-size:13px;font-weight:600;color:var(--text)}
+.rg .rg-band-n a{font-weight:400}
 .rg .rg-band-c{flex:none;font-size:12.5px;font-weight:400;color:var(--muted)}
 .rg .rg-band-set{min-width:0;margin-left:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:400;color:var(--faint)}
 
@@ -20,11 +21,30 @@
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}
   .rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }
-/* A vendor's name in the Vendors column is never cut at its hyphen: a long route wraps between two names. */
-.rg .rg-vendors a{white-space:nowrap}
+/* Between two right-aligned headers 6px at each side reads as one ("Calls, 24 hours p95"): a number's column starts
+   20px after the one before it, where the window has the room. */
+@media (min-width:1100px){
+  .rg .dtbl[aria-label="Operations"] :is(th,td).r + :is(th,td).r{padding-left:14px}
+}
+/* The vendors of a route, each its tag: tier by tier with an arrow between the tiers. A long route wraps between two
+   tags, never inside a name. */
+.rg .rg-vendors,.rg .rg-tier{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.rg .rg-then{color:var(--faint)}
+/* The model on the operation's Model card is the tag the list draws, in the tag's own size. */
+.rg .model a .mono{font-size:inherit;font-weight:inherit}
+/* The operation page's tiles stand over its cards, as far from them as the cards are from each other. */
+.rg .op-tiles{margin-bottom:16px}
 
-/* A phone row is two lines: the name and the cost, then the model, the calls, the p95 and the error rate. The
-   headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is followed by its noun. */
+/* A phone row is the name and the cost, then the model, the vendors, the flags, the calls, the p95 and the error
+   rate, which wrap. The headers "Calls, 24 hours" and "Error rate" are too long for that line, so each number is
+   followed by its noun. A row with no flag, or with no p95 and error rate, draws no empty cell there. A group's row
+   wraps, so what the group sets is read whole. */
 @media (max-width:767px){
-  .rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);font-family:var(--sans);font-size:12.5px;font-weight:400;color:var(--faint)}
+  .rg .rg-n::after{content:" " attr(data-unit);font-size:12.5px;font-weight:400;color:var(--faint)}
+  .rg .dtbl-row > td:has(.rg-flags){order:5}
+  .rg .dtbl-row > td:is(:has(.rg-flags:empty),:has(.none.hide-phone)){display:none}
+  .rg .dtbl-row > td:has(.rg-n){order:6}
+  .rg .dtbl[aria-label="Operations"] tbody .dtbl-band > td{height:auto}
+  .rg .rg-band{flex-wrap:wrap;gap:0 8px;padding:5px 0}
+  .rg .rg-band-set{margin-left:0;overflow-wrap:anywhere;white-space:normal}
 }

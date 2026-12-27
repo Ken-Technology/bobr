@@ -7,7 +7,15 @@
 .jg .jt-ic{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;margin-top:1px;border-radius:99px;background:var(--well);color:var(--muted)}
 .jg .jt-ic.ok{background:var(--green-bg);color:var(--green)}
 .jg .jt-ic.warn{background:var(--amber-bg);color:var(--amber)}
-.jg .jt-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:balance;color:var(--text)}
+/* the headline uses the card's width before it wraps, leaves no lone last word, and never breaks inside a word
+   joined by a hyphen */
+.jg .jt-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:pretty;color:var(--text)}
+.jg .jt-nw{white-space:nowrap}
+/* on the judge's page the two buttons are the header's: the sentence has the card's width, and the line about a
+   calibration run is drawn under it */
+.jg .jt.solo{grid-template-columns:minmax(0,1fr)}
+.jg .jt-runs{margin:-8px 0 0 46px}
+.jg .jt-runs:empty{display:none}
 .jg .jt-detail{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:var(--muted);max-width:70ch}
 .jg .jt-go{display:flex;flex-wrap:wrap;align-items:center;align-self:start;justify-content:flex-end;gap:8px;max-width:320px}
 .jg .jt-go > .jg-run{flex-basis:100%;order:1;margin:0;text-align:right}
@@ -21,5 +29,5 @@
   .jg .jt{grid-template-columns:minmax(0,1fr);padding:16px 14px}
   .jg .jt-go{justify-content:flex-start;max-width:none}
   .jg .jt-go > .jg-run{text-align:left}
-  .jg .jt-strip{margin-left:0}
+  .jg .jt-strip,.jg .jt-runs{margin-left:0}
 }

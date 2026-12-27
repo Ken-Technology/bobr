@@ -3,6 +3,8 @@
 
 // A chart opened large, over its dashboard: the plot in its card, its series as a table that compares each with
 // an earlier window, and the calls behind it. A line of the table chosen narrows the plot and the calls to it.
+// Its card names the top keys and counts the rest; here every key has its line, in the plot and in the table, up to
+// the most one answer names.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { count, percent } from '../../lib/format';
@@ -22,7 +24,7 @@ import { DashChart } from './DashChart';
 import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
-import type { ChartDef, Dashboard } from './presets';
+import { type ChartDef, type Dashboard, EVERY } from './presets';
 import { headTotal } from './total';
 import { useDashboard } from './useDashboard';
 
@@ -58,7 +60,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
 }): ReactElement {
   const [picked, setPicked] = useState<string>();
   const p = peekRequests(d, c, scope, open);
-  const { answerOf, reload } = useDashboard(p.requests);
+  const { answerOf, reload } = useDashboard(p.requests.map((r) => (r.spec.by?.length ? { ...r, spec: { ...r.spec, limit: EVERY } } : r)));
   const series = answerOf(p.series);
   const table = answerOf(p.table);
   // The open chart always compares, so a chart that is not split has the line of the earlier window.

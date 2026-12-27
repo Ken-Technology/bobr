@@ -29,12 +29,84 @@ export function detailsOf(item: ReviewItem): Details {
 
 // acceptLabel is an item's accept button: what accepting does to it (docs/catalog.md, The app). An unmatched id is
 // mapped to the identity picked; a held price (scope price) is written; any other guard item runs its source again
-// without its guards; every other kind is kept as it is: accepting only closes the item.
+// without its guards. Accepting any other kind only closes the item, so its button says what then stays: a family
+// that is held, tied or failing its test calls keeps its current model, and a conflict keeps the link bobr kept.
 export function acceptLabel(item: ReviewItem): string {
-  if (item.kind === 'unmatched') return 'Map this id';
-  if (item.kind === 'guard') return detailsOf(item).scope === 'price' ? 'Write this price' : 'Run without guards';
-  return 'Keep as is';
+  switch (item.kind) {
+    case 'unmatched': return 'Map this id';
+    case 'guard': return detailsOf(item).scope === 'price' ? 'Write this price' : 'Run without guards';
+    case 'hold': case 'tie': case 'probe': return 'Keep the current model';
+    case 'conflict': return 'Keep this link';
+    default: return 'Keep as is';
+  }
 }
+
+// aboutPrice: a guard item about a price, a held one (scope price) or the price guard's.
+const aboutPrice = (item: ReviewItem): boolean =>
+  item.kind === 'guard' && (detailsOf(item).scope === 'price' || detailsOf(item).guard === 'price');
+
+// rejectLabel is an item's other button: what rejecting does to it, so the two choices of a row never read as one.
+// Rejecting always closes the item and writes nothing. For an unmatched id that is a decision about the id, which
+// stays unmapped and is not opened again; for a guard about a price it keeps the stored price; for any other guard it
+// refuses what the source's run would have changed. For a hold, a tie, failing test calls and a conflict, accepting
+// already changes nothing, so rejecting is only setting the item aside: Dismiss.
+export function rejectLabel(item: ReviewItem): string {
+  switch (item.kind) {
+    case 'unmatched': return 'Reject this id';
+    case 'guard': return aboutPrice(item) ? 'Keep the current price' : 'Reject the change';
+    case 'hold': case 'tie': case 'probe': case 'conflict': return 'Dismiss';
+    default: return 'Reject';
+  }
+}
+
+// rejectNote says what rejecting an item does, at the head of its form, as AcceptNote does for accepting.
+export function rejectNote(item: ReviewItem): string {
+  const source = detailsOf(item).source;
+  const run = typeof source === 'string' && source ? `A later run of source ${cut(source)}` : 'A later run of its source';
+  switch (item.kind) {
+    case 'unmatched':
+      return 'Rejecting leaves this id unmapped and closes the item. A later catalog run does not open it again; Reopen puts it back in the queue.';
+    case 'guard':
+      return aboutPrice(item)
+        ? `Rejecting keeps the stored price and closes this item. ${run} that reads the refused price again opens a new item.`
+        : `Rejecting closes this item and writes nothing: the catalog keeps what it has. ${run} that trips the guard again opens a new item.`;
+    case 'hold': case 'tie': case 'probe': case 'conflict':
+      return 'Dismissing closes this item as rejected and changes nothing else. bobr opens a new item when it sees the same cause again.';
+    default:
+      return 'Rejecting closes this item and changes nothing else.';
+  }
+}
+
+// RATES are the rates of a price a held price's details carry (core.Price), each per 1M tokens or per unit.
+const RATES = ['input', 'output', 'cache_read', 'cache_write', 'cache_write_long', 'reasoning', 'audio_input', 'audio_output',
+  'image_input', 'image_output', 'per_unit'];
+const CHANGE = /would change from (\S+) to (\S+?):/g;
+
+// priceJump is how many times a guard item would change a price, a fall counted as a rise: 3 to 3000 and 3000 to 3
+// are both 1000. A held price's details hold the stored price and the one the run read; any other price guard says
+// the two numbers in its text ("... price.input would change from 3 to 3000: more than 3x"). The largest move of
+// any rate counts. 1 for an item that changes no price, and for a price from or to nothing.
+export function priceJump(item: ReviewItem): number {
+  if (item.kind !== 'guard') return 1;
+  const d = detailsOf(item);
+  const times = (a: unknown, b: unknown) => {
+    const [x, y] = [Number(a), Number(b)];
+    return x > 0 && y > 0 ? Math.max(x / y, y / x) : 1;
+  };
+  const rates = (v: unknown) => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
+  const [stored, read] = [rates(d.stored), rates(d.price)];
+  const held = RATES.map((k) => times(stored[k], read[k]));
+  const said = typeof d.text === 'string' ? [...d.text.matchAll(CHANGE)].map((m) => times(m[1], m[2])) : [];
+  return Math.max(1, ...held, ...said);
+}
+
+// GUARDED is the price move past which skipping the guard is no longer the row's first choice.
+export const GUARDED = 10;
+
+// guarded: accepting the item would move a price more than GUARDED times. Its row then highlights the choice that
+// keeps the guard, and the form that skips it warns first.
+// The margin is for a ratio of two decimals: 24 / 2.4 is a hair over 10, and is not "more than 10 times".
+export const guarded = (item: ReviewItem): boolean => priceJump(item) > GUARDED * (1 + 1e-9);
 
 // acceptable is false for a moving alias: the server refuses to map one, so its row offers only Reject.
 export const acceptable = (item: ReviewItem): boolean => !(item.kind === 'unmatched' && detailsOf(item).reason === 'moving alias');
