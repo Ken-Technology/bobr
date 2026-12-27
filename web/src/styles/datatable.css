@@ -239,11 +239,13 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
      status mark: phoneLabel false) stays in the line of such cells. Not in a brief table's one-line row. */
   .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}
   /* A column that says phoneInline (dtbl-inl) gives that line up: its cell rides in the line of chips under the
-     name, its label before its value ("Vendor fake-a"), on one baseline, and the label is never broken. So a list
-     can keep its card to two or three lines. In a table with such a column (has-inl) the cells that keep a line
-     of their own, a labelled one or a bar, come after that line: a labelled line between two inline cells would
-     else break it in two. A bar keeps its line whatever its column says, and the end cell stays on the first. */
-  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:baseline;flex:0 1 auto}
+     name, its label before its value ("Vendor fake-a"), 5px apart, closer than two cells of the line are, and
+     centred on it as the chips of the line are (a value with an icon or a chip has no baseline of its text to sit
+     on). The label is never broken. So a list can keep its card to two or three lines. In a table with such a
+     column (has-inl) the cells that keep a line of their own, a labelled one or a bar, come after that line: a
+     labelled line between two inline cells would else break it in two. A bar keeps its line whatever its column
+     says, and the end cell stays on the first. */
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:center;column-gap:5px;flex:0 1 auto}
   .dtbl .dtbl-inl > .dtbl-lbl{white-space:nowrap}
   .dtbl.has-inl:is(:not(.brief),.two) .dtbl-row > :is(.dtbl-named:not(.dtbl-inl):not(.dtbl-aside),td:has([role="meter"])){order:5}
   /* A bar (a quota, a budget: the kit's Meter) has a line of its own, as wide as the card, under its label and

@@ -666,11 +666,21 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
   const USER = { user_id: 'u-17', traces: 12, sessions: 3, cost_usd: 1.5, errors: 2, first_at: '2026-12-01T09:00:00Z', last_at: '2026-12-20T09:30:00Z' };
   const SESSION = { session_id: 's-9', first_at: '2026-12-19T09:00:00Z', last_at: '2026-12-19T09:20:00Z', traces: 4, calls: 9, cost_usd: 0.25, errors: 0, user_id: 'u-17' };
 
-  // cards answers each card's own read, and counts every request.
-  function cards(o: { keys?: 'forbidden' } = {}) {
+  // A quota is a budget on one caller, with what it has spent in its window.
+  const QUOTA = { budget: 'quota.caller.support-bot', caller: 'support-bot', limit_usd: 3000, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 2580, share: 0.86 };
+  const FAILED = { id: '0198b7b0-5c1e-7000-8000-00000000f001', call_id: '0198b7b0-5c1e-7000-8000-00000000f001', started_at: '2026-12-20T09:00:00Z', status: 'error', error_kind: 'rate_limit' };
+
+  // cards answers each card's own read, and counts every request. quotas and failed are what the agent's card
+  // reads: the project's quotas, and the newest failed call of the caller asked for.
+  function cards(o: { keys?: 'forbidden'; quotas?: object[] | 'forbidden'; failed?: object[] | 'forbidden' } = {}) {
     const calls: ApiRequest[] = [];
+    const refuse = { status: 403, body: { error: { code: 'forbidden', message: 'needs the read role' } } };
     const answer = fixtureTransport([
       { method: 'GET', path: '/admin/v1/keys', reply: () => (o.keys === 'forbidden' ? { status: 403, body: { error: { code: 'forbidden', message: 'needs the admin role' } } } : { body: [KEY] }) },
+      { method: 'GET', path: '/admin/v1/quotas', reply: () => (o.quotas === 'forbidden' ? refuse : { body: { quotas: o.quotas ?? [] } }) },
+      { method: 'GET', path: '/admin/v1/calls', reply: (req) => (o.failed === 'forbidden' ? refuse : { body: {
+        calls: req.query.get('q') === 'caller:support-bot' && req.query.get('status') === 'error' && req.query.get('limit') === '1' ? o.failed ?? [] : [],
+      } }) },
       { method: 'GET', path: '/admin/v1/spend', reply: (req) => ({ body: {
         rows: req.query.get('by') === 'caller' ? [{ key: 'support-bot', calls: 1481, cost_usd: 19.09, ...SUMS }] : [],
         total: { calls: 0, cost_usd: 0, ...SUMS },
@@ -694,28 +704,92 @@ describe('EntityLink: the cards of an agent, a trace, a budget, a user and a ses
     return screen.findByRole('dialog', { name: label });
   }
 
-  it("draws an agent's card from its key and its last 7 days, by the key's id or its name, and asks nothing before it opens", async () => {
-    const calls = cards();
+  // rowsOf reads a card's facts as "label: value".
+  const rowsOf = (card: HTMLElement) => [...card.querySelectorAll('.hc-row')].map((r) => `${r.firstElementChild!.textContent}: ${r.lastElementChild!.textContent}`);
+
+  it("draws an agent's card as what its row does not say: its quota with its bar and its last failure with its time, and asks nothing before it opens", async () => {
+    const calls = cards({ quotas: [QUOTA, { ...QUOTA, budget: 'quota.caller.ci-bot', caller: 'ci-bot', share: 0.1 }], failed: [FAILED] });
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     render(<EntityLink kind="agent" name="key_4c1e9a02">support-bot</EntityLink>);
     expect(calls).toEqual([]);
     const card = await open('support-bot', 'Agent key_4c1e9a02');
-    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
     expect(card.querySelector('.hc-h b')!.textContent).toBe('support-bot');
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Clientclaude-code', 'RoleChange', 'Last used1 h ago', 'Last 7 days1,481 calls · $19.09']);
+    // The agent's own quota: what it spent of its limit, and the kit's bar under the words, amber past the alert.
+    // The label says the quota's window, so the amounts stay on one line.
+    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Rate limit 3 h ago']);
+    // What failed and when are two parts: the time goes to the next line whole when both do not fit one.
+    expect(within(card).getByText('3 h ago').parentElement!.className).toBe('hc-pair');
+    const bar = within(card).getByRole('meter', { name: 'support-bot quota used' });
+    expect([bar.className, bar.getAttribute('aria-valuenow'), bar.querySelector('.mtr-fill')!.className]).toEqual(['mtr sm', '86', 'mtr-fill warn']);
+    // The failure is the link to that call.
+    expect(within(card).getByRole('link', { name: 'Rate limit' }).getAttribute('href')).toBe(`#/calls/${FAILED.call_id}`);
+    // Nothing a list's row says of an agent is said again: its client, its role, when it was last used, its week.
+    expect(card.textContent).not.toMatch(/Client|Role|Last used|Last 7 days|calls ·/);
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/key_4c1e9a02');
     expect(within(card).getByRole('link', { name: 'Calls, last 7 days' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot&since=2026-12-14$/);
-    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/keys', '/admin/v1/spend']);
+    // Three reads, each shared by every card that asks the same: the keys, the quotas, and this caller's newest
+    // failed call of the last 7 days. The spend report is not read: the card says nothing of the week.
+    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/calls', '/admin/v1/keys', '/admin/v1/quotas']);
+    const failed = calls.find((c) => c.path === '/admin/v1/calls')!.query;
+    expect(Object.fromEntries(failed)).toEqual({ q: 'caller:support-bot', status: 'error', since: '2026-12-14T00:00:00Z', limit: '1' });
   });
 
-  it("keeps an agent's last 7 days and its ways on for a reader the key list refuses", async () => {
-    cards({ keys: 'forbidden' });
+  it("leaves an agent's quota out when it has none, and says so when no call of it failed in 7 days", async () => {
+    cards({ quotas: [{ ...QUOTA, budget: 'quota.caller.ci-bot', caller: 'ci-bot' }] });
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     render(<EntityLink kind="agent" name="support-bot" />);
     const card = await open('support-bot', 'Agent support-bot');
-    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
-    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Last 7 days1,481 calls · $19.09']);
+    await waitFor(() => expect(within(card).getByText('None in 7 days')).toBeTruthy());
+    expect(rowsOf(card)).toEqual(['Last failure: None in 7 days']);
+    expect(within(card).queryByRole('meter')).toBeNull();
+  });
+
+  it("draws an agent's quota past its limit amber, and red only when it blocks the calls, with a line that says what it does", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const over = { ...QUOTA, limit_usd: 750, spent_usd: 839.26, share: 1.119 };
+    for (const [quota, text, fill] of [
+      [{ ...over, at_limit: 'alert' }, 'Monthly quota: $839.26 of $750.00Over, not blocking', 'mtr-fill warn'],
+      [{ ...over, at_limit: 'switch', switch_to: 'small-1' }, 'Monthly quota: $839.26 of $750.00Over, switched to small-1', 'mtr-fill warn'],
+      [{ ...over, at_limit: 'block' }, 'Monthly quota: $839.26 of $750.00Over, calls blocked', 'mtr-fill fail'],
+      [{ ...QUOTA, window: 'day', limit_usd: 40, spent_usd: 4, share: 0.1 }, 'Daily quota: $4.00 of $40.00', 'mtr-fill'],
+    ] as const) {
+      cards({ quotas: [quota] });
+      render(<EntityLink kind="agent" name="support-bot" />);
+      const card = await open('support-bot', 'Agent support-bot');
+      await waitFor(() => expect(within(card).getByRole('meter')).toBeTruthy());
+      expect(rowsOf(card)[0]).toBe(text);
+      expect(within(card).getByRole('meter').querySelector('.mtr-fill')!.className).toBe(fill);
+      cleanup();
+    }
+  });
+
+  it("keeps an agent's last failure and its ways on for a reader the key list refuses, and says which read failed", async () => {
+    cards({ keys: 'forbidden', quotas: [QUOTA], failed: [{ ...FAILED, error_kind: undefined, started_at: '2026-12-18T09:00:00Z' }] });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="support-bot" />);
+    const card = await open('support-bot', 'Agent support-bot');
+    // A failed call that names no kind is "Failed"; from a day back its time is the date.
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Failed' })).toBeTruthy());
+    expect(rowsOf(card)).toEqual(['Monthly quota: $2,580.00 of $3,000.00', 'Last failure: Failed Dec 18']);
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/support-bot');
+    cleanup();
+    // A reader the quotas or the calls refuse: no quota is drawn, and the failure's row says it could not be read.
+    cards({ quotas: 'forbidden', failed: 'forbidden' });
+    render(<EntityLink kind="agent" name="support-bot" />);
+    const refused = await open('support-bot', 'Agent support-bot');
+    await waitFor(() => expect(within(refused).getByText('Could not be read')).toBeTruthy());
+    expect(rowsOf(refused)).toEqual(['Last failure: Could not be read']);
+  });
+
+  it("asks for an agent's last failure by its key's name, once the key list has said it", async () => {
+    const calls = cards({ failed: [FAILED] });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="key_4c1e9a02">support-bot</EntityLink>);
+    const card = await open('support-bot', 'Agent key_4c1e9a02');
+    await waitFor(() => expect(within(card).getByRole('link', { name: 'Rate limit' })).toBeTruthy());
+    // Never by the id the link carries: no call names its caller by that.
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => c.query.get('q'))).toEqual(['caller:support-bot']);
   });
 
   it("draws a trace's card from the trace list asked for that trace: its name, how it ended, its time, cost and steps", async () => {

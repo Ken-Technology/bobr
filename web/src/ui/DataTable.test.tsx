@@ -958,7 +958,7 @@ describe('DataTable, the refreshed row', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     const own = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;';
     // A bar keeps its line, as wide as the card, whatever its column says.
-    const inline = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:baseline;flex:0 1 auto}';
+    const inline = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named.dtbl-inl:not(.dtbl-nil):not(:has([role="meter"])){display:inline-flex;align-items:center;column-gap:5px;flex:0 1 auto}';
     // The inline cell takes back the line of chips: its rule comes after the labelled line's and outweighs it.
     expect(phone).toContain(inline);
     expect(phone.indexOf(inline)).toBeGreaterThan(phone.indexOf(own));
