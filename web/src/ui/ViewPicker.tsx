@@ -18,6 +18,11 @@
 // the menu offers Save changes, which writes over the open view without asking its name again (the person's
 // own, or a shared one with canChange, never a preset), and Save as new. Beside an open peek the button is
 // hidden (class pk-hide).
+//
+// onSave is told how the person asked (SaveHow), so the page can send the write with what it expects to find
+// stored: a new view only where none is, Save changes only over the view that was read. A new view the server
+// refuses because one was stored under the name since the page read the list (409) is said in a sentence, and once
+// the page's list holds that view the form asks whether to replace it.
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { Button, Field, Icon, IconButton } from './kit';
@@ -25,6 +30,15 @@ import { Popover } from './Popover';
 import '../styles/views.css';
 
 interface View { name: string; owner: string; preset?: boolean }
+
+// SaveHow is how a save was asked for. 'new': the list the picker has holds no view of that name and group, so
+// the page stores it only if none is stored. 'replace': the list holds one and the person agreed to replace it.
+// 'changes': Save changes, over the open view as the page read it.
+export type SaveHow = 'new' | 'replace' | 'changes';
+
+// ViewRefused is what onSave or onDelete rejects with when the page knows, in a sentence for the person, why the
+// view was not written: the picker shows the message as it is.
+export class ViewRefused extends Error {}
 
 interface Props {
   views: View[];
@@ -37,14 +51,16 @@ interface Props {
   taken?(name: string): string | undefined; // why a name cannot be saved: another page's view has it
   error?: unknown; // the list did not load
   onPick(name: string, shared: boolean): void;
-  onSave?(name: string, shared: boolean): Promise<void>;
+  // Both resolve when the view is as the person asked, and reject with what the server said (an ApiError) or with
+  // the page's own sentence (a ViewRefused). how says which save it is.
+  onSave?(name: string, shared: boolean, how?: SaveHow): Promise<void>;
   onDelete?(name: string, shared: boolean): Promise<void>;
 }
 
 // The stored name holds a to z and digits only, so "Ошибки" has nothing to keep: the sentence says which letters.
 const NO_NAME = 'A view name needs at least one letter a to z or a digit: it is stored as a short name.';
 
-const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof ViewRefused ? e.message : fallback);
 
 // viewWords is a view's name as words: - and _ as spaces, ttft in capitals, the first letter upper case.
 // "cost-by-operation" is "Cost by operation".
@@ -68,7 +84,7 @@ export function viewSlug(text: string): string {
 
 // Save is the form that keeps the page as a view.
 function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 'views' | 'me' | 'canChange' | 'taken'> & {
-  onSave(name: string, shared: boolean): Promise<void>; close(): void; back(): void;
+  onSave(name: string, shared: boolean, how?: SaveHow): Promise<void>; close(): void; back(): void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [typed, setTyped] = useState('');
@@ -84,6 +100,15 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
   // means the shared one of the two never opens for the caller.
   const mine = (v: View) => v.owner !== '' && v.owner === me;
   const hides = views.some((v) => v.name === name && (shared ? mine(v) : v.owner === ''));
+  // there says the list holds a view of this name in the group the save is for: saving replaces that one.
+  const there = views.some((v) => v.name === name && (shared ? v.owner === '' : mine(v)));
+  // refused is the name and group the server would not store as a new view: one was stored there since the page
+  // read the list. The sentence stays while the form still names it, and once the page's list, read again, holds
+  // that view the form asks at once whether to replace it.
+  const id = `${shared ? 'shared' : 'mine'}:${name}`;
+  const [refused, setRefused] = useState<string>();
+  const since = refused === id ? `A view named ${words} was saved since this page read the list: pick another name or replace it.` : undefined;
+  const asks = replace || (since !== undefined && there);
   // A name that cannot be kept as typed (a comma, a capital inside it) says how it will read.
   const reads = name !== '' && words.toLowerCase() !== typed.trim().toLowerCase() ? `It will read "${words}".` : undefined;
   const hint = !hides ? reads : shared
@@ -93,19 +118,28 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    // What the last save was refused with is not said beside what this one is refused with.
+    setMessage(undefined);
     if (name === '') return setProblem(NO_NAME);
     const why = taken?.(name);
-    if (why) return setProblem(why);
+    if (why) {
+      setRefused(undefined);
+      return setProblem(why);
+    }
     // A name taken in the same group asks before it replaces that view.
-    if (!replace && views.some((v) => v.name === name && (shared ? v.owner === '' : mine(v)))) return setReplace(true);
+    if (!asks && there) return setReplace(true);
+    // Only a view the list holds is replaced. Any other name is saved as new, which the server stores only if no
+    // view has it: one stored since the page read the list is not replaced unseen.
+    const how: SaveHow = there ? 'replace' : 'new';
     setBusy(true);
-    setMessage(undefined);
+    setRefused(undefined);
     try {
-      await onSave(name, shared);
+      await onSave(name, shared, how);
       // The popover may have been closed while the request ran: then the focus stays where the person put it.
       if (form.current) close();
     } catch (err) {
-      setMessage(messageOf(err, 'The view was not saved.'));
+      if (how === 'new' && err instanceof ApiError && err.status === 409) setRefused(id);
+      else setMessage(messageOf(err, 'The view was not saved.'));
       setReplace(false);
     } finally {
       setBusy(false);
@@ -131,11 +165,11 @@ function Save({ views, me, canChange, taken, onSave, close, back }: Pick<Props, 
           Shared
         </label>
       )}
-      {message && <p className="views-err" role="alert">{message}</p>}
+      {(since ?? message) && <p className="views-err" role="alert">{since ?? message}</p>}
       <div className="views-foot">
-        {replace && <span title={words}>Replace {words}?</span>}
-        <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
+        {asks && <span title={words}>Replace {words}?</span>}
+        <Button size="sm" variant="ghost" onClick={asks ? () => { setReplace(false); setRefused(undefined); } : back}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={busy}>{asks ? 'Replace' : 'Save'}</Button>
       </div>
     </form>
   );
@@ -174,7 +208,7 @@ function Body({ views, me, canChange, current, dirty, defaultLabel, onDefault, t
     setBusy(true);
     setMessage(undefined);
     try {
-      await onSave(current, currentShared);
+      await onSave(current, currentShared, 'changes');
       // The popover may have been closed while the request ran: then the focus stays where the person put it.
       if (box.current) close();
     } catch (e) {

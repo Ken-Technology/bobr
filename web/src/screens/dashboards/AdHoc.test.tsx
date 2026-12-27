@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import type { QuerySpec } from '../analytics/analytics';
-import { analyticsFixtures } from '../analytics/fixtures';
+import type { QuerySpec, SavedView } from '../analytics/analytics';
+import { analyticsFixtures, viewFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 
 const calls: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [], next_cursor: '' } }) };
@@ -17,6 +17,11 @@ const queries = (sent: ApiRequest[]): QuerySpec[] => sent.filter((c) => c.path =
 const own = (sent: ApiRequest[]): QuerySpec[] => queries(sent).filter((q) => q.by?.length);
 const writes = (sent: ApiRequest[]) => sent.filter((c) => c.method !== 'GET' && c.path.startsWith('/admin/v1/views/'))
   .map((c) => [c.method, c.path, c.body ? (JSON.parse(c.body) as unknown) : undefined] as const);
+// over answers the views from a list the test keeps, in place of the demo's own: what the test changes there is
+// what someone else stored since the page read the list. chartView is a chart's view in it.
+const over = (views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...routes()];
+const chartView = (name: string, owner: string, by: string, at = '2026-11-20T09:00:00Z'): SavedView =>
+  ({ project: 'demo', name, owner, page: 'analytics', query: { measures: ['cost_usd'], by: [by], window: '7d' }, updated_at: at, updated_by: owner || 'bo@example.com' });
 // The open chart: the peek, named by the chart's title, "<Metric> by <dimension>".
 const region = (title: string | RegExp = / by /) => screen.getByRole('complementary', { name: title });
 const peek = (title?: string | RegExp) => within(region(title));
@@ -149,7 +154,10 @@ describe('a chart the address describes', () => {
     const { calls: sent, user } = await renderSettled({ routes: routes(), hash: '#/dashboards?where=operation%3Asupport.*&measure=cost_usd&by=vendor&view=support-spend-week' });
     await user.click((await openViews(user, 'View: Support spend week, changed')).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved the view Support spend week.')).toBeTruthy();
-    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/support-spend-week', { page: 'analytics', query: { measures: ['cost_usd'], by: ['vendor'], where: 'operation:support.*', window: '7d' } }]]);
+    // It is written only over the view this page read: the write names its updated_at.
+    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/support-spend-week', {
+      page: 'analytics', query: { measures: ['cost_usd'], by: ['vendor'], where: 'operation:support.*', window: '7d' }, expected_updated_at: '2026-11-20T09:00:00Z',
+    }]]);
     expect(await tools().findByRole('button', { name: 'View: Support spend week' })).toBeTruthy();
   });
 
@@ -183,7 +191,10 @@ describe('a chart the address describes', () => {
     await user.type(form.getByRole('textbox', { name: 'Name' }), 'My costs');
     await user.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved the view My costs.')).toBeTruthy();
-    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/my-costs', { page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a', window: '24h' } }]]);
+    // A new view is stored only if no view has the name: the write says so.
+    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/my-costs', {
+      page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a', window: '24h' }, expected_absent: true,
+    }]]);
     // The name stays in the address while the list that holds the new view is on its way.
     expect(location.hash).toBe('#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation&view=my-costs');
     expect(await tools().findByRole('button', { name: 'View: My costs' })).toBeTruthy();
@@ -202,18 +213,95 @@ describe('a chart the address describes', () => {
     expect(writes(sent)).toEqual([]);
   });
 
-  it('shows the server\'s sentence when a dashboard took the name after the list was read', async () => {
-    const refused = 'view late-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first';
-    const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\/late-board$/, reply: () => ({ status: 409, body: { error: { code: 'conflict', message: refused } } }) };
-    const { calls: sent, user } = await renderSettled({ routes: [put, ...routes()], hash: '#/dashboards?measure=cost_usd&by=operation' });
+  it('says a dashboard took the name after the list was read, and never offers to replace it', async () => {
+    const views: SavedView[] = [];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=operation' });
+    // Someone makes the dashboard Late board after this page read the list.
+    const board: SavedView = { project: 'demo', name: 'late-board', owner: 'ana@example.com', page: 'dashboard', query: {}, charts: [{ title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } }], updated_at: '2026-11-24T10:00:00Z', updated_by: 'ana@example.com' };
+    views.push(board);
     await user.click((await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
     const form = within(await screen.findByRole('form', { name: 'Save view' }));
     await user.type(form.getByRole('textbox', { name: 'Name' }), 'Late board');
     await user.click(form.getByRole('button', { name: 'Save' }));
-    expect((await form.findByRole('alert')).textContent).toBe(refused);
-    expect(writes(sent).map((w) => w.slice(0, 2))).toEqual([['PUT', '/admin/v1/views/late-board']]);
-    // The form stays, with the name, for another one.
+    expect((await form.findByRole('alert')).textContent).toBe('Late board is a dashboard now. Pick another name.');
+    // The write only creates, so the dashboard's charts are as they were.
+    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/late-board', { page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'], window: '7d' }, expected_absent: true }]]);
+    expect(views).toEqual([board]);
+    // The form stays, with the name, for another one, and asks nothing about the dashboard.
     expect((form.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Late board');
+    expect(form.queryByText(/^Replace /)).toBeNull();
+  });
+
+  it('saves a new view only where none is stored: one saved under the name since stays, until the person asks to replace it', async () => {
+    const views: SavedView[] = [];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation' });
+    // A colleague saves the shared view My costs after this page read the list.
+    views.push(chartView('my-costs', '', 'model', '2026-11-24T10:00:00Z'));
+    await user.click((await openViews(user)).getByRole('button', { name: 'Save current as a view' }));
+    const form = within(await screen.findByRole('form', { name: 'Save view' }));
+    await user.type(form.getByRole('textbox', { name: 'Name' }), 'My costs');
+    await user.click(form.getByRole('checkbox', { name: 'Shared' }));
+    // The page's list has no My costs, so the form asks nothing.
+    await user.click(form.getByRole('button', { name: 'Save' }));
+    expect((await form.findByRole('alert')).textContent).toBe('A view named My costs was saved since this page read the list: pick another name or replace it.');
+    // The write was one that only creates, and theirs is as they saved it.
+    const mine = { page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a', window: '24h' } };
+    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/my-costs?shared=true', { ...mine, expected_absent: true }]]);
+    expect(views[0].query.by).toEqual(['model']);
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    expect(location.hash).not.toContain('view=');
+    // The list is read again and holds their view: the form asks, and only an agreed Replace writes over it.
+    expect(await form.findByText('Replace My costs?')).toBeTruthy();
+    await user.click(form.getByRole('button', { name: 'Replace' }));
+    expect(await screen.findByText('Saved the view My costs.')).toBeTruthy();
+    expect(writes(sent).at(-1)).toEqual(['PUT', '/admin/v1/views/my-costs?shared=true', mine]);
+    expect(views[0].query.by).toEqual(['operation']);
+  });
+
+  it('saves changes only over the view this page read: one stored again since stays, and one deleted since is not made again', async () => {
+    const views = [chartView('weekly', 'ana@example.com', 'model')];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=vendor&view=weekly' });
+    // The view is stored again in another tab after this page read it.
+    views[0] = { ...chartView('weekly', 'ana@example.com', 'operation'), updated_at: '2026-11-24T10:00:00Z' };
+    const menu = await openViews(user, 'View: Weekly, changed');
+    await user.click(menu.getByRole('button', { name: 'Save changes' }));
+    expect((await menu.findByRole('alert')).textContent)
+      .toBe('Someone changed the view Weekly since this page read it. Save changes again to replace what it holds now, or save this page as a new view.');
+    expect(writes(sent)).toEqual([['PUT', '/admin/v1/views/weekly', { page: 'analytics', query: { measures: ['cost_usd'], by: ['vendor'], window: '7d' }, expected_updated_at: '2026-11-20T09:00:00Z' }]]);
+    expect(views[0].query.by).toEqual(['operation']);
+    expect(screen.queryByText(/^Saved the view/)).toBeNull();
+    // Deleted in another tab before the next press: it is not made again, and the picker says it is gone.
+    views.splice(0, 1);
+    await user.click(menu.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(menu.getByRole('alert').textContent).toBe('The view Weekly was deleted since this page read it. Save this page as a new view to keep it.'));
+    expect(views).toEqual([]);
+    // The list is read again: the chart stays, with no view open.
+    await waitFor(() => expect(location.hash).toBe('#/dashboards?measure=cost_usd&by=vendor'));
+  });
+
+  it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
+    const views = [chartView('weekly', 'ana@example.com', 'model'), chartView('weekly', '', 'operation', '2026-11-19T08:00:00Z'), chartView('team', '', 'vendor')];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=model&view=weekly' });
+    // A colleague stores the shared view Team again after this page read it.
+    views[2] = { ...chartView('team', '', 'model'), updated_at: '2026-11-24T10:00:00Z' };
+    const menu = await openViews(user, 'View: Weekly');
+    await user.click(menu.getByRole('button', { name: 'Delete Team' }));
+    await user.click(await menu.findByRole('button', { name: 'Delete' }));
+    expect((await menu.findByRole('alert')).textContent).toBe('Someone changed the view Team since this page read it. Look at what it holds now, then delete it again.');
+    const deletes = () => sent.filter((c) => c.method === 'DELETE').map((c) => [c.path, c.query.toString()]);
+    expect(deletes()).toEqual([['/admin/v1/views/team', 'shared=true&expected_updated_at=2026-11-20T09%3A00%3A00Z']]);
+    expect(views).toHaveLength(3);
+    expect(screen.queryByText(/^Deleted the view/)).toBeNull();
+    // The person's own Weekly is deleted in another tab, and the project has a Weekly too. Its delete here finds
+    // nothing of theirs: that is a delete done, and nothing asks for the project's view.
+    views.splice(0, 1);
+    await user.click(within(menu.getByRole('group', { name: 'Yours' })).getByRole('button', { name: 'Delete Weekly' }));
+    await user.click(await menu.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('The view Weekly was already deleted.')).toBeTruthy();
+    expect(deletes().at(-1)).toEqual(['/admin/v1/views/weekly', 'expected_updated_at=2026-11-20T09%3A00%3A00Z']);
+    expect(views.map((v) => [v.name, v.owner])).toEqual([['weekly', ''], ['team', '']]);
+    // It was the open view: the address lets go of it.
+    await waitFor(() => expect(location.hash).toBe('#/dashboards?measure=cost_usd&by=model'));
   });
 
   it('deletes a view of the person, and takes its name off the address', async () => {

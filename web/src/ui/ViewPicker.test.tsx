@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Panel } from './kit';
-import { ViewPicker, viewSlug, viewWords } from './ViewPicker';
+import { type SaveHow, ViewPicker, ViewRefused, viewSlug, viewWords } from './ViewPicker';
 
 const VIEWS = [
   { name: 'cost-by-operation', owner: '', preset: true },
@@ -98,15 +98,15 @@ describe('ViewPicker', () => {
 
   it('saves the changes over the open view without asking its name again, or as a new view', async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn<(name: string, shared: boolean) => Promise<void>>(async () => undefined);
+    const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>(async () => undefined);
     const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange={false} onPick={pick} current="my-costs" dirty onSave={onSave} />);
     let panel = await open(user);
     // The two take the place of "Save current as a view".
     expect(within(panel).queryByRole('button', { name: 'Save current as a view' })).toBeNull();
     expect(within(panel).getByRole('button', { name: 'Save as new' })).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
-    // No form, no question: the view's own name and group.
-    expect(onSave.mock.calls).toEqual([['my-costs', false]]);
+    // No form, no question: the view's own name and group, and that it is the open view written over.
+    expect(onSave.mock.calls).toEqual([['my-costs', false, 'changes']]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View: My costs, changed' }));
 
@@ -132,7 +132,7 @@ describe('ViewPicker', () => {
     await user.keyboard('{Escape}');
     rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="weekly-errors" dirty onSave={onSave} />);
     await user.click(within(await open(user)).getByRole('button', { name: 'Save changes' }));
-    expect(onSave).toHaveBeenLastCalledWith('weekly-errors', true);
+    expect(onSave).toHaveBeenLastCalledWith('weekly-errors', true, 'changes');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     rerender(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="cost-by-operation" dirty onSave={onSave} />);
     panel = await open(user);
@@ -278,7 +278,8 @@ describe('ViewPicker', () => {
     expect(onSave).not.toHaveBeenCalled();
     // What a person types is sent as the name the store keeps, and shown back as typed.
     await user.type(name, 'Failed traces{Enter}');
-    expect(onSave).toHaveBeenCalledWith('failed-traces', false);
+    // The list has no view of the name: it is saved as new, which the page stores only if none is there.
+    expect(onSave).toHaveBeenCalledWith('failed-traces', false, 'new');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     rerender(<ViewPicker views={[...VIEWS, { name: 'failed-traces', owner: 'ana' }]} me="ana" canChange={false} onPick={pick} onSave={onSave} current="failed-traces" />);
     expect(screen.getByRole('button', { name: 'View: Failed traces' })).toBeTruthy();
@@ -298,7 +299,7 @@ describe('ViewPicker', () => {
     await user.type(name, 'Failed, last 24 hours');
     expect(panel.querySelector('.field-hint')!.textContent).toBe('It will read "Failed last 24 hours".');
     await user.keyboard('{Enter}');
-    expect(onSave).toHaveBeenCalledWith('failed-last-24-hours', false);
+    expect(onSave).toHaveBeenCalledWith('failed-last-24-hours', false, 'new');
   });
 
   it('refuses a name another page\'s view has, with the sentence the screen gives', async () => {
@@ -318,7 +319,7 @@ describe('ViewPicker', () => {
     // Another name saves.
     await user.clear(name);
     await user.type(name, 'Cost by tenant{Enter}');
-    expect(onSave).toHaveBeenCalledWith('cost-by-tenant', false);
+    expect(onSave).toHaveBeenCalledWith('cost-by-tenant', false, 'new');
   });
 
   it('warns when the name hides or is hidden by a view of the other group, and asks before it replaces one of the same group', async () => {
@@ -340,20 +341,91 @@ describe('ViewPicker', () => {
     expect(within(panel).getByText('Replace My costs?')).toBeTruthy();
     expect(onSave).not.toHaveBeenCalled();
     await user.click(within(panel).getByRole('button', { name: 'Replace' }));
-    expect(onSave).toHaveBeenCalledWith('my-costs', false);
+    // Asked and agreed: the one save that replaces.
+    expect(onSave.mock.calls).toEqual([['my-costs', false, 'replace']]);
+  });
+
+  it('says a view was saved under the name since the list was read, and asks to replace it only once the list holds it', async () => {
+    const user = userEvent.setup();
+    const taken = new ApiError(409, 'conflict', 'view errors-by-vendor exists already: a write with expected_absent only creates; read the view, or pick another name');
+    const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>(async (_name, _shared, how) => {
+      if (how === 'new') throw taken;
+    });
+    const { rerender } = render(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onSave={onSave} />);
+    const panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
+    const name = within(panel).getByRole('textbox', { name: 'Name' });
+    await user.type(name, 'Errors by vendor');
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    // Not the server's words: what happened, and the two ways on.
+    const since = 'A view named Errors by vendor was saved since this page read the list: pick another name or replace it.';
+    expect((await within(panel).findByRole('alert')).textContent).toBe(since);
+    // The list the picker has still holds no such view, so nothing here replaces one: a second press saves as new again.
+    expect(within(panel).queryByText('Replace Errors by vendor?')).toBeNull();
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    expect(onSave.mock.calls).toEqual([['errors-by-vendor', false, 'new'], ['errors-by-vendor', false, 'new']]);
+    expect((await within(panel).findByRole('alert')).textContent).toBe(since);
+    // Another name, or the other group, is another view: the sentence goes, and comes back with the name.
+    await user.type(name, ' 2');
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    await user.type(name, '{Backspace}{Backspace}');
+    expect(within(panel).getByRole('alert').textContent).toBe(since);
+    await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
+    // The page read the list again and it holds the view: the form asks, on the same button, which keeps the focus.
+    const save = within(panel).getByRole('button', { name: 'Save' });
+    save.focus();
+    rerender(<ViewPicker views={[...VIEWS, { name: 'errors-by-vendor', owner: 'ana' }]} me="ana" canChange onPick={pick} onSave={onSave} />);
+    expect(within(panel).getByText('Replace Errors by vendor?')).toBeTruthy();
+    expect(within(panel).getByRole('alert').textContent).toBe(since);
+    expect(save.textContent).toBe('Replace');
+    expect(document.activeElement).toBe(save);
+    // Cancel takes the question back and keeps the form.
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(within(panel).queryByText('Replace Errors by vendor?')).toBeNull();
+    expect(within(panel).queryByRole('alert')).toBeNull();
+    expect((name as HTMLInputElement).value).toBe('Errors by vendor');
+    // Asked the usual way, Replace is the one save that replaces.
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    await user.click(within(panel).getByRole('button', { name: 'Replace' }));
+    expect(onSave.mock.calls.at(-1)).toEqual(['errors-by-vendor', false, 'replace']);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('shows a refusal the page words itself as it is: a view changed or deleted since the page read it', async () => {
+    const user = userEvent.setup();
+    const changed = 'Someone changed the view My costs since this page read it. Save changes again to replace what it holds now, or save this page as a new view.';
+    const kept = 'Someone changed the view Weekly errors since this page read it. Look at what it holds now, then delete it again.';
+    const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>().mockRejectedValueOnce(new ViewRefused(changed));
+    const onDelete = vi.fn<(name: string, shared: boolean) => Promise<void>>().mockRejectedValueOnce(new ViewRefused(kept));
+    render(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="my-costs" dirty onSave={onSave} onDelete={onDelete} />);
+    const panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    expect((await within(panel).findByRole('alert')).textContent).toBe(changed);
+    await user.click(within(panel).getByRole('button', { name: 'Delete Weekly errors' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }));
+    expect((await within(panel).findByRole('alert')).textContent).toBe(kept);
+    // The question is closed: a second press is a second question.
+    expect(within(panel).queryByText('Delete Weekly errors?')).toBeNull();
+    // Anything else that went wrong in the page is not shown as a sentence for the person.
+    onDelete.mockRejectedValueOnce(new TypeError('views is undefined'));
+    await user.click(within(panel).getByRole('button', { name: 'Delete Weekly errors' }));
+    await user.click(within(panel).getByRole('button', { name: 'Delete' }));
+    expect((await within(panel).findByRole('alert')).textContent).toBe('The view was not deleted.');
   });
 
   it('keeps the form open with the server\'s refusal, and goes back to the list on Cancel', async () => {
     const user = userEvent.setup();
-    const onSave = vi.fn<(name: string, shared: boolean) => Promise<void>>().mockRejectedValueOnce(new ApiError(409, 'conflict', 'A preset has this name.'));
+    const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>().mockRejectedValueOnce(new ApiError(403, 'forbidden', 'presets cannot be changed'));
     render(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onSave={onSave} />);
     const panel = await open(user);
     await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
     await user.type(within(panel).getByRole('textbox', { name: 'Name' }), 'errors-by-vendor');
     await user.click(within(panel).getByRole('checkbox', { name: 'Shared' }));
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(onSave).toHaveBeenCalledWith('errors-by-vendor', true);
-    expect((await within(panel).findByRole('alert')).textContent).toBe('A preset has this name.');
+    expect(onSave).toHaveBeenCalledWith('errors-by-vendor', true, 'new');
+    expect((await within(panel).findByRole('alert')).textContent).toBe('presets cannot be changed');
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     expect(within(panel).getByRole('button', { name: 'Save current as a view' })).toBeTruthy();
   });
