@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { StatusIcon } from './StatusIcon';
+import { statusOf } from './status';
+import { StatusIcon, StatusMark } from './StatusIcon';
 
 describe('StatusIcon', () => {
   it('is an image named by its word, with the word as its tooltip', () => {
@@ -13,17 +14,17 @@ describe('StatusIcon', () => {
     expect(icon.textContent).toBe('');
   });
 
-  it('draws a glyph for ok, fail and warn, each its own, and none for running and none', () => {
-    const glyph = (tone: 'ok' | 'fail' | 'warn' | 'running' | 'none') => {
+  it('draws a glyph for ok, fail, warn and off, each its own, and none for running and none', () => {
+    const glyph = (tone: 'ok' | 'fail' | 'warn' | 'off' | 'run' | 'running' | 'none') => {
       const { container, unmount } = render(<StatusIcon tone={tone} label={tone} />);
       const d = container.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d') ?? null;
       unmount();
       return d;
     };
-    const drawn = [glyph('ok'), glyph('fail'), glyph('warn')];
+    const drawn = [glyph('ok'), glyph('fail'), glyph('warn'), glyph('off')];
     expect(drawn.every((d) => typeof d === 'string' && d.length > 0)).toBe(true);
-    expect(new Set(drawn).size).toBe(3);
-    expect([glyph('running'), glyph('none')]).toEqual([null, null]);
+    expect(new Set(drawn).size).toBe(4);
+    expect([glyph('run'), glyph('running'), glyph('none')]).toEqual([null, null, null]);
   });
 
   it('is 16px by default and 14px when asked, and keeps the caller\'s class and attributes', () => {
@@ -32,5 +33,63 @@ describe('StatusIcon', () => {
     rerender(<StatusIcon tone="ok" label="Success" size={14} className="mine" data-row="3" />);
     const icon = screen.getByRole('img', { name: 'Success' });
     expect([icon.className, icon.getAttribute('data-row')]).toEqual(['si s14 mine', '3']);
+  });
+
+  it('is 20px in a header', () => {
+    render(<StatusIcon tone="off" label="Revoked" size={20} />);
+    const icon = screen.getByRole('img', { name: 'Revoked' });
+    expect([icon.className, icon.getAttribute('data-tone')]).toEqual(['si s20', 'off']);
+  });
+
+  it("takes statusOf's answer as it is: the tone, and the word as its name", () => {
+    // One failed trace read three ways: a red cross in the list, a hollow ring and "No status" on its step.
+    const { rerender } = render(<StatusIcon {...statusOf('unset', { ended: true })} />);
+    expect(screen.getByRole('img', { name: 'Success' }).getAttribute('data-tone')).toBe('ok');
+    rerender(<StatusIcon {...statusOf('unset', { ended: false })} />);
+    expect(screen.getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
+    rerender(<StatusIcon {...statusOf('paused')} />);
+    expect(screen.getByRole('img', { name: 'Paused' }).getAttribute('data-tone')).toBe('off');
+  });
+
+  it('draws every tone from the stylesheet: a solid circle for ok, fail, warn and off, a ring for run and none', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/chip.css`, 'utf8');
+    for (const [tone, color] of [['ok', '--green'], ['fail', '--red'], ['warn', '--amber-dot'], ['off', '--faint']]) {
+      expect(css).toContain(`.si[data-tone="${tone}"]{background:var(${color})}`);
+    }
+    expect(css).toMatch(/\.si\[data-tone="run"\],\.si\[data-tone="running"\]\{background:transparent;border:2px solid var\(--track\)/);
+    expect(css).toContain('.si[data-tone="none"]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-strong)}');
+  });
+});
+
+describe('StatusMark', () => {
+  it('is the icon of a status string, named by its word', () => {
+    render(<StatusMark value="error" />);
+    const icon = screen.getByRole('img', { name: 'Error' });
+    expect([icon.className, icon.getAttribute('data-tone')]).toEqual(['si', 'fail']);
+  });
+
+  it('reads an ended step with no status as Success, and one still going as Running', () => {
+    const { rerender } = render(<StatusMark value="unset" ended />);
+    expect(screen.getByRole('img', { name: 'Success' })).toBeTruthy();
+    rerender(<StatusMark value={undefined} ended={false} />);
+    expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy();
+    rerender(<StatusMark value="unset" />);
+    expect(screen.getByRole('img', { name: 'No status' }).getAttribute('data-tone')).toBe('none');
+  });
+
+  it('writes the word beside the icon when asked, and says the status once', () => {
+    const { container } = render(<StatusMark value="ok" word />);
+    const mark = container.querySelector('.si-w')!;
+    expect([mark.textContent, mark.getAttribute('data-tone')]).toEqual(['Success', 'ok']);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(mark.querySelector('.si')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it("keeps the status's tone under a label that says more", () => {
+    render(<StatusMark value="recovered" label="Recovered: 1 step failed" size={20} />);
+    const icon = screen.getByRole('img', { name: 'Recovered: 1 step failed' });
+    expect([icon.className, icon.getAttribute('data-tone')]).toEqual(['si s20', 'warn']);
   });
 });
