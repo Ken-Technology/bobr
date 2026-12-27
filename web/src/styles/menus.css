@@ -23,6 +23,8 @@
 .btn.pick{padding:0 8px 0 10px;font-weight:500}
 .btn.pick > svg:first-child{color:var(--muted)}
 .btn.pick .pick-v{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+/* a custom range's dates are never cut: the chip shows them short and whole (RangeChip) */
+.btn.pick .pick-v.whole{max-width:none}
 .btn.pick .pick-chev{margin-left:-1px;color:var(--faint)}
 /* RangeChip's custom range: the caller's fields in a row that wraps. It asks for the width of two date fields and a
    button on one line; in a panel narrower than that (a small phone) the two fields keep one line and the button

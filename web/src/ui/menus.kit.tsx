@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "menus": the popover, the time range chip and the columns menu, closed and open. Only one
-// popover is open at a time, so the address names the one to open: #/kit/menus?open=range.
+// popover is open at a time, so the address names the one to open: #/kit/menus?open=range. The row-height menu is
+// last: #/kit/menus?open=layout.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ColumnsMenu } from './ColumnsMenu';
-import { useColumns } from './columns';
+import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
+import { useColumns, useDensity } from './columns';
 import type { Column } from './DataTable';
 import { Button, Icon } from './kit';
 import { Popover } from './Popover';
@@ -35,7 +36,9 @@ const RANGES = [['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 da
 
 // The custom range is a page's own: two date fields on one line and Apply, which goes under them when the panel
 // is too narrow for the three.
-function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', options = RANGES }: { custom?: boolean; value?: string; options?: typeof RANGES }) {
+function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', options = RANGES }: {
+  custom?: boolean; value?: string; options?: { value: string; label: string; since?: string; until?: string }[];
+}) {
   const [value, setValue] = useState(first);
   return (
     <RangeChip value={value} options={options} onChange={setValue}
@@ -49,6 +52,11 @@ function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', optio
   );
 }
 
+// A drill-through from a chart: the page lists its dates as an option that carries them, and the closed chip shows
+// them short and whole.
+const DRILL = [...RANGES, { value: 'dates', label: 'Dec 26, 10:00 - Dec 26, 12:00', since: '2026-12-26T10:00:00Z', until: '2026-12-26T12:00:00Z' }];
+const WEEK = [...RANGES, { value: 'dates', label: 'Dec 21, 00:00 - Dec 27, 00:00', since: '2026-12-21T00:00:00Z', until: '2026-12-27T00:00:00Z' }];
+
 // A label a person typed, too long for the panel.
 const LONG = [...RANGES, { value: 'long', label: 'Since support.reply moved from fake-a to large-1 and the nightly comparison against the older version began' }];
 
@@ -56,6 +64,17 @@ interface Row { name: string }
 const cell = () => null;
 const COLS: Column<Row>[] = ['Name', 'Model', 'Vendor', 'Took', 'Tokens', 'Cost'].map((header) => ({ key: header.toLowerCase(), header, cell }));
 const MANY: Column<Row>[] = [...COLS, ...['Status', 'Started', 'Tenant', 'Operation'].map((header) => ({ key: header.toLowerCase(), header, cell }))];
+
+// Rows is a table's row-height button, and the height the table would draw.
+function Rows() {
+  const [density, setDensity] = useDensity('kit-menus');
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+      <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{density}</span>
+      <LayoutMenu density={density} onDensity={setDensity} />
+    </span>
+  );
+}
 
 // Cols is one table's toolbar corner: the menu, and the columns the table would draw.
 function Cols({ list, all }: { list: string; all: Column<Row>[] }) {
@@ -98,12 +117,18 @@ export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'RangeChip',
     render: () => (
-      <div className="kit-row">
-        <Auto id="range" note="the chosen range on the chip; the list with a tick on it"><Range /></Auto>
-        <Auto id="range-custom" note="a custom range: the caller's text on the chip, its fields under the list"><Range custom /></Auto>
-        <Auto id="range-long" note="a row too long for the panel ends in an ellipsis; its title has all of it"><Range value="long" options={LONG} /></Auto>
-        <Auto id="range-none" note="no range chosen: the label alone"><Range value="" /></Auto>
-      </div>
+      <>
+        <div className="kit-row">
+          <Auto id="range" note="the chosen range on the chip; the list with a tick on it"><Range /></Auto>
+          <Auto id="range-custom" note="a custom range: the caller's text on the chip, its fields under the list"><Range custom /></Auto>
+          <Auto id="range-long" note="a row too long for the panel ends in an ellipsis; its title has all of it"><Range value="long" options={LONG} /></Auto>
+          <Auto id="range-none" note="no range chosen: the label alone"><Range value="" /></Auto>
+        </div>
+        <div className="kit-row">
+          <Auto id="range-dates" note="dates from a chart: short on the chip and never cut, the whole text as its title and in the list"><Range value="dates" options={DRILL} /></Auto>
+          <Auto id="range-week" note="whole days: the month once"><Range value="dates" options={WEEK} /></Auto>
+        </div>
+      </>
     ),
   },
   {
@@ -118,6 +143,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Auto id="columns-many" note="ten columns: a search field first"><Cols list="kit-menus-many" all={MANY} /></Auto>
         </div>
       </>
+    ),
+  },
+  {
+    title: 'LayoutMenu',
+    render: () => (
+      <div className="kit-row">
+        <Auto id="layout" note="the row height of a list, kept per list beside its columns: comfortable or compact"><Rows /></Auto>
+      </div>
     ),
   },
 ];
