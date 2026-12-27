@@ -738,6 +738,8 @@ describe('trace list', () => {
     const loading = await screen.findByRole('status', { name: 'Loading traces' });
     expect(loading.querySelectorAll('.lbody-skr').length).toBeGreaterThan(3);
     expect(screen.queryByRole('table', { name: 'Traces' })).toBeNull();
+    // The skeleton is drawn before the request leaves: the answer is held from when it has.
+    await waitFor(() => expect(answer).toBeDefined());
     answer!();
     expect(await screen.findByText('invoke_agent support-bot')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'Loading traces' })).toBeNull();
