@@ -78,7 +78,7 @@ const FIELDS: FilterField[] = RUN_FACETS.map((f) => ({
 // the result and the cost. A chip says what it is, so none shows its column's label.
 const COLUMNS: Column<RunListItem>[] = [
   {
-    key: 'status', header: <span className="rl-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (r) => <RunState run={r} />,
   },
   { key: 'run', header: 'Run', cell: (r) => r.id },

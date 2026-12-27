@@ -2,8 +2,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The runs list (Evals.tsx) and a run's status in its header (RunState.tsx). Every rule sits under .ev-page, the page's root. */
-/* the status column's header is read, not drawn */
-.ev-page .rl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* a run's header: the status mark with its word, then why the run stopped */
 .ev-page .rl-hs{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .ev-page .rl-hw{max-width:320px;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
