@@ -26,6 +26,8 @@
 [aria-sort="ascending"] > .dtbl-sort svg{transform:rotate(180deg)}
 /* in a right-aligned column the arrow goes first, so the name lines up with the numbers under it */
 .dtbl .r .dtbl-sort{flex-direction:row-reverse}
+/* a column's help (Column.help): the kit's Flag after the header's name, beside the sort button and not in it */
+.dtbl thead .dtbl-help{margin-left:6px}
 
 /* the checkbox column */
 .dtbl .dtbl-ckcol{width:36px}

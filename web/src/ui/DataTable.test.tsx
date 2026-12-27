@@ -116,6 +116,39 @@ describe('DataTable', () => {
     expect(screen.getByRole('columnheader', { name: 'Operation' }).getAttribute('aria-sort')).toBeNull();
   });
 
+  it("draws a column's help beside its header, outside the sort button: a press on the name sorts, a press on the mark explains", async () => {
+    const user = userEvent.setup();
+    const columns = COLUMNS.map((c) => (c.key === 'calls' ? { ...c, help: 'Calls in the last 7 days.' } : c));
+    render(<DataTable rows={OPS} columns={columns} rowKey={key} label="Operations" />);
+    const header = screen.getByRole('columnheader', { name: /Calls/ });
+    const sort = within(header).getByRole('button', { name: 'Calls' });
+    // The mark is the kit's Flag, after the button and not in it: the button holds the name and the arrow alone.
+    const mark = header.querySelector('.dtbl-help')!;
+    expect(mark.classList.contains('flag')).toBe(true);
+    expect(sort.contains(mark)).toBe(false);
+    expect(sort.nextElementSibling).toBe(mark);
+    expect(sort.querySelector('.term')).toBeNull();
+    const word = mark.querySelector<HTMLElement>('.term')!;
+    const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
+    expect([tip.textContent, tip.hidden]).toEqual(['Calls in the last 7 days.', true]);
+    // A press on the mark explains and sorts nothing.
+    await user.click(word);
+    expect(tip.hidden).toBe(false);
+    expect(header.getAttribute('aria-sort')).toBeNull();
+    // A press on the name sorts.
+    await user.click(sort);
+    expect(header.getAttribute('aria-sort')).toBe('ascending');
+    // A phone row's label is the name alone, and a column with no help has no mark.
+    expect(document.querySelector('.dtbl-lbl .term, .dtbl-lbl .dtbl-help')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Operation' }).querySelector('.dtbl-help')).toBeNull();
+    cleanup();
+    // A column that does not sort has the mark after its name.
+    render(<DataTable rows={OPS} columns={columns.map(({ sort: _sort, ...c }) => c)} rowKey={key} label="Operations" />);
+    const plain = screen.getByRole('columnheader', { name: /Calls/ });
+    expect(plain.querySelector('button')).toBeNull();
+    expect(plain.querySelector('.dtbl-help [role="tooltip"]')!.textContent).toBe('Calls in the last 7 days.');
+  });
+
   it('sorts by keyboard', async () => {
     const user = userEvent.setup();
     render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" />);
