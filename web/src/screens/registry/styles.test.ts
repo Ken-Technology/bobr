@@ -16,15 +16,14 @@ async function sheet(file: string): Promise<string> {
 const phone = (css: string) => [...css.matchAll(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
 
 describe('registry stylesheets', () => {
-  it('stacks a Used by row and a Replace row on a phone: the name, then its phrase under it', async () => {
+  it('stacks a Used by row on a phone, the name then its phrase under it; a Replace row is the kit\'s phone row', async () => {
     const used = await sheet('../../styles/whereused.css');
     expect(used).toContain('@media (max-width:640px){.wu-groups.wu-two{columns:1;column-rule:none}.wu-row{grid-template-columns:minmax(0,1fr);row-gap:2px}.wu-wh{white-space:normal}}');
-    // The 640 px block is the last one in replace.css: the rules must sit after its opening.
+    // Replace switches to its phone layout where the shell does, 767px, and lays its two-column steps out as one.
     const css = await sheet('../replace/replace.css');
-    const at = css.indexOf('@media (max-width: 640px){');
-    expect(at).toBeGreaterThan(-1);
-    expect(css.slice(at)).toContain('.rp-page .rp-now li{flex-direction:column;align-items:flex-start;gap:2px}');
-    expect(css.slice(at)).toContain('.rp-page .rp-where{margin-left:0;font-size:12.5px}');
+    expect(css).not.toContain('640px');
+    expect(phone(css)).toContain('.rp-page .rp-one,.rp-page .rp-three{grid-template-columns:minmax(0,1fr)}');
+    expect(css).toContain('@media (min-width:768px){');
   });
 
   it('fits the Load now table in its card at 1280: a shorter meter, and a hold that wraps between its parts', async () => {
@@ -79,11 +78,11 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.avatar.sys');
   });
 
-  it("draws Replace's group headers white between hairlines, as the Used by card's", async () => {
+  // Replace's steps, tables, group rows, notes, fold and buttons are the kit's: its sheet has no rule that draws one.
+  it("leaves Replace's group rows, its step numbers, its boxes and its fold to the kit", async () => {
     const css = await sheet('../replace/replace.css');
-    expect(css).toContain('.rp-page .rp-g h3{margin:0;padding:8px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--text-2)}');
-    expect(css).toContain('.rp-page .rp-g h3 + .rp-now > li:first-child{border-top:0}');
-    expect(css).not.toMatch(/\.rp-g h3\{[^}]*background/);
+    for (const own of ['.rp-g ', '.rp-g{', '.rp-sh', '.rp-cmp th', '.rp-warns{', '.rp-new', '.rp-err', '.rp-more', 'border-radius:50%']) expect(css).not.toContain(own);
+    expect(css).not.toMatch(/background:var\(--(amber|red|green)-bg\)/);
   });
 
   it('keeps an operation\'s thinking level on one line', async () => {
