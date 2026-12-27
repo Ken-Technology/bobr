@@ -1,13 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One user's page, #/traces/users/<user_id>: their totals, a link to their traces, and their sessions.
+// One user's page, #/traces/users/<user_id>: their totals as tiles, their facts, a link to their traces,
+// and their sessions as a table in a card.
 import { count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { ErrorState, PageHeader } from '../../ui/kit';
-import { termOf } from '../analytics/analytics';
+import { termOf } from '../../ui/filter';
+import { Button, Card, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { StatTile } from '../../ui/StatTile';
+import { KeyValues } from '../../ui/ValueRows';
 import { at, listHref, type UserDetail } from './list';
-import { SessionTable, Totals } from './Sessions';
+import { ErrorsMark, sessionColumns, SessionTable } from './Sessions';
 import { useNow } from './TraceList';
 
 const CRUMBS = [{ label: 'Users', href: '#/traces/users' }];
@@ -15,6 +18,8 @@ const CRUMBS = [{ label: 'Users', href: '#/traces/users' }];
 export function User({ id }: { id: string }) {
   const { data, error, reload } = useApi<UserDetail>(`/admin/v1/users/${encodeURIComponent(id)}`);
   const now = useNow(id);
+  // The user's traces in the trace list, from their first time on: the list's own range is 24 hours.
+  const traces = (more = '') => listHref({ q: termOf({ key: 'user', op: 'eq', values: [id] }) + more, since: data?.user.first_at });
   let body;
   if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
@@ -25,22 +30,30 @@ export function User({ id }: { id: string }) {
     body = (
       <div className="scroll">
         <div className="content">
-          <Totals items={[
-            ['Traces', count(u.traces)], ['Sessions', count(u.sessions)], ['Cost', money(u.cost_usd)], ['Errors', count(u.errors)],
-            ['First seen', at(u.first_at)], ['Last seen', at(u.last_at)],
-          ]} />
-          <h2 className="tl-head">
-            Sessions
-            <a href={listHref({ q: termOf({ key: 'user', op: 'eq', values: [id] }) })}>Traces of this user</a>
-          </h2>
-          <div className="tl-section"><SessionTable rows={data.sessions} now={now} /></div>
+          <div className="tiles tl-tiles">
+            <StatTile label="Traces" value={count(u.traces)} href={u.traces > 0 ? traces() : undefined} />
+            <StatTile label="Sessions" value={count(u.sessions)} />
+            <StatTile label="Cost" value={money(u.cost_usd)} />
+            <StatTile label="Errors" value={count(u.errors)} href={u.errors > 0 ? traces(' status:error') : undefined} />
+          </div>
+          <KeyValues plain className="tl-facts" rows={[['First seen', at(u.first_at)], ['Last seen', at(u.last_at)]]} />
+          <h2 className="tl-head">Sessions</h2>
+          <Card className="tl-block">
+            {/* Every session here is this user's: the User column would repeat the page's title. */}
+            <SessionTable rows={data.sessions} columns={sessionColumns(now).filter((c) => c.key !== 'user')} empty={(
+              <EmptyState icon="hist" title="No sessions for this user" action={<Button size="sm" href={traces()}>Traces of this user</Button>}>
+                Their traces were sent without a session id.
+              </EmptyState>
+            )} />
+          </Card>
         </div>
       </div>
     );
   }
   return (
     <div className="tl">
-      <PageHeader icon="hist" title={id} crumbs={CRUMBS} />
+      <PageHeader icon="user" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.user.errors} word />}
+        actions={data && <Button size="sm" href={traces()}>Traces of this user</Button>} />
       {body}
     </div>
   );

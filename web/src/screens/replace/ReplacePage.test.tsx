@@ -500,3 +500,101 @@ describe('Replace page', () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe('Replace page: the header, the empty states and the toast', () => {
+  const header = () => document.querySelector('header.hdr') as HTMLElement;
+  const emptyOf = (title: string) => screen.getByText(title).closest('.empty') as HTMLElement;
+  // toasts is what the toasts on the page say, oldest first; toastHost is where they are drawn.
+  const toastHost = () => document.querySelector('.toasts') as HTMLElement;
+  const toasts = () => [...toastHost().querySelectorAll('.toast-m')].map((m) => m.textContent);
+  const reader: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+  };
+
+  it('draws the crumb line from the project down, and a plain title', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY]);
+    const crumbs = within(header()).getByRole('navigation', { name: 'Breadcrumb' });
+    const links = [...crumbs.querySelectorAll('a')];
+    expect(links).toHaveLength(2);
+    expect(links[0].classList.contains('crumb-root')).toBe(true);
+    expect([links[1].textContent, links[1].getAttribute('href')]).toEqual(['Models', '#/models']);
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Replace large-1');
+    const h1 = within(header()).getByRole('heading', { level: 1 });
+    expect([h1.textContent, h1.querySelector('.mono')]).toEqual(['Replace large-1', null]);
+  });
+
+  it('says how to pick a model when the address names none', async () => {
+    await open('#/replace', []);
+    const empty = emptyOf('Pick the model to replace.');
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent)
+      .toBe('Open a model and press Replace everywhere, or tick models on the Models list and press Replace with...');
+    const link = within(empty).getByRole('link', { name: 'Open Models' });
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/models', 'btn out']);
+  });
+
+  it('says a model that does not exist with a sentence and the way to Models', async () => {
+    await open('#/replace?from=nope-9&to=large-1', []);
+    const empty = emptyOf('No model named nope-9.');
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
+    expect(within(empty).getByRole('link', { name: 'Open Models' }).className).toBe('btn out');
+  });
+
+  it('tells a reader who may replace the model', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY], {}, [reader]);
+    const empty = emptyOf('Replacing a model needs the change role.');
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('A person with the change role can replace large-1.');
+    expect(within(empty).getByRole('link', { name: 'Open Models' }).getAttribute('href')).toBe('#/models');
+  });
+
+  it('says where each cell of a place goes in a phone row: every cell on the second line, three of them with their labels', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await screen.findByRole('button', { name: 'Apply 2 changes' });
+    const row = box(table('Operations'), 'support.reply').closest('tr') as HTMLElement;
+    const cells = [...row.querySelectorAll('td:not(.dtbl-ck)')];
+    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-named')])).toEqual([
+      ['Where', true], ['Now → after', false], ['Thinking', true], ['Calls, 7 days', true],
+    ]);
+    expect(row.querySelector('.hide-phone, .dtbl-aside')).toBeNull();
+  });
+
+  it('says the replacement in a toast with Undo all, beside the result card, and its Undo opens the one dialog', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    const done = await screen.findByRole('status', { name: '2 changes applied' });
+    expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
+    // The address stays: the result card is this page.
+    expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
+    expect(within(done).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(within(done).getByRole('link', { name: 'One entry in history' }).className).toBe('link');
+    await user.click(within(toastHost()).getByRole('button', { name: 'Undo all 2' }));
+    expect(screen.getAllByRole('dialog', { name: 'Undo set 12' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
+    expect(toasts()).toEqual([]);
+  });
+
+  it('takes the toast away when the card undoes the set, and shows one toast again for the next apply', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    const done = await screen.findByRole('status', { name: '2 changes applied' });
+    expect(toasts()).toHaveLength(1);
+    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
+    expect(toasts()).toEqual([]);
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    await screen.findByRole('status', { name: '2 changes applied' });
+    expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
+  });
+
+  it('says a single change in a plain toast, with no Undo', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY]);
+    await user.click(await screen.findByRole('button', { name: 'Apply 1 change' }));
+    await screen.findByRole('status', { name: '1 change applied' });
+    expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
+    expect(within(toastHost()).queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+});

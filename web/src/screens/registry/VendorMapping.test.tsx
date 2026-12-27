@@ -376,7 +376,8 @@ describe('vendors: the Mapping drawer', () => {
     expect(JSON.parse(pre(pane, "bobr's answer")).verdicts[0].answers[0].boolean).toBe(true);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mapping of fake-j' })).toBeNull());
-    await user.click(screen.getByRole('button', { name: 'Add from preset' }));
-    expect((await screen.findAllByRole('option')).length).toBeGreaterThanOrEqual(20);
+    // The presets are the cards of the New vendor sheet: one button each under "Start from a preset".
+    await user.click(screen.getByRole('button', { name: 'New vendor' }));
+    expect(within(await screen.findByRole('group', { name: 'Start from a preset' })).getAllByRole('button').length).toBeGreaterThanOrEqual(20);
   });
 });

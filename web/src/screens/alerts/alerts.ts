@@ -1,13 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The alerts screen's data side: an alert's state as one word, its rule in words, its values in
-// the measure's unit, the chart's query and lines, and the one way the screen writes an alert.
-// Everything but writeAlert is pure.
+// The alerts screen's data side: an alert's state as one word and the status word of its mark, the fields the
+// list filters by, its rule in words, its values in the measure's unit, the chart's query and lines, and the
+// one way the screen writes an alert. Everything but writeAlert is pure.
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
 import { count, duration, money, percent } from '../../lib/format';
+import { parseTerm, splitTerms } from '../../ui/filter';
+import type { ListField } from '../../ui/listTools';
 
 type S = components['schemas'];
 export type AlertSpec = S['AlertSpec'];
@@ -32,7 +34,6 @@ const HOUR = 3_600_000;
 
 export type Unit = 'ratio' | 'usd' | 'ms' | 'count';
 export type Worst = 'firing' | 'pending' | 'ok' | 'none';
-export type Tone = 'ok' | 'fail' | 'warn' | 'none';
 
 // unitOf reads a measure's unit from its name: _rate, _share and price_drift are ratios, _usd is
 // money, _ms a duration, and the rest are counts.
@@ -116,34 +117,111 @@ export function isMuted(spec: AlertSpec, now: Date): boolean {
   return !!spec.muted_until && Date.parse(spec.muted_until) > now.getTime();
 }
 
-const WORDS: Record<Worst, { text: string; tone: Tone }> = {
-  firing: { text: 'Firing', tone: 'fail' },
-  pending: { text: 'Pending', tone: 'warn' },
-  ok: { text: 'OK', tone: 'ok' },
-  none: { text: 'No data', tone: 'none' },
+// The status word ui/status.ts reads for each state of the series: StatusMark draws its mark. No data has none.
+const WORDS: Record<Worst, { text: string; status?: string }> = {
+  firing: { text: 'Firing', status: 'firing' },
+  pending: { text: 'Pending', status: 'pending' },
+  ok: { text: 'OK', status: 'ok' },
+  none: { text: 'No data' },
 };
 
-// stateOf is what the State column shows: Off, Not evaluated and Bad filter come before the
-// series' worst state, and muted adds a Muted pill beside any of them. A null states, which a Go
-// nil slice would send, is no series.
-export function stateOf(a: AlertStatus, now: Date): { text: string; tone: Tone; muted: boolean } {
+// stateOf is an alert's state: text is the word a person reads, status the word ui/status.ts draws the mark
+// of (undefined is the empty ring), muted whether it is muted now. Off, Not evaluated and Bad filter come
+// before the series' worst state. A null states, which a Go nil slice would send, is no series.
+export function stateOf(a: AlertStatus, now: Date): { text: string; status: string | undefined; muted: boolean } {
   const muted = isMuted(a.spec, now);
-  if (a.spec.disabled) return { text: 'Off', tone: 'none', muted };
-  if (a.over_limit) return { text: 'Not evaluated', tone: 'none', muted };
-  if (a.where_error) return { text: 'Bad filter', tone: 'warn', muted };
-  return { ...WORDS[worstState(a.states ?? [])], muted };
+  if (a.spec.disabled) return { text: 'Off', status: 'off', muted };
+  if (a.over_limit) return { text: 'Not evaluated', status: undefined, muted };
+  if (a.where_error) return { text: 'Bad filter', status: 'bad_filter', muted };
+  const w = WORDS[worstState(a.states ?? [])];
+  return { text: w.text, status: w.status, muted };
 }
 
-const TONE_RANK: Record<Tone, number> = { fail: 0, warn: 1, ok: 2, none: 3 };
+// Where a state sits in the list. The order is the list's own and not the mark's color: a bad filter is drawn
+// as failing, and still sits with pending, under what is firing now.
+const ORDER: Record<string, number> = { Firing: 0, Pending: 1, 'Bad filter': 1, OK: 2 };
 
 // sortAlerts is the list's order: firing first, then pending and a bad filter, then ok, then no
 // data, not evaluated and off, a muted alert after the others of its state, and by name within.
 export function sortAlerts(alerts: AlertStatus[], now: Date): AlertStatus[] {
   const rank = (a: AlertStatus) => {
     const s = stateOf(a, now);
-    return TONE_RANK[s.tone] * 2 + (s.muted ? 1 : 0);
+    return (ORDER[s.text] ?? 3) * 2 + (s.muted ? 1 : 0);
   };
   return [...alerts].sort((x, y) => rank(x) - rank(y) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+}
+
+// StateKey is the one state the list filters an alert by. The first three are what a person looks for:
+// firing and not muted, muted and on, off.
+export type StateKey = 'firing' | 'pending' | 'ok' | 'muted' | 'off' | 'no_data' | 'bad_filter' | 'not_evaluated';
+const STATE_WORDS: Record<StateKey, string> = {
+  firing: 'Firing', pending: 'Pending', ok: 'OK', muted: 'Muted', off: 'Off', no_data: 'No data', bad_filter: 'Bad filter', not_evaluated: 'Not evaluated',
+};
+const STATE_KEYS = Object.keys(STATE_WORDS) as StateKey[];
+
+// stateKey is an alert's state for the filter: off when it is disabled, else muted while it is muted, else
+// what stateOf says.
+export function stateKey(a: AlertStatus, now: Date): StateKey {
+  if (a.spec.disabled) return 'off';
+  if (isMuted(a.spec, now)) return 'muted';
+  if (a.over_limit) return 'not_evaluated';
+  if (a.where_error) return 'bad_filter';
+  const worst = worstState(a.states ?? []);
+  return worst === 'none' ? 'no_data' : worst;
+}
+
+// distinct is the values a field offers: each once, in order, or none at all when there is no value yet (the
+// builder then takes any text).
+function distinct(all: string[]): string[] | undefined {
+  const set = [...new Set(all)].sort();
+  return set.length ? set : undefined;
+}
+
+// alertFields is what the list filters by, for useListTools. A field's key is its parameter in the address:
+// #/alerts?state=firing is the firing alerts. Metric and Channel offer what the project's alerts hold. The
+// state reads the clock itself, as a field gets the row alone. Keep the answer with useMemo: the hook reads
+// its fields as one constant.
+export function alertFields(alerts: AlertStatus[]): ListField<AlertStatus>[] {
+  return [
+    { key: 'state', label: 'State', values: STATE_KEYS, words: STATE_WORDS, first: 'firing', many: true, negatable: true, get: (a) => stateKey(a, new Date()) },
+    { key: 'metric', label: 'Metric', values: distinct(alerts.map((a) => a.spec.measure)), format: measureWords, many: true, negatable: true, get: (a) => a.spec.measure },
+    { key: 'channel', label: 'Channel', values: distinct(alerts.flatMap((a) => a.spec.notify ?? [])), many: true, negatable: true, get: (a) => a.spec.notify ?? [] },
+    {
+      key: 'severity', label: 'Severity', values: ['critical', 'warning'], words: { critical: 'Critical', warning: 'Warning' },
+      get: (a) => (a.spec.severity === 'critical' ? 'critical' : 'warning'),
+    },
+  ];
+}
+
+// alertText is what the search's plain words look in: the name, the rule in words, the filter and the channels.
+export function alertText(a: AlertStatus): (string | undefined)[] {
+  return [a.name, ruleText(a.spec), a.spec.where, ...(a.spec.notify ?? [])];
+}
+
+// stateTally counts what the list's state switch used to count, for the footer: "2 firing, 1 muted, 1 off".
+// A state no alert is in is left out; with none of the three it is ''.
+export function stateTally(alerts: AlertStatus[], now: Date): string {
+  return (['firing', 'muted', 'off'] as const)
+    .map((key) => ({ key, n: alerts.filter((a) => stateKey(a, now) === key).length }))
+    .filter((x) => x.n > 0)
+    .map((x) => `${count(x.n)} ${STATE_WORDS[x.key].toLowerCase()}`)
+    .join(', ');
+}
+
+// The dimensions of a filter that are a record with a page of its own.
+const SCOPE_KINDS = ['operation', 'model', 'vendor'] as const;
+export type ScopeKind = (typeof SCOPE_KINDS)[number];
+
+// scopeOne reads a filter that is one exact term on an operation, a model or a vendor
+// ("operation:support.reply"): the record the alert watches. Any other filter (several terms, a prefix, a
+// term that leaves rows out, another key) is undefined, and the list shows it as written.
+export function scopeOne(where: string | undefined): { kind: ScopeKind; name: string } | undefined {
+  const terms = splitTerms(where ?? '');
+  if (terms.length !== 1) return undefined;
+  const f = parseTerm(terms[0]);
+  if (!f || f.negate || f.op !== 'eq' || f.values.length !== 1 || f.values[0] === '') return undefined;
+  const kind = SCOPE_KINDS.find((k) => k === f.key);
+  return kind ? { kind, name: f.values[0] } : undefined;
 }
 
 // iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".

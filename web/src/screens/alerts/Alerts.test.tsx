@@ -100,6 +100,12 @@ const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const lists = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/alerts');
 const table = async () => within(await screen.findByRole('table', { name: 'Alerts' }));
 const rowOf = (t: ReturnType<typeof within>, name: string) => t.getByRole('link', { name }).closest('tr')!;
+// listed is the alerts' names in the order drawn: each row's header cell. A row also holds the links of its scope and its channels.
+const listed = (t: ReturnType<typeof within>) => t.getAllByRole('rowheader').map((h: HTMLElement) => h.textContent);
+// foot is the list's footer: the count of the rows, then the states the page adds after it.
+const foot = () => [...document.querySelectorAll('.lbody-foot > span')].map((x) => x.textContent);
+const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textContent);
+const search = () => screen.getByRole('textbox', { name: 'Search alerts' }) as HTMLInputElement;
 
 describe('alerts table', () => {
   beforeEach(() => {
@@ -108,54 +114,100 @@ describe('alerts table', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('lists alerts with state, rule, value and last change', async () => {
+  it('lists alerts with status, rule, scope, value, channels and last change', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const t = await table();
 
-    const names = t.getAllByRole('link').map((a) => a.textContent);
     // Firing first (muted after), then pending and a bad filter, then the rest; by name within.
-    expect(names).toEqual(['support-errors', 'cost-spike', 'bad-filter', 'shop-latency', 'new-check', 'old-check', 'zz-extra']);
+    expect(listed(t)).toEqual(['support-errors', 'cost-spike', 'bad-filter', 'shop-latency', 'new-check', 'old-check', 'zz-extra']);
+    // The first header is the checkbox's ("Select").
+    expect(t.getAllByRole('columnheader').slice(1).map((h: HTMLElement) => h.textContent)).toEqual(['Status', 'Name', 'Rule', 'Scope', 'Value', 'Channels', 'Last change']);
 
     const row = rowOf(t, 'support-errors');
-    expect(row.textContent).toContain('Firing');
+    expect(within(row).getByRole('img', { name: 'Firing' }).getAttribute('data-tone')).toBe('fail');
+    const name = within(row).getByRole('link', { name: 'support-errors' });
+    expect(name.getAttribute('href')).toBe('#/alerts/support-errors');
+    expect(name.className).not.toContain('mono');
     expect(row.textContent).toContain('error rate above 50% over 5 minutes');
-    expect(row.textContent).toContain('62%');
+    // A filter that is one operation is that operation's tag.
+    expect(within(row).getByText('support.reply').closest('a')!.getAttribute('href')).toBe('#/operations/support.reply');
+    // The value is red while the alert fires.
+    expect(within(row).getByText('62%').className).toBe('dtbl-bad');
     expect(row.textContent).toContain('2 series');
+    // Each channel is a link to Settings > Notifications.
+    for (const channel of ['ops-hook', 'pager']) {
+      const chip = within(row).getByText(channel).closest('a')!;
+      expect(chip.getAttribute('href')).toBe('#/channels');
+      expect(chip.className).toBe('chip');
+    }
     expect(row.textContent).toContain('12 min ago');
 
     const latency = rowOf(t, 'shop-latency');
-    expect(latency.textContent).toContain('Pending');
+    expect(within(latency).getByRole('img', { name: 'Pending' }).getAttribute('data-tone')).toBe('warn');
     expect(latency.textContent).toContain('latency p95 above 3.0 s over 10 minutes');
+    expect(latency.textContent).toContain('Whole project');
     expect(latency.textContent).toContain('3.4 s');
+    expect(latency.querySelector('.dtbl-bad')).toBeNull();
     expect(latency.textContent).not.toContain('series');
+    expect(within(latency).getByText('Inbox only')).toBeTruthy();
+    // Any other filter shows as written.
+    expect(within(rowOf(t, 'bad-filter')).getByText('operation:')).toBeTruthy();
+    expect(foot()).toEqual(['7 alerts', '1 firing, 1 muted, 1 off']);
+    // The tab counts the alerts firing now, and the status header is for a screen reader only.
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 1' }).getAttribute('aria-current')).toBe('page');
+    expect(t.getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
 
-    await user.click(row.querySelector('td:nth-child(3)')!);
+    // The cells of a row: its checkbox, its status, its name (a th), its rule.
+    await user.click(row.querySelector('td:nth-child(4)')!);
     expect(window.location.hash).toBe('#/alerts/support-errors');
   });
 
-  it('shows muted, off, not evaluated and bad filter', async () => {
-    renderWithApp({ routes: routes(), hash: '#/alerts' });
+  it('shows muted, off, not evaluated, bad filter and OK, each as the one status mark', async () => {
+    const FINE: AlertStatus = { ...LATENCY, name: 'fine', states: [st('fine', '', 'ok', 900, before(40))] };
+    renderWithApp({ routes: routes({ list: [...ALL, FINE] }), hash: '#/alerts' });
     const t = await table();
+    const mark = (name: string, label: string) => within(rowOf(t, name)).getByRole('img', { name: label });
 
     const muted = rowOf(t, 'cost-spike');
-    expect(within(muted).getByText('Firing')).toBeTruthy();
-    expect(within(muted).getByText('Muted')).toBeTruthy();
+    expect(mark('cost-spike', 'Firing, muted').getAttribute('data-tone')).toBe('fail');
+    expect(within(muted).getByText('Muted').className).toBe('chip warn');
     expect(muted.textContent).toContain('cost change above 50% against the previous 1 hour');
     expect(muted.textContent).toContain('80%');
 
-    expect(within(rowOf(t, 'old-check')).getByText('Off')).toBeTruthy();
-    expect(within(rowOf(t, 'zz-extra')).getByText('Not evaluated')).toBeTruthy();
-    expect(within(rowOf(t, 'bad-filter')).getByText('Bad filter').className).toContain('warn');
-    expect(within(rowOf(t, 'new-check')).getByText('No data')).toBeTruthy();
+    expect(mark('old-check', 'Off').getAttribute('data-tone')).toBe('off');
+    // An alert that is off is the one dimmed row.
+    expect([...screen.getByRole('table', { name: 'Alerts' }).querySelectorAll('.dtbl-dim')]).toEqual([rowOf(t, 'old-check')]);
+    expect(mark('zz-extra', 'Not evaluated').getAttribute('data-tone')).toBe('none');
+    // A filter that does not parse judges nothing until a person fixes it: the kit draws it as failing.
+    expect(mark('bad-filter', 'Bad filter').getAttribute('data-tone')).toBe('fail');
+    expect(mark('new-check', 'No data').getAttribute('data-tone')).toBe('none');
+    // An alert whose series are fine reads OK, not the word of a call that succeeded.
+    expect(mark('fine', 'OK').getAttribute('data-tone')).toBe('ok');
     expect(within(rowOf(t, 'support-errors')).queryByText('Muted')).toBeNull();
+    // Only a firing alert's value is red.
+    expect(rowOf(t, 'bad-filter').querySelector('.dtbl-bad')).toBeNull();
+    // An alert with no series has no value: the table's dash.
+    expect(rowOf(t, 'new-check').querySelectorAll('.none').length).toBeGreaterThan(0);
+    // No dot-and-word and no pill for a state: the kit's old Status draws .st and its Pill .pill.
+    expect(screen.getByRole('table', { name: 'Alerts' }).querySelector('.st, .pill')).toBeNull();
   });
 
   it('no alerts shows the empty state', async () => {
     renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts' });
-    const empty = (await screen.findByText('No alerts yet')).closest('.empty')!;
-    expect(empty.querySelector('.empty-b')!.textContent).toBe("An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.");
+    const empty = (await screen.findByText('Create your first alert')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Hear about an error spike, a slow vendor or a budget near its limit before your users do.');
     expect(empty.textContent).not.toMatch(/[{}]/);
-    expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
+    // The one filled button is the empty state's: the header has none while the project has no alert.
+    const add = screen.getAllByRole('button', { name: 'New alert' });
+    expect(add).toHaveLength(1);
+    expect(empty.contains(add[0])).toBe(true);
+    expect(add[0].className).toContain('pri');
+    const docs = within(empty).getByRole('link', { name: 'How alerts work' });
+    expect(docs.getAttribute('href')).toContain('docs/observability.md#alerts');
+    // The chapter is outside the app: it opens in a new tab.
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(screen.queryByRole('toolbar', { name: 'Alerts' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Monitoring' })).toBeTruthy();
     const side = within(screen.getByRole('navigation', { name: 'Sections' }));
     expect(side.getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
@@ -166,32 +218,146 @@ describe('alerts table', () => {
     expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
   });
 
+  it('a reader gets the empty state with no button, and is told who adds one', async () => {
+    renderWithApp({ routes: [READER, ...routes({ list: [] })], hash: '#/alerts' });
+    const empty = (await screen.findByText('Create your first alert')).closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toContain('A person with the change role adds one with New alert.');
+    expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
+  });
+
+  it('a project with no alert shows the empty state under a filter left in the address too', async () => {
+    renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts?state=firing' });
+    expect(await screen.findByText('Create your first alert')).toBeTruthy();
+    expect(screen.queryByText('No alerts match')).toBeNull();
+  });
+
   it('an alert whose states is null shows no data', async () => {
     // The contract says an array, but a Go nil slice is sent as null.
     const NIL = { ...FRESH, states: null } as unknown as AlertStatus;
     const { user } = renderWithApp({ routes: routes({ list: [NIL, LATENCY] }), hash: '#/alerts' });
     const t = await table();
     const row = rowOf(t, 'new-check');
-    expect(within(row).getByText('No data')).toBeTruthy();
+    expect(within(row).getByRole('img', { name: 'No data' })).toBeTruthy();
     expect(row.textContent).not.toContain('series');
     await user.click(t.getByRole('link', { name: 'new-check' }));
     const p = within(await screen.findByRole('complementary', { name: 'new-check' }));
     expect(await p.findByText('No data')).toBeTruthy();
   });
 
-  it('filters by state, and the selection starts over with a new filter', async () => {
+  it('filters by state with Add filter, in the address, and the selection starts over with a new filter', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const t = await table();
     await user.click(t.getByRole('checkbox', { name: 'Select support-errors' }));
     expect(within(screen.getByRole('group', { name: 'Selected alerts' })).getByText('1 selected')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'All 7' }).getAttribute('aria-pressed')).toBe('true');
-    await user.click(screen.getByRole('button', { name: 'Muted 1' }));
-    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['cost-spike']);
+
+    // What the Muted switch showed.
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Add filter' }));
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Field' }), 'state');
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Value' }), 'muted');
+    await user.click(panel.getByRole('button', { name: 'Add' }));
+    // The address changes at once; the rows follow it a moment later, so wait for the rows.
+    await waitFor(() => expect(listed(t)).toEqual(['cost-spike']));
+    expect(window.location.hash).toBe('#/alerts?state=muted');
+    expect(chips()).toEqual(['State is Muted']);
+    expect(foot()).toEqual(['1 of 7 alerts']);
     expect(screen.queryByRole('group', { name: 'Selected alerts' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Firing 1' }));
-    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['support-errors']);
-    await user.click(screen.getByRole('button', { name: 'Off 1' }));
-    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['old-check']);
+
+    await user.click(screen.getByRole('button', { name: 'Remove filter: State is Muted' }));
+    await waitFor(() => expect(listed(t)).toHaveLength(7));
+    expect(window.location.hash).toBe('#/alerts');
+  });
+
+  it.each([
+    ['#/alerts?state=firing', ['support-errors'], 'State is Firing'],
+    ['#/alerts?state=muted', ['cost-spike'], 'State is Muted'],
+    ['#/alerts?state=off', ['old-check'], 'State is Off'],
+  ])('%s still opens the list filtered', async (hash, names, chip) => {
+    renderWithApp({ routes: routes(), hash });
+    expect(listed(await table())).toEqual(names);
+    expect(chips()).toEqual([chip]);
+  });
+
+  it('reads the state and the text of an address together, and a row opens with both kept', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=firing&q=SUPP' });
+    const t = await table();
+    expect(listed(t)).toEqual(['support-errors']);
+    expect(search().value).toBe('SUPP');
+    expect(t.getByRole('link', { name: 'support-errors' }).getAttribute('href')).toBe('#/alerts/support-errors?state=firing&q=SUPP');
+    await user.click(t.getByRole('link', { name: 'support-errors' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/support-errors?state=firing&q=SUPP'));
+    expect(await screen.findByRole('complementary', { name: 'support-errors' })).toBeTruthy();
+    // The filter stays on beside the open alert.
+    expect(listed(t)).toEqual(['support-errors']);
+  });
+
+  it('searches the name, the rule and the channels as they are typed', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+    await user.type(search(), 'pager');
+    await waitFor(() => expect(listed(t)).toEqual(['support-errors']));
+    expect(window.location.hash).toBe('#/alerts?q=pager');
+    await user.clear(search());
+    await user.type(search(), 'latency{Enter}');
+    await waitFor(() => expect(listed(t)).toEqual(['shop-latency']));
+    expect(window.location.hash).toBe('#/alerts?q=latency');
+    expect(search().value).toBe('latency');
+    // The help lists the two forms these fields take, and no prefix.
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const help = screen.getByRole('dialog', { name: 'Search help' }).textContent!;
+    expect(help).toContain('-key:value');
+    expect(help).not.toContain('key:val*');
+  });
+
+  it('a state the list does not know filters nothing and says why', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts?state=loud' });
+    expect(listed(await table())).toHaveLength(7);
+    expect(search().value).toBe('state:loud');
+    expect(screen.getByText(/^State takes Firing/)).toBeTruthy();
+  });
+
+  it('a filter with no rows says so, and Clear filters shows every alert again', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=muted&q=latency' });
+    expect(await screen.findByText('No alerts match')).toBeTruthy();
+    expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Alerts' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts'));
+    expect(listed(await table())).toHaveLength(7);
+  });
+
+  it('the columns menu hides a column, and never the status or the name; the row height has its button', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+    expect(screen.getByRole('button', { name: /^Row height/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Columns' }));
+    expect((menu.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
+    expect((menu.getByRole('checkbox', { name: 'Name' }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(menu.getByRole('checkbox', { name: 'Channels' }));
+    expect(t.queryByRole('columnheader', { name: 'Channels' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:alerts')).toContain('notify');
+    await user.click(menu.getByRole('button', { name: 'Reset columns' }));
+    expect(t.getByRole('columnheader', { name: 'Channels' })).toBeTruthy();
+  });
+
+  it('while the list loads it draws skeleton rows, and a failed list says so with the way to try again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/alerts',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } } : { body: { alerts: ALL } }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...routes()], hash: '#/alerts' });
+    expect(await screen.findByRole('status', { name: 'Loading alerts' })).toBeTruthy();
+    // Until the list answers the page cannot tell whose the button is, the header's or the empty state's: it draws none.
+    expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
+    expect(await screen.findByText('Alerts did not load')).toBeTruthy();
+    expect(screen.getByText('the store is down')).toBeTruthy();
+    // A list that failed still has the way to add an alert.
+    expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(1);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(listed(await table())).toHaveLength(7);
   });
 
   it('shows a read user no checkboxes', async () => {
@@ -220,10 +386,14 @@ describe('alert panel', () => {
     const p = await panel();
 
     expect(p.getByText('Firing')).toBeTruthy();
-    expect(p.getByText('Critical').className).toContain('al-red');
+    expect(p.getByRole('img', { name: 'Firing' }).getAttribute('data-tone')).toBe('fail');
+    expect(p.getByText('1 of 7')).toBeTruthy();
+    expect(p.getByText('Critical').className).toBe('chip');
     expect(p.getByText('error rate above 50% over 5 minutes')).toBeTruthy();
     const details = p.getByRole('list', { name: 'Details' }).textContent!;
     for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
+    // Each channel in Details is a link to Settings > Notifications.
+    expect(within(p.getByRole('list', { name: 'Details' })).getByRole('link', { name: 'pager' }).getAttribute('href')).toBe('#/channels');
 
     const thr = await p.findByLabelText('Threshold 50%');
     // The label sits at the left end of the threshold line, away from where the live lines end.
@@ -607,5 +777,80 @@ describe('alert panel', () => {
     expect(await panel()).toBeTruthy();
     expect(window.location.hash).toBe('#/alerts/support-errors');
     expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('steps through the shown rows with Next, Previous, J and K', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    expect((p.getByRole('button', { name: 'Previous' }) as HTMLButtonElement).disabled).toBe(true);
+    const steps = history.length;
+    await user.click(p.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/cost-spike'));
+    const next = await panel('cost-spike');
+    expect(next.getByText('2 of 7')).toBeTruthy();
+    expect(next.getByRole('img', { name: 'Firing, muted' })).toBeTruthy();
+    await user.keyboard('j');
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/bad-filter'));
+    await panel('bad-filter');
+    await user.keyboard('k');
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/cost-spike'));
+    await user.click((await panel('cost-spike')).getByRole('button', { name: 'Previous' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/support-errors'));
+    // Moving through the rows replaces the address: one Back leaves the peek.
+    expect(history.length).toBe(steps);
+  });
+
+  it('closing keeps the list filter, and the last shown row has no Next', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike?state=muted' });
+    const p = await panel('cost-spike');
+    expect(p.getByText('1 of 1')).toBeTruthy();
+    expect((p.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(p.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=muted'));
+  });
+
+  it('a new filter keeps the alert open, and the folded toolbar counts the rows and closes the peek', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    await panel('cost-spike');
+    const bar = within(screen.getByRole('toolbar', { name: 'Alerts' }));
+    await user.type(bar.getByRole('textbox', { name: 'Search alerts' }), 'cost{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/cost-spike?q=cost'));
+    expect((await panel('cost-spike')).getByText('1 of 1')).toBeTruthy();
+    await user.click(bar.getByRole('button', { name: '1 of 7 alerts' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts?q=cost'));
+  });
+
+  it('an alert the filter leaves out still opens, with no position', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts/shop-latency?state=muted' });
+    const p = await panel('shop-latency');
+    expect(p.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(p.queryByText(/^\d+ of \d+$/)).toBeNull();
+  });
+
+  it('a name no alert has says so, with the way back', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/ghost' });
+    const el = await screen.findByRole('complementary', { name: 'ghost' });
+    expect(await within(el).findByText('No alert named ghost.')).toBeTruthy();
+    expect(within(el).getByText('It may have been renamed or deleted.')).toBeTruthy();
+    await user.click(within(el).getByRole('button', { name: 'Back to alerts' }));
+    expect(window.location.hash).toBe('#/alerts');
+  });
+
+  it('an alert with no events says what the list will hold', async () => {
+    const none: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/alerts\/([^/]+)\/events$/, reply: () => ({ body: { events: [] } }) };
+    renderWithApp({ routes: [none, ...routes()], hash: '#/alerts/new-check' });
+    const p = await panel('new-check');
+    expect(await p.findByText('No state changes yet')).toBeTruthy();
+    expect(p.getByText('A line is added here each time this alert starts or stops firing.')).toBeTruthy();
+  });
+
+  it('a muted alert reads its state, Muted and its severity on one line, none of them a pill', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    const top = screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.al-top')!;
+    expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing', 'chip warn:Muted', 'chip:Warning']);
+    // Details says where the alert goes when it names no channel.
+    expect(p.getByRole('list', { name: 'Details' }).textContent).toContain('Inbox only');
+    expect(screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.st, .pill')).toBeNull();
   });
 });

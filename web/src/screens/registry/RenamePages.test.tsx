@@ -18,10 +18,10 @@ import { fixtures } from './fixtures';
 const demo = [...changeSetFixtures, ...fixtures];
 const vendorDemo = [...changeSetFixtures, ...vendorModelRoutes(), ...fixtures, ...capacity, ...catalog, ...spend];
 
-// rename picks the page's Rename (a button on an operation's or a vendor's page, an item of the More menu on a
-// model's), types the new name, asks for the review and applies it.
+// rename picks the page's Rename (a button on an operation's page, an item of the More menu on a model's or a
+// vendor's), types the new name, asks for the review and applies it.
 async function rename(user: UserEvent, dialogName: string, to: string, apply: string) {
-  const more = screen.queryByRole('button', { name: /^More for model / });
+  const more = screen.queryByRole('button', { name: /^More for (model|vendor) / });
   if (more) {
     await user.click(more);
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));

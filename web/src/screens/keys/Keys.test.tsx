@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { components } from '../../api/schema';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import { agentFixtures } from '../agents/fixtures';
+import { analyticsFixtures } from '../analytics/fixtures';
+import { fixtures as spendFixtures } from '../spend/fixtures';
 import { DEMO_KEY, keyFixtures } from './fixtures';
 import { authors, stamp, stampFull } from './KeysTable';
 
@@ -19,14 +21,27 @@ const me = (role: string, kind = 'user', name = 'bo@example.com'): FixtureRoute 
 });
 
 const reads = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
-const table = () => screen.getByRole('table', { name: 'Keys and agents' });
-const shown = () => screen.findByRole('table', { name: 'Keys and agents' });
+// A tab's table is named as the tab: Agents, API keys or People.
+const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
+const shown = (tab = 'Agents') => screen.findByRole('table', { name: tab });
 // names are the table's rows by name, top to bottom; a row's first cell is its header.
-const names = () => within(table()).queryAllByRole('rowheader').map((h) => h.querySelector('.mono')?.textContent);
+const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader').map((h) => h.querySelector('a.ent')?.textContent);
 // row is the table row whose name is name.
-const row = (name: string) => within(table()).getAllByRole('rowheader').find((h) => h.querySelector('.mono')?.textContent === name)!.closest('tr')!;
-// filter shows the rows of one filter: All, API keys, Agents, People or Revoked.
-const filter = (user: { click(e: Element): Promise<void> }, name: string) =>
+const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
+// cell is a row's cell under the header named header.
+const cell = (name: string, header: string, tab = 'Agents') => {
+  const headers = within(table(tab)).getAllByRole('columnheader').map((h) => h.textContent);
+  return row(name, tab).children[headers.indexOf(header)] as HTMLElement;
+};
+// value is what a cell shows, without the label a phone draws before it.
+const value = (name: string, header: string, tab = 'Agents') => cell(name, header, tab).querySelector('.dtbl-v')?.textContent ?? cell(name, header, tab).textContent;
+// withCreated ticks Created in the columns menu: the column is off until someone asks for it.
+const withCreated = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Created' }));
+};
+// scope shows the live keys or the revoked ones of a tab.
+const scope = (user: { click(e: Element): Promise<void> }, name: 'Live' | 'Revoked') =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
 
 // noCalls answers the spend reads: nobody made calls. noQuotas answers no quotas, so no caller has a row for one.
@@ -37,27 +52,31 @@ const noQuotas: FixtureRoute = { method: 'GET', path: '/admin/v1/quotas', reply:
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
 
 describe('keys', () => {
-  it('opens under Agents, with Connect an agent and New key in the header', async () => {
+  it('opens under Agents as its API keys tab, with Connect an agent and New key in the header', async () => {
     renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
-    // Agents has one tab, so the header draws no tab row.
-    expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
+    // The section's one row of tabs, drawn by its header: Agents, API keys and People, each at its own address.
+    const tabs = within(screen.getByRole('navigation', { name: 'Agents' })).getAllByRole('link');
+    expect(tabs.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]))
+      .toEqual([['Agents', '#/agents', null], ['API keys', '#/keys', 'page'], ['People', '#/people', null]]);
     expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
     expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
-    // No sub-tabs: the table is the whole page.
-    expect(screen.queryByRole('navigation', { name: 'Keys and agents' })).toBeNull();
+    // No sub-tabs: the list is the whole page.
+    expect(screen.getAllByRole('navigation').filter((n) => n.getAttribute('aria-label') === 'Agents')).toHaveLength(1);
   });
 
   for (const role of ['read', 'change']) {
     it(`shows a ${role} role the callers without reading keys, says only an admin sees kinds, and still offers Connect an agent`, async () => {
-      const { calls } = renderWithApp({ routes: [me(role), ...keyFixtures()], hash: '#/keys' });
+      const { calls } = renderWithApp({ routes: [me(role), ...keyFixtures()], hash: '#/agents' });
       expect(await screen.findByText('Only an admin sees which callers are keys.')).toBeTruthy();
-      expect(screen.getByRole('table', { name: 'Keys and agents' })).toBeTruthy();
+      expect(screen.getByRole('table', { name: 'Agents' })).toBeTruthy();
       const header = document.querySelector('header.hdr') as HTMLElement;
       expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
+      // Someone who is not an admin sees one tab, so the header draws no tab row.
+      expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
       expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
       expect(within(header).queryByRole('button', { name: 'New key' })).toBeNull();
       expect(reads(calls, '/admin/v1/keys')).toHaveLength(0);
@@ -68,56 +87,75 @@ describe('keys', () => {
   it('opens from Agents in the sidebar, and is no tab of Spend', async () => {
     const { user } = renderWithApp({ routes: keyFixtures(), hash: '#/spend' });
     const tabs = await screen.findByRole('navigation', { name: 'Spend' });
-    expect(within(tabs).queryByRole('link', { name: 'Keys and agents' })).toBeNull();
+    expect(within(tabs).queryByRole('link', { name: /keys|agents/i })).toBeNull();
     await user.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Agents' }));
-    expect(window.location.hash).toBe('#/keys');
+    expect(window.location.hash).toBe('#/agents');
     expect(await shown()).toBeTruthy();
   });
 
   it('lists live keys, and revoked keys under Revoked, with who made and revoked each, never a whole key', async () => {
-    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
+    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/agents' });
     await shown();
-    // The live keys, and the callers with a quota and no key.
-    expect([...names()].sort()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'evals', 'support-bot']);
-    expect(await within(row('ci-deploy')).findByText('by ana', { selector: '.ky-by' })).toBeTruthy();
-    expect(within(row('ci-deploy')).getByText('@example.com', { selector: '.ky-at' })).toBeTruthy();
-
+    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
     expect(within(ci).getByText('ci-deploy').getAttribute('title')).toBe('ci-deploy, bobr_Zp81mKr…');
-    expect(within(ci).getByText('change')).toBeTruthy();
-    expect(within(ci).getByText('Agent')).toBeTruthy();
-    expect(within(row('admin')).getByText('by bootstrap', { selector: '.ky-by' })).toBeTruthy();
-    // What a key is bound to: its tenant and its grants, beside its role.
-    expect(within(row('checkout-web')).getByTitle('The tenant the key acts for').textContent).toBe('tenant tenant-a');
-    expect(within(row('checkout-web')).getByText('API key')).toBeTruthy();
-    const bot = row('support-bot');
-    expect(within(bot).getByText('sets tenant keys')).toBeTruthy();
-    expect(within(bot).getByTitle("A grant beyond the key's role: budget-limits:support").textContent).toBe('sets bucket limits of budget support');
-    expect(screen.getByText(/(^| )2 revoked keys are under Revoked\.$/)).toBeTruthy();
+    expect(within(ci).getByRole('link', { name: 'change' })).toBeTruthy();
+    // The tab says the kind: no Kind column.
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Kind');
+    // Created is a column to turn on.
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Created');
+    withCreated();
+    // The date on one line. A key from another year shows the year; who made it is on the hover, with the full
+    // date and time.
+    const made = (name: string) => cell(name, 'Created').querySelector('.ky-nw') as HTMLElement;
+    await waitFor(() => expect(made('ci-deploy').getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by ana@example\.com$/));
+    expect(made('ci-deploy').textContent).not.toMatch(/ by /);
+    expect(made('admin').getAttribute('title')).toMatch(/ by bootstrap$/);
+    expect(made('admin').textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+    // What else binds a key, its tenant and its grants, is a count after its role, with the rest on its hover.
+    const bot = within(row('support-bot')).getByText('+2');
+    expect(bot.getAttribute('title')).toBe('2 grants');
+    expect(row('ci-deploy').querySelector('.ky-more')).toBeNull();
+    expect(screen.getByText(/(^| )1 revoked key is under Revoked\.$/)).toBeTruthy();
 
-    // A key from another year shows the year; the hover has the full date and time.
-    expect(within(ci).getByText('by ana', { selector: '.ky-by' }).closest('.ky-when')!.getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
-
-    await filter(user, 'Revoked');
-    expect(names()).toEqual(expect.arrayContaining(['triage-agent', 'old-ingest']));
-    expect(names()).toHaveLength(2);
+    await scope(user, 'Revoked');
+    expect(names()).toEqual(['triage-agent']);
     // A revoked key says when and by whom, and has no Revoke.
-    const triage = row('triage-agent');
-    expect(within(triage).getByText(/^Revoked .+ by bo@example\.com$/, { selector: '.ky-when' })).toBeTruthy();
-    expect(within(triage).queryByRole('button')).toBeNull();
-    const old = row('old-ingest');
-    // The date over who made the key.
-    const made = within(old).getByText('by admin', { selector: '.ky-by' }).closest('.ky-when')!;
-    expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by admin$/);
-    expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
-
+    const gone = cell('triage-agent', 'Revoked').querySelector('.ky-nw') as HTMLElement;
+    expect(gone.textContent).toMatch(/^.+ by bo$/);
+    expect(gone.getAttribute('title')).toMatch(/^Revoked [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by bo@example\.com$/);
+    expect(within(row('triage-agent')).queryByRole('button')).toBeNull();
     expect(document.body.textContent).not.toMatch(WHOLE_KEY);
     expect(reads(calls, '/admin/v1/changes')[0].query.get('kind')).toBe('key');
   });
 
+  it('lists the API keys and the people on their own tabs, a key with what it is bound to', async () => {
+    await renderSettled({ routes: keyFixtures(), hash: '#/keys' });
+    expect(names('API keys')).toEqual(['checkout-web']);
+    const bound = within(row('checkout-web', 'API keys')).getByText('+1');
+    expect(bound.getAttribute('title')).toBe('Bound to tenant tenant-a');
+    expect(screen.getByText(/(^| )1 revoked key is under Revoked\.$/)).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: keyFixtures(), hash: '#/keys?show=revoked' });
+    expect(names('API keys')).toEqual(['old-ingest']);
+    // The date of a key from another year, and who made it on its hover.
+    withCreated();
+    const made = cell('old-ingest', 'Created', 'API keys').querySelector('.ky-nw') as HTMLElement;
+    expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+    expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
+    expect(document.body.textContent).not.toMatch(WHOLE_KEY);
+    cleanup();
+    // The callers with a quota and no key: a person, and bobr's own eval caller.
+    await renderSettled({ routes: keyFixtures(), hash: '#/people' });
+    expect([...names('People')].sort()).toEqual(['ana@example.com', 'evals']);
+    expect(value('ana@example.com', 'Kind', 'People')).toBe('Person');
+    expect(value('evals', 'Kind', 'People')).toBe('bobr itself');
+    expect(screen.queryByText(/under Revoked/)).toBeNull();
+  });
+
   it('Cancel and Escape close the revoke drawer and send nothing', async () => {
-    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
+    const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/agents' });
     await shown();
     await user.click(within(row('ci-deploy')).getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
@@ -127,34 +165,38 @@ describe('keys', () => {
     expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
+    expect(calls.filter((c) => c.method !== 'GET' && c.path !== '/admin/v1/query')).toHaveLength(0);
     expect(names()).toContain('ci-deploy');
   });
 
-  it('marks the key you are signed in with', async () => {
-    renderWithApp({ routes: [me('admin', 'key', 'admin'), ...keyFixtures()], hash: '#/keys' });
+  it('marks the key you are signed in with, in an outline pill', async () => {
+    renderWithApp({ routes: [me('admin', 'key', 'admin'), ...keyFixtures()], hash: '#/agents' });
     await shown();
-    expect(within(row('admin')).getByText('you')).toBeTruthy();
+    expect(within(row('admin')).getByText('you').className).toBe('pill ol');
     expect(within(row('ci-deploy')).queryByText('you')).toBeNull();
   });
 
-  it('lists a key made on Connect an agent', async () => {
-    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
+  it('lists a key made on Connect an agent under Agents', async () => {
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'release-bot');
     await user.type(screen.getByLabelText('Note (optional)'), 'for the release agent');
+    const before = reads(calls, '/admin/v1/keys').length;
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    // The table under the panel reads the keys again at once.
-    await waitFor(() => expect(names()).toContain('release-bot'));
-    // No link leaves the shown-once key: the hint to the table is back with the form after Done.
+    // The list under the panel reads the keys again at once.
+    await waitFor(() => expect(reads(calls, '/admin/v1/keys').length).toBeGreaterThan(before));
+    // No link leaves the shown-once key: the hint to the keys is back with the form after Done.
     expect(screen.queryByText(/when its agent is done\.$/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'Keys and agents' }));
+    await user.click(within(screen.getByText(/when its agent is done\.$/)).getByRole('link', { name: 'API keys' }));
     expect(window.location.hash).toBe('#/keys');
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
-    expect(names()).toContain('release-bot');
+    // A key that may change the project is an agent's: it lists under Agents, not among the API keys.
+    expect(names('API keys')).not.toContain('release-bot');
+    await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^Agents/ }));
+    await waitFor(() => expect(names()).toContain('release-bot'));
     expect(within(row('release-bot')).getByText('release-bot').getAttribute('title')).toBe('release-bot, bobr_DEMOdem…');
-    // Leaving Connect an agent dropped the key: Keys shows its first 12 characters only.
+    // Leaving Connect an agent dropped the key: the lists show its first 12 characters only.
     expect(document.body.innerHTML).not.toContain(DEMO_KEY);
   });
 
@@ -163,12 +205,14 @@ describe('keys', () => {
     let answer: ((r: { body: APIKey[] }) => void) | undefined;
     const slow: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
     renderWithApp({ routes: [slow, noCalls, noQuotas, ...keyFixtures()], hash: '#/keys' });
-    expect(await screen.findByText('Loading the keys...')).toBeTruthy();
+    expect(await screen.findByRole('status', { name: 'Loading API keys' })).toBeTruthy();
     await waitFor(() => expect(answer).toBeDefined());
-    expect(screen.getByText('Loading the keys...')).toBeTruthy(); // still loading while the request is held
+    expect(screen.getByRole('status', { name: 'Loading API keys' })).toBeTruthy(); // still loading while the request is held
+    // The toolbar is there meanwhile: the page is the list.
+    expect(screen.getByRole('toolbar', { name: 'API keys' })).toBeTruthy();
     answer!({ body: [] });
-    expect(await screen.findByText('No live keys, and nobody made calls this month.')).toBeTruthy();
-    expect(screen.queryByText('Loading the keys...')).toBeNull();
+    expect(await screen.findByText('No API keys yet')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading API keys' })).toBeNull();
   });
 
   it('shows an error when the keys do not load, and tries again', async () => {
@@ -178,10 +222,10 @@ describe('keys', () => {
       reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the keys did not load' } } } : { body: [] }),
     };
     const { user } = renderWithApp({ routes: [flaky, noCalls, noQuotas, ...keyFixtures()], hash: '#/keys' });
-    expect(await screen.findByText('the keys did not load')).toBeTruthy();
+    expect(within(await screen.findByRole('alert')).getByText('the keys did not load')).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No live keys, and nobody made calls this month.')).toBeTruthy();
+    expect(await screen.findByText('No API keys yet')).toBeTruthy();
     expect(screen.queryByText(/under Revoked/)).toBeNull();
   });
 
@@ -189,13 +233,279 @@ describe('keys', () => {
     const broken: FixtureRoute = {
       method: 'GET', path: '/admin/v1/changes', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no changes' } } }),
     };
-    renderWithApp({ routes: [broken, ...keyFixtures()], hash: '#/keys' });
+    renderWithApp({ routes: [broken, ...keyFixtures()], hash: '#/agents' });
     await shown();
-    expect(names()).toHaveLength(7); // the 5 live keys, and ana@example.com and evals for their quotas
-    // No author under any key's date. (A blocked quota still says "Blocked by" its budget.)
-    const dates = [...table().querySelectorAll('.ky-when')].map((w) => w.textContent);
-    expect(dates.length).toBeGreaterThan(0);
+    expect(names()).toHaveLength(4);
+    // No author on any key's date.
+    withCreated();
+    const dates = names().map((n) => cell(n!, 'Created').querySelector('.ky-nw')!.getAttribute('title'));
+    expect(dates.join('|')).toMatch(/\d{4}, \d{2}:\d{2}/);
     expect(dates.join('|')).not.toMatch(/ by /);
+  });
+});
+
+const all = () => [...keyFixtures(), ...spendFixtures, ...analyticsFixtures()];
+// counted is the list's footer: "4 agents", "2 of 4 agents".
+const counted = () => (document.querySelector('.lbody-foot [role="status"]') as HTMLElement).textContent;
+// A quota of support-bot, answered before the fixtures' own: 81.5% of its month used.
+const quotaOf = (over = {}): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/quotas',
+  reply: () => ({ body: { quotas: [{ budget: 'quota.caller.support-bot', caller: 'support-bot', limit_usd: 5000, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 4075, share: 0.815, ...over }] } }),
+});
+
+describe('the three tabs', () => {
+  it('list agents, API keys and people at their own addresses, and count them', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    const tabs = within(screen.getByRole('navigation', { name: 'Agents' })).getAllByRole('link');
+    // Each tab says how many rows it lists.
+    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Agents 4', '#/agents'], ['API keys 1', '#/keys'], ['People 2', '#/people']]);
+    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+    expect(counted()).toBe('4 agents');
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/keys' });
+    expect(names('API keys')).toEqual(['checkout-web']);
+    expect(counted()).toBe('1 API key');
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/people' });
+    expect(names('People')).toContain('ana@example.com');
+    expect(names('People')).not.toContain('support-bot');
+    expect(counted()).toBe('2 people');
+  });
+
+  it('fills one button a tab, last: Connect an agent on Agents, New key on API keys, none on People', async () => {
+    const header = () => document.querySelector('header.hdr') as HTMLElement;
+    const filled = () => [...header().querySelectorAll('.btn.pri')].map((b) => b.textContent);
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    expect(filled()).toEqual(['Connect an agent']);
+    expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri sm');
+    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['New key', 'Connect an agent']);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/keys' });
+    expect(filled()).toEqual(['New key']);
+    expect(within(header()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn out sm');
+    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Connect an agent', 'New key']);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/people' });
+    expect(filled()).toEqual([]);
+    expect([...header().querySelectorAll('.btn')].map((b) => b.textContent)).toEqual(['Connect an agent', 'New key']);
+  });
+
+  it('is one toolbar: the scope, the search, Add filter, then Columns and Row height', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    const bar = screen.getByRole('toolbar', { name: 'Agents' });
+    expect(within(within(bar).getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Live', 'Revoked']);
+    expect(within(bar).getByPlaceholderText('Search agents')).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /^Columns/ })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /^Row height/ })).toBeTruthy();
+    // No second row of tabs, and no card around the table.
+    expect(screen.getAllByRole('navigation').filter((n) => n.getAttribute('aria-label') === 'Agents')).toHaveLength(1);
+    expect(table().closest('.card')).toBeNull();
+    cleanup();
+    // People has no revoked half: no scope there.
+    await renderSettled({ routes: all(), hash: '#/people' });
+    const people = screen.getByRole('toolbar', { name: 'People' });
+    expect(within(people).queryByRole('group', { name: 'Show' })).toBeNull();
+    expect(within(people).getByPlaceholderText('Search people')).toBeTruthy();
+  });
+
+  it('shows each key its status first, its client, its role as one chip and its error rate', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    expect(within(row('admin')).getByRole('img', { name: /^Active: used / }).getAttribute('data-tone')).toBe('ok');
+    expect(within(row('support-bot')).getByRole('img', { name: /^Idle: last used / }).getAttribute('data-tone')).toBe('none');
+    expect(within(row('dashboard-reader')).getByRole('img', { name: /^Stale: last used / }).getAttribute('data-tone')).toBe('warn');
+    expect(within(row('ci-deploy')).getByRole('img', { name: 'Not used yet' })).toBeTruthy();
+    // The status is the first cell after the row's box.
+    expect(row('admin').children[1].querySelector('[role="img"]')).not.toBeNull();
+    // A client by its words, after its icon; a key made for none has the dash.
+    expect(within(row('support-bot')).getByText('Claude Code').querySelector('svg')).not.toBeNull();
+    expect(within(row('ci-deploy')).getByText('Codex')).toBeTruthy();
+    expect(value('admin', 'Client')).toBe('–');
+    // One chip a role, with the count of what else binds the key; no pill of a tenant or a grant in the row.
+    expect(within(row('support-bot')).getByRole('link', { name: 'change' }).getAttribute('href')).toBe('#/access');
+    expect(within(row('support-bot')).getByText('+2')).toBeTruthy();
+    expect(row('support-bot').querySelectorAll('.pill')).toHaveLength(0);
+    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    // A caller the week's query names has its rate; one with no calls has the dash.
+    expect(row('support-bot').querySelector('.ky-err')!.getAttribute('title')).toMatch(/^[\d,]+ of [\d,]+ calls failed$/);
+    expect(value('ci-deploy', 'Error rate, 7 days')).toBe('–');
+  });
+
+  it('draws a quota on one line, linked to its budget', async () => {
+    await renderSettled({ routes: [quotaOf(), ...all()], hash: '#/agents' });
+    const link = within(row('support-bot')).getByRole('link', { name: /82% of \$5,000\.00/ });
+    expect(link.getAttribute('href')).toBe('#/budget/quota.caller.support-bot');
+    expect(link.textContent).toBe('82% of $5,000.00');
+    // A row with no quota has the dash, not words.
+    expect(value('admin', 'Quota')).toBe('–');
+    cleanup();
+    // Used up, a quota that blocks says so on the same line, and the key's status with it.
+    await renderSettled({ routes: [quotaOf({ spent_usd: 5000, share: 1 }), ...all()], hash: '#/agents' });
+    expect(within(row('support-bot')).getByRole('link', { name: /blocked/ }).textContent).toBe('100% of $5,000.00, blocked');
+    expect(within(row('support-bot')).getByRole('img', { name: 'Blocked: its quota is used up' }).getAttribute('data-tone')).toBe('fail');
+  });
+
+  it('lists revoked keys under the Revoked scope, in the address', async () => {
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents?role=change' });
+    await scope(user, 'Revoked');
+    // Revoked keeps the filter.
+    expect(location.hash).toBe('#/agents?role=change&show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+    expect(within(table()).getByRole('img', { name: /^Revoked / }).getAttribute('data-tone')).toBe('off');
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Revoked');
+    // A revoked key takes no action: no boxes. And it has no state to filter by.
+    expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
+    expect(screen.queryByText(/under Revoked/)).toBeNull();
+    await scope(user, 'Live');
+    expect(location.hash).toBe('#/agents?role=change');
+    expect([...names()].sort()).toEqual(['ci-deploy', 'support-bot']);
+  });
+
+  it('searches as you type, without a history entry per letter', async () => {
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
+    const entries = history.length;
+    await user.type(screen.getByPlaceholderText('Search agents'), 'bot');
+    expect(names()).toEqual(['support-bot']);
+    expect(location.hash).toBe('#/agents?q=bot');
+    expect(history.length).toBe(entries);
+    expect(counted()).toBe('1 of 4 agents');
+    // The plain words look in the client's words too.
+    await user.clear(screen.getByPlaceholderText('Search agents'));
+    await user.type(screen.getByPlaceholderText('Search agents'), 'codex');
+    expect(names()).toEqual(['ci-deploy']);
+  });
+
+  it('filters by a field from the address, keeps the scope, and clears', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents?client=codex' });
+    expect(names()).toEqual(['ci-deploy']);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/agents?status=stale' });
+    expect(names()).toEqual(['dashboard-reader']);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/agents?q=calls%3A%3E0' });
+    expect(names()).toEqual(['support-bot']);
+    cleanup();
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents?show=revoked&role=call' });
+    expect(screen.getByText('No agents match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(location.hash).toBe('#/agents?show=revoked');
+    expect(names()).toEqual(['triage-agent']);
+  });
+
+  it("offers each tab its own fields: a key's role and state, an agent's client, and the usage everywhere", async () => {
+    const fields = async (user: { click(e: Element): Promise<void> }) => {
+      await user.click(screen.getByRole('button', { name: 'Add filter' }));
+      return [...(screen.getByLabelText('Field') as HTMLSelectElement).options].map((o) => o.textContent);
+    };
+    const agents = await renderSettled({ routes: all(), hash: '#/agents' });
+    expect(await fields(agents.user)).toEqual(['Role', 'Client', 'Status', 'Spend', 'Calls, 7 days']);
+    cleanup();
+    const revoked = await renderSettled({ routes: all(), hash: '#/agents?show=revoked' });
+    expect(await fields(revoked.user)).toEqual(['Role', 'Client', 'Spend', 'Calls, 7 days']);
+    cleanup();
+    const keys = await renderSettled({ routes: all(), hash: '#/keys' });
+    expect(await fields(keys.user)).toEqual(['Role', 'Status', 'Spend', 'Calls, 7 days']);
+    cleanup();
+    const people = await renderSettled({ routes: all(), hash: '#/people' });
+    expect(await fields(people.user)).toEqual(['Spend', 'Calls, 7 days']);
+  });
+
+  it("keeps the bulk bar: tick two agents and the actions are today's five", async () => {
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
+    await user.click(within(row('support-bot')).getByRole('checkbox'));
+    await user.click(within(row('ci-deploy')).getByRole('checkbox'));
+    const bar = screen.getByRole('group', { name: 'Selected agents' });
+    for (const name of ['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
+    // The bar sits between the toolbar and the list.
+    expect(bar.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Agents' }));
+    // A new filter starts the ticks over.
+    await user.type(screen.getByPlaceholderText('Search agents'), 'bot');
+    expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();
+  });
+
+  it('hides a column and sets the row height from the toolbar, and keeps both for the next visit', async () => {
+    const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
+    await user.click(screen.getByRole('button', { name: /^Columns/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'Client' }));
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Client');
+    expect(localStorage.getItem('bobr-cols:agents')).toContain('client');
+    // The status and the name cannot be hidden.
+    expect((screen.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Name' }) as HTMLInputElement).disabled).toBe(true);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
+    expect(table().className).toContain('compact');
+    expect(localStorage.getItem('bobr-density:agents')).toContain('compact');
+  });
+
+  it('shows someone who is not an admin every caller on Agents, and sends them there from the other two', async () => {
+    await renderSettled({ routes: [me('read'), ...all()], hash: '#/agents' });
+    expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
+    expect(names()).toEqual(expect.arrayContaining(['checkout-web', 'support-bot', 'ana@example.com']));
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
+    expect(counted()).toMatch(/^\d+ callers$/);
+    for (const tab of ['keys', 'people']) {
+      cleanup();
+      const { calls } = await renderSettled({ routes: [me('read'), ...all()], hash: `#/${tab}` });
+      expect(screen.getByText(tab === 'keys' ? 'Only an admin lists API keys' : 'Only an admin lists people')).toBeTruthy();
+      expect(screen.getByText('Agents shows every caller and its spend.')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Open Agents' }).getAttribute('href')).toBe('#/agents');
+      expect(screen.queryByRole('toolbar')).toBeNull();
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+    }
+  });
+
+  it('says so, with a way to try again, when the key list does not load', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The key list is not reachable.' } } }) };
+    for (const [tab, label] of [['agents', 'Agents'], ['people', 'People']]) {
+      await renderSettled({ routes: [down, ...all()], hash: `#/${tab}` });
+      expect(within(screen.getByRole('alert')).getByText(/The key list is not reachable\./)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+      // The toolbar stays: the page is still the list. No caller is listed as a person while nothing says which are keys.
+      expect(screen.getByRole('toolbar', { name: label })).toBeTruthy();
+      expect(screen.queryByRole('table')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('shows an empty state with one outline action on each emptied tab', async () => {
+    const empty = () => document.querySelector('.empty') as HTMLElement;
+    await renderSettled({ routes: all(), hash: '#/agents', search: '?fixture=empty' });
+    expect(screen.getByText('No agents yet')).toBeTruthy();
+    expect(screen.getByText('An agent is a key made for a client such as Claude Code, or any key that may read or change the project.')).toBeTruthy();
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(empty().querySelector('.btn.pri')).toBeNull();
+    cleanup();
+    const { user } = await renderSettled({ routes: all(), hash: '#/keys', search: '?fixture=empty' });
+    expect(screen.getByText('No API keys yet')).toBeTruthy();
+    expect(screen.getByText('An API key lets an app make AI calls through bobr and nothing else.')).toBeTruthy();
+    expect(empty().querySelector('.btn.pri')).toBeNull();
+    await user.click(within(empty()).getByRole('button', { name: 'New key' }));
+    expect(screen.getByRole('dialog', { name: 'New key' })).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/people', search: '?fixture=empty' });
+    expect(screen.getByText('Nobody without a key made calls this month')).toBeTruthy();
+    expect(screen.getByText('People who call from the playground or with their own sign-in show here once they do.')).toBeTruthy();
+    expect(within(empty()).getByRole('link', { name: 'Manage members' }).getAttribute('href')).toBe('#/access');
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/agents?show=revoked', search: '?fixture=empty' });
+    expect(screen.getByText('No revoked agents')).toBeTruthy();
+    expect(screen.getByText('A revoked key stops working at once and stays listed here.')).toBeTruthy();
+    expect(within(empty()).getByRole('link', { name: 'Show live agents' }).getAttribute('href')).toBe('#/agents');
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/keys?show=revoked', search: '?fixture=empty' });
+    expect(screen.getByText('No revoked API keys')).toBeTruthy();
+    expect(within(empty()).getByRole('link', { name: 'Show live keys' }).getAttribute('href')).toBe('#/keys');
+    cleanup();
+    await renderSettled({ routes: [me('read'), noCalls, noQuotas, ...all()], hash: '#/agents' });
+    expect(screen.getByText('Nobody made calls this month')).toBeTruthy();
+    expect(screen.getByText('Callers show here with their spend once they call.')).toBeTruthy();
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn out');
   });
 });
 

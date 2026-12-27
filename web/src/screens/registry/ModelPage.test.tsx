@@ -269,3 +269,46 @@ describe('model page', () => {
     expect(within(card('Capabilities')).queryByText('Thinking levels')).toBeNull();
   });
 });
+
+describe("a model's header", () => {
+  const header = () => document.querySelector('header.hdr') as HTMLElement;
+
+  it('draws the crumb line from the project down and the name as a plain title', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const crumbs = within(header()).getByRole('navigation', { name: 'Breadcrumb' });
+    const links = [...crumbs.querySelectorAll('a')];
+    // The project first, then the section, which is the page's own crumb: three levels, "demo / Models / large-1".
+    expect(links).toHaveLength(2);
+    expect(links[0].classList.contains('crumb-root')).toBe(true);
+    expect([links[1].textContent, links[1].getAttribute('href')]).toEqual(['Models', '#/models']);
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('large-1');
+    const h1 = within(header()).getByRole('heading', { level: 1 });
+    expect(h1.textContent).toBe('large-1');
+    expect(h1.querySelector('.mono')).toBeNull();
+  });
+
+  it('has Replace everywhere as the one filled button, last', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const acts = [...header().querySelector('.acts')!.children];
+    expect(acts.at(-1)?.textContent).toBe('Replace everywhere');
+    expect(acts.filter((el) => el.classList.contains('pri')).map((el) => el.textContent)).toEqual(['Replace everywhere']);
+  });
+
+  it('says a name no model has with an icon, one sentence and the way back', async () => {
+    await renderSettled({ routes: all, hash: '#/models/never-was' });
+    const empty = (await screen.findByText('No model named never-was.')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
+    const back = within(empty).getByRole('link', { name: 'All models' });
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/models', 'btn out']);
+    // No model, so no state and no actions in the header.
+    expect(header().querySelector('.acts')).toBeNull();
+    expect(header().querySelector('[data-tone]')).toBeNull();
+  });
+
+  it('says a model that sets no output limit in the one wording for an unset value', async () => {
+    // small-2 of the fixtures sets no max_output_tokens; large-1 sets one.
+    await renderSettled({ routes: all, hash: '#/models/small-2' });
+    expect(within(card('Capabilities')).getByText('Max output tokens').nextElementSibling?.textContent).toBe('Not set');
+  });
+});
