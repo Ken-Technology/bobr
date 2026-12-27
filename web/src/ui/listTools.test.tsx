@@ -293,6 +293,30 @@ describe('useListTools', () => {
     expect(window.history.length).toBe(before + 1);
   });
 
+  it('Enter in an unchanged field adds no step and leaves the address as it is, whatever the order of its parameters', async () => {
+    // the order two chips were added in, or a link written by hand: not the order the hook writes
+    window.location.hash = '#/operations?q=embed&type=embedding&group=docs';
+    render(<Page />);
+    await waitFor(() => expect(shown()).toEqual(['docs.embed']));
+    const user = userEvent.setup();
+    const before = window.history.length;
+    await user.click(box());
+    await user.keyboard('{Enter}');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(window.history.length).toBe(before);
+    expect(hash()).toBe('#/operations?q=embed&type=embedding&group=docs');
+    // typed and taken back, the text is the address's own again: still no step
+    await user.type(box(), 'x{Backspace}{Enter}');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(window.history.length).toBe(before);
+    expect(hash()).toBe('#/operations?q=embed&type=embedding&group=docs');
+    expect(shown()).toEqual(['docs.embed']);
+    // a change is a step, and Back shows the list as it was
+    await user.type(box(), ' docs{Enter}');
+    await waitFor(() => expect(window.history.length).toBe(before + 1));
+    expect(hash()).toBe('#/operations?group=docs&type=embedding&q=embed+docs');
+  });
+
   it('holds a typed key:value until Enter, then makes it a chip and leaves the plain words in the field', async () => {
     render(<Page />);
     await waitFor(() => expect(shown()).toHaveLength(12));

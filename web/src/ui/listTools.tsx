@@ -33,10 +33,11 @@
 //
 // The search field holds the plain words. Each keystroke narrows the rows at once and replaces the address in
 // place; a commit (Enter, or the focus leaving the field) makes the typed text one step of the history, so Back
-// shows the list as it was before the search. A key:value typed in the field is not read while it is typed
-// ("group:s" would empty the list before "group:support" is written): on a commit it joins the filter, where the
-// builder shows it as a chip, and leaves the field; a term its field refuses is said under the field and nothing
-// changes. A chip added, changed or removed in the builder, and Clear filters, are each a step of the history.
+// shows the list as it was before the search; a commit that changes nothing is no step. A key:value typed in the
+// field is not read while it is typed ("group:s" would empty the list before "group:support" is written): on a
+// commit it joins the filter, where the builder shows it as a chip, and leaves the field; a term its field
+// refuses is said under the field and nothing changes. A chip added, changed or removed in the builder, and
+// Clear filters, are each a step of the history.
 // A value in the address that its field does not list (a link to rows since deleted) still filters: the list is
 // empty and filtered, with the value's chip to remove.
 import { useMemo, useRef, useState } from 'react';
@@ -294,21 +295,29 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep }:
     }
   }
 
-  // Typing replaces the address in place. rest is the address the list was on before the typing began and
-  // wrote the one typing left last: an address that is neither was reached another way, and is the new rest.
-  const trail = useRef<{ rest: string; wrote: string } | undefined>(undefined);
-  const write = (nextTerms: string, search: string, how: 'replace' | 'push') => {
+  // Typing replaces the address in place. rest is the address the list was on before the typing began, was the
+  // filter it held there, and wrote the address typing left last: an address that is neither was reached another
+  // way, and is the new rest.
+  const scope = [terms, read.search].filter(Boolean).join(' ');
+  const trail = useRef<{ rest: string; was: string; wrote: string } | undefined>(undefined);
+  const write = (nextTerms: string, search: string, how: 'replace' | 'push' | 'commit') => {
     const next = toAddress(nextTerms, search, fields);
     const now = window.location.hash;
-    const rest = trail.current?.wrote === now ? trail.current.rest : now;
+    const typing = trail.current?.wrote === now ? trail.current : undefined;
+    const rest = typing?.rest ?? now;
+    const was = typing?.was ?? scope;
     if (how === 'replace') {
       address.onChange(next.filters, next.q, 'replace');
-      trail.current = { rest, wrote: window.location.hash };
+      trail.current = { rest, was, wrote: window.location.hash };
       return;
     }
     // A step of the history: the entry the typing replaced gets its address back, and the new one follows it.
     trail.current = undefined;
     if (rest !== now) replaceHash(rest || '#/');
+    // A commit of the filter that entry already holds (Enter in a field nobody changed, or changed and put
+    // back) is no step: writing it again in this hook's order of the parameters would add an entry with the
+    // same rows, and the next Back would seem to do nothing.
+    if (how === 'commit' && [nextTerms, search].filter(Boolean).join(' ') === was) return;
     address.onChange(next.filters, next.q);
   };
 
@@ -330,7 +339,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep }:
     total,
     counts: countText(count, total, noun),
     filtered,
-    scope: [terms, read.search].filter(Boolean).join(' '),
+    scope,
     search: {
       value: typed,
       // A term of the address its field refuses (a link written by hand) is said until the person types.
@@ -349,7 +358,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep }:
         }
         // The typed terms are chips from here on; the plain words stay in the field.
         if (typedNow.terms.length) setTyped(typedNow.search);
-        write(merged(read.terms, typedNow.terms).map(termOf).join(' '), typedNow.search, 'push');
+        write(merged(read.terms, typedNow.terms).map(termOf).join(' '), typedNow.search, 'commit');
       },
     },
     builder: { fields, value: terms, onChange: (value) => write(value, read.search, 'push') },
