@@ -4,26 +4,15 @@
 /* The trace list, sessions and users pages. Every rule sits under .tl, the pages' root, so nothing reaches
    another screen. The trace list is the kit's: its layout, toolbar, list body and table bring their own looks,
    and this sheet only lays out what the list puts in a cell (the name with its failed step and its text matches,
-   the tags). The sessions and users lists still draw a table and cards of their own, the cards in place of the
-   table on a phone. */
+   the tags). The sessions and users lists are the kit's too; a session's and a user's page draw the kit's tiles,
+   facts, message cards and a table in a card, and this sheet only spaces them. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
 /* the tabs of the header and the row under it keep the kit's colours, and a linked name its look; the trace open
    beside the list (.trp, TracePeek.tsx) keeps its links as its own page draws them */
-.tl a:not(.tab):not(.ent):not(.trp a){color:inherit;text-decoration:none}
-.tl td a:not(.ent):hover,.tl .tl-card-m a:not(.ent):hover,.tl .tl-head a:not(.ent):hover{text-decoration:underline}
-.tl .tl-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
+.tl a:not(.tab):not(.ent):not(.chip):not(.trp a){color:inherit;text-decoration:none}
+.tl td a:not(.ent):not(.chip):hover{text-decoration:underline}
 .tl .tl-wait{min-height:120px}
 .tl > .empty{padding-bottom:64px}
-.tl .tl-wrap,.tl .tl-section{overflow-x:auto}
-.tl .tl-section{margin:0 -28px 8px}
-.tl .tl-table{width:100%;border-collapse:collapse;font-size:13.5px}
-.tl .tl-table th{position:sticky;top:0;z-index:2;height:34px;padding:0 10px;font-size:12px;font-weight:400;text-align:left;white-space:nowrap;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
-.tl .tl-table td{height:40px;padding:4px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-.tl .tl-table :is(th,td):first-child{padding-left:20px}
-.tl .tl-table :is(th,td):last-child{padding-right:20px}
-.tl .tl-table .r{text-align:right}
-.tl .tl-table tbody tr{cursor:pointer;transition:background-color 150ms var(--ease)}
-.tl .tl-table tbody tr:hover{background:var(--hover)}
 .tl .tl-muted{color:var(--muted)}
 .tl .tl-tags{display:inline-flex;flex-wrap:wrap;gap:4px}
 /* a trace's name: one line, cut with an ellipsis at 320px (its tooltip holds all of it), so one long name cannot
@@ -64,37 +53,23 @@
 }
 /* the status column's header: read, not drawn, so the column is as narrow as its icon */
 .tl .tl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.tl .tl-more{display:flex;justify-content:center;padding:12px 20px}
-.tl .tl-cards{display:none;margin:0;padding:0;list-style:none}
-.tl .tl-cards li{display:flex;flex-direction:column;gap:4px;padding:10px 16px;border-bottom:1px solid var(--line)}
-.tl .tl-card{display:flex;flex-direction:column;gap:4px;min-width:0}
-.tl .tl-card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
-.tl .tl-card-h > :first-child{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tl .tl-card-m{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted)}
-.tl .tl-card-m:empty{display:none}
 
-/* a session's or a user's page: the totals, a session's traces with their text, a table under its title */
-/* the totals: two columns on a phone, four on a narrow window, and from 1100 px all in one row (seven on a session, six on a user) */
-.tl .tl-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 20px}
-@media (min-width:768px){.tl .tl-totals{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media (min-width:1100px){.tl .tl-totals{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}
-.tl .tl-totals div{min-width:0;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-.tl .tl-totals dt{font-size:12px;color:var(--muted)}
-.tl .tl-totals dd{margin:0;font-weight:500;overflow-wrap:anywhere}
-.tl .tl-traces{display:flex;flex-direction:column;gap:12px;margin:0 0 20px;padding:0;list-style:none}
-.tl .tl-trace{display:flex;flex-direction:column;gap:6px;padding:12px 16px}
-.tl .tl-text small{font-size:12px;color:var(--muted)}
-.tl .tl-text pre{margin:4px 0 0;padding:8px 10px;border-radius:8px;background:var(--well);font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
-.tl .tl-text p{margin:4px 0 0;font-size:12.5px;color:var(--faint)}
+/* a session's or a user's page, inside the kit's content column: the totals as the kit's tiles, the facts
+   under them, a session's traces (a head line, then the kit's message cards: no box around them, a message
+   card is one), and a table in a card under its title. Nothing here leaves the column. */
+.tl .tl-tiles{margin:0 0 16px}
+.tl .tl-facts{margin:0 0 24px}
+.tl .tl-traces{display:flex;flex-direction:column;gap:20px;margin:0 0 24px;padding:0;list-style:none}
+.tl .tl-trace{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tl .tl-trace-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.tl .tl-trace-h > a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl .tl-trace-at{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .tl .tl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px;font-size:13px;font-weight:600}
+.tl .tl-block{margin:0 0 24px}
 
 @media (max-width:767px){
-  .tl .tl-bar{padding:10px 16px}
   /* a phone row is two lines: the name is cut at the room the time leaves, and the failed step is in the trace */
   .tl .tl-name > a{max-width:100%}
   .tl .tl-why{display:none}
   .tl .tl-matches{max-width:100%}
-  .tl .tl-wrap{display:none}
-  .tl .tl-cards{display:block}
-  .tl .tl-section{margin:0 -16px 8px}
 }

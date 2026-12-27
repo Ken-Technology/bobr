@@ -60,4 +60,10 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     const css = await sheet();
     expect(css).not.toMatch(/\.empty \.link|tl-peeking/);
   });
+
+  it('pulls nothing past the content column, and keeps no rule of the old table, cards, totals or text', async () => {
+    const css = await sheet();
+    expect(css).not.toMatch(/margin:[^;}]*-\d/);
+    expect(css).not.toMatch(/tl-section|tl-table|tl-card|tl-totals|tl-text|tl-bar|tl-more|tl-wrap/);
+  });
 });
