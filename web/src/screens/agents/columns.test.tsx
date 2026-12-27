@@ -141,7 +141,7 @@ describe('ErrorCell', () => {
 describe('RoleCell', () => {
   it('is one chip with the role, a link to Access', () => {
     render(<RoleCell k={key()} />);
-    const chip = screen.getByRole('link', { name: 'change' });
+    const chip = screen.getByRole('link', { name: 'Change' });
     expect(chip.getAttribute('href')).toBe('#/access');
     expect(chip.className).toContain('chip');
     expect(screen.queryByText(/^\+/)).toBeNull();

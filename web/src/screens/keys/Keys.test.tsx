@@ -99,24 +99,24 @@ describe('keys', () => {
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
     expect(within(ci).getByText('ci-deploy').getAttribute('title')).toBe('ci-deploy, bobr_Zp81mKr…');
-    expect(within(ci).getByRole('link', { name: 'change' })).toBeTruthy();
+    expect(within(ci).getByRole('link', { name: 'Change' })).toBeTruthy();
     // The tab says the kind: no Kind column.
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Kind');
     // Created is a column to turn on.
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Created');
     withCreated();
-    // The date on one line. A key from another year shows the year; who made it is on the hover, with the full
-    // date and time.
+    // The date and who made the key on one line, by the part before the @. A key from another year shows the
+    // year; the hover has the full date and time and the whole address.
     const made = (name: string) => cell(name, 'Created').querySelector('.ky-nw') as HTMLElement;
     await waitFor(() => expect(made('ci-deploy').getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by ana@example\.com$/));
-    expect(made('ci-deploy').textContent).not.toMatch(/ by /);
+    expect(made('ci-deploy').textContent).toMatch(/ by ana$/);
     expect(made('admin').getAttribute('title')).toMatch(/ by bootstrap$/);
-    expect(made('admin').textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+    expect(made('admin').textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by bootstrap$/);
     // What else binds a key, its tenant and its grants, is a count after its role, with the rest on its hover.
     const bot = within(row('support-bot')).getByText('+2');
     expect(bot.getAttribute('title')).toBe('2 grants');
     expect(row('ci-deploy').querySelector('.ky-more')).toBeNull();
-    expect(screen.getByText(/(^| )1 revoked key is under Revoked\.$/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '1 revoked' }).closest('.lbody-foot')).not.toBeNull();
 
     await scope(user, 'Revoked');
     expect(names()).toEqual(['triage-agent']);
@@ -134,14 +134,14 @@ describe('keys', () => {
     expect(names('API keys')).toEqual(['checkout-web']);
     const bound = within(row('checkout-web', 'API keys')).getByText('+1');
     expect(bound.getAttribute('title')).toBe('Bound to tenant tenant-a');
-    expect(screen.getByText(/(^| )1 revoked key is under Revoked\.$/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '1 revoked' }).closest('.lbody-foot')).not.toBeNull();
     cleanup();
     await renderSettled({ routes: keyFixtures(), hash: '#/keys?show=revoked' });
     expect(names('API keys')).toEqual(['old-ingest']);
-    // The date of a key from another year, and who made it on its hover.
+    // The date of a key from another year, and who made it.
     withCreated();
     const made = cell('old-ingest', 'Created', 'API keys').querySelector('.ky-nw') as HTMLElement;
-    expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+    expect(made.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4} by admin$/);
     expect(made.getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} by admin$/);
     expect(document.body.textContent).not.toMatch(WHOLE_KEY);
     cleanup();
@@ -150,7 +150,7 @@ describe('keys', () => {
     expect([...names('People')].sort()).toEqual(['ana@example.com', 'evals']);
     expect(value('ana@example.com', 'Kind', 'People')).toBe('Person');
     expect(value('evals', 'Kind', 'People')).toBe('bobr itself');
-    expect(screen.queryByText(/under Revoked/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /revoked$/ })).toBeNull();
   });
 
   it('Cancel and Escape close the revoke drawer and send nothing', async () => {
@@ -186,7 +186,7 @@ describe('keys', () => {
     // The toolbar is there meanwhile: the page is the list.
     expect(screen.getByRole('toolbar', { name: 'API keys' })).toBeTruthy();
     answer!({ body: [] });
-    expect(await screen.findByText('No API keys yet')).toBeTruthy();
+    expect(await screen.findByText('No keys yet')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'Loading API keys' })).toBeNull();
   });
 
@@ -200,8 +200,8 @@ describe('keys', () => {
     expect(within(await screen.findByRole('alert')).getByText('the keys did not load')).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No API keys yet')).toBeTruthy();
-    expect(screen.queryByText(/under Revoked/)).toBeNull();
+    expect(await screen.findByText('No keys yet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /revoked$/ })).toBeNull();
   });
 
   it('still lists the keys when the change log does not load, without who made them', async () => {
@@ -239,7 +239,7 @@ describe('the three tabs', () => {
     cleanup();
     await renderSettled({ routes: all(), hash: '#/keys' });
     expect(names('API keys')).toEqual(['checkout-web']);
-    expect(counted()).toBe('1 API key');
+    expect(counted()).toBe('1 key');
     cleanup();
     await renderSettled({ routes: all(), hash: '#/people' });
     expect(names('People')).toContain('ana@example.com');
@@ -297,11 +297,11 @@ describe('the three tabs', () => {
     expect(within(row('ci-deploy')).getByText('Codex')).toBeTruthy();
     expect(value('admin', 'Client')).toBe('–');
     // One chip a role, with the count of what else binds the key; no pill of a tenant or a grant in the row.
-    expect(within(row('support-bot')).getByRole('link', { name: 'change' }).getAttribute('href')).toBe('#/access');
+    expect(within(row('support-bot')).getByRole('link', { name: 'Change' }).getAttribute('href')).toBe('#/access');
     expect(within(row('support-bot')).getByText('+2')).toBeTruthy();
     expect(row('support-bot').querySelectorAll('.pill')).toHaveLength(0);
     const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     // A caller the week's query names has its rate; one with no calls has the dash.
     expect(row('support-bot').querySelector('.ky-err')!.getAttribute('title')).toMatch(/^[\d,]+ of [\d,]+ calls failed$/);
     expect(value('ci-deploy', 'Error rate, 7 days')).toBe('–');
@@ -331,7 +331,7 @@ describe('the three tabs', () => {
     expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Revoked');
     // A revoked key takes no action: no boxes. And it has no state to filter by.
     expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
-    expect(screen.queryByText(/under Revoked/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /revoked$/ })).toBeNull();
     await scope(user, 'Live');
     expect(location.hash).toBe('#/agents?role=change');
     expect([...names()].sort()).toEqual(['ci-deploy', 'support-bot']);
@@ -374,16 +374,16 @@ describe('the three tabs', () => {
       return [...(screen.getByLabelText('Field') as HTMLSelectElement).options].map((o) => o.textContent);
     };
     const agents = await renderSettled({ routes: all(), hash: '#/agents' });
-    expect(await fields(agents.user)).toEqual(['Role', 'Client', 'Status', 'Spend', 'Calls, 7 days']);
+    expect(await fields(agents.user)).toEqual(['Role', 'Client', 'Status', 'Spend this month', 'Calls, 7 days']);
     cleanup();
     const revoked = await renderSettled({ routes: all(), hash: '#/agents?show=revoked' });
-    expect(await fields(revoked.user)).toEqual(['Role', 'Client', 'Spend', 'Calls, 7 days']);
+    expect(await fields(revoked.user)).toEqual(['Role', 'Client', 'Spend this month', 'Calls, 7 days']);
     cleanup();
     const keys = await renderSettled({ routes: all(), hash: '#/keys' });
-    expect(await fields(keys.user)).toEqual(['Role', 'Status', 'Spend', 'Calls, 7 days']);
+    expect(await fields(keys.user)).toEqual(['Role', 'Status', 'Spend this month', 'Calls, 7 days']);
     cleanup();
     const people = await renderSettled({ routes: all(), hash: '#/people' });
-    expect(await fields(people.user)).toEqual(['Spend', 'Calls, 7 days']);
+    expect(await fields(people.user)).toEqual(['Spend this month', 'Calls, 7 days']);
   });
 
   it('reads a client named like a part of every object as the name it is: the cell, the search, the sort and the filter', async () => {
@@ -415,7 +415,7 @@ describe('the three tabs', () => {
     await user.selectOptions(values, 'constructor');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(names()).toEqual(['odd-runner']);
-    expect(location.hash).toBe('#/agents?client=constructor');
+    expect(location.hash).toBe('#/agents?sort=client&client=constructor');
     expect(screen.getByRole('group', { name: 'Filters' }).textContent).toContain('constructor');
   });
 
@@ -454,7 +454,7 @@ describe('the three tabs', () => {
     expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
     expect(names()).toEqual(expect.arrayContaining(['checkout-web', 'support-bot', 'ana@example.com']));
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
     expect(counted()).toMatch(/^\d+ callers$/);
     for (const tab of ['keys', 'people']) {
@@ -482,18 +482,18 @@ describe('the three tabs', () => {
     }
   });
 
-  it('shows an empty state with one outline action on each emptied tab', async () => {
+  it('shows an empty state with one action on each emptied tab', async () => {
     const empty = () => document.querySelector('.empty') as HTMLElement;
     await renderSettled({ routes: all(), hash: '#/agents', search: '?fixture=empty' });
     expect(screen.getByText('No agents yet')).toBeTruthy();
     expect(screen.getByText('An agent is a key made for a client such as Claude Code, or any key that may read or change the project.')).toBeTruthy();
     expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
-    expect(empty().querySelector('.btn.pri')).toBeNull();
+    expect(empty().querySelectorAll('.btn')).toHaveLength(1);
     cleanup();
     const { user } = await renderSettled({ routes: all(), hash: '#/keys', search: '?fixture=empty' });
-    expect(screen.getByText('No API keys yet')).toBeTruthy();
-    expect(screen.getByText('An API key lets an app make AI calls through bobr and nothing else.')).toBeTruthy();
-    expect(empty().querySelector('.btn.pri')).toBeNull();
+    expect(screen.getByText('No keys yet')).toBeTruthy();
+    expect(screen.getByText('This tab lists the keys that let an app make AI calls through bobr and nothing else.')).toBeTruthy();
+    expect(empty().querySelectorAll('.btn')).toHaveLength(1);
     await user.click(within(empty()).getByRole('button', { name: 'New key' }));
     expect(screen.getByRole('dialog', { name: 'New key' })).toBeTruthy();
     cleanup();
@@ -508,13 +508,80 @@ describe('the three tabs', () => {
     expect(within(empty()).getByRole('link', { name: 'Show live agents' }).getAttribute('href')).toBe('#/agents');
     cleanup();
     await renderSettled({ routes: all(), hash: '#/keys?show=revoked', search: '?fixture=empty' });
-    expect(screen.getByText('No revoked API keys')).toBeTruthy();
+    expect(screen.getByText('No revoked keys')).toBeTruthy();
     expect(within(empty()).getByRole('link', { name: 'Show live keys' }).getAttribute('href')).toBe('#/keys');
     cleanup();
     await renderSettled({ routes: [me('read'), noCalls, noQuotas, ...all()], hash: '#/agents' });
     expect(screen.getByText('Nobody made calls this month')).toBeTruthy();
     expect(screen.getByText('Callers show here with their spend once they call.')).toBeTruthy();
-    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn out');
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
+  });
+});
+
+describe('the header, the first action and the New key sheet', () => {
+  const header = () => document.querySelector('header.hdr') as HTMLElement;
+  const buttons = () => [...header().querySelectorAll('.btn')].map((b) => [b.textContent, b.classList.contains('pri'), b.querySelector('svg') !== null]);
+  const empty = () => document.querySelector('.empty') as HTMLElement;
+
+  it('puts the outline button first and the tab\'s filled one last, with its plus', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents' });
+    expect(buttons()).toEqual([['New key', false, false], ['Connect an agent', true, true]]);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/keys' });
+    expect(buttons()).toEqual([['Connect an agent', false, false], ['New key', true, true]]);
+    cleanup();
+    // Nobody is made on People: no filled button there.
+    await renderSettled({ routes: all(), hash: '#/people' });
+    expect(buttons()).toEqual([['Connect an agent', false, false], ['New key', false, false]]);
+  });
+
+  it('fills the first action in the empty state of a tab with no rows, and not again in the header', async () => {
+    await renderSettled({ routes: all(), hash: '#/agents', search: '?fixture=empty' });
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri');
+    expect(header().querySelector('.btn.pri')).toBeNull();
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/keys', search: '?fixture=empty' });
+    expect(within(empty()).getByRole('button', { name: 'New key' }).className).toBe('btn pri');
+    expect(header().querySelector('.btn.pri')).toBeNull();
+    cleanup();
+    // People has no first action of its own, and Revoked only leads back: neither is filled.
+    await renderSettled({ routes: all(), hash: '#/people', search: '?fixture=empty' });
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(0);
+    cleanup();
+    await renderSettled({ routes: all(), hash: '#/agents?show=revoked', search: '?fixture=empty' });
+    expect(empty().querySelector('.btn.pri')).toBeNull();
+    expect([...header().querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Connect an agent']);
+    cleanup();
+    // A filter that leaves nothing is no empty tab: the header keeps its filled button.
+    await renderSettled({ routes: all(), hash: '#/agents?q=zzzz' });
+    expect([...header().querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Connect an agent']);
+    cleanup();
+    // Someone who is not an admin, with no caller yet: the same rule.
+    await renderSettled({ routes: [me('read'), noCalls, noQuotas, ...all()], hash: '#/agents' });
+    expect(within(empty()).getByRole('link', { name: 'Connect an agent' }).className).toBe('btn pri');
+    expect(header().querySelector('.btn.pri')).toBeNull();
+  });
+
+  it('holds the New key sheet in the address, and closing it leaves no entry to come back to', async () => {
+    const { user } = await renderSettled({ routes: all(), hash: '#/keys?sort=name' });
+    expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
+    await user.click(within(header()).getByRole('button', { name: 'New key' }));
+    expect(location.hash).toBe('#/keys?sort=name&new');
+    const sheet = screen.getByRole('dialog', { name: 'New key' });
+    // Closing replaces the sheet's entry: the history is no longer, and the address is the list's.
+    const entries = history.length;
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
+    expect(location.hash).toBe('#/keys?sort=name');
+    expect(history.length).toBe(entries);
+    cleanup();
+    // A link or a reload opens it; someone who is not an admin gets the list alone.
+    await renderSettled({ routes: all(), hash: '#/agents?new' });
+    expect(screen.getByRole('dialog', { name: 'New key' })).toBeTruthy();
+    cleanup();
+    await renderSettled({ routes: [me('read'), ...all()], hash: '#/agents?new' });
+    expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
   });
 });
 

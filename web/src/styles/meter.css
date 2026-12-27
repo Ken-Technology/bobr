@@ -2,11 +2,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* Meter (ui/Meter.tsx): a used share as a bar on the track. It is as wide as its box; the caller's class gives it
-   a width where a cell wants one. The fill is grey, amber for a warning and red for failing. A tick reaches 3px
+   a width where a cell wants one. The fill is grey, amber for a warning, red for failing and green for passing or running. A tick reaches 3px
    past the bar on either side, so it reads on a full bar too. */
 .mtr{position:relative;display:block;height:6px;border-radius:99px;background:var(--track)}
 .mtr.sm{height:4px}
 .mtr-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--text-2)}
 .mtr-fill.warn{background:var(--amber-dot)}
 .mtr-fill.fail{background:var(--red-dot)}
+.mtr-fill.ok{background:var(--green-dot)}
 .mtr-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}

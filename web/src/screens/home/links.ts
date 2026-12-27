@@ -6,8 +6,8 @@ import { href } from '../../shell/route';
 import { adhocHref } from '../dashboards/adhoc';
 import { listHref } from '../traces/list';
 
-// QUICKSTART is the sheet "Send your first call". The quickstart screen registers the address and draws the sheet
-// over Calls; Home links to it and mounts no sheet of its own.
+// QUICKSTART is the sheet "Send your first call". The quickstart screen registers the address and draws the sheet:
+// opened from Home, over Home. Home links to it and mounts no sheet of its own.
 export const QUICKSTART = href('quickstart');
 // QUICKSTART_DOCS is the written quickstart, for a person who would rather read first. It leaves the app, so it
 // opens in a new tab.

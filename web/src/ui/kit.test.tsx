@@ -802,8 +802,24 @@ describe('kit', () => {
     expect(container.querySelector('.hdr-crumbs')).toBeNull();
     expect(container.querySelector('.hdr-mark')).toBeNull();
     expect([...container.querySelector('.hdr > .hdr-bar')!.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class')}`)).toEqual([
-      'svg.i s18 hide-phone', 'h1.title', 'nav.tabs', 'span.sp', 'div.acts',
+      'svg.i s18', 'h1.title', 'nav.tabs', 'span.sp', 'div.acts',
     ]);
+  });
+
+  it('draws the title\'s icon on a phone too: nothing hides it there', () => {
+    const { container } = render(<PageHeader icon="bot" title="support-bot" actions={<button type="button">More</button>} />);
+    const icon = container.querySelector('.hdr-bar > svg')!;
+    expect(icon.classList.contains('hide-phone')).toBe(false);
+    expect(container.querySelector('.hdr-bar .hide-phone')).toBeNull();
+  });
+
+  it('tells the sheet how long the title\'s text is, so a phone\'s bar knows what fits beside it', () => {
+    const { container, rerender } = render(<PageHeader title="support-bot" />);
+    const h1 = container.querySelector<HTMLElement>('h1.title')!;
+    expect(h1.style.getPropertyValue('--title-ch')).toBe('11');
+    // A title that is more than text counts the text it draws, and a new title is counted again.
+    rerender(<PageHeader title={<><span className="mono">support.reply</span> <Pill>v3</Pill></>} label="support.reply" />);
+    expect(h1.style.getPropertyValue('--title-ch')).toBe('16');
   });
 
   it("draws the shell's root first, unless the page's first crumb or its own title already names it", () => {

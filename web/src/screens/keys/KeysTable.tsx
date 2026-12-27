@@ -7,19 +7,23 @@
 // quota (`GET /admin/v1/quotas`) and its error rate over the week (`POST /admin/v1/query`). Listing keys and every
 // key write need the admin role on the server, so only an admin reads them and ticks rows to act on them
 // (KeysBulk.tsx): anyone else sees the callers and their spend on Agents, of no known kind. The API answers a
-// key's first 12 characters, never the key: a key is shown once, where it is made. A key's name opens its page
-// (#/agents/<name>); a row with no key, a person or a caller of no known kind, opens its calls.
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+// key's first 12 characters, never the key: a key is shown once, where it is made. A row opens what its name
+// links to, from anywhere in it and by Enter: a key's page (#/agents/<name>), and for a row with no key, a person
+// or a caller of no known kind, its calls this month. J and K walk the rows. The name stays a link of its own, the
+// one a browser opens in a new tab, with the card that says what the key did and leads to its calls. The sort is
+// in the address (?sort=), and the footer says the tab in a sentence, then every caller of the project.
+import { Fragment, type ReactElement, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
-import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
+import { count, money, stamp, stampFull, utcStamp } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
-import type { Column } from '../../ui/DataTable';
+import type { Column, Sort } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { parseTerm, splitTerms } from '../../ui/filter';
@@ -40,7 +44,11 @@ import { useAll } from '../tenants/tenants';
 import { connectHref, type KeysTab, keysHref } from './Keys';
 import { keyActions } from './KeysBulk';
 import { type Quota, useQuotas } from './quota';
-import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
+import { roleWords } from './roles';
+import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, tabRows, weekStart } from './spenders';
+
+// stamp and stampFull write a key's dates; they are lib/format.ts's, and still read from here.
+export { stamp, stampFull } from '../../lib/format';
 
 // Authors is who created a key and who revoked it, from the key's change rows.
 export interface Authors { created?: string; revoked?: string }
@@ -59,19 +67,6 @@ export function authors(changes: Change[]): Map<string, Authors> {
   return out;
 }
 
-// stamp is when a key was made or revoked: "3 h ago" within a day, then the date, with the year when it
-// isn't now's: "Nov 26", "Nov 26, 2025".
-export function stamp(iso: string, now: Date = new Date()): string {
-  const d = new Date(iso);
-  if (now.getTime() - d.getTime() < 86_400_000 || d.getFullYear() === now.getFullYear()) return ago(iso, now);
-  return `${dateShort(iso)}, ${d.getFullYear()}`;
-}
-
-// stampFull is the date and time in full, for the hover: "Nov 26, 2025, 14:03".
-export function stampFull(iso: string): string {
-  return `${dateShort(iso)}, ${new Date(iso).getFullYear()}, ${timeOfDay(iso).slice(0, 5)}`;
-}
-
 // when is the date and time in full and who, for the hover of a created or revoked cell.
 function when(iso: string, by?: string): string {
   return stampFull(iso) + (by ? ` by ${by}` : '');
@@ -82,7 +77,7 @@ const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent',
 // BOBR_HINT is the hover of the kind of bobr's own callers.
 const BOBR_HINT = 'Calls bobr makes on its own: evals for its eval runs, catalog for its catalog probes.';
 
-// QUOTA_LINE is the line under the table when a row has a quota: why its bar and Spend differ.
+// QUOTA_LINE is the footer's sentences when a row has a quota: why its bar and Spend differ.
 export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.";
 
 // USED_HINT is the Last used header's hover.
@@ -98,10 +93,12 @@ const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 // client, role and dates) are there only when the key list was read (admin): someone who is not an admin has
 // the name and the usage. quotas are the callers' quotas by name and rates their error rates; neither has a
 // value while it loads or when it could not be read. who names who created and revoked each key; mine marks the
-// key you are signed in with. phone places each cell in the two-line row below 768px.
+// key you are signed in with. Each column's phone places its cell in the two-line row below 768px; phone says the
+// screen is that narrow now: Created is then on, in the second line, with who made the key written out, as a
+// phone has no hover to hold it.
 export const SPENDER_COLUMNS = (opts: {
   tab: KeysTab; admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean;
-  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date;
+  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date; phone?: boolean;
 }): Column<Spender>[] => {
   // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
   const status: Column<Spender> = {
@@ -146,7 +143,7 @@ export const SPENDER_COLUMNS = (opts: {
     sort: (a, b) => (a.role ?? '').localeCompare(b.role ?? ''),
   };
   const month: Column<Spender> = {
-    key: 'month', header: 'Spend', align: 'right', phone: 'end', sortFirst: 'desc',
+    key: 'month', header: 'Spend this month', align: 'right', phone: 'end', sortFirst: 'desc',
     cell: (r) => (r.month_usd === undefined ? '-' : money(r.month_usd)), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
   };
   const quota: Column<Spender> = {
@@ -170,11 +167,20 @@ export const SPENDER_COLUMNS = (opts: {
     },
     sort: (a, b) => num(opts.rates?.get(a.name)?.rate) - num(opts.rates?.get(b.name)?.rate),
   };
+  const madeBy = (r: Spender) => opts.who.get(r.name)?.created;
   const created: Column<Spender> = {
-    // The date on one line; who made the key is in its tooltip. Off until ticked in the columns menu, so the
-    // table keeps to its box at 1280px.
-    key: 'created', header: 'Created', phone: 'hide', hidden: true, sortFirst: 'desc',
-    cell: (r) => (r.key ? <span className="ky-nw" title={when(r.key.created_at, opts.who.get(r.name)?.created)}>{stamp(r.key.created_at)}</span> : '-'),
+    // The date and who made the key on one line, "Nov 26 by ana", as Revoked writes who revoked it; the hover has
+    // the time and the whole address. Off until ticked in the columns menu, so the table keeps to its box at
+    // 1280px. On a phone, which has no hover, it is on, a line of the row's second half with the address whole:
+    // "Nov 26 by ana@example.com".
+    key: 'created', header: 'Created', sortFirst: 'desc',
+    ...(opts.phone ? { phone: 'line', phoneLabel: true } : { phone: 'hide', hidden: true }),
+    cell: (r) => {
+      if (!r.key) return '-';
+      const by = madeBy(r);
+      if (opts.phone) return `${stamp(r.key.created_at)}${by ? ` by ${by}` : ''}`;
+      return <span className="ky-nw" title={when(r.key.created_at, by)}>{stamp(r.key.created_at)}{by ? ` by ${local(by)}` : ''}</span>;
+    },
     sort: (a, b) => (a.key?.created_at ?? '').localeCompare(b.key?.created_at ?? ''),
   };
   const revoked: Column<Spender> = {
@@ -192,15 +198,16 @@ export const SPENDER_COLUMNS = (opts: {
   return [status, name, ...(opts.revoked ? [revoked] : []), used, ...(opts.tab === 'agents' ? [client] : []), role, ...usage, created];
 };
 
-const TAB: Record<KeysTab, { label: string; nouns: [one: string, many: string]; search: string; kinds: SpenderKind[] }> = {
-  agents: { label: 'Agents', nouns: ['agent', 'agents'], search: 'Search agents', kinds: ['agent'] },
-  keys: { label: 'API keys', nouns: ['API key', 'API keys'], search: 'Search API keys', kinds: ['key'] },
-  people: { label: 'People', nouns: ['person', 'people'], search: 'Search people', kinds: ['person', 'bobr'] },
+// A tab's label and its one noun: the footer, the search, the empty states, the bar and the drawers all say it.
+const TAB: Record<KeysTab, { label: string; nouns: [one: string, many: string]; search: string }> = {
+  agents: { label: 'Agents', nouns: ['agent', 'agents'], search: 'Search agents' },
+  keys: { label: 'API keys', nouns: ['key', 'keys'], search: 'Search keys' },
+  people: { label: 'People', nouns: ['person', 'people'], search: 'Search people' },
 };
 const CALLERS: [one: string, many: string] = ['caller', 'callers'];
 const SHOW: { value: 'live' | 'revoked'; label: string }[] = [{ value: 'live', label: 'Live' }, { value: 'revoked', label: 'Revoked' }];
-// The address parameters that are no part of the filter: the scope.
-const KEEP = ['show'];
+// The address parameters that are no part of the filter: the scope, the sort and the open New key sheet.
+const KEEP = ['show', 'sort', 'new'];
 // What the search field's plain words look in: a row's name and its client's words.
 const TEXT = (r: Spender) => [r.name, clientLabel(r.key?.client)];
 // The states a live key can be in, each with the kit's word for it, for the Status filter.
@@ -213,7 +220,7 @@ const NO_ROWS: Spender[] = [];
 function fieldsOf(o: { tab: KeysTab; keyed: boolean; revoked: boolean; rows: Spender[]; quotas?: Map<string, Quota>; now: Date }): ListField<Spender>[] {
   const out: ListField<Spender>[] = [];
   if (o.keyed && o.tab !== 'people') {
-    out.push({ key: 'role', label: 'Role', values: ['call', 'read', 'change', 'admin'], negatable: true, many: true, get: (r) => r.role });
+    out.push({ key: 'role', label: 'Role', values: ['call', 'read', 'change', 'admin'], words: roleWords(), negatable: true, many: true, get: (r) => r.role });
     if (o.tab === 'agents') {
       const clients = [...new Set(o.rows.flatMap((r) => (r.key?.client ? [r.key.client] : [])))].sort();
       out.push({ key: 'client', label: 'Client', values: clients, words: CLIENT_LABEL, negatable: true, many: true, get: (r) => r.key?.client });
@@ -225,13 +232,15 @@ function fieldsOf(o: { tab: KeysTab; keyed: boolean; revoked: boolean; rows: Spe
       });
     }
   }
-  out.push({ key: 'spend', label: 'Spend', number: true, format: (v) => money(Number(v)), get: (r) => r.month_usd });
+  out.push({ key: 'spend', label: 'Spend this month', number: true, format: (v) => money(Number(v)), get: (r) => r.month_usd });
   out.push({ key: 'calls', label: 'Calls, 7 days', number: true, format: (v) => count(Number(v)), get: (r) => r.calls_7d });
   return out;
 }
 
-// emptyOf is what a tab with no row says: an icon, a title, one sentence and one action. The action is outline:
-// the header holds the page's one filled button.
+// emptyOf is what a tab with no row says: an icon, a title, one sentence and one action. A tab with no rows at
+// all holds the page's one filled button there, its first action with the plus, and the header then draws that
+// action as an outline one (onEmpty). Revoked only leads back to the live rows, and nobody is made on People:
+// those two actions are outline.
 function emptyOf(tab: KeysTab, o: { admin: boolean; revoked: boolean; onNewKey?(): void }): ListEmpty {
   if (o.revoked) {
     return {
@@ -247,17 +256,67 @@ function emptyOf(tab: KeysTab, o: { admin: boolean; revoked: boolean; onNewKey?(
   }
   if (tab === 'keys') {
     return {
-      icon: 'key', title: 'No API keys yet', body: 'An API key lets an app make AI calls through bobr and nothing else.',
-      action: o.onNewKey && <Button onClick={o.onNewKey}>New key</Button>,
+      icon: 'key', title: 'No keys yet', body: 'This tab lists the keys that let an app make AI calls through bobr and nothing else.',
+      action: o.onNewKey && <Button variant="primary" icon="plus" onClick={o.onNewKey}>New key</Button>,
     };
   }
-  const connect = <Button href={connectHref()}>Connect an agent</Button>;
+  const connect = <Button variant="primary" icon="plus" href={connectHref()}>Connect an agent</Button>;
   return o.admin
     ? { icon: 'bot', title: 'No agents yet', body: 'An agent is a key made for a client such as Claude Code, or any key that may read or change the project.', action: connect }
     : { icon: 'bot', title: 'Nobody made calls this month', body: 'Callers show here with their spend once they call.', action: connect };
 }
 
-const SORT = { key: 'month', dir: 'desc' } as const;
+// SORT is where every tab starts: the highest spend this month first. It is the one sort the address leaves out.
+const SORT: Sort = { key: 'month', dir: 'desc' };
+// A column's name in the address where its key is not the word a person reads: ?sort=spend.
+const SORT_WORD: Record<string, string> = { month: 'spend', used: 'last-used' };
+const SORT_KEY: Record<string, string> = Object.fromEntries(Object.entries(SORT_WORD).map(([key, word]) => [word, key]));
+
+// sortOf reads ?sort=: a column's name, with a minus before it for highest first ("-calls", "name"). A name
+// the tab's columns do not sort by is the default.
+function sortOf(text: string | null, columns: Column<Spender>[]): Sort {
+  if (!text) return SORT;
+  const desc = text.startsWith('-');
+  const word = desc ? text.slice(1) : text;
+  const key = Object.hasOwn(SORT_KEY, word) ? SORT_KEY[word] : word;
+  return columns.some((c) => c.key === key && c.sort) ? { key, dir: desc ? 'desc' : 'asc' } : SORT;
+}
+
+// sortText is a sort as the address holds it; the default is nothing.
+function sortText(s: Sort): string {
+  if (s.key === SORT.key && s.dir === SORT.dir) return '';
+  return (s.dir === 'desc' ? '-' : '') + (Object.hasOwn(SORT_WORD, s.key) ? SORT_WORD[s.key] : s.key);
+}
+
+// TYPING is where a pressed letter is text or a choice, and OVER what opens over the page with keys of its own:
+// J and K are theirs there, as in a peek (ui/Peek.tsx).
+const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"]';
+const OVER = '[role="dialog"], [role="menu"], [role="listbox"]';
+
+// useRowKeys lets J and K walk the rows of the list drawn in box, as the arrows do once a row has the focus: J
+// to the next row, K to the one before, and the first press, with the focus on no row, to the first one. Enter
+// then opens the row (the table's own). The kit's table has the arrows only, so the list adds the two letters.
+function useRowKeys(box: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const step = e.key === 'j' || e.key === 'J' ? 1 : e.key === 'k' || e.key === 'K' ? -1 : 0;
+      if (!step || document.querySelector('[aria-modal="true"]')) return;
+      const at = e.target instanceof Element ? e.target : null;
+      // A tick box is no place to type: J and K move on from it. Any other field keeps its letters.
+      if (at && at.closest(TYPING) && !(at instanceof HTMLInputElement && at.type === 'checkbox')) return;
+      if (at?.closest(OVER)) return;
+      const rows = [...(box.current?.querySelectorAll<HTMLElement>('tr.dtbl-row[tabindex]') ?? [])];
+      if (!rows.length) return;
+      const from = rows.findIndex((r) => r.contains(document.activeElement));
+      const to = from < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, from + step));
+      e.preventDefault();
+      rows[to].focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [box]);
+}
 
 // TabCounts is how many rows each tab lists, for the count the header draws on it; none until the keys are read.
 export type TabCounts = Partial<Record<KeysTab, number>>;
@@ -268,26 +327,35 @@ type Quotas = ReturnType<typeof useQuotas>;
 
 const TOP = 1000; // the callers one spend answer names; the rest sum into its others row
 
-const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
-
-// spendLine says how many of the rows listed spent how much this month: "3 of 4 agents spent $9.00 this month."
-// Its amount is what those rows spent, as their Spend cells show it, not the project's whole month. A row whose
-// spend is not known (a caller past the top 1,000) makes both a least, "At least 1 of 4 agents spent $40.00 or
-// more this month.", and with no row known to have spent the line says nothing.
-function spendLine(rows: Spender[], one: string, many: string): string {
+// spentLine is what the rows spent this month, as their Spend cells show it: "$6,180.82 spent this month." A row
+// whose spend is not known (a caller past the top 1,000) makes it a least, "At least $40.00 spent this month.",
+// and with no row known to have spent the line says nothing.
+function spentLine(rows: Spender[]): string {
   const known = rows.flatMap((r) => (r.month_usd === undefined ? [] : [r.month_usd]));
-  const named = known.filter((usd) => usd > 0).length;
   const total = money(known.reduce((sum, usd) => sum + usd, 0));
-  const all = plural(rows.length, one, many);
-  if (known.length === rows.length) return `${count(named)} of ${all} spent ${total} this month.`;
-  return named > 0 ? `At least ${count(named)} of ${all} spent ${total} or more this month.` : '';
+  if (known.length === rows.length) return `${total} spent this month.`;
+  return known.some((usd) => usd > 0) ? `At least ${total} spent this month.` : '';
 }
 
-// Table draws a tab: the toolbar, the bulk bar, then the list with the lines under its table. keys is undefined
+// everyone is the project's month by caller, whatever the tab: how many callers the answer names and what they
+// spent, the callers it folded into one row included. The calls with no caller are nobody's. more says the answer
+// folded callers, so the count is a least.
+function everyone(month: SpendReport | undefined): { callers: number; usd: number; more: boolean } | undefined {
+  const rows = (month?.rows ?? []).filter((r) => r.key || r.others);
+  const callers = rows.filter((r) => !r.others).length;
+  if (!callers) return undefined;
+  return { callers, usd: rows.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0), more: rows.length > callers };
+}
+
+// SPEND_BY_CALLER is where the footer's last sentence leads: this month's spend, a row a caller.
+const SPEND_BY_CALLER = `${href('spend')}?by=caller`;
+
+// Table draws a tab: the toolbar, the list with its footer, then the bar of the ticked rows. keys is undefined
 // for someone who is not an admin. An admin ticks rows outside Revoked. loading and error are the key list's.
-function Table({ tab, query, admin, keys, who, month, week, quotas, rates, former, mine, reload, loading = false, error, onRetry, onNewKey, onCounts }: {
+function Table({ tab, query, admin, keys, who, month, week, quotas, rates, former, mine, reload, loading = false, error, onRetry, onNewKey, onCounts, onEmpty }: {
   tab: KeysTab; query: URLSearchParams; admin: boolean; keys?: APIKey[]; who: Map<string, Authors>; month: Spend; week: Spend; quotas: Quotas;
   rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; mine?(k: APIKey): boolean; reload?(): void; loading?: boolean; error?: unknown; onRetry?(): void; onNewKey?(): void; onCounts?: OnCounts;
+  onEmpty?(empty: boolean): void;
 }) {
   const t = TAB[tab];
   const nouns = admin ? t.nouns : CALLERS;
@@ -308,14 +376,14 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   // all. Without the key list nothing says which caller is a key, so a tab that failed to read it lists nothing.
   const { listed, gone } = useMemo(() => {
     if (error !== undefined) return { listed: NO_ROWS, gone: 0 };
-    const ofTab = (rows: Spender[]) => (admin ? rows.filter((r) => r.kind !== undefined && t.kinds.includes(r.kind)) : rows);
+    const ofTab = (rows: Spender[]) => (admin ? tabRows(tab, rows) : rows);
     return { listed: ofTab(revokedShown ? revoked : live), gone: admin ? ofTab(revoked).length : 0 };
-  }, [error, admin, t, revokedShown, revoked, live]);
+  }, [error, admin, tab, revokedShown, revoked, live]);
   // The header's count on each tab: the live rows of its kinds. An admin's only, once the key list is read, and
   // People's once spend has named the callers.
   const keyed = admin && !loading && error === undefined;
   const named = month.data !== undefined && week.data !== undefined;
-  const sizes = (Object.keys(TAB) as KeysTab[]).map((k) => live.filter((r) => r.kind !== undefined && TAB[k].kinds.includes(r.kind)).length).join(' ');
+  const sizes = (Object.keys(TAB) as KeysTab[]).map((k) => tabRows(k, live).length).join(' ');
   useEffect(() => {
     const [agents, own, people] = sizes.split(' ').map(Number);
     onCounts?.(keyed ? { agents, keys: own, people: named ? people : undefined } : undefined);
@@ -325,16 +393,34 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
     [tab, admin, revokedShown, listed, byCaller, now],
   );
   const tools = useListTools({ path: tab, rows: listed, fields, text: TEXT, noun: nouns, keep: KEEP });
+  const phone = usePhone();
   const columns = useMemo(
-    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now }),
-    [tab, admin, who, mine, revokedShown, byCaller, rates, former, now],
+    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now, phone }),
+    [tab, admin, who, mine, revokedShown, byCaller, rates, former, now, phone],
   );
   const cols = useColumns(tab, columns);
   const [density, setDensity] = useDensity(tab);
+  // The sort is the address's: a header press writes it there, as one step of the history, so a link, a reload
+  // and Back keep it. The scope and the filter stay as they are.
+  const sort = useMemo(() => sortOf(query.get('sort'), columns), [query, columns]);
+  const setSort = (to: Sort) => {
+    const next = new URLSearchParams(query);
+    const text = sortText(to);
+    if (text) next.set('sort', text);
+    else next.delete('sort');
+    const s = next.toString();
+    navigate(href(tab) + (s ? `?${s}` : ''));
+  };
+  // A row opens what its name links to: a key's page, and for a caller with no key its calls this month. The
+  // name is the row's own link, with its card, so the table gets the click and the keys (onRowClick) and no
+  // second link around the name (rowHref).
+  const open = (r: Spender) => navigate(r.key ? href('agents', r.name) : callerLink(r.name, now));
+  const box = useRef<HTMLDivElement>(null);
+  useRowKeys(box);
   // A revoked key takes no action, so Revoked has no boxes. A new filter starts the ticks over.
   const selectable = admin && !revokedShown;
   const sel = useSelection(`${tab} ${revokedShown} ${tools.scope}`, tools.rows.map((r) => r.id));
-  const actions = useMemo(() => keyActions({ admin, quotas: quotas.data }), [admin, quotas.data]);
+  const actions = useMemo(() => keyActions({ admin, quotas: quotas.data, noun: t.nouns }), [admin, quotas.data, t]);
   const bulk = useBulk({ noun: t.nouns[1], actions, picked: tools.rows.filter((r) => sel.selected.has(r.id)), onClear: sel.clear, reload, dock: 'foot' });
   const spendFailed = month.error !== undefined || week.error !== undefined;
   const folded = (month.data?.rows ?? []).some((r) => r.others) || (week.data?.rows ?? []).some((r) => r.others);
@@ -363,41 +449,45 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
     navigate(href(tab) + (s ? `?${s}` : ''));
   };
 
-  // One line of figures (who spent how much, the revoked keys), then what a quota counts.
-  const lines: ReactNode[] = [];
-  const figures = [
-    month.data && listed.length > 0 && !revokedShown ? spendLine(listed, nouns[0], nouns[1]) : '',
-    gone > 0 && !revokedShown ? `${plural(gone, 'revoked key is', 'revoked keys are')} under Revoked.` : '',
-  ].filter(Boolean).join(' ');
-  if (figures) lines.push(figures);
-  if (folded) lines.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
-  if (byCaller && listed.some((r) => byCaller.has(r.name))) lines.push(QUOTA_LINE);
-  if (!admin) lines.push('Only an admin sees which callers are keys.');
+  // A tab with no rows at all, live: its empty state holds the filled first action, and the header is told.
+  const bare = !waiting && failure === undefined && !revokedShown && listed.length === 0;
+  useEffect(() => {
+    onEmpty?.(bare);
+  }, [onEmpty, bare]);
+
+  // The footer, after the count the list writes ("4 agents"): the tab's revoked keys, a link to them; what the
+  // rows shown spent; the notes that explain a figure; what could not be read; and last the project's whole
+  // month by caller, whatever the tab, a link to Spend. Someone who is not an admin lists every caller already.
+  const all = admin ? everyone(month.data) : undefined;
+  const parts: ReactNode[] = [];
+  if (gone > 0 && !revokedShown) parts.push(<><a className="link" href={keysHref(tab, { revoked: true })}>{count(gone)} revoked</a>.</>);
+  const spent = month.data && !revokedShown ? spentLine(tools.rows) : '';
+  if (spent) parts.push(spent);
+  if (folded) parts.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
+  if (byCaller && tools.rows.some((r) => byCaller.has(r.name))) parts.push(QUOTA_LINE);
+  if (!admin) parts.push('Only an admin sees which callers are keys.');
+  if (!callers && spendFailed) parts.push(<span className="ky-failed"><span>Could not read spend.</span><Button size="xs" onClick={again}>Try again</Button></span>);
+  if (quotas.error !== undefined) parts.push(<span className="ky-failed"><span>Could not read the quotas.</span><Button size="xs" onClick={quotas.reload}>Try again</Button></span>);
+  if (all) {
+    const callers = all.callers === 1 ? '1 caller' : `${count(all.callers)} callers`;
+    const who = all.more ? `More than ${callers}` : all.callers === 1 ? callers : `All ${callers}`;
+    parts.push(<><a className="link" href={SPEND_BY_CALLER}>{who}</a> spent {money(all.usd)} this month.</>);
+  }
+  // Each sentence is a span of its own, a space between two.
+  const footer = parts.length > 0 && parts.map((part, i) => <Fragment key={i}>{i > 0 && ' '}<span>{part}</span></Fragment>);
 
   return (
     <>
       <Toolbar label={t.label} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {scoped && <Segmented<'live' | 'revoked'> label="Show" value={revokedShown ? 'revoked' : 'live'} options={SHOW} onChange={show} />}
-        <SearchField {...tools.search} placeholder={t.search} help />
+        <SearchField {...tools.search} keyMenu={fields} placeholder={t.search} help />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
       <ListBody label={t.label} density={density} loading={waiting} error={failure} onRetry={error !== undefined ? onRetry : again}
-        {...tools.body} empty={emptyOf(tab, { admin, revoked: revokedShown, onNewKey })}>
-        <DataTable label={t.label} rows={tools.rows} columns={cols.columns} rowKey={(r) => r.id} sort={SORT} stickyHeader density={density}
+        {...tools.body} empty={emptyOf(tab, { admin, revoked: revokedShown, onNewKey })} footer={footer} scrollRef={box}>
+        <DataTable label={t.label} rows={tools.rows} columns={cols.columns} rowKey={(r) => r.id} sort={sort} onSort={setSort} stickyHeader density={density}
+          onRowClick={open}
           rowClass={(r) => (r.key?.revoked_at ? 'dtbl-dim' : undefined)} selected={selectable ? sel.selected : undefined} onSelect={selectable ? sel.onSelect : undefined} />
-        <div className="ky-notes">
-          {!callers && spendFailed && (
-            <p className="ky-foot ky-failed">
-              Could not read spend. <Button size="xs" onClick={again}>Try again</Button>
-            </p>
-          )}
-          {quotas.error !== undefined && (
-            <p className="ky-foot ky-failed">
-              Could not read the quotas. <Button size="xs" onClick={quotas.reload}>Try again</Button>
-            </p>
-          )}
-          {lines.map((l, i) => <p key={i} className="ky-foot">{l}</p>)}
-        </div>
       </ListBody>
       {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"), as on the other lists. */}
       {selectable && bulk.bar}
@@ -411,8 +501,9 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
 // they answer. After a bulk write it reads the keys, their changes, both spend answers and the quotas again:
 // a rename moves a key's spend and its quota to its new name. The error rates are not read again: a rename moves
 // no call of the past week, and the changes read again say which name's calls are the key's (ratesByKey).
-function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, onCounts }: {
+function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, onCounts, onEmpty }: {
   tab: KeysTab; query: URLSearchParams; month: Spend; week: Spend; quotas: Quotas; rates: Map<string, ErrorRate>; round: number; onNewKey?(): void; onCounts?: OnCounts;
+  onEmpty?(empty: boolean): void;
 }) {
   const me = useSession().principal;
   const keys = useApi<APIKey[]>('/admin/v1/keys');
@@ -442,7 +533,7 @@ function AdminTable({ tab, query, month, week, quotas, rates, round, onNewKey, o
   // The list draws its own loading and failure, under the toolbar.
   return (
     <Table tab={tab} query={query} admin keys={list} who={who} month={month} week={week} quotas={quotas} rates={own} former={former} mine={mine} reload={reload}
-      loading={!keys.data && keys.error === undefined} error={keys.data ? undefined : keys.error} onRetry={keys.reload} onNewKey={onNewKey} onCounts={onCounts} />
+      loading={!keys.data && keys.error === undefined} error={keys.data ? undefined : keys.error} onRetry={keys.reload} onNewKey={onNewKey} onCounts={onCounts} onEmpty={onEmpty} />
   );
 }
 
@@ -450,8 +541,11 @@ const NO_AUTHORS = new Map<string, Authors>();
 
 // KeysTable is one tab's list: for an admin the tab's keys or people, else every caller and its spend on Agents.
 // round counts the keys made since the page opened: each new one reads the keys again. onCounts hears how many
-// rows each tab lists, for the header's tabs.
-export function KeysTable({ tab, query, round = 0, onNewKey, onCounts }: { tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void; onCounts?: OnCounts }): ReactElement {
+// rows each tab lists, for the header's tabs, and onEmpty whether the tab has no rows at all: its empty state
+// then holds the filled first action, and the header's is an outline one.
+export function KeysTable({ tab, query, round = 0, onNewKey, onCounts, onEmpty }: {
+  tab: KeysTab; query: URLSearchParams; round?: number; onNewKey?(): void; onCounts?: OnCounts; onEmpty?(empty: boolean): void;
+}): ReactElement {
   const admin = can(useSession(), 'admin');
   // The month and the week start where the page opened, so the reads stay the same.
   const [since] = useState(() => {
@@ -474,6 +568,6 @@ export function KeysTable({ tab, query, round = 0, onNewKey, onCounts }: { tab: 
     );
   }
   return admin
-    ? <AdminTable tab={tab} query={query} month={month} week={week} quotas={quotas} rates={rates} round={round} onNewKey={onNewKey} onCounts={onCounts} />
-    : <Table tab={tab} query={query} admin={false} who={NO_AUTHORS} month={month} week={week} quotas={quotas} rates={rates} />;
+    ? <AdminTable tab={tab} query={query} month={month} week={week} quotas={quotas} rates={rates} round={round} onNewKey={onNewKey} onCounts={onCounts} onEmpty={onEmpty} />
+    : <Table tab={tab} query={query} admin={false} who={NO_AUTHORS} month={month} week={week} quotas={quotas} rates={rates} onEmpty={onEmpty} />;
 }

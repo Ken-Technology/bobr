@@ -27,7 +27,7 @@ const cell = (name: string, header: string, tab = 'Agents') => {
 };
 const value = (name: string, header: string, tab = 'Agents') => cell(name, header, tab).querySelector('.dtbl-v')?.textContent ?? cell(name, header, tab).textContent;
 const tick = (user: UserEvent, name: string, tab = 'Agents') => user.click(within(row(name, tab)).getByRole('checkbox'));
-// The bar is named by the tab's noun: agents, API keys, people.
+// The bar is named by the tab's noun: agents, keys, people.
 const bar = (noun = 'agents') => screen.getByRole('group', { name: `Selected ${noun}` });
 // toast is the toast that says what was applied. The list's footer is a status too, so the role alone finds two.
 const toast = () => waitFor(() => {
@@ -53,7 +53,7 @@ describe('quotas on agents, API keys and people', () => {
   it('shows each row its quota, after its spend', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend') + 1);
+    expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
     // One line under the bar: the share used of the limit, the whole cell a link to the quota's budget.
     expect(value('support-bot', 'Quota')).toMatch(/^[\d,.]+% of \$3,000\.00(, switched)?$/);
     expect(within(cell('support-bot', 'Quota')).getByRole('link').getAttribute('href')).toBe('#/budget/quota.caller.support-bot');
@@ -79,7 +79,7 @@ describe('quotas on agents, API keys and people', () => {
     expect([...bar('people').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke', 'Clear']);
     await user.click(within(bar('people')).getByRole('button', { name: 'Set quota' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 people' });
     expect(dialog.textContent).toContain('Each one gets its own quota, a budget limited to it.');
     expect(dialog.textContent).toContain('Remove quota takes it off again.');
     expect(within(dialog).getByText('Enter a quota above $0.')).toBeTruthy();
@@ -100,7 +100,7 @@ describe('quotas on agents, API keys and people', () => {
     expect(item('ana@example.com')).toMatch(over);
     await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }));
 
-    expect((await toast()).textContent).toContain('Set a quota of $500.00 a month on 3 callers. One entry in history.');
+    expect((await toast()).textContent).toContain('Set a quota of $500.00 a month on 3 people. One entry in history.');
     await waitFor(() => expect(value('ana@example.com', 'Quota', 'People')).toMatch(/% of \$500\.00, blocked$/));
     expect(value('checkout-web', 'Quota', 'People')).toMatch(/% of \$500\.00, blocked$/);
     // Each blocked cell is the link to its own budget.
@@ -172,7 +172,7 @@ describe('quotas on agents, API keys and people', () => {
     await tick(user, 'support-bot', 'People');
     await tick(user, 'ana@example.com', 'People');
     await user.click(within(bar('people')).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 callers' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 3 people' });
     await user.type(within(dialog).getByLabelText('Quota'), '500');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));

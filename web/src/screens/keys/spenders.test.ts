@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { APIKey, SpendReport } from '../../api/types';
-import { byCaller, kindOf, monthStart, revokedOf, spendersOf, weekStart } from './spenders';
+import { agentKeys, byCaller, kindOf, monthStart, revokedOf, spendersOf, tabRows, weekStart } from './spenders';
 
 const key = (name: string, role: APIKey['role'], revoked = false): APIKey =>
   ({ id: `k-${name}`, project: 'p', name, role, prefix: 'bobr_x', created_at: '2026-11-01T00:00:00Z', ...(revoked ? { revoked_at: '2026-12-01T00:00:00Z' } : {}) });
@@ -94,5 +94,19 @@ describe('spenders', () => {
     expect(weekStart(now)).toBe('2026-12-09T00:00:00Z');
     expect(monthStart(new Date('2027-01-01T00:00:00Z'))).toBe('2027-01-01T00:00:00Z');
     expect(weekStart(new Date('2027-01-02T23:59:59Z'))).toBe('2026-12-27T00:00:00Z');
+  });
+
+  it('says which rows each tab lists, and names the same agents for Home as the Agents tab lists', () => {
+    const all = [...keys, { ...key('sdk-agent', 'call'), client: 'openai-sdk' }, key('gone-agent', 'admin', true)];
+    const rows = spendersOf(all, report([['ana@example.com', 3, 20], ['evals', 1, 2]]), undefined);
+    const listed = (tab: 'agents' | 'keys' | 'people') => tabRows(tab, rows).map((r) => r.name);
+    expect(listed('agents')).toEqual(['support-bot', 'sdk-agent']);
+    expect(listed('keys')).toEqual(['checkout-web']);
+    expect(listed('people')).toEqual(['ana@example.com', 'evals']);
+    // Home asks with the keys alone: the live keys of kind agent, the rows the Agents tab lists.
+    expect(agentKeys(all).map((k) => k.name)).toEqual(listed('agents'));
+    expect(agentKeys(undefined)).toEqual([]);
+    // A caller of no known kind (the key list was not read) is on no tab's list of kinds.
+    expect(tabRows('agents', spendersOf(undefined, report([['support-bot', 1, 1]]), undefined))).toEqual([]);
   });
 });

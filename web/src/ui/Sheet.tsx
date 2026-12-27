@@ -41,13 +41,15 @@ function cx(...names: (string | false | undefined)[]): string {
 // scrolls by itself when it is taller. A layer a field opens (a filter's panel, a date range, a menu) is
 // therefore cut only where the sheet ends, and draws over the preview.
 //
-// On a phone the bar has room for the buttons and little else, and the title stays on one line. The sheet
-// measures it. A title that fits beside the buttons as they are is left there. One that does not gets the
-// room the buttons can give: Cancel is drawn as its icon in a square (the cross, or the arrow back when it
-// goes back a step; its name stays), and a button drops the words it marked with SheetExtra ("Review and
-// create" reads "Review"): the panel then carries data-bar="short". A title that does not fit beside those
-// either (an object's long name) is drawn on its own line under the bar, whole, and the buttons have their
-// words back: data-title="under". sheet.css draws both.
+// On a phone the bar has room for the buttons and little else, and the title stays on one line. The outline
+// button that only closes (Cancel, Close) is not drawn there: the chevron in the corner closes the sheet the
+// same way, and it is then the one button named Close. An outline button that does something else (Back,
+// with onCancel) stays. The sheet measures the title beside what is left. A title that fits beside the
+// buttons as they are is left there. One that does not gets the room the buttons can give: Back is drawn as
+// its icon in a square (the arrow back; its name stays), and a button drops the words it marked with
+// SheetExtra ("Review and create" reads "Review"): the panel then carries data-bar="short". A title that does
+// not fit beside those either (an object's long name) is drawn on its own line under the bar, whole, and the
+// buttons have their words back: data-title="under". sheet.css draws both.
 
 // SheetExtra marks the words of a bar button that a phone leaves out when the title needs their room:
 // <Button variant="primary">Review <SheetExtra>and create</SheetExtra></Button>, the space before the mark.
@@ -77,8 +79,10 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
   const titleId = useId();
   const split = preview !== undefined && preview !== null && preview !== false && preview !== '';
   const phone = usePhone();
+  // On a phone the outline button that does what the chevron does is not drawn.
+  const outline = !phone || onCancel !== undefined;
   // closeNamed: the bar's button is named as the chevron is and does what it does.
-  const closeNamed = done ? done === 'Close' : cancelLabel === 'Close' && !onCancel;
+  const closeNamed = done ? done === 'Close' : outline && cancelLabel === 'Close' && !onCancel;
   const head = useRef<HTMLHeadingElement>(null);
   const [bar, setBar] = useState<Bar>('full');
   // measured is the sheet's width, the title's text and the buttons' words at the last reading: a draw that
@@ -151,10 +155,12 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
           {done ? <Button variant="primary" onClick={onClose}>{done}</Button> : (
             <>
               {/* The icon is drawn in place of the word only on a phone whose title needs the room (sheet.css). */}
-              <Button aria-label={cancelLabel} onClick={() => (onCancel ?? onClose)()}>
-                <Icon className="sht-ci" name={onCancel ? 'arrowl' : 'x'} size={16} />
-                <span className="sht-lbl">{cancelLabel}</span>
-              </Button>
+              {outline && (
+                <Button aria-label={cancelLabel} onClick={() => (onCancel ?? onClose)()}>
+                  <Icon className="sht-ci" name={onCancel ? 'arrowl' : 'x'} size={16} />
+                  <span className="sht-lbl">{cancelLabel}</span>
+                </Button>
+              )}
               {primary}
             </>
           )}

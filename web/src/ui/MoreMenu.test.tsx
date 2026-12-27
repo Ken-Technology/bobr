@@ -7,6 +7,14 @@ import userEvent from '@testing-library/user-event';
 import { Panel } from './kit';
 import { type MoreItem, MoreMenu } from './MoreMenu';
 
+// jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
+async function sheet(name: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const items = (run: (key: string) => void = () => undefined): MoreItem[] => [
   { key: 'copy', label: 'Copy as JSON', hint: 'A read-only copy, for the API', icon: 'copy', run: () => run('copy') },
   { key: 'delete', label: 'Delete operation', icon: 'trash', danger: true, run: () => run('delete') },
@@ -127,6 +135,30 @@ describe('MoreMenu', () => {
     expect(css).toContain('.more-list .more-off,.more-list .more-off:hover{background:transparent;cursor:default}');
     // It comes after the danger row's red, so a row that is both is faint.
     expect(css.indexOf('.more-list .more-off,')).toBeGreaterThan(css.indexOf('.more-list .danger:hover'));
+  });
+
+  it('indents a row without an icon to match the rows that have one, and nothing in a menu with no icons', async () => {
+    const user = userEvent.setup();
+    const none = () => undefined;
+    const { unmount } = render(<MoreMenu items={[
+      { key: 'calls', label: 'Open its calls', icon: 'ext', run: none },
+      { key: 'rename', label: 'Rename', run: none },
+      { key: 'revoke', label: 'Revoke', danger: true, run: none },
+    ]} />);
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    const rows = screen.getAllByRole('menuitem');
+    // Each row starts with a 14px place: the icon, or a gap as wide as one, which a screen reader does not meet.
+    expect(rows.map((r) => r.firstElementChild!.tagName.toLowerCase())).toEqual(['svg', 'span', 'span']);
+    const gap = rows[1].firstElementChild!;
+    expect([gap.className, gap.getAttribute('aria-hidden'), gap.textContent]).toEqual(['more-noi', 'true', '']);
+    expect(rows.map((r) => r.getAttribute('aria-labelledby')).map((id) => document.getElementById(id!)!.textContent)).toEqual(['Open its calls', 'Rename', 'Revoke']);
+    const css = await sheet('menu.css');
+    expect(css).toContain('.more-noi{flex:none;width:14px}');
+    unmount();
+    // A menu where no row has an icon starts every row at the edge, as before.
+    render(<MoreMenu items={[{ key: 'rename', label: 'Rename', run: none }, { key: 'revoke', label: 'Revoke', run: none }]} />);
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getAllByRole('menuitem').map((r) => r.firstElementChild!.className)).toEqual(['more-t', 'more-t']);
   });
 
   it('draws nothing without items', () => {

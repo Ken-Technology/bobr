@@ -42,10 +42,16 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // server takes one exact value per key does not offer "-key:value". help false, like no help, draws no button.
 // keys are the keys the list's filter takes ("group", "model"): the help names them after the forms, so "key" is
 // no riddle. A list on ui/listTools.tsx gets them with the rest of its search props.
-// Beside a peek the picker and the help are hidden. Extra props go to the input: an id replaces the field's own,
+// keyMenu adds the picker of a filter key, for a list whose filter is typed as key:value: a small menu before the
+// field ("Field") that lists the keys in words, each with what it writes. A pick writes the key and a colon at
+// the end of the text, a space after what is there, and puts the caret after them, so the next thing typed is
+// the value; a key the text already ends in is not written twice. The pick goes through onChange as a keystroke
+// does and commits nothing: "role:" is half a term until the person settles it. A list passes the keys it takes,
+// and a list that passes none has no such menu.
+// Beside a peek the pickers and the help are hidden. Extra props go to the input: an id replaces the field's own,
 // an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
 // own.
-export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, error, help, keys, id: given,
+export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, keyMenu, error, help, keys, id: given,
   'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
   onChange(text: string): void;
@@ -54,6 +60,7 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   fields?: { value: string; label: string }[];
   field?: string;
   onField?(v: string): void;
+  keyMenu?: readonly { key: string; label: string }[];
   error?: string;
   help?: ReactNode | SearchForm[];
   keys?: readonly string[];
@@ -78,6 +85,29 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
     typing.current = false;
   });
   const picked = fields?.find((f) => f.value === field) ?? fields?.[0];
+  // caret is where the caret goes once the text a picked key wrote is drawn: its end.
+  const caret = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (caret.current === undefined) return;
+    const at = Math.min(caret.current, value.length);
+    caret.current = undefined;
+    input.current?.setSelectionRange(at, at);
+  });
+  // writeKey puts "key:" at the end of the text, as the person's own typing, and the focus in the field.
+  const writeKey = (key: string) => {
+    const term = `${key}:`;
+    // Written already when the text's last word is this key and its colon: "status:" does not end in the key "us".
+    const text = value.trimEnd().split(/\s+/).pop() === term
+      ? value : `${value}${value === '' || /\s$/.test(value) ? '' : ' '}${term}`;
+    input.current?.focus();
+    if (text === value) {
+      input.current?.setSelectionRange(text.length, text.length);
+      return;
+    }
+    caret.current = text.length;
+    typing.current = true;
+    onChange(text);
+  };
   const forms = formsOf(help);
   const helped = forms ? forms.length > 0 : help !== undefined && help !== null && help !== false && help !== '';
   return (
@@ -88,6 +118,25 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
         e.preventDefault();
         input.current?.focus();
       }}>
+        {/* The key menu is before the label in the page, so Tab meets it before the text, and outside the label,
+            so a press in its panel does not land in the field; the sheet draws it after the magnifier. */}
+        {keyMenu && keyMenu.length > 0 && (
+          <Popover label="Filter by a field" className="srch-km pk-hide" button={(b) => (
+            <button type="button" className="srch-key" aria-label="Filter by a field" title="Filter by a field" {...b}>
+              Field<Icon name="chev" size={12} />
+            </button>
+          )}>
+            {(close) => keyMenu.map((k) => (
+              <button key={k.key} type="button" role="menuitem" className="menu-row" onClick={() => {
+                close();
+                writeKey(k.key);
+              }}>
+                <span className="pop-t">{k.label}</span>
+                <code className="srch-kc">{k.key}:</code>
+              </button>
+            ))}
+          </Popover>
+        )}
         {/* htmlFor points at the input, so a click on the magnifier focuses it and not the picker. */}
         <label className="srch-in" htmlFor={id}>
           <Icon name="search" size={14} />
