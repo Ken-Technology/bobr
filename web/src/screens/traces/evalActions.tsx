@@ -6,9 +6,9 @@
 // rubric of the same subject. Each is a button with a popover under it that lists the datasets or the rubrics;
 // the list is read only once the popover opens, and one that cannot be read says why there, with a way to try
 // again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
-// popover. Both are held on anything sensitive: no dataset or label keeps its text. The buttons stay in place and
-// take the focus, a press does nothing, and the reason is a line of the page (EvalReason), which each button is
-// described by: the words are read on the page, not only in a tooltip.
+// popover. Neither is offered on anything sensitive: no dataset or label keeps its text, so the buttons could do
+// nothing, and a button that can do nothing is not drawn. The page says why in their place: a trace's page with a
+// "Sensitive" chip in its line of totals, a session's with a line over its tiles (EvalReason); both say SENSITIVE.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -92,13 +92,12 @@ function RubricPick({ subject, traceIds, close }: { subject: Subject; traceIds: 
   return <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close} empty={`No ${subject} rubrics yet`} />;
 }
 
-// Action is one of the two buttons and the popover under it. A sensitive trace holds the button: off is the id of
-// the line that says why.
-function Action({ label, icon, off, children }: { label: string; icon: IconName; off?: string; children(close: () => void): ReactNode }) {
+// Action is one of the two buttons and the popover under it.
+function Action({ label, icon, children }: { label: string; icon: IconName; children(close: () => void): ReactNode }) {
   return (
     <Popover label={label} role="dialog" align="end" className="ev-pop"
       button={(b: PopoverButton) => (
-        <Button {...b} size="sm" icon={icon} held={!!off} aria-describedby={off} aria-label={label}>
+        <Button {...b} size="sm" icon={icon} aria-label={label}>
           <span className="hide-phone">{label}</span>
         </Button>
       )}>
@@ -107,23 +106,28 @@ function Action({ label, icon, off, children }: { label: string; icon: IconName;
   );
 }
 
-const whyId = (subject: Subject) => `ev-why-${subject}`;
+// SENSITIVE is why a sensitive trace or session has no eval action, in the sentence the page says.
+export const SENSITIVE: Record<Subject, string> = {
+  trace: 'Sensitive trace: no dataset or label keeps its text',
+  session: 'Sensitive session: no dataset or label keeps its text',
+};
 
-// EvalReason is the reason line of the two held buttons, for the page to draw under its header: the kit's note,
-// with a lock. Nothing for a trace or a session that is not sensitive.
+// EvalReason is why the two actions are missing, as a line of the page: the kit's note, with a lock. Nothing for
+// a trace or a session that is not sensitive.
 export function EvalReason({ subject, sensitive }: { subject: Subject; sensitive: boolean }): ReactElement | null {
   if (!sensitive) return null;
-  return <p id={whyId(subject)} role="note" className="note ev-why"><Icon name="lock" size={14} /><span>{`Sensitive ${subject}: no dataset or label keeps its text`}</span></p>;
+  return <p role="note" className="note ev-why"><Icon name="lock" size={14} /><span>{SENSITIVE[subject]}</span></p>;
 }
 
-export function EvalActions({ subject, traceIds, sensitive, name }: { subject: Subject; traceIds: string[]; sensitive: boolean; name: string }) {
-  const why = sensitive ? whyId(subject) : undefined;
+// EvalActions are the two buttons; nothing on anything sensitive, where neither could do a thing.
+export function EvalActions({ subject, traceIds, sensitive, name }: { subject: Subject; traceIds: string[]; sensitive: boolean; name: string }): ReactElement | null {
+  if (sensitive) return null;
   return (
     <>
-      <Action label={`Add ${subject} to dataset`} icon="layers" off={why}>
+      <Action label={`Add ${subject} to dataset`} icon="layers">
         {(close) => <DatasetPick subject={subject} traceIds={traceIds} name={name || traceIds[0]} close={close} />}
       </Action>
-      <Action label="Send to labels" icon="label" off={why}>
+      <Action label="Send to labels" icon="label">
         {(close) => <RubricPick subject={subject} traceIds={traceIds} close={close} />}
       </Action>
     </>

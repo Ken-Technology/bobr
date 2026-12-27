@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceView is one trace's page, #/traces/t/<trace_id>: the header that names the trace, a line of its totals,
-// and under them the split the trace also has beside its list (TraceBody): its steps at the left, as a tree, a
+// TraceView is one trace's page, #/traces/t/<trace_id>: the header that names the trace, a line of its totals
+// (with what to know about the trace as chips at its end: its summary is not built yet, it was cut, it is
+// sensitive; each says its sentence on hover, on focus and on a press), and under them the split the trace also has beside its list (TraceBody): its steps at the left, as a tree, a
 // timeline, the step totals or the agent graph, and the picked step at the right. The address holds what is on
 // screen, so a link opens the same step: view= is the view (the tree has none), span= the step (a span id, a
 // call node id or a call id) and tab= that step's tab (Input has none). Each of them replaces the address, so
@@ -20,9 +21,10 @@ import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
-import { EvalActions, EvalReason } from './evalActions';
+import { EvalActions, SENSITIVE } from './evalActions';
 import { at, traceTokens } from './list';
-import { copyLink, NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { SessionLink, UserLink } from './scopeLinks';
+import { copyLink, NO_STEPS, TraceBody, TraceFlag, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -51,25 +53,24 @@ function addressOf(traceId: string, p: { view?: TraceLayout; span?: string; tab?
   return href('traces', 't', traceId) + (text ? `?${text}` : '');
 }
 
-// Meta is the trace's totals as chips, then when it started, whose it is and its tags; and under them what to
-// know before trusting the numbers.
+// Meta is the trace's totals as chips, then when it started, whose it is and its tags; and at the end of the
+// line what to know about the trace, each a chip that says its sentence when asked: what to know before trusting
+// the numbers (TraceNotes), and that the trace is sensitive, which is why its header offers no dataset and no
+// labels. The line is the only one between the header and the steps.
 function Meta({ t }: { t: TraceDetail['trace'] }) {
   return (
-    <>
-      <div className="tv-meta" role="group" aria-label="Trace totals">
-        <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} />
-        <TokensChip n={traceTokens(t)} />
-        <CostChip usd={t.cost_usd} />
-        <Chip icon="stack">{countText(t.spans, t.spans, 'steps')}</Chip>
-        <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
-        {t.user_id && <span className="tv-meta-k">User <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
-        {t.session_id && <span className="tv-meta-k">Session <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
-        {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
-      </div>
+    <div className="tv-meta" role="group" aria-label="Trace totals">
+      <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} />
+      <TokensChip n={traceTokens(t)} />
+      <CostChip usd={t.cost_usd} />
+      <Chip icon="stack">{countText(t.spans, t.spans, 'steps')}</Chip>
+      <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
+      {t.user_id && <span className="tv-meta-k">User <UserLink id={t.user_id} /></span>}
+      {t.session_id && <span className="tv-meta-k">Session <SessionLink id={t.session_id} /></span>}
+      {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
       <TraceNotes t={t} />
-      {/* Why the header's two eval buttons are held, in words on the page. */}
-      {t.sensitive && <div className="tv-held"><EvalReason subject="trace" sensitive /></div>}
-    </>
+      {t.sensitive && <TraceFlag icon="lock" label="Sensitive" help={SENSITIVE.trace} />}
+    </div>
   );
 }
 

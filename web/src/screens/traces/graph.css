@@ -6,33 +6,36 @@
 .traces-page .graph-bar{display:flex;align-items:center;gap:8px 12px;padding:8px 20px;border-bottom:1px solid var(--line)}
 /* what to know about the graph (cut, folded, stale) is the kit's note, in a strip of the bar's gutters */
 .traces-page .graph-notes{flex:none;padding:8px 20px;border-bottom:1px solid var(--line)}
-/* the drawing opens at its own size (a layout unit is a pixel), so a node's text is the page's size: its box takes
-   the room that is left and scrolls both ways, and a graph narrower than the box (also after Fit) sits in its middle */
+/* at its own size a layout unit is a pixel, so a node's text is the page's size; a graph that does not fit its box
+   at that size opens scaled down to it (Graph.tsx). The box takes the room that is left and scrolls both ways, and
+   a graph narrower than the box (also after Fit) sits in its middle */
 .traces-page .graph-canvas{flex:1;min-height:0;overflow:auto;touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
 .traces-page .graph-canvas:active{cursor:grabbing}
 .traces-page .graph-svg{display:block;flex:none;margin:0 auto}
 
-/* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo */
-.traces-page .graph-edge{fill:none;stroke:var(--faint)}
+/* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo. An elbow's corners
+   are round, and so are its joins */
+.traces-page .graph-edge{fill:none;stroke:var(--faint);stroke-linejoin:round}
 .traces-page .graph-edge-next{stroke-dasharray:5 4}
 .traces-page .graph-edge.graph-fail{stroke:var(--red-dot)}
 .traces-page .graph-arrow{fill:var(--faint)}
 .traces-page .graph-arrow-fail{fill:var(--red-dot)}
 .traces-page .graph-count{font-size:11px;font-weight:500;fill:var(--muted);text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:var(--canvas);stroke-width:4px;stroke-linejoin:round}
 
-/* nodes: a box with the type icon, the name and the numbers; errors in the error color */
+/* nodes: a box with the step's status mark, its kind's icon, the name and the numbers. The mark alone says a
+   step failed: the box and its numbers keep the surface's and the text's colors */
 .traces-page .graph-node{cursor:pointer}
-.traces-page .graph-node rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
-.traces-page .graph-node:hover rect{stroke:var(--faint)}
-.traces-page .graph-node rect.graph-fail{stroke:var(--red-dot);fill:color-mix(in srgb,var(--red-bg) 55%,var(--surface))}
-.traces-page .graph-node rect.graph-selected{stroke:var(--violet);stroke-width:2}
+.traces-page .graph-node > rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
+.traces-page .graph-node:hover > rect{stroke:var(--faint)}
+.traces-page .graph-mark{overflow:visible}
+.traces-page .graph-mark > .si{display:flex}
+.traces-page .graph-node > rect.graph-selected{stroke:var(--violet);stroke-width:2}
 .traces-page .graph-node:focus{outline:none}
 .traces-page .graph-node:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.traces-page .graph-node:focus-visible rect{stroke:var(--violet)}
+.traces-page .graph-node:focus-visible > rect{stroke:var(--violet)}
 .traces-page .graph-node .i{color:var(--muted)}
 .traces-page .graph-name{font-size:13px;font-weight:500;fill:var(--text)}
 .traces-page .graph-sub{font-size:12px;fill:var(--muted)}
-.traces-page .graph-err{fill:var(--red)}
 .traces-page .graph-loop circle{fill:var(--amber-bg);stroke:var(--amber-dot)}
 .traces-page .graph-loop .i{color:var(--amber)}
 .traces-page .graph-runs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}

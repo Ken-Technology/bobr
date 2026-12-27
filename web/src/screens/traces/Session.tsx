@@ -4,8 +4,10 @@
 // One session's page, #/traces/sessions/<session_id>: its totals as tiles, its facts, its traces in start
 // order with the root's input and output text as message cards (no text when the trace is sensitive or has
 // none), and its calls outside any trace as a table in a card. The Errors tile opens what it counts: the
-// session's failed traces, or its failed calls when no trace failed. A session with a sensitive trace holds the
-// header's two eval buttons, and says why in a line over the tiles (EvalReason).
+// session's failed traces, or its failed calls when no trace failed. The session's status is the worst of its
+// traces, as the trace list marks them: amber "Recovered" when the traces that failed went on, a red error when
+// one failed itself or a call outside any trace did (scopeStatus.tsx). A session with a sensitive trace has no
+// eval buttons in its header, which could do nothing, and says why in a line over the tiles (EvalReason).
 import type { CallRow } from '../../api/types';
 import { count, money, NONE, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -21,7 +23,8 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { EvalActions, EvalReason } from './evalActions';
 import { ALL_TIME, at, listHref, type SessionDetail, summaryStatus } from './list';
-import { ErrorsMark } from './Sessions';
+import { UserLink } from './scopeLinks';
+import { ErrorsMark } from './scopeStatus';
 
 const CRUMBS = [{ label: 'Sessions', href: '#/traces/sessions' }];
 const callHref = (c: CallRow) => href('calls', c.call_id || c.id || '');
@@ -77,7 +80,7 @@ export function Session({ id }: { id: string }) {
     body = (
       <div className="scroll">
         <div className="content">
-          {/* Why the header's two buttons are held, in words on the page. */}
+          {/* Why the header has no eval button, in words on the page. */}
           <EvalReason subject="session" sensitive={sensitive} />
           <div className="tiles tl-tiles">
             <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
@@ -87,7 +90,7 @@ export function Session({ id }: { id: string }) {
               hint={outside > 0 && inTraces ? `${count(outside)} in calls outside traces` : undefined} />
           </div>
           <KeyValues plain className="tl-facts" rows={[
-            ['User', s.user_id ? <EntityLink kind="user" name={s.user_id} mono /> : NONE], ['First', at(s.first_at)], ['Last', at(s.last_at)],
+            ['User', s.user_id ? <UserLink id={s.user_id} /> : NONE], ['First', at(s.first_at)], ['Last', at(s.last_at)],
           ]} />
           {byStart.length === 0 ? (
             <EmptyState className="sm" icon="hist" title="No traces in this session" action={<Button size="sm" href="#/traces/sessions">All sessions</Button>}>
@@ -128,7 +131,7 @@ export function Session({ id }: { id: string }) {
   return (
     <div className="tl">
       {/* The from-traces and enqueue routes take at most 100 ids: a longer session sends its first 100 by start. */}
-      <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.session.errors} word />} actions={data && (
+      <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.session.errors} traces={data.traces} word />} actions={data && (
         <EvalActions subject="session" traceIds={byStart.slice(0, 100).map((t) => t.trace_id)}
           sensitive={sensitive} name={data.session.session_id} />
       )} />

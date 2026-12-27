@@ -5,7 +5,8 @@
 // start to its last end, in start order. A span merged with its call node ("through bobr") is one
 // bar, as in the tree; nothing folds. Pressing a bar selects its step, as a tree row does. A row starts
 // with the step's status, the mark its tree row carries, and names the step as that row does: a model step
-// with the model it called.
+// with the model it called. A row is indented by the step's depth in the tree, as the tree's row is (the same
+// step and cap, traces.css), so a step under another reads as its child and not as its sibling.
 import { type CSSProperties, useMemo } from 'react';
 import { duration } from '../../lib/format';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -18,6 +19,8 @@ const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 type Row = Exclude<TreeItem, { kind: 'more' }>;
 interface Bar { item: Row; key: string; row: StepRow; start: number; end: number }
+
+const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
 
 const at = (iso: unknown) => (typeof iso === 'string' && Date.parse(iso)) || 0;
 
@@ -67,7 +70,7 @@ export function Timeline({ detail, selected, onSelect, below }: {
         {bars.map((b) => {
           const on = selected(b.item);
           return (
-            <li key={b.key} className={`tv-tm-row${b.row.failed ? ' failed' : ''}${on ? ' sel' : ''}`}>
+            <li key={b.key} className={`tv-tm-row${b.row.failed ? ' failed' : ''}${on ? ' sel' : ''}`} style={depthOf(b.item.depth)} aria-level={b.item.depth + 1}>
               <button type="button" aria-pressed={on} onClick={() => onSelect(b.item)}>
                 <span className="tv-tm-label">
                   <StatusMark {...stepStatus(b.row, below?.(b.item))} size={14} className="tv-tm-si" />

@@ -117,10 +117,11 @@ export function kindWords(row: StepRow): string {
   return row.span && row.node ? `${word}, through bobr` : word;
 }
 
-// StepKind is the same as plain chips, for the end of a step's header's tags line: that it went through bobr,
-// then its type in words. They take the room the tags leave on their line and no line of their own (.sd-kinds,
-// calls.css): one that does not fit is not shown, and the header's tile says the kind then. bare is the chips
-// alone, for a header that has no tags line to end: they follow its measures.
+// StepKind is the same as plain chips, for a step's header: that it went through bobr, then its type in words.
+// bare is the chips alone, as parts of the line they are put in (the header's tags, or its measures when it has
+// no tags): that line wraps, so each chip is whole on it or starts the next. Without bare they share one box
+// that takes the room a line has left and no line of its own (.sd-kinds, calls.css), where one that does not fit
+// is not shown.
 export function StepKind({ row, bare }: { row: StepRow; bare?: boolean }): ReactElement {
   const chips = (
     <>
