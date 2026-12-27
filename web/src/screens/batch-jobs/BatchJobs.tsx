@@ -1,43 +1,69 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The batch jobs, newest first, with a state filter kept in the hash query and Load more while the
-// answer has a next page. A phone shows each job as a card row in place of the table. Read only: jobs
-// are made by the CLI, the API and the SDKs.
+// The batch jobs, newest first, built like the Traces list: one toolbar (Jobs or Targets, the search, the State
+// and Operation filters, the columns and the row height) over ListBody and the kit's table. The server pages the
+// jobs and applies the address's exact state and operation; the plain words narrow the jobs loaded so far.
+// Read only: jobs are made by the CLI, the API and the SDKs.
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { count, money } from '../../lib/format';
-import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
-import { Button, Card, EmptyState, ErrorState, Segmented, Status } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { CostChip } from '../../ui/Chip';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { filterHref, filtersFrom } from '../../ui/filter';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, EmptyState, Segmented } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { Toolbar } from '../../ui/Toolbar';
 import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId, when } from './batch';
 
 const LIST = '/admin/v1/batch/jobs';
-const STATES = ['all', 'running', 'completed', 'canceled', 'draft'] as const;
-type StateFilter = (typeof STATES)[number];
-const STATE_LABEL: Record<StateFilter, string> = { all: 'All', running: 'Running', completed: 'Completed', canceled: 'Canceled', draft: 'Draft' };
+const GUIDE = 'https://github.com/Ken-Technology/bobr/blob/main/docs/batch.md';
+const HEDGE = 'Paid for late answers that lost to a faster lane';
+const ETA = 'Time left, projected from the rows done so far';
+// The states of a job, as the list route takes them.
+const STATES = ['running', 'canceling', 'completed', 'canceled', 'draft'];
+// The list's two filters. Both take "is" only, so the address holds each under its own key and the route can be
+// asked with it. A state reads as the kit's status word.
+const JOB_FIELDS: ListField<Job>[] = [
+  { key: 'state', label: 'State', values: STATES, words: Object.fromEntries(STATES.map((s) => [s, statusOf(s).word])), get: (j) => j.state },
+  { key: 'operation', label: 'Operation', get: (j) => j.operation },
+];
+// The route takes one exact value per key, so that is the one typed form the help offers.
+const HELP = [SEARCH_FORMS.exact];
+// What the plain words search; the id holds the short id.
+const jobText = (j: Job) => [j.id, j.operation, j.created_by];
+const NOUN = ['batch job', 'batch jobs'] as const;
+// The count's word while older jobs wait on the server: "2 batch jobs loaded".
+const LOADED: [string, string] = ['batch job loaded', 'batch jobs loaded'];
 
-// BatchTabs are the two parts of Calls > Batch, the row under its header: the jobs here and the
-// targets screen.
-export function BatchTabs({ on }: { on: 'jobs' | 'targets' }) {
+const EMPTY: ListEmpty = {
+  icon: 'stack',
+  title: 'No batch jobs yet',
+  body: <>Jobs are created with <span className="mono">bobr batch submit</span>, the API or an SDK.</>,
+  action: <Button href={GUIDE} newTab icon="ext">Read how to send a batch</Button>,
+};
+
+const SCOPES = [
+  { value: 'jobs', label: 'Jobs', href: href('batch') },
+  { value: 'targets', label: 'Targets', href: href('batch-targets') },
+];
+
+// BatchScope is the two parts of Calls > Batch as the toolbar's first control: the jobs and the targets.
+export function BatchScope({ on }: { on: 'jobs' | 'targets' }) {
   return (
-    <SubTabs
-      label="Batch"
-      value={on}
-      tabs={[
-        { value: 'jobs', label: 'Jobs', href: href('batch') },
-        { value: 'targets', label: 'Targets', href: href('batch-targets') },
-      ]}
-    />
+    <Segmented<string> className="pk-hide" label="Scope" value={on} options={SCOPES}
+      onChange={(v) => navigate(SCOPES.find((s) => s.value === v)!.href)} />
   );
-}
-
-const TONE: Record<string, 'ok' | 'fail' | 'warn' | 'none'> = { running: 'warn', canceling: 'warn', completed: 'ok', canceled: 'none', draft: 'none' };
-
-// JobState is a job's state as a dot and its word.
-export function JobState({ state }: { state: string }) {
-  return <Status tone={TONE[state] ?? 'none'}>{state}</Status>;
 }
 
 // DoneBar is the rows done over all rows, as a bar and "38 of 100".
@@ -49,15 +75,15 @@ export function DoneBar({ job }: { job: Job }) {
       <div className="bj-track" aria-hidden="true">
         <div className="bj-fill" style={{ width: `${pct}%` }} />
       </div>
-      <span className="bj-done-t">{`${count(done)} of ${count(total)}`}</span>
+      <span className="bj-done-t num">{`${count(done)} of ${count(total)}`}</span>
     </div>
   );
 }
 
-// Lanes is the rows per lane, "sync 30 batch 70".
+// Lanes is the rows per lane, "sync 30 batch 70"; nothing for a job that has run no row.
 export function Lanes({ job }: { job: Job }) {
   const lanes = lanesOf(job);
-  if (!lanes.length) return <span className="faint">-</span>;
+  if (!lanes.length) return null;
   return (
     <span className="bj-lanes">
       {lanes.map((l) => (
@@ -67,64 +93,48 @@ export function Lanes({ job }: { job: Job }) {
   );
 }
 
-function Row({ job, now }: { job: Job; now: Date }) {
-  return (
-    <tr>
-      <td><a className="ent mono" href={href('batch', job.id)}>{shortId(job.id)}</a></td>
-      <td className="mono bj-op">{job.operation}</td>
-      <td><JobState state={job.state} /></td>
-      <td><DoneBar job={job} /></td>
-      <td><Lanes job={job} /></td>
-      <td className="r">{money(job.cost_usd)}</td>
-      <td className="r">{money(job.savings_usd)}</td>
-      <td className="r">{money(job.superseded_usd)}</td>
-      <td>{job.deadline_at ? when(job.deadline_at, now) : <span className="faint">-</span>}</td>
-      <td className="muted">{etaOf(job, now) ?? ''}</td>
-    </tr>
-  );
-}
-
-// Item is a job on a phone: its id and state, its operation, then "12 of 40 done · $0.84 · due 17:13".
-function Item({ job, now }: { job: Job; now: Date }) {
-  const { done, total } = doneOf(job);
-  const facts = [`${count(done)} of ${count(total)} done`, money(job.cost_usd)];
-  if (job.deadline_at) facts.push(`due ${when(job.deadline_at, now)}`);
-  return (
-    <li>
-      <a className="bj-item" href={href('batch', job.id)}>
-        <span className="bj-l1">
-          <span className="mono bj-id">{shortId(job.id)}</span>
-          <JobState state={job.state} />
-        </span>
-        <span className="bj-l2 mono">{job.operation}</span>
-        <span className="bj-l3">{facts.join(' · ')}</span>
-      </a>
-    </li>
-  );
+// columnsAt are the table's columns; now is what the deadline and the ETA are read against. A cell with
+// nothing answers null, which the table draws as its dash.
+function columnsAt(now: Date): Column<Job>[] {
+  return [
+    // The icon column is as narrow as its mark, so its header is for a screen reader and the columns menu.
+    { key: 'state', header: <span role="img" aria-label="State" />, label: 'State', icon: true, hideable: false, cell: (j) => <StatusMark value={j.state} /> },
+    { key: 'job', header: 'Job', mono: true, cell: (j) => shortId(j.id) },
+    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} variant="tag" /> },
+    { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
+    { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
+    { key: 'cost', header: 'Cost', phone: 'end', phoneLabel: false, cell: (j) => <CostChip usd={j.cost_usd} /> },
+    { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => money(j.savings_usd) },
+    { key: 'hedge', header: <span title={HEDGE}>Hedge tax</span>, label: 'Hedge tax', align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd) },
+    // A phone row holds six columns, counted as the table lists them, so the ninth says it stays.
+    { key: 'deadline', header: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? when(j.deadline_at, now) : null) },
+    { key: 'eta', header: <span title={ETA}>ETA</span>, label: 'ETA', phone: 'hide', cell: (j) => etaOf(j, now, 'short') ?? null },
+  ];
 }
 
 interface Pages { key: string; jobs: Job[]; next: string; error?: unknown; more?: unknown }
 
 export function BatchJobs({ query }: { query: URLSearchParams }) {
-  const raw = query.get('state') ?? '';
-  const state: StateFilter = (STATES as readonly string[]).includes(raw) ? (raw as StateFilter) : 'all';
-  const filter = state === 'all' ? {} : { state };
-  const key = state;
+  // What the route is asked: the address's exact state and operation, under the keys useListTools writes. A
+  // state the route does not know is left out, as before: the list shows every job.
+  const asked = filtersFrom(query, JOB_FIELDS);
+  if (asked.state && !STATES.includes(asked.state)) delete asked.state;
+  // What a page of jobs belongs to.
+  const key = filterHref('batch', asked);
   const [pages, setPages] = useState<Pages | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
-  const phone = usePhone();
 
   useEffect(() => {
     let live = true;
-    api.get<JobPage>(LIST, filter).then(
+    api.get<JobPage>(LIST, asked).then(
       (p) => live && setPages({ key, jobs: p.jobs ?? [], next: p.next_cursor ?? '' }),
       (error: unknown) => live && setPages({ key, jobs: [], next: '', error }),
     );
     return () => {
       live = false;
     };
-    // key holds the filter, so the effect runs again only when it changes.
+    // key holds the filters, so the effect runs again only when they change.
   }, [key, tick]);
 
   const current = pages?.key === key ? pages : null;
@@ -132,7 +142,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
     if (!current?.next) return;
     setBusy(true);
     try {
-      const p = await api.get<JobPage>(LIST, { ...filter, cursor: current.next });
+      const p = await api.get<JobPage>(LIST, { ...asked, cursor: current.next });
       setPages((s) => (s && s.key === key ? { ...s, jobs: [...s.jobs, ...(p.jobs ?? [])], next: p.next_cursor ?? '', more: undefined } : s));
     } catch (e) {
       setPages((s) => (s && s.key === key ? { ...s, more: e } : s));
@@ -140,78 +150,43 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
       setBusy(false);
     }
   };
+  const again = () => {
+    setPages(null);
+    setTick((t) => t + 1);
+  };
 
-  const now = new Date();
-  let body;
-  if (!current) body = null;
-  else if (current.error) body = <ErrorState error={current.error} onRetry={() => setTick((t) => t + 1)} />;
-  else if (!current.jobs.length) {
-    body = state === 'all' ? (
-      <EmptyState title="No batch jobs yet">
-        Jobs are created with <span className="mono">bobr batch submit</span>, the API or an SDK.
-      </EmptyState>
-    ) : (
-      <EmptyState title={`No ${state} jobs`} action={<a className="link" href={href('batch')}>Show every job</a>} />
-    );
-  } else {
-    body = (
-      <>
-        <Card className="bj-card">
-          {phone ? (
-            <ul className="bj-list" aria-label="Batch jobs">
-              {current.jobs.map((j) => <Item key={j.id} job={j} now={now} />)}
-            </ul>
-          ) : (
-            <div className="bj-wrap">
-              <table className="bj-table" aria-label="Batch jobs">
-                <thead>
-                  <tr>
-                    <th>Job</th>
-                    <th>Operation</th>
-                    <th>State</th>
-                    <th>Done</th>
-                    <th>Lanes</th>
-                    <th className="r">Cost</th>
-                    <th className="r">Savings</th>
-                    <th className="r" title="Paid for late answers that lost to a faster lane">Hedge tax</th>
-                    <th>Deadline</th>
-                    <th>ETA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {current.jobs.map((j) => <Row key={j.id} job={j} now={now} />)}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-        {current.more !== undefined && <ErrorState error={current.more} onRetry={() => void more()} />}
-        {current.next && current.more === undefined && (
-          <div className="bj-more">
-            <Button size="sm" disabled={busy} onClick={() => void more()}>Load more</Button>
-          </div>
-        )}
-      </>
-    );
-  }
+  // The toolbar reads the jobs loaded so far: the server already applied the state and the operation, so those
+  // terms pass every row, and the plain words narrow what is here.
+  const tools = useListTools({ path: 'batch', rows: current?.jobs, fields: JOB_FIELDS, text: jobText, noun: NOUN });
+  const [density, setDensity] = useDensity('batch-jobs');
+  const cols = useColumns('batch-jobs', columnsAt(new Date()));
+  const next = !!current?.next;
+  // The words hide every loaded job while older ones wait on the server. That is not "nothing matches": the
+  // table says so itself and offers the next page.
+  const waiting = next && tools.filtered && tools.count === 0;
 
   return (
     <div className="bj">
       <SectionHeader tab="batch" />
-      <BatchTabs on="jobs" />
-      <div className="scroll">
-        <div className="content bj-content">
-          <div className="bj-bar">
-            <Segmented
-              label="State"
-              value={state}
-              options={STATES.map((s) => ({ value: s, label: STATE_LABEL[s] }))}
-              onChange={(s) => navigate(s === 'all' ? href('batch') : `${href('batch')}?state=${s}`)}
-            />
-          </div>
-          {body}
-        </div>
-      </div>
+      <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <BatchScope on="jobs" />
+        <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />
+        <FilterBuilder {...tools.builder} />
+      </Toolbar>
+      <ListBody label="Batch jobs" density={density} loading={!current}
+        error={current?.error ?? current?.more} onRetry={current?.error !== undefined ? again : () => void more()}
+        {...tools.body} noun={next ? LOADED : tools.body.noun}
+        filtered={tools.filtered && !next} empty={tools.filtered ? undefined : EMPTY}
+        onMore={next ? () => void more() : undefined} busy={busy}>
+        <DataTable label="Batch jobs" rows={tools.rows} columns={cols.columns} rowKey={(j) => j.id} rowHref={(j) => href('batch', j.id)}
+          stickyHeader density={density}
+          empty={waiting ? (
+            <EmptyState className="sm" icon="filter" title="No job matches yet" link={{ label: 'Clear filters', href: tools.clearHref }}
+              action={<Button size="sm" held={busy} onClick={() => void more()}>{busy ? 'Loading' : 'Load more'}</Button>}>
+              {`Only the newest ${count(current?.jobs.length ?? 0)} are loaded, so an older job may still match.`}
+            </EmptyState>
+          ) : undefined} />
+      </ListBody>
     </div>
   );
 }
