@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // DataTable is the shared list table, styled by styles/datatable.css. It sorts (or shows the server's order), selects and opens rows, draws
-// 200 rows at a time so 5,000 stay smooth, and turns each row into a card on a phone. Callers filter and page.
+// 200 rows at a time so 5,000 stay smooth, and turns each row into two lines on a phone. Callers filter and page; ui/ListBody.tsx draws a
+// list's loading, empty and error states and its footer around it.
 import {
   type ChangeEvent,
+  type CSSProperties,
   Fragment,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -29,8 +31,16 @@ export interface Column<R> {
   key: string; header: ReactNode; cell(row: R): ReactNode;
   sort?(a: R, b: R): number;     // with it the header is a button that sorts
   align?: 'left' | 'right'; width?: string; mono?: boolean;
-  hidePhone?: boolean;           // left out of the phone layout
-  phoneAside?: boolean;          // on a phone, drawn at the right of the card's title line as the value and its header: "10 cases"
+  hidePhone?: boolean;           // left off a phone: the older way to say phone: 'hide'
+  phoneAside?: boolean;          // at the right of a phone row's first line: the older way to say phone: 'end'
+  // Where the cell goes in a phone row. 'title' is the first line's name: always the first column that is not an icon
+  // column, so on another column it reads as 'line'. 'end' is the one cell at the right of that line (the first
+  // column that asks). 'line' is the second line, drawn as on a wide screen, in column order. 'hide' leaves it off.
+  // Unset, a column is 'line'; in a table that places a column with phone, one past the sixth is 'hide' unless its
+  // header is empty (a row's actions). A table with no phone on any column predates it and keeps every column.
+  phone?: 'title' | 'end' | 'line' | 'hide';
+  phoneLabel?: boolean;          // on a phone its header shows before the value ("Steps 6"); otherwise only a screen reader gets it
+  maxWidth?: string;             // the most a text cell takes before it is cut with an ellipsis: 320px for the title, 260px for the rest
   group?: string;                // columns with the same group share a header above them
   label?: string;                // the column's name in a columns menu, for a header that is not text
   keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
@@ -42,6 +52,46 @@ export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 // PAGE is how many rows the table draws at first, and how many more each "Show more" adds.
 const PAGE = 200;
+
+// PHONE_COLUMNS is how many columns a phone row holds before the rest are left off.
+const PHONE_COLUMNS = 6;
+
+type Place = 'title' | 'icon' | 'end' | 'line' | 'hide';
+
+// places is where each column's cell goes in a phone row. The six-column limit is for a table that places its
+// columns with phone: the older lists (hidePhone and phoneAside only) say which columns a phone drops themselves.
+function places<R>(columns: Column<R>[], titleAt: number): Place[] {
+  const limit = columns.some((c) => c.phone !== undefined) ? PHONE_COLUMNS : columns.length;
+  let end = false;
+  return columns.map((c, j) => {
+    if (j === titleAt) return 'title';
+    const asked = c.phone ?? (c.hidePhone ? 'hide' : c.phoneAside ? 'end' : undefined);
+    if (asked === 'hide') return 'hide';
+    if (c.icon) return 'icon';
+    if (asked === 'end' && !end) {
+      end = true;
+      return 'end';
+    }
+    return asked === undefined && j >= limit && c.header !== '' ? 'hide' : 'line';
+  });
+}
+
+// reveal scrolls the box the table scrolls in, and only that box, by the least that shows the row whole: under a
+// sticky header, and above what the box keeps clear at its foot (scroll-padding-bottom: a footer that sticks there).
+// A page that scrolls as a whole is left where it is.
+function reveal(row: HTMLElement, table: HTMLTableElement) {
+  let box = table.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box || box === document.body || box === document.documentElement) return;
+  const head = table.classList.contains('sticky') ? (table.tHead?.getBoundingClientRect().height ?? 0) : 0;
+  const foot = parseFloat(getComputedStyle(box).getPropertyValue('scroll-padding-bottom')) || 0;
+  const at = row.getBoundingClientRect();
+  const edge = box.getBoundingClientRect().top + box.clientTop;
+  const top = edge + head;
+  const bottom = edge + box.clientHeight - foot;
+  if (at.top < top) box.scrollTop -= top - at.top;
+  else if (at.bottom > bottom) box.scrollTop += at.bottom - bottom;
+}
 
 // A click on these inside a row is theirs, not the row's.
 const OWN_CLICK = 'a,button,input,select,textarea,label,.dtbl-ck';
@@ -57,11 +107,16 @@ const nothing = (v: ReactNode): boolean => v === undefined || v === null || type
 // when its first word is a plain capitalized one ("Operations", "Load now"), so "API keys" and "iOS builds" stay as
 // they are; with no label there is nothing to name.
 function emptyLine(label: string): string {
+  const name = lowerLabel(label);
+  return name ? `No ${name}` : 'Nothing here yet';
+}
+
+// lowerLabel is a list's label as it reads inside a sentence: "Operations" is "operations", "API keys" stays.
+export function lowerLabel(label: string): string {
   const name = label.trim();
-  if (!name) return 'Nothing here yet';
-  const [a, b = ''] = name;
+  const [a = '', b = ''] = name;
   const plain = a !== a.toLowerCase() && b !== b.toUpperCase();
-  return `No ${plain ? a.toLowerCase() + name.slice(a.length) : name}`;
+  return plain ? a.toLowerCase() + name.slice(a.length) : name;
 }
 
 // runs splits the columns into runs of neighbours with the same group; a column with no group is its own run.
@@ -79,8 +134,14 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
 // span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
 // a Shift+click span skip it. onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
-// On a phone each row is a card: the first column is its title, the others label and value lines. A column
-// with phoneAside sits at the right of the title line instead, as a count or a state beside a name.
+// On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
+// on a wide screen, with no label (Column.phone says where a cell goes, phoneLabel shows its header). A text cell
+// is one line, cut with an ellipsis at its column's maxWidth, with all of it in its tooltip.
+//
+// density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
+// each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. When activeKey changes, its
+// row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
+// box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
 // The table always orders the rows by the sort's column. sort alone is where it starts; with onSort as well
 // the caller keeps the sort (in the URL, say) and passes each change back. "Shown" rows are the ones drawn:
@@ -105,6 +166,7 @@ export function DataTable<R>(p: {
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
   serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
+  density?: 'comfortable' | 'compact'; groupBy?(row: R): string;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
@@ -141,12 +203,13 @@ export function DataTable<R>(p: {
 
   const groups = columns.some((c) => c.group) ? runs(columns) : undefined;
   const span = columns.length + (selectable ? 1 : 0);
-  // the phone shows the header row only for what it holds there: the select-all box and the sort buttons
-  const phoneSort = columns.some((c) => c.sort && !c.hidePhone);
-  // a phone card names a value by its group as well only where two columns share a header ("On" and "On")
-  const twice = new Set(columns.map((c) => c.header).filter((h, i, all) => typeof h === 'string' && all.indexOf(h) !== i));
-  // The title is the first column that is not an icon: the row's header, a phone card's title, the checkbox's name.
+  // The title is the first column that is not an icon: the row's header, a phone row's name, the checkbox's name.
   const titleAt = Math.max(0, columns.findIndex((c) => !c.icon));
+  const place = places(columns, titleAt);
+  // the phone shows the header row only for what it holds there: the select-all box and the sort buttons
+  const phoneSort = columns.some((c, j) => c.sort && place[j] !== 'hide');
+  // a value's label names its group as well only where two columns share a header ("On" and "On")
+  const twice = new Set(columns.map((c) => c.header).filter((h, i, all) => typeof h === 'string' && all.indexOf(h) !== i));
   // Beside an open peek a table with a kept column keeps what it marks; with none it marks nothing and keeps all.
   const keeps = columns.some((c) => c.keep);
   const whole = keeps ? '' : undefined; // the checkbox, and a cell that spans the table
@@ -237,9 +300,19 @@ export function DataTable<R>(p: {
   const left = sorted.length - shown.length;
   const selId = `${id}-sel`;
 
+  // The open row is brought into view when another row opens, and when it arrives with a later page.
+  const table = useRef<HTMLTableElement>(null);
+  const activeShown = activeKey !== undefined && keys.includes(activeKey);
+  useEffect(() => {
+    if (!activeShown || !table.current) return;
+    const row = table.current.querySelector<HTMLElement>(':scope > tbody > tr[aria-current="true"]');
+    if (row) reveal(row, table.current);
+  }, [activeKey, activeShown]);
+  let band: string | undefined;
+
   return (
     <div className={cx('dtbl-wrap', !p.stickyHeader && 'x')}>
-      <table className={cx('dtbl', p.stickyHeader && 'sticky', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
+      <table ref={table} className={cx('dtbl', p.stickyHeader && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
         {selectable && (
           <colgroup>
             <col className="dtbl-ckcol" data-keep={whole} />
@@ -256,7 +329,7 @@ export function DataTable<R>(p: {
               {selectable && <td data-keep={groupRow ? '' : undefined} />}
               {groups.map((g, i) =>
                 g.group ? (
-                  <th key={i} scope="colgroup" colSpan={g.columns.length} data-keep={keptGroup(g)} className={cx(g.columns.every((c) => c.hidePhone) && 'hide-phone')}>
+                  <th key={i} scope="colgroup" colSpan={g.columns.length} data-keep={keptGroup(g)} className={cx(g.columns.every((c) => place[columns.indexOf(c)] === 'hide') && 'hide-phone')}>
                     {g.group}
                   </th>
                 ) : (
@@ -279,14 +352,14 @@ export function DataTable<R>(p: {
                 />
               </th>
             )}
-            {columns.map((c) => {
+            {columns.map((c, j) => {
               const on = sortCol?.key === c.key;
               return (
                 <th
                   key={c.key}
                   scope="col"
                   data-keep={kept(c)}
-                  className={cx(c.align === 'right' && 'r', c.sort && 'can-sort', c.hidePhone && 'hide-phone', c.icon && 'dtbl-ic')}
+                  className={cx(c.align === 'right' && 'r', c.sort && 'can-sort', place[j] === 'hide' && 'hide-phone', c.icon && 'dtbl-ic')}
                   aria-sort={on ? (desc ? 'descending' : 'ascending') : undefined}
                 >
                   {c.sort ? (
@@ -309,8 +382,16 @@ export function DataTable<R>(p: {
             const titleId = `${id}-t${i}`;
             const sub = p.subRows?.(row);
             const to = hrefOf(row);
+            const group = p.groupBy?.(row);
+            const banded = group !== band && !!group;
+            band = group;
             return (
               <Fragment key={key}>
+                {banded && (
+                  <tr className="dtbl-band">
+                    <td colSpan={span} data-keep={whole}>{group}</td>
+                  </tr>
+                )}
                 <tr
                   className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on')}
                   aria-current={key === activeKey ? 'true' : undefined}
@@ -330,12 +411,16 @@ export function DataTable<R>(p: {
                     </td>
                   )}
                   {columns.map((c, j) => {
-                    const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.hidePhone && 'hide-phone', j !== titleAt && c.phoneAside && 'dtbl-aside');
+                    const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
+                    const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
+                    const shownCell = cellOrNone(cell);
+                    // Text is one line, cut at the column's width; its tooltip holds all of it.
+                    const text = typeof cell === 'string' && shownCell === cell ? cell : undefined;
+                    const cut = text !== undefined && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
                     if (j === titleAt) {
-                      const cell = c.cell(row);
-                      const name = cellOrNone(cell);
+                      const name = shownCell;
                       return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls)} title={typeof cell === 'string' && name === cell ? cell : undefined}>
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, text !== undefined && 'dtbl-cut')} style={cut} title={text}>
                           {to === undefined ? name : (
                             <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                           )}
@@ -344,12 +429,12 @@ export function DataTable<R>(p: {
                     }
                     if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
                     return (
-                      <td key={c.key} data-keep={kept(c)} className={cls || undefined}>
+                      <td key={c.key} data-keep={kept(c)} className={cx(cls, c.phoneLabel && 'dtbl-named') || undefined} style={cut}>
                         <span className="dtbl-lbl">
                           {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                           {c.header}
                         </span>
-                        <div className="dtbl-v">{cellOrNone(c.cell(row))}</div>
+                        <div className={cx('dtbl-v', text !== undefined && 'dtbl-cut')} title={text}>{shownCell}</div>
                       </td>
                     );
                   })}
