@@ -492,7 +492,7 @@ describe('the three tabs', () => {
     cleanup();
     const { user } = await renderSettled({ routes: all(), hash: '#/keys', search: '?fixture=empty' });
     expect(screen.getByText('No keys yet')).toBeTruthy();
-    expect(screen.getByText('A key on this tab lets an app make AI calls through bobr and nothing else.')).toBeTruthy();
+    expect(screen.getByText('This tab lists the keys that let an app make AI calls through bobr and nothing else.')).toBeTruthy();
     expect(empty().querySelectorAll('.btn')).toHaveLength(1);
     await user.click(within(empty()).getByRole('button', { name: 'New key' }));
     expect(screen.getByRole('dialog', { name: 'New key' })).toBeTruthy();

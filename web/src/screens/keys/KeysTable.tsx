@@ -256,7 +256,7 @@ function emptyOf(tab: KeysTab, o: { admin: boolean; revoked: boolean; onNewKey?(
   }
   if (tab === 'keys') {
     return {
-      icon: 'key', title: 'No keys yet', body: 'A key on this tab lets an app make AI calls through bobr and nothing else.',
+      icon: 'key', title: 'No keys yet', body: 'This tab lists the keys that let an app make AI calls through bobr and nothing else.',
       action: o.onNewKey && <Button variant="primary" icon="plus" onClick={o.onNewKey}>New key</Button>,
     };
   }

@@ -28,6 +28,14 @@
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
+/* Agents is the widest of the three tables: ten columns, and "Spend this month" names its window. On a wide screen
+   its cells stand 6px apart in place of the kit's 10px, so the demo's table keeps to its box at 1280px (the batch
+   targets table does the same). The first and last cells keep the kit's edge padding. */
+@media (min-width:768px){
+  .ky .dtbl[aria-label="Agents"] :is(thead tr,.dtbl-row) > :not(:first-child){padding-left:6px}
+  .ky .dtbl[aria-label="Agents"] :is(thead tr,.dtbl-row) > :not(:last-child){padding-right:6px}
+}
+
 @media (max-width:767px){
   .ky .ky-quota{min-width:0}
 }
