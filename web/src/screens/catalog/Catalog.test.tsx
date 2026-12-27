@@ -78,11 +78,14 @@ describe('catalog list', () => {
     const heads = [...table.querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent?.replace(/Help.*$/, ''));
     expect(heads).toEqual(['Status', 'Identity', 'Family', 'Vendors', 'Your model', 'In, per 1M', 'Out, per 1M', 'Released', 'Context']);
     const at = (id: string, header: string) => rowOf(id).children[heads.indexOf(header)] as HTMLElement;
-    // acme/swift-3 is large-1, which three vendors of the project list.
+    // acme/swift-3 is large-1, which three vendors of the project list. A row names the first two and counts the
+    // rest, so the list fits a 1280px window however many vendors list an identity; the count names them.
     const vendors = within(at('acme/swift-3', 'Vendors')).getAllByRole('link');
     expect(vendors.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
+      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'],
     ]);
+    const rest = within(at('acme/swift-3', 'Vendors')).getByLabelText('1 more vendor: fake-c');
+    expect([rest.textContent, rest.getAttribute('title')]).toEqual(['+1', 'fake-c']);
     // Each is the kit's tag for its kind, as the Models list draws a route's vendors and every list a model.
     expect(vendors.every((a) => a.classList.contains('chip') && a.classList.contains('ol') && a.querySelector('svg') !== null)).toBe(true);
     const model = within(at('acme/swift-3', 'Your model')).getByRole('link', { name: 'large-1' });
@@ -98,6 +101,13 @@ describe('catalog list', () => {
     // fake-a dropped acme/swift-2 from its list, and nothing of the project lists acme/swift-1.
     expect([value('acme/swift-2', 'Vendors'), value('acme/swift-1', 'Vendors')]).toEqual(['–', '–']);
     expect(within(at('nimbus/cirrus-1', 'Vendors')).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-c']);
+    // A day with its year stays on one line beside those columns: the row is one line at 1280px.
+    expect(at('acme/swift-1', 'Released').querySelector('.ct-day')?.textContent).toBe('Dec 1, 2025');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/catalog.css`, 'utf8');
+    expect(css).toContain('.ct .ct-day{white-space:nowrap}');
+    expect(css).toContain('.ct .ct-tags{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}');
   });
 
   it('keeps a phone row to two lines: the model joins the family and the context, the vendors and the price stay off', async () => {

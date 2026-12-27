@@ -124,7 +124,7 @@ const COLUMNS: Column<CatalogModel>[] = [
   { key: 'family', header: 'Family', phone: 'line', phoneLabel: false,
     cell: (m) => (m.family ? <a className="ent mono" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : null) },
   { key: 'released', header: 'Released', phone: 'end',
-    cell: (m) => (m.release_date ? <span title={m.release_date}>{dayText(m.release_date)}</span> : null) },
+    cell: (m) => (m.release_date ? <span className="ct-day" title={m.release_date}>{dayText(m.release_date)}</span> : null) },
   { key: 'context', header: 'Context', align: 'right', phone: 'line', phoneLabel: true,
     cell: (m) => (m.context_window ? tokens(m.context_window) : null) },
 ];
@@ -172,6 +172,11 @@ const OUT = (p: Price) => [p.output];
 // two models of the identity bill differently): a plain number at the right. An identity the project has no model
 // of has no price here: its offers, a price for each vendor, are on its page. A phone row keeps the model on its
 // second line and leaves the vendors and the price to the identity's page.
+// NAMED is how many vendors a row names: the rest are a count that names them in its tooltip, as the vendor list
+// counts a vendor's privacy claims, so the row fits a 1280px window however many vendors list an identity. The
+// identity's page has every offer.
+const NAMED = 2;
+
 function ownColumns(own: (id: string) => Own): Column<CatalogModel>[] {
   const rate = (m: CatalogModel, pick: (p: Price) => (number | undefined)[]) =>
     rateSpan(own(m.id).models.flatMap((o) => listPrices(specOf<ModelSpec>(o)).prices).filter((p) => !included(p)), pick) ?? null;
@@ -179,7 +184,16 @@ function ownColumns(own: (id: string) => Own): Column<CatalogModel>[] {
     { key: 'vendors', header: 'Vendors', phone: 'hide', help: 'The vendors of this project whose own list has the identity now.',
       cell: (m) => {
         const vendors = own(m.id).vendors;
-        return vendors.length ? <span className="ct-tags">{vendors.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}</span> : null;
+        if (!vendors.length) return null;
+        const rest = vendors.slice(NAMED);
+        return (
+          <span className="ct-tags">
+            {vendors.slice(0, NAMED).map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}
+            {rest.length > 0 && (
+              <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${rest.length === 1 ? 'vendor' : 'vendors'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
+            )}
+          </span>
+        );
       } },
     { key: 'model', header: 'Your model', phone: 'line', phoneLabel: false,
       cell: (m) => {

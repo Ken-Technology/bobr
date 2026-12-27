@@ -10,7 +10,7 @@
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
-// count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The
+// count. Under 1440px the least needed columns are left out by width, so the list does not scroll sideways. The
 // order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
@@ -78,10 +78,12 @@ const KEEP = ['order'];
 // Privacy, the column that gives way.
 const TIGHT = '1%';
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-// The widths under which the list leaves a column out: Key and headers under 1280px, Price changes under 1152px.
-// With both gone the row fits a 1024px window with the sidebar beside it.
-const NO_KEY = '(max-width: 1279px)';
-const NO_PRICES = '(max-width: 1151px)';
+// The widths under which the list leaves a column out: Key and headers under 1440px, Price changes under 1280px.
+// The reason after a vendor's name takes the room one of them had, so a 1280px window reads the reason and the
+// privacy claim whole. With both gone the row fits a 1024px window with the sidebar beside it, where the reason
+// is left to the mark's tooltip under 1152px (vendors-bulk.css).
+const NO_KEY = '(max-width: 1439px)';
+const NO_PRICES = '(max-width: 1279px)';
 
 // The list reads its filter from the address itself (useListTools); query is still passed by the screen.
 export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }) {
