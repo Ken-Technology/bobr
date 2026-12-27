@@ -59,7 +59,9 @@ describe('the palette groups', () => {
     const items = recentItems([
       { href: '#/vendors/fake-a', label: 'fake-a', at: 2 },
       { href: '#/operations/support.reply', label: 'support.reply', at: 1 },
-      // An agent opens its calls: the pick said what it is.
+      // An agent's page says what it is by its address, as any object's; a line kept before it had a page
+      // opened the agent's calls, and the pick said what it is.
+      { href: '#/agents/support-bot', label: 'support-bot', at: 1 },
       { href: '#/calls?q=caller%3Asupport-bot', label: 'support-bot', at: 1, kind: 'Agent' },
       { href: '#/traces/t/abc', label: 'invoke_agent support-bot', at: 1 },
       { href: '#/alerts', label: 'Alerts', at: 1, kind: 'Monitoring' },
@@ -69,6 +71,7 @@ describe('the palette groups', () => {
     expect(items.map((i) => [i.label, i.hint, i.icon, i.href])).toEqual([
       ['fake-a', 'Vendor', 'vendor', '#/vendors/fake-a'],
       ['support.reply', 'Operation', 'ops', '#/operations/support.reply'],
+      ['support-bot', 'Agent', 'bot', '#/agents/support-bot'],
       ['support-bot', 'Agent', 'bot', '#/calls?q=caller%3Asupport-bot'],
       ['invoke_agent support-bot', 'Trace', 'calls', '#/traces/t/abc'],
       ['Alerts', 'Monitoring', 'bell', '#/alerts'],
@@ -76,6 +79,6 @@ describe('the palette groups', () => {
       // A section picked by its own name says it once.
       ['Inbox', undefined, 'inbox', '#/inbox'],
     ]);
-    expect(new Set(items.map((i) => i.key)).size).toBe(7);
+    expect(new Set(items.map((i) => i.key)).size).toBe(8);
   });
 });

@@ -7,7 +7,8 @@
 // quota (`GET /admin/v1/quotas`) and its error rate over the week (`POST /admin/v1/query`). Listing keys and every
 // key write need the admin role on the server, so only an admin reads them and ticks rows to act on them
 // (KeysBulk.tsx): anyone else sees the callers and their spend on Agents, of no known kind. The API answers a
-// key's first 12 characters, never the key: a key is shown once, where it is made.
+// key's first 12 characters, never the key: a key is shown once, where it is made. A key's name opens its page
+// (#/agents/<name>); a row with no key, a person or a caller of no known kind, opens its calls.
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
@@ -30,7 +31,7 @@ import { statusOf } from '../../ui/status';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { CLIENT_LABEL, clientIcon, clientLabel } from '../agents/clients';
-import { type ErrorRate, ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, RoleCell } from '../agents/columns';
+import { AgentLink, type ErrorRate, ErrorCell, errorRates, errorRateSpec, keyState, type KeyStateName, QuotaLine, RoleCell } from '../agents/columns';
 import { useQuery } from '../analytics/analytics';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
@@ -113,7 +114,9 @@ export const SPENDER_COLUMNS = (opts: {
     key: 'name', header: 'Name', phone: 'title', hideable: false, sort: (a, b) => a.name.localeCompare(b.name),
     cell: (r) => (
       <span className="ky-name">
-        <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.key ? `${r.name}, ${r.key.prefix}…` : r.name}>{r.name}</a>
+        {r.key
+          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now)} rate={opts.rates?.get(r.name)} now={opts.now} />
+          : <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.name}>{r.name}</a>}
         {r.key && opts.mine?.(r.key) && <Pill tone="outline" title="You are signed in with this key">you</Pill>}
       </span>
     ),

@@ -152,7 +152,8 @@ describe('shell', () => {
     expect(await screen.findByText('support-bot')).toBeTruthy();
     // A row says what it is, never a label that wants a number.
     expect(screen.queryByText('Calls this month')).toBeNull();
-    expect(row('support-bot', 'Agent')).toBeTruthy();
+    // An agent's line opens its page.
+    expect(row('support-bot', 'Agent')!.getAttribute('href')).toBe('#/agents/support-bot');
     expect(row('support.reply', 'Operation')).toBeTruthy();
     expect(row('large-1', 'Model')).toBeTruthy();
     // A prompt and a budget are listed by name too.

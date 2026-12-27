@@ -194,11 +194,16 @@ describe('agents, API keys and people', () => {
     expect(card.textContent).toContain('Make AI calls only.');
   });
 
-  it("links each name to that caller's calls this month", async () => {
+  it("links a key's name to its page, and a person's name to their calls this month", async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     const key = within(row('checkout-web', 'API keys')).getByRole('link', { name: 'checkout-web' });
     // Plain text: not the code font, not bold.
-    expect([key.getAttribute('href'), key.className]).toEqual(['#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01', 'ent ky-ell']);
+    expect([key.getAttribute('href'), key.className]).toEqual(['#/agents/checkout-web', 'ent ky-ell']);
+    // Its calls are one step on, from the card the name opens.
+    fireEvent.mouseEnter(key);
+    const card = await screen.findByRole('dialog', { name: 'checkout-web' });
+    expect(within(card).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
+    expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/checkout-web');
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(within(row('ana@example.com', 'People')).getByRole('link', { name: 'ana@example.com' }).getAttribute('href'))

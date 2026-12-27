@@ -10,7 +10,6 @@ import type { APIKey } from '../api/types';
 import { useObjects } from '../lib/objects';
 import { useApi } from '../lib/useApi';
 import { kindOf } from '../screens/keys/spenders';
-import { callerLink } from '../screens/spend/data';
 import { can, type Session, useSession } from '../session/session';
 import { CommandPalette, type PaletteGroup, type PaletteItem } from '../ui/CommandPalette';
 import { entityHref } from '../ui/EntityLink';
@@ -62,6 +61,7 @@ const OBJECTS: Record<string, { one: string; icon: IconName }> = {
   judges: { one: 'Judge', icon: 'scale' },
   alerts: { one: 'Alert', icon: 'bell' },
   batch: { one: 'Batch job', icon: 'stack' },
+  agents: { one: 'Agent', icon: 'bot' },
 };
 // Under #/traces an object is a trace, a session or a user, by the word after it.
 const TRACED: Record<string, { one: string; icon: IconName }> = {
@@ -121,18 +121,17 @@ function ObjectNames({ kind, label, one, icon, report }: (typeof KINDS)[number] 
   return null;
 }
 
-// AgentNames is the same for the agents, from the key list, which only an admin may read. An agent has no
-// page of its own yet, so its line opens its calls of this month.
+// AgentNames is the same for the agents, from the key list, which only an admin may read. An agent's line
+// opens its page, #/agents/<name>.
 function AgentNames({ report }: { report: Report }) {
   const keys = useApi<APIKey[]>('/admin/v1/keys');
   useEffect(() => {
-    const now = new Date();
     report('agent', {
       key: 'agent',
       label: 'Agents',
       loading: keys.loading && !keys.data,
       items: (keys.data ?? []).filter((k) => kindOf(k) === 'agent' && !k.revoked_at)
-        .map((k) => ({ key: `agent:${k.name}`, label: k.name, href: callerLink(k.name, now), hint: AGENT.one, icon: AGENT.icon })),
+        .map((k) => ({ key: `agent:${k.name}`, label: k.name, href: href('agents', k.name), hint: AGENT.one, icon: AGENT.icon })),
     });
   }, [report, keys.data, keys.loading]);
   return null;
