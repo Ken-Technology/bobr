@@ -289,11 +289,11 @@ export function AgentPage({ name }: { name: string }): ReactElement {
     return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{a.label}</Button>;
   };
 
-  // The caller's newest calls, read once the page has someone to show: the calls block lists them, and how many
-  // there are tells a key that just made its first call from one never used (keyState).
+  // The caller's newest calls, read once the page has someone to show: the calls block lists them, and whether
+  // there is one, or more, tells a key that just made its first call from one never used (keyState).
   const calls = useApi<{ calls: CallRow[] }>(!admin || key ? '/admin/v1/calls' : null, { q: callerTerm(name), limit: 100 });
-  const made = useMemo(() => (calls.data ? recentCalls(calls.data.calls, 2).length : undefined), [calls.data]);
-  const state = key && keyState(key, quota, now, made);
+  const callCount = useMemo(() => (calls.data ? recentCalls(calls.data.calls, 2).length : undefined), [calls.data]);
+  const state = key && keyState(key, quota, now, callCount);
   const waiting = admin && !list && keys.error === undefined;
   const header = (
     <PageHeader icon="bot" title={name} crumbs={CRUMBS} idChip={key?.id}
@@ -336,7 +336,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
           )}
           <QuotaCard q={quota} quotas={quotas} revoked={!!key?.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
           {key
-            ? <KeyCard k={key} round={round} called={!!made} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
+            ? <KeyCard k={key} round={round} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
             : <p className="agp-note">Only an admin sees an agent's key and role.</p>}
         </div>
       </>
