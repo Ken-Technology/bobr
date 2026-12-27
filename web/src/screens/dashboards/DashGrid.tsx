@@ -33,7 +33,7 @@ export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor
   words?: [now: string, before: string]; // the comparison's two names, for DashChart
 }): ReactElement {
   return (
-    <div className="cgrid">
+    <div className="cgrid dash-grid">
       {charts.map((c) => {
         const a = answerOf(plan.of[c.key]);
         const shape = a.data && shapeOf(c, scope, a.data, plan.buckets);

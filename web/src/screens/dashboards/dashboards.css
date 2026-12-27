@@ -15,13 +15,18 @@
 .dash-sep{flex:none;width:1px;height:18px;margin:0 6px;background:var(--line)}
 .dash-tb{padding-top:0}
 
-/* the body: the tiles and the grid scroll under the bar */
-.dash-body{flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
-.dash-tiles{margin-bottom:14px}
+/* the body: the tiles and the grid scroll under the bar, and what stands in for them (nothing to show, a filter
+   refused) sits in the middle of the room that is left */
+.dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}
+.dash-tiles{flex:none;margin-bottom:14px}
+.dash-grid{flex:none}
 .dash-num{margin:auto 0;padding:18px 0;color:var(--text);font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 
 @media (max-width:767px){
-  .dash-tabs{padding:10px 12px 8px 16px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
-  .dash-tab{height:32px}
-  .dash-body{padding:12px 12px 24px}
+  /* the strip fades out at its right edge, which says there is more to scroll to */
+  .dash-tabs{padding:10px 12px 8px 16px;scroll-padding-inline:24px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent)}
+  /* a finger needs more than the pill: a wider hit area that does not move the layout */
+  .dash-tab{position:relative;height:32px}
+  .dash-tab::after{content:"";position:absolute;inset:-7px -4px}
+  .dash-body{padding:6px 16px 40px}
 }
