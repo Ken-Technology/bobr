@@ -154,7 +154,7 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
         />
       </Field>
       <Field label="Protocol">
-        <select className="input" value={f.protocol} onChange={(e) => up('protocol', e.target.value)}>
+        <select className="input sel-in" value={f.protocol} onChange={(e) => up('protocol', e.target.value)}>
           <option value="http/protobuf">http/protobuf</option>
           <option value="http/json">http/json</option>
         </select>

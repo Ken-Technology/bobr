@@ -86,7 +86,8 @@ export function SettingsPicker({ tabs, current, back }: MenuProps) {
   return (
     <div className="stg-pick">
       <Button href={back} icon="arrowl">Back to app</Button>
-      <select className="input" aria-label="Settings section" value={current} onChange={(e) => navigate(href(e.target.value))}>
+      {/* The kit's Select takes no option groups, so this is the native select in its classes. */}
+      <select className="input sel-in" aria-label="Settings section" value={current} onChange={(e) => navigate(href(e.target.value))}>
         {menuGroups(tabs).map((g, i) => (
           <optgroup key={`${i} ${g.label}`} label={g.label}>
             {g.tabs.map((t) => <option key={t.path} value={t.path}>{t.label}</option>)}

@@ -121,7 +121,7 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
         </Field>
       )}
       <Field label="Type">
-        <select className="input" value={f.type} onChange={(e) => up('type', e.target.value)}>
+        <select className="input sel-in" value={f.type} onChange={(e) => up('type', e.target.value)}>
           <option value="webhook">webhook</option>
           <option value="slack">slack</option>
         </select>
@@ -167,7 +167,7 @@ function HealthPanel({ o, names, onClose }: { o: Obs; names: string[]; onClose()
         return pick ? { ...rest, health_channel: pick } : rest;
       }}>
       <Field label="Send them to" hint="A bobr process tells this channel when something is wrong with itself: ledger rows spilled or lost, an exporter or a channel that keeps failing, or ingest refusing spans over its limit. Each problem at most once an hour.">
-        <select className="input" value={pick} onChange={(e) => setPick(e.target.value)}>
+        <select className="input sel-in" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">Nowhere</option>
           {options.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
