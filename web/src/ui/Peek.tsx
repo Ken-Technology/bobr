@@ -10,7 +10,9 @@
 // screen pushes a history entry when a peek opens and replaces the address on previous and next (and on
 // a step or a tab inside it), so Back closes the peek and never replays every row a person moved through.
 import { createContext, type HTMLAttributes, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
+import { usePhone } from '../lib/usePhone';
 import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
+import { MoreMenu } from './MoreMenu';
 import '../styles/peek.css';
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -49,7 +51,8 @@ const InLayout = createContext(false);
 // onCopyLink), the link to the full page (with expandHref) and Close. When the bar is too narrow the meta
 // goes first, then the keys, then the position; the id chip is cut to its first letters; the labels of the
 // actions are cut; and last the title is cut with an ellipsis. Close never leaves the bar. On a phone the
-// id chip, the meta and the text actions sit on a second line, full size.
+// id chip, the meta and the text actions sit on a second line, full size, and Copy link is a row of a More
+// menu at the end of the bar, where its icon has no room.
 // J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
 // another peek or panel stays as it is. A key typed in a field, held with Ctrl, Cmd or Alt, or already
 // used does nothing; neither does one pressed while a dialog or drawer (aria-modal) is open over the
@@ -60,7 +63,8 @@ const InLayout = createContext(false);
 // it leaves the focus where it is. J and K leave the focus where it is inside the peek. When it closes
 // with the focus inside it, or on nothing, the focus goes to the row the list marks with aria-current or
 // data-active, which is the row shown last, not the one first opened; with no such row, to what had the
-// focus on open.
+// focus on open. Where the peek covers its list (below 1150px) the row takes the focus as soon as the list
+// is drawn again.
 export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, status, idChip, meta, onCopyLink, size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
@@ -78,6 +82,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const titleId = useId();
   const inLayout = useContext(InLayout);
+  const phone = usePhone();
   const [opener] = useState(() => {
     const el = document.activeElement;
     return { el, keys: byKeyboard(el) };
@@ -95,7 +100,19 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
       const layout = peek.parentElement;
       const shown = layout?.querySelector<HTMLElement>(`:scope > .peek-list ${PICKED}`) ?? layout?.querySelector<HTMLElement>(`:scope > .peek-side > .peek-list ${PICKED}`);
       const from = opener.el instanceof HTMLElement && opener.el !== document.body && opener.el.isConnected ? opener.el : null;
-      (shown ?? from)?.focus();
+      const to = shown ?? from;
+      if (!to) return;
+      to.focus();
+      if (document.activeElement === to) return;
+      // Below 1150px the peek covers its list: the list is not drawn, and takes no focus, until the layout is
+      // drawn without the peek, which is right after this. The focus goes to the row then, unless a person
+      // has put it somewhere else by then.
+      const again = () => {
+        const at = document.activeElement;
+        if (to.isConnected && (!at || at === document.body)) to.focus();
+      };
+      queueMicrotask(again);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(again);
     };
   }, [titleId, opener]);
   const onKey = (e: KeyboardEvent) => {
@@ -144,12 +161,13 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
         <>
           <span className="pk-ab" />
           {actions}
-          {onCopyLink && <IconButton icon="link" label="Copy link" className="pk-link" onClick={() => onCopyLink()} />}
+          {onCopyLink && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={() => onCopyLink()} />}
           {expandHref && (
             <a className="ibtn pk-full" href={expandHref} aria-label="Open full page" title="Open full page">
               <Icon name="expand" />
             </a>
           )}
+          {onCopyLink && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: () => onCopyLink() }]} />}
         </>
       }
     >

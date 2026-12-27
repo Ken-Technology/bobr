@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MessageCard, messageJson, roleLabel } from './MessageCard';
 
@@ -286,6 +286,30 @@ describe('MessageCard folded to one line', () => {
     expect(card.querySelector('.msg-b')!.textContent).toBe('You are the support agent for an online shop.\nBe brief.');
     await user.click(within(card).getByRole('button', { name: 'Show less of the System message' }));
     expect(card.className).toBe('msg one');
+  });
+
+  it('keeps the focus on the control that replaces the pressed one, opened and folded by keyboard', async () => {
+    const user = userEvent.setup();
+    render(<><button type="button">Before</button><MessageCard role="system" fold text={'You are the support agent.\nBe brief.'} /></>);
+    await user.tab();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show the whole System message' }));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show less of the System message' }));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show the whole System message' }));
+    await user.keyboard(' ');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show less of the System message' }));
+  });
+
+  it('does not take the focus from somewhere else when the card opens', () => {
+    render(<><button type="button">Before</button><MessageCard role="system" fold text="Be brief." /></>);
+    const before = screen.getByRole('button', { name: 'Before' });
+    before.focus();
+    // A press that leaves the focus where it was, as in a browser that gives a pressed button none.
+    act(() => screen.getByRole('button', { name: 'Show the whole System message' }).click());
+    expect(screen.getByRole('button', { name: 'Show less of the System message' })).toBeTruthy();
+    expect(document.activeElement).toBe(before);
   });
 
   it('is never folded on the JSON side', () => {

@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog } from './form';
 import { IdChip, Panel } from './kit';
@@ -260,6 +260,49 @@ describe('Peek', () => {
   });
 });
 
+describe('Peek on a phone', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+
+  it('keeps Copy link within reach: in a More menu in its bar, where the icon has no room', async () => {
+    onPhone();
+    const user = userEvent.setup();
+    const onCopyLink = vi.fn();
+    const onClose = vi.fn();
+    render(<Peek title="tr_8f3a61c2" onClose={onClose} onCopyLink={onCopyLink} expandHref="#/traces/t/tr_8f3a61c2">x</Peek>);
+    const bar = screen.getByRole('complementary', { name: 'tr_8f3a61c2' }).querySelector('.ph')!;
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect([...bar.querySelectorAll('.ibtn')].map((b) => b.getAttribute('aria-label'))).toEqual(['Open full page', 'More', 'Close']);
+    await user.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }));
+    const row = screen.getByRole('menuitem', { name: 'Copy link' });
+    expect(document.activeElement).toBe(row);
+    // Escape closes the menu, not the peek.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(bar as HTMLElement).getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+    expect(onCopyLink).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('has no More menu with no link to copy, and none on a wide screen, where Copy link is its own button', () => {
+    const { unmount } = render(<Peek title="tr_8f3a61c2" onClose={nothing} onCopyLink={nothing}>x</Peek>);
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    unmount();
+    onPhone();
+    render(<Peek title="tr_8f3a61c2" onClose={nothing}>x</Peek>);
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+  });
+
+  it('opens the menu under its button, inside the screen, from the right edge', async () => {
+    const css = await sheet('peek.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.peek .ph > .more .more-list{min-width:200px}');
+  });
+});
+
 describe('Peek over another panel', () => {
   // A trace's peek and a call's peek opened from it.
   function Two({ moved, top }: { moved: string[]; top?: 'peek' | 'still' | 'panel' }) {
@@ -401,6 +444,47 @@ describe('Peek and the focus', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(document.activeElement).toBe(row('docs.extract'));
+  });
+
+  it('below 1150px, where the peek covers its list, gives the focus to the row shown last once the list is drawn again', async () => {
+    const user = userEvent.setup();
+    // A browser gives no focus to what is not drawn: the list is display:none while the layout is marked
+    // data-peek, which it still is as the closing peek leaves the page.
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, o?: FocusOptions) {
+      if (this.closest('.peek-layout[data-peek] .peek-list')) return;
+      focus.call(this, o);
+    });
+    render(<List rows={ROWS} />);
+    focus.call(row('support.reply'));
+    await user.keyboard('{Enter}');
+    await user.keyboard('j');
+    expect(screen.getByRole('complementary', { name: 'support.classify' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(document.activeElement).toBe(row('support.classify'));
+  });
+
+  it('leaves the focus where a person put it while the covered list was still hidden', async () => {
+    const user = userEvent.setup();
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, o?: FocusOptions) {
+      if (this.closest('.peek-layout[data-peek] .peek-list')) return;
+      focus.call(this, o);
+    });
+    render(<List rows={ROWS} />);
+    focus.call(row('support.reply'));
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Escape}');
+    // The focus moved on before the list came back: it is not taken away.
+    focus.call(screen.getByLabelText('Search'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(document.activeElement).toBe(screen.getByLabelText('Search'));
   });
 
   it('gives the focus to the row shown last when a toolbar stands above the list too', async () => {
