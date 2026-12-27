@@ -19,12 +19,21 @@
 .bud .bud-scope-l{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 
-/* used: the meter, then one small line, cut where the column ends: the amount and, after a dot, when the budget
-   runs out or whose calls a spent hard budget on callers blocks */
+/* used: the meter, then one small line, cut where the column ends: the amounts. When the budget runs out and
+   whose calls it blocks are in the line's tooltip and on the budget's page */
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px;max-width:170px}
 .bud .bud-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
 .bud .bud-amt{font-variant-numeric:tabular-nums}
-.bud :is(.bud-out,.bud-blocks)::before{content:"\00b7";margin:0 6px}
+
+/* a window narrower than the whole row, 768px to 1279px: the list leaves out Type, then Window, then Scope
+   (Budgets.tsx), and the name gives way. A table reads a cell with max-width 0 as needing no room, so the name's
+   cell takes what the other columns leave and its name is cut there, the chip after it whole; 220px is the least
+   it keeps. The scope is held 30px narrower, which the name gets. So the list never scrolls sideways */
+@media (min-width:768px) and (max-width:1279px){
+  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}
+  .bud .dtbl .dtbl-name{max-width:100%}
+  .bud .bud-scope{min-width:150px;max-width:190px}
+}
 
 /* under the table: What the states mean is the kit's fold, with one sentence per state shown; then one line says
    what a tick is. A note under a list is quieter than a section of a form: the fold's title is the note's size */
@@ -51,8 +60,8 @@
 .bud .bud-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
-/* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent; when
-   it runs out and whose calls it blocks are on the budget's page. The second line stays one line: a window longer
+/* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent. The
+   second line stays one line: a window longer
    than "Each month" is cut at 84px, and the bar with what was spent is as wide as that leaves at most (the row is
    the screen less the page's 16px of margin and its own 60px of padding, the gap between the two is 8px), cut
    there */
@@ -60,6 +69,5 @@
   .bud .dtbl .dtbl-row td > .dtbl-cut{max-width:84px}
   .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:calc(100vw - 172px)}
   .bud .bud-used > .bud-bar{flex:none;width:64px}
-  .bud .bud-out,.bud .bud-blocks{display:none}
   .bud .bud-notes{padding:8px 16px 16px}
 }

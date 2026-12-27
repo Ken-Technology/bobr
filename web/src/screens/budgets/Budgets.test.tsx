@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -90,7 +90,9 @@ describe('budgets screen', () => {
     expect(screen.getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
 
     expect(within(rowOf('watch')).getByText('Observe')).toBeTruthy();
-    expect(within(rowOf('fc')).getByText(`Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`).className).toBe('bud-out');
+    // When it runs out is the line's tooltip, not text in the row: the column would cut it to a stub.
+    expect(rowOf('fc').querySelector('.bud-line')!.getAttribute('title')).toContain(`Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`);
+    expect(rowOf('fc').querySelector('.bud-line')!.textContent).toBe('$300.00 of $500.00');
     expect(within(rowOf('fc')).getByText(/^Total since .*, Europe\/Berlin$/)).toBeTruthy();
     // A budget under its first alert mark has the green mark and no chip after its name.
     expect([mark('fc').getAttribute('aria-label'), mark('fc').getAttribute('data-tone')]).toEqual(['OK', 'ok']);
@@ -101,7 +103,7 @@ describe('budgets screen', () => {
     // Its chip is the green of running, the kit's run chip: catching up is not a warning, and amber is for warning
     // or stale only.
     expect(chip('new-one')!.className).toBe('chip run sm');
-    expect(rowOf('new-one').querySelector('.bud-out')).toBeNull();
+    expect(rowOf('new-one').querySelector('.bud-line')!.getAttribute('title')).toBe('$12.00 of $100.00');
 
     const fakeA = within(rowOf('fake-a-monthly'));
     expect(rowOf('fake-a-monthly').querySelector('.bud-scope-l')!.textContent).toBe('vendor fake-a');
@@ -140,7 +142,7 @@ describe('budgets screen', () => {
     expect(screen.getByText('A tick on a bar marks where the budget alerts.').className).toBe('bud-foot');
   });
 
-  it('draws every row one height: a long scope, window or line under the bar is one line, cut, with all of it in its tooltip', async () => {
+  it('draws every row one height: a long scope or window is one line, cut, and under the bar are the amounts alone, the sentence in the tooltip', async () => {
     const now = new Date();
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures(now)] });
     await screen.findByRole('link', { name: 'fc' });
@@ -152,31 +154,36 @@ describe('budgets screen', () => {
     // The scope has links, so the sheet cuts its one line and the line's tooltip says it whole.
     const scope = rowOf('new-one').querySelector('.bud-scope-l')!;
     expect(scope.getAttribute('title')).toBe('model large-1 or small-2, not vendor fake-c');
-    // Under the bar there is one line: what was spent, then when it runs out or whose calls it blocks.
+    // Under the bar there is one line: what was spent. When it runs out or whose calls it blocks is a sentence the
+    // column would cut to a stub ("Run…"), so the row does not draw it: the line's tooltip says it whole, and the
+    // chip after the name already says Blocking or Over.
     const line = (name: string) => rowOf(name).querySelector('.bud-used > .bud-line')!;
     const out = `Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`;
-    expect([...line('fc').children].map((c) => [c.className, c.textContent])).toEqual([['bud-amt', '$300.00 of $500.00'], ['bud-out', out]]);
+    expect([...line('fc').children].map((c) => [c.className, c.textContent])).toEqual([['bud-amt', '$300.00 of $500.00']]);
     expect(line('fc').getAttribute('title')).toBe(`$300.00 of $500.00. ${out}.`);
-    expect([...line('fake-a-monthly').children].map((c) => c.className)).toEqual(['bud-amt', 'bud-blocks']);
+    expect([...line('fake-a-monthly').children].map((c) => [c.className, c.textContent])).toEqual([['bud-amt', '$6.00 of $5.00']]);
     expect(line('fake-a-monthly').getAttribute('title')).toBe('$6.00 of $5.00. Blocks calls from ana@example.com.');
+    expect(chip('fake-a-monthly')!.textContent).toBe('Blocking');
     expect(line('tenant-cap').getAttribute('title')).toBe('$9.60 across 5 tenants, $3.00 each');
+    expect(document.querySelector('.bud-out, .bud-blocks')).toBeNull();
     for (const b of listed()) expect(rowOf(b).querySelector('.bud-used')!.children.length).toBe(2);
     const css = await cssOf('budgets.css');
     for (const part of ['bud-scope-l', 'bud-line']) {
       expect(css).toMatch(new RegExp(`\\.bud \\.${part}\\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^}]*\\}`));
     }
-    // The scope stacks no lines of its own any more.
+    // The scope stacks no lines of its own any more, and no rule is left for the sentence the row does not draw.
     expect(css).not.toMatch(/\.bud \.bud-scope\{[^}]*flex-direction:column/);
+    expect(css).not.toMatch(/bud-out|bud-blocks/);
   });
 
   it('says whose calls a spent hard budget on callers blocks', async () => {
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
-    const line = rowOf('fake-a-monthly').querySelector('.bud-blocks')!;
-    expect(line.textContent).toBe('Blocks calls from ana@example.com.');
-    expect(line.querySelector('.mono')).toBeNull();
-    // tenant-cap is hard and spent, but splits by tenant and switches model: no line.
-    expect(rowOf('tenant-cap').querySelector('.bud-blocks')).toBeNull();
+    // In the tooltip of the line under the bar, after the amounts: the row's chip says Blocking.
+    expect(rowOf('fake-a-monthly').querySelector('.bud-line')!.getAttribute('title')).toBe('$6.00 of $5.00. Blocks calls from ana@example.com.');
+    expect(chip('fake-a-monthly')!.textContent).toBe('Blocking');
+    // tenant-cap is hard and spent, but splits by tenant and switches model: no sentence.
+    expect(rowOf('tenant-cap').querySelector('.bud-line')!.getAttribute('title')).not.toContain('Blocks calls');
     // The caller it counts opens that caller's calls this month: a caller has no page of its own.
     const caller = within(rowOf('fake-a-monthly').querySelector('.bud-scope') as HTMLElement).getByRole('link', { name: 'ana@example.com' });
     expect(caller.className).toBe('ent');
@@ -213,9 +220,7 @@ describe('budgets screen', () => {
     expect(within(cellOf('$4.10 of $5.00')).getByRole('meter', { name: 'fake-a-monthly used' })).toBeTruthy();
     // What it counts is on the budget's page there.
     expect(within(row).getByText('fake-a').closest('td')!.classList.contains('hide-phone')).toBe(true);
-    // Under the bar, when it runs out and whose calls it blocks are a wide screen's lines.
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
-    expect(phone).toMatch(/\.bud \.bud-out,\.bud \.bud-blocks\{display:none\}/);
     // The second line is one line for every budget: a long window is cut, and the bar with what was spent is
     // as wide as that leaves at most, cut there.
     expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row td > \.dtbl-cut\{max-width:84px\}/);
@@ -557,5 +562,92 @@ describe('budgets screen', () => {
     expect(await cssOf('budgets.css')).not.toMatch(/bulk-bar/);
     await user.type(screen.getByRole('textbox', { name: 'Search budgets' }), 'f');
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected budgets' })).toBeNull());
+  });
+});
+
+// windowOf makes the window width px wide for the media queries a list reads: (max-width: Npx) matches while the
+// width is no more than N. resize changes the width and tells the listeners, as a browser does.
+function windowOf(width: number) {
+  const state = { width, listeners: new Set<() => void>() };
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      const max = /^\(max-width: (\d+)px\)$/.exec(query);
+      return max ? state.width <= Number(max[1]) : false;
+    },
+    addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
+  }));
+  return {
+    resize(next: number) {
+      state.width = next;
+      act(() => state.listeners.forEach((fn) => fn()));
+    },
+  };
+}
+
+describe('budgets list: the columns a window has room for', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // named is each column a person reads the name of.
+  const named = () => screen.getAllByRole('columnheader').map((h) => h.textContent).filter((h) => h && h !== 'State' && h !== 'Select');
+  const WHOLE = ['Name', 'Scope', 'Window', 'Used', 'Type'];
+
+  it('shows every column from 1280px up', async () => {
+    windowOf(1280);
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'fc' });
+    expect(named()).toEqual(WHOLE);
+  });
+
+  it('leaves out Type under 1280px, Window under 1100px and Scope under 960px, so the list never scrolls sideways', async () => {
+    const w = windowOf(1279);
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'fc' });
+    expect(named()).toEqual(['Name', 'Scope', 'Window', 'Used']);
+    w.resize(1100);
+    expect(named()).toEqual(['Name', 'Scope', 'Window', 'Used']);
+    w.resize(1099);
+    expect(named()).toEqual(['Name', 'Scope', 'Used']);
+    w.resize(960);
+    expect(named()).toEqual(['Name', 'Scope', 'Used']);
+    w.resize(959);
+    expect(named()).toEqual(['Name', 'Used']);
+    w.resize(768);
+    expect(named()).toEqual(['Name', 'Used']);
+    // The state's mark and chip and the bar stay at every width, and the columns come back with the room.
+    expect(mark('fake-a-monthly').getAttribute('aria-label')).toBe('Alert');
+    expect(chip('fake-a-monthly')!.textContent).toBe('Alert');
+    expect(within(rowOf('fake-a-monthly')).getByRole('meter', { name: 'fake-a-monthly used' })).toBeTruthy();
+    w.resize(1440);
+    expect(named()).toEqual(WHOLE);
+  });
+
+  it('offers in the columns menu only the columns the window has room for', async () => {
+    windowOf(1000);
+    const { user } = renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'fc' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const offered = within(screen.getByRole('dialog', { name: 'Columns' })).getAllByRole('checkbox').map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent);
+    expect(offered).toEqual(['State', 'Name', 'Scope', 'Used']);
+  });
+
+  it('lets the name give way between 768px and 1280px: its cell takes what the other columns leave, and is cut there', async () => {
+    const css = await cssOf('budgets.css');
+    const narrow = css.split('@media (min-width:768px) and (max-width:1279px)')[1].split('@media')[0];
+    // The table reads a cell with max-width 0 as needing no room, so the name column is the one that shrinks; its
+    // chip stays whole inside the 220px the cell keeps.
+    expect(narrow).toContain('.bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0}');
+    expect(narrow).toContain('.bud .dtbl .dtbl-name{max-width:100%}');
+    // The scope is held a little narrower there, which the name gets.
+    expect(narrow).toContain('.bud .bud-scope{min-width:150px;max-width:190px}');
+    expect(css).not.toContain(':has(');
+  });
+
+  it("still says what a narrow row leaves out on the budget's page: its type, its window and what it counts", async () => {
+    windowOf(800);
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [...budgetDetailFixtures(), ...budgetFixtures()] });
+    const page = await screen.findByRole('main');
+    await waitFor(() => expect(page.textContent).toContain('Window: month, UTC'));
+    expect(page.textContent).toContain('Dollars of calls through bobr with vendor fake-a');
+    expect(within(page).getAllByText('Soft').length).toBeGreaterThan(0);
   });
 });
