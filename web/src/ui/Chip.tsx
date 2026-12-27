@@ -25,10 +25,11 @@ export function DurationChip({ ms, slowMs }: { ms: number; slowMs?: number }) {
 
 // TokensChip is a token count, short ("1.2k"); its tooltip and a screen reader get the whole count and the unit.
 export function TokensChip({ n }: { n: number }) {
+  const unit = n === 1 ? 'token' : 'tokens';
   return (
-    <Chip icon="coin" title={`${count(n)} tokens`}>
+    <Chip icon="coin" title={`${count(n)} ${unit}`}>
       {tokens(n)}
-      <span className="chip-sr"> tokens</span>
+      <span className="chip-sr"> {unit}</span>
     </Chip>
   );
 }

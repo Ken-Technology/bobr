@@ -4,7 +4,8 @@
 // ?fixture=empty in the page's query, before the #, shows the demo as a project with nothing in it: every list
 // answers no rows. fixtureTransport applies it to each GET it answers, so no screen's fixtures know of it, and a
 // test gets it too (renderWithApp's search). A read that is not a GET, such as the analytics query, asks
-// emptyDemo() itself.
+// emptyDemo() itself. What a person writes in the emptied demo shows up: the transport tells emptied which rows
+// of a list were written, and those stay.
 
 // KEPT are the reads that answer as always: the session, then what bobr ships, which a new project has before
 // anyone adds anything and which its create forms pick from.
@@ -13,8 +14,13 @@ export const KEPT: readonly string[] = [
   '/admin/v1/presets', '/admin/v1/adapters', '/admin/v1/skills', '/admin/v1/thinking/levels',
 ];
 
-// KEPT_NUMBERS are top-level numbers that say what was asked, not how much was found.
+// KEPT_NUMBERS are numbers of a list answer that say what was asked, not how much was found.
 const KEPT_NUMBERS: readonly string[] = ['days'];
+
+// SETTINGS is the one object that holds lists two pages draw: the project's channels and exporters, each a map
+// by name under spec.observability.
+const SETTINGS = '/admin/v1/objects/settings/project';
+const SETTINGS_LISTS: readonly string[] = ['channels', 'exporters'];
 
 // emptyDemo reports whether the page's query holds fixture=empty.
 export function emptyDemo(): boolean {
@@ -22,6 +28,19 @@ export function emptyDemo(): boolean {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const holdsList = (v: Record<string, unknown>) => Object.values(v).some(Array.isArray);
+
+// isEnvelope reports whether the value v of key k of an answer wraps a list. An object's spec never does.
+function isEnvelope(k: string, v: unknown): v is Record<string, unknown> {
+  return k !== 'spec' && isObject(v) && holdsList(v);
+}
+
+// namesOf is what a row goes by: its name and its id, or the row itself when it is a name.
+export function namesOf(row: unknown): string[] {
+  if (typeof row === 'string') return [row];
+  if (!isObject(row)) return [];
+  return [row.name, row.id].filter((v) => typeof v === 'string' || typeof v === 'number').map(String);
+}
 
 // zeroed is what stands beside an empty list: every list in v emptied and every number 0, at any depth.
 function zeroed(v: unknown): unknown {
@@ -31,16 +50,34 @@ function zeroed(v: unknown): unknown {
   return v;
 }
 
-// emptied is the answer of GET path with no rows. An array is empty. An object that holds a list at its top level
-// is a list answer: its lists are empty, its numbers 0 (a KEPT_NUMBERS key aside), its next cursor '', and the
-// objects beside the list zeroed. Anything else is one thing, and stays: so does every path of KEPT.
-export function emptied(path: string, body: unknown): unknown {
+// withoutLists is the project settings with no channel and no exporter, and everything else as it is.
+function withoutLists(body: unknown): unknown {
+  const spec = isObject(body) ? body.spec : undefined;
+  const observability = isObject(spec) ? spec.observability : undefined;
+  if (!isObject(body) || !isObject(spec) || !isObject(observability)) return body;
+  const lists = Object.fromEntries(SETTINGS_LISTS.filter((k) => k in observability).map((k) => [k, {}]));
+  return { ...body, spec: { ...spec, observability: { ...observability, ...lists } } };
+}
+
+// emptied is the answer of GET path with no rows. An array is empty. An object that holds a list at its top
+// level, or in an object one level down (an envelope: { data: { rows: [] } }), is a list answer: its lists are
+// empty, its numbers 0 (a KEPT_NUMBERS key aside), its next cursor '', an envelope in it the same, and the other
+// objects beside the list zeroed. Anything else is one thing, and stays, a list in its spec included: so does
+// every path of KEPT. The project settings are one thing whose channels and exporters are emptied.
+//
+// written, when given, are the names and ids a person wrote in this list's collection: a list then holds its
+// rows that go by one of them, and the settings answer as written.
+export function emptied(path: string, body: unknown, written?: ReadonlySet<string>): unknown {
   if (KEPT.includes(path)) return body;
-  if (Array.isArray(body)) return [];
-  if (!isObject(body) || !Object.values(body).some(Array.isArray)) return body;
-  return Object.fromEntries(Object.entries(body).map(([k, v]) => {
+  if (path === SETTINGS) return written ? body : withoutLists(body);
+  const list = (rows: unknown[]) => (written ? rows.filter((row) => namesOf(row).some((name) => written.has(name))) : []);
+  const answer = (o: Record<string, unknown>, top: boolean): Record<string, unknown> => Object.fromEntries(Object.entries(o).map(([k, v]) => {
+    if (Array.isArray(v)) return [k, list(v)];
     if (typeof v === 'number') return [k, KEPT_NUMBERS.includes(k) ? v : 0];
     if (typeof v === 'string') return [k, k.startsWith('next') ? '' : v];
-    return [k, zeroed(v)];
+    return [k, top && isEnvelope(k, v) ? answer(v, false) : zeroed(v)];
   }));
+  if (Array.isArray(body)) return list(body);
+  if (!isObject(body) || !(holdsList(body) || Object.entries(body).some(([k, v]) => isEnvelope(k, v)))) return body;
+  return answer(body, true);
 }
