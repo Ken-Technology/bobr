@@ -487,7 +487,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <It note="an alert, with its state at the right">{ALERT_CARD}</It>
         <It note="a trace">{TRACE_CARD}</It>
         <It note="a budget, with facts as rows">
-          <HoverCard title="quota.caller.support-bot" mono icon="budget"
+          <HoverCard title="quota.caller.support-bot" icon="budget"
             rows={[['Spent', '81% of $5,000.00'], ['Resets', 'Jan 1'], ['At 100%', 'Blocks']]}
             note="Caps what the agent support-bot may spend in a month."
             links={[{ label: 'Open budget', href: '#/kit/rows' }]} />
@@ -500,7 +500,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'A link in a sentence, and hidden text',
     render: () => (
       <div className="kit-row">
-        <It grow note="link: the color of the text, told by its underline, which darkens under the pointer; never violet">
+        <It grow note="link: the color and weight of the text, underlined under the pointer and on keyboard focus only; never violet">
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '60ch' }}>
             API keys and connected agents are under <a className="link" href="#/kit/rows">Agents &gt; API keys</a>. Revoke a key there when its agent is done,
             or <button type="button" className="link" style={{ padding: 0, border: 0, background: 'none' }}>edit its quota</button>.

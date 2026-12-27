@@ -20,7 +20,7 @@ const NAMES = new Set<string>([
   ...DEMO_KEYS.map((k) => k.name),
   ...TENANTS.map(([t]) => t),
   'support.reply', 'support.answer', 'support.classify', 'large-1', 'large-2', 'small-1', 'mid-1', 'embed-1', 'fake-a', 'fake-b', 'fake-c',
-  'support-bot', 'ci-bot', 'support/reply-system', 'support-quality', 'tenant-a', 'monthly-cap',
+  'support-bot', 'ci-bot', 'support/reply-system', 'support-quality', 'tenant-a', 'monthly-cap', 'quota.caller.support-bot',
 ]);
 
 // inCodeFont is each element the code font is set on: the class mono, wherever it stands, and a table's mono cell.

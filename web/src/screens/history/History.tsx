@@ -16,7 +16,6 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { Change, ChangeList, ChangeSet } from '../../api/types';
 import { type BulkResult, howMany, NO_UNDO_KINDS, setUndoable } from '../../lib/changeSets';
-import { namesIn } from '../../lib/describeChange';
 import { count, utcTime } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -165,12 +164,12 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false, width: '46px',
       cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
-    // sentence links no name: the row itself is the link. Beside an open change the object's and the maker's columns
-    // are gone, so the table's second line (twoLine, under) names both.
+    // sentence draws its names in the code font and links none: the row itself is the link. Beside an open change the
+    // object's and the maker's columns are gone, so the table's second line (twoLine, under) names both.
     { key: 'change', header: 'Change', keep: true, hideable: false, maxWidth: 'none',
       cell: (e) => {
         const first = e.set ? e.set.title : linesOf(e.c)[0];
-        return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} names={namesIn(e.c.before, e.c.after)} links={false} />}</span>;
+        return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} />}</span>;
       },
       under: (e) => `${e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · ${who(e).actor}`,
       after: (e) => {

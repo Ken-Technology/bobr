@@ -410,7 +410,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <div className="kit-frame">
               <div className="peek-layout" data-peek="">
                 <div className="peek-list">
-                  <DataTable twoLine rows={RUNS} columns={[STATE, { ...NAME, under: (r) => `${count(r.steps)} steps · ${r.model}` }, STARTED, TOOK, STEPS, MODEL]} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[1].id} />
+                  <DataTable twoLine rows={RUNS} columns={[STATE, { ...NAME, under: (r) => `${r.steps === 1 ? '1 step' : `${count(r.steps)} steps`} · ${r.model}` }, STARTED, TOOK, STEPS, MODEL]} rowKey={id} label="Traces" onRowClick={() => undefined} activeKey={RUNS[1].id} />
                 </div>
               </div>
             </div>
