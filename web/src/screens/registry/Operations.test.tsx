@@ -198,6 +198,14 @@ describe('the operations list', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/operations?group=support'));
   });
 
+  it('says a type of the address the project has no operation of as a chip, as the switch has no option for it', async () => {
+    const { user } = renderWithApp({ routes: all(), hash: '#/operations?type=image' });
+    await screen.findByText('No operations match');
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Type is Image' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
+    expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
+  });
+
   it("groups the rows by the first part of their name, by model or by type, or not at all, and keeps it in the address", async () => {
     const store = objects();
     store.operation.push(obj('operation', 'translate', { group: 'support', type: 'chat', settings: { model: 'gone-1' } }));

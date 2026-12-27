@@ -277,7 +277,7 @@ const NO_KEY: Partial<Record<By, string>> = { prefix: 'No prefix', model: 'No mo
 const typeWord = (t: OperationSpec['type']) => (TYPE_LABEL[t] ?? t).replace(/ \(.*\)$/, '');
 
 // isType is the one term the Types switch shows: "type is chat". Another term of the type is a chip of the filter, as
-// every term the switch cannot show is.
+// every term the switch cannot show is, and so is a type no operation has: the switch has no option for it.
 const isType = (f: Filter) => f.key === 'type' && f.op === 'eq' && !f.negate && f.values.length === 1;
 const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -517,7 +517,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
               ]} />
           )}
           <SearchField {...tools.search} placeholder="Search operations" help />
-          <FilterBuilder {...tools.builder} inSearch={isType} />
+          <FilterBuilder {...tools.builder} inSearch={(f) => isType(f) && types.some((t) => t === f.values[0])} />
           <MenuChip<By> label="Group by" icon="layers" value={by} options={BY}
             onChange={(b) => navigate(filterHref('operations', { ...Object.fromEntries(query), by: b === 'group' ? '' : b }))}
             below={groupNames.length > 0 && ((close: () => void) => (
