@@ -5,16 +5,18 @@
 // deadline, its rows by state, its events, and a link to its calls. The job comes from the admin job
 // read; the chunks and events from the explain route, which a server may not have built yet.
 import { ApiError } from '../../api/client';
-import { count, dateShort, money, timeOfDay } from '../../lib/format';
+import { count, money, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { ChartCard } from '../../ui/ChartCard';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
 import { StatTile } from '../../ui/StatTile';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
-import { doneOf, etaOf, eventWords, type Explain, type Job, type JobEvent, shortId, timelineOf, when } from './batch';
+import { etaOf, eventWords, type Explain, type Job, type JobEvent, kindWords, shortId, timelineOf, when } from './batch';
 import { DoneBar, Lanes } from './BatchJobs';
 import { Timeline } from './Timeline';
 
@@ -28,18 +30,19 @@ function missing(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && !notBuilt(e);
 }
 
-// MoneyLine is the four figures as tiles; when the hedge tax pushed savings below zero, a line says why.
+// MoneyLine is the four figures as tiles, each with what it is under its number, so the row is even; when the
+// hedge tax pushed savings below zero, a note says why.
 function MoneyLine({ job }: { job: Job }) {
   return (
     <>
       <div className="tiles bj-money" data-testid="money-line">
-        <StatTile label="Cost" value={money(job.cost_usd)} />
+        <StatTile label="Cost" value={money(job.cost_usd)} hint="What the rows cost on the lanes they ran" />
         <StatTile label="Sync equivalent" value={money(job.sync_equivalent_usd)} hint="What every row would have cost on sync" />
-        <StatTile label="Savings" value={money(job.savings_usd)} />
+        <StatTile label="Savings" value={money(job.savings_usd)} hint="Sync equivalent minus cost" />
         <StatTile label="Hedge tax" value={money(job.superseded_usd)} hint="Paid for late answers that lost to a faster lane" />
       </div>
       {job.savings_usd < 0 && job.superseded_usd > 0 && (
-        <p className="bj-note bj-why">Escalated to sync, so the hedge tax was paid with no batch discount.</p>
+        <p className="note bj-says"><Icon name="info" size={14} />Escalated to sync, so the hedge tax was paid with no batch discount.</p>
       )}
     </>
   );
@@ -47,31 +50,27 @@ function MoneyLine({ job }: { job: Job }) {
 
 const STATES = ['queued', 'running', 'succeeded', 'failed', 'canceled'] as const;
 
+// Counts is the rows done, said once, then the rows in each state under the kit's word for it. Rows that failed
+// are red; "Failed 0" is plain.
 function Counts({ job }: { job: Job }) {
-  const { done, total } = doneOf(job);
   return (
     <Card className="bj-card">
       <CardHeader title="Rows" />
       <div className="bj-counts" data-testid="counts">
-        <div className="bj-counts-h">
-          <DoneBar job={job} />
-          <span className="muted">{`${count(done)} of ${count(total)} rows done`}</span>
-        </div>
+        <DoneBar job={job} words="rows done" />
         <div className="bj-states">
-          {STATES.map((s) => (
-            <span key={s} className={`bj-state bj-s-${s}`}>
-              <b className="num">{count(job.counts[s] ?? 0)}</b> {s}
-            </span>
-          ))}
+          {STATES.map((s) => {
+            const n = job.counts[s] ?? 0;
+            return (
+              <span key={s} className={s === 'failed' && n > 0 ? 'bj-state bad' : 'bj-state'}>
+                {statusOf(s).word} <b className="num">{count(n)}</b>
+              </span>
+            );
+          })}
         </div>
       </div>
     </Card>
   );
-}
-
-// at is an event's time: "14:03:12" today, else "Nov 23, 14:03:12".
-function at(iso: string, now: Date): string {
-  return new Date(iso).toDateString() === now.toDateString() ? timeOfDay(iso) : `${dateShort(iso)}, ${timeOfDay(iso)}`;
 }
 
 // Events are the job's events, oldest first, on the kit's table: a phone gets each as a two-line row, the time
@@ -79,8 +78,9 @@ function at(iso: string, now: Date): string {
 function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onRefresh(): void }) {
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
   const columns: Column<JobEvent>[] = [
-    { key: 'time', header: 'Time', cell: (e) => at(e.at, now) },
-    { key: 'kind', header: 'Kind', mono: true, phone: 'end', phoneLabel: false, cell: (e) => e.kind },
+    // UTC, as the lists write a time: "14:03:12" on today's UTC day, else "Nov 23, 14:03".
+    { key: 'time', header: 'Time (UTC)', label: 'Time', cell: (e) => utcWhen(e.at, now) },
+    { key: 'kind', header: 'Kind', phone: 'end', phoneLabel: false, cell: (e) => kindWords(e.kind) },
     { key: 'chunk', header: 'Chunk', mono: true, cell: (e) => (e.chunk_id ? shortId(e.chunk_id) : null) },
     { key: 'rows', header: 'Rows', align: 'right', cell: (e) => (e.rows ? count(e.rows) : null) },
     { key: 'detail', header: 'Detail', phoneLabel: false, cell: (e) => eventWords(e, now) || null },
@@ -91,7 +91,7 @@ function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onR
       <DataTable
         label="Events" rows={sorted} columns={columns} rowKey={(e) => String(e.id)}
         empty={(
-          <EmptyState className="sm" icon="hist" title="No events yet" action={<Button size="sm" onClick={onRefresh}>Refresh</Button>}>
+          <EmptyState className="sm" icon="hist" title="No events yet" action={<Button variant="primary" size="sm" onClick={onRefresh}>Refresh</Button>}>
             The job writes one as it plans, submits and finishes its chunks.
           </EmptyState>
         )}
@@ -100,26 +100,21 @@ function Events({ events, now, onRefresh }: { events: JobEvent[]; now: Date; onR
   );
 }
 
-// Explained is the timeline and the events, or one line when the server has no explain part.
+// Explained is the timeline and the events, or one note when the server has no explain part. The timeline is in
+// the kit's chart card, which also says that a job has no chunk yet.
 function Explained({ job, explain, now }: { job: Job; explain: { data?: Explain; error?: unknown; reload(): void }; now: Date }) {
   if (explain.error) {
-    if (notBuilt(explain.error)) return <p className="bj-note bj-unbuilt">This server does not explain batch jobs yet.</p>;
+    if (notBuilt(explain.error)) return <p className="note bj-says"><Icon name="info" size={14} />The timeline and the events are not on this server yet.</p>;
     return <ErrorState error={explain.error} onRetry={explain.reload} />;
   }
   if (!explain.data) return null;
   const chunks = explain.data.chunks ?? [];
   return (
     <>
-      <Card className="bj-card">
-        <CardHeader title="Timeline" />
-        {chunks.length === 0 ? (
-          <p className="bj-note">No chunks yet: the job has not sent any rows.</p>
-        ) : (
-          <div className="bj-cb">
-            <Timeline t={timelineOf(job, explain.data, now)} chunks={chunks} />
-          </div>
-        )}
-      </Card>
+      <ChartCard className="bj-card" title="Timeline" subtitle="Each chunk from submit to end, in UTC"
+        empty={chunks.length === 0 && 'No chunks yet: the job has not sent any rows.'}>
+        <Timeline t={timelineOf(job, explain.data, now)} chunks={chunks} />
+      </ChartCard>
       <Events events={explain.data.events ?? []} now={now} onRefresh={explain.reload} />
     </>
   );
@@ -140,7 +135,7 @@ export function BatchJob({ id }: { id: string }) {
   let body;
   if (gone) {
     body = (
-      <EmptyState gone icon="stack" title="No batch job with this id" action={<Button href={href('batch')}>All jobs</Button>}>
+      <EmptyState gone icon="stack" title="No batch job with this id" action={<Button variant="primary" href={href('batch')}>Back to Batch jobs</Button>}>
         The id in the address matches no job on this server.
       </EmptyState>
     );
@@ -153,7 +148,7 @@ export function BatchJob({ id }: { id: string }) {
         <div className="bj-info">
           <EntityLink kind="operation" name={j.operation} variant="tag" />
           <Lanes job={j} />
-          {j.deadline_at && <span>Deadline {when(j.deadline_at, now)}</span>}
+          {j.deadline_at && <span>Deadline {when(j.deadline_at, now)} UTC</span>}
           {eta && <span>Done in {eta}</span>}
           {j.cancel_reason && <span>Canceled: {j.cancel_reason}</span>}
           <span>By {j.created_by}</span>

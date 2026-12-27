@@ -139,9 +139,17 @@ async function openSection(user: UserEvent, drawer: HTMLElement, title: string) 
   await user.click(button(drawer, title));
 }
 
+// review opens the review of an edit: its button is Review changes, and the review is headed What changes.
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-  await within(drawer).findByRole('heading', { name: /^What (changes|it creates)$/ });
+  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+  await within(drawer).findByRole('heading', { name: 'What changes' });
+}
+
+// reviewNew opens the review of a new vendor: its button is Review and create, and the review is headed What it
+// creates.
+async function reviewNew(user: UserEvent, drawer: HTMLElement) {
+  await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
+  await within(drawer).findByRole('heading', { name: 'What it creates' });
 }
 
 // save saves with no note: the note is optional.
@@ -174,7 +182,7 @@ describe('vendor form', () => {
 
     await user.type(within(drawer).getByLabelText('Name'), 'acme-main');
     await user.type(within(drawer).getByLabelText('Base URL'), 'https://api.example.com/v1');
-    await review(user, drawer);
+    await reviewNew(user, drawer);
     const dry = puts(writes)[0];
     expect(dry.path).toBe('/admin/v1/objects/vendor/acme-main');
     expect(dry.query.get('dry_run')).toBe('true');
@@ -257,12 +265,12 @@ describe('vendor form', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
     const drawer = await openEdit(user, 'fake-b');
     await addRow(user, drawer, 'Add header', 'Header', 'Value', 'X-Bobr-Op', 'one');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('bobr sets the X-Bobr-* headers itself');
 
     const key = within(drawer).getByRole('textbox', { name: 'Header 1' });
     await retype(user, key, 'authorization');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('store the key as a secret and name it in Key');
     expect(puts(writes)).toHaveLength(0);
     cleanup();
@@ -272,7 +280,7 @@ describe('vendor form', () => {
     const c = await openEdit(next.user, 'fake-c');
     expect(within(c).getByText(/Empty uses the adapter's own \(x-api-key\)/)).toBeTruthy();
     await addRow(next.user, c, 'Add header', 'Header', 'Value', 'X-Api-Key', 'secret');
-    await next.user.click(within(c).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await next.user.click(within(c).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(c).textContent).toContain('store the key as a secret and name it in Key');
     expect(puts(writes)).toHaveLength(0);
   });
@@ -295,14 +303,14 @@ describe('vendor form', () => {
     await user.selectOptions(signing, 'aws_sigv4');
     expect(within(drawer).queryByLabelText('Key header')).toBeNull();
     expect(within(drawer).getByLabelText('AWS service')).toBeTruthy();
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     const region = within(drawer).getByLabelText('Region');
     expect(region.getAttribute('aria-invalid')).toBe('true');
     expect(footerOf(drawer).textContent).toContain('Region: required with AWS signing.');
     expect(puts(writes)).toHaveLength(0);
 
     await user.type(region, 'us-east-1');
-    await review(user, drawer);
+    await reviewNew(user, drawer);
     const spec = { adapter: 'bedrock', base_url: 'https://bedrock.example.com', auth: 'aws_sigv4', region: 'us-east-1' };
     expect(specOf(puts(writes)[0])).toEqual(spec);
     expect(linesOf(drawer)).toEqual(expect.arrayContaining(said(undefined, spec)));
@@ -321,6 +329,14 @@ describe('vendor form', () => {
     expect(select('Image inputs').value).toBe('image_url');
     expect([...select('Fast mode').options].map((o) => o.textContent)).toEqual(['Not set: the host has no fast mode (default)', 'In providerOptions.gateway']);
     expect(drawer.textContent).not.toMatch(/reasoning_effort|include_usage|top_level/);
+    // Each dialect select has a row of its own, so its picked words are never cut; none sits in a row of two or three.
+    for (const label of ['Thinking field', 'Fast mode', 'Chat upstream']) {
+      expect(select(label).closest('.vf-col')).toBeTruthy();
+      expect(select(label).closest('.vf-row, .vf-two')).toBeNull();
+    }
+    // The privacy levels are a row each for the same reason.
+    expect(select('Zero data retention').closest('.vf-two')).toBeNull();
+    expect(select('No training').closest('.vf-two')).toBeNull();
 
     await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'anthropic');
     expect(within(drawer).queryByRole('heading', { name: 'Dialect' })).toBeNull();
@@ -335,7 +351,7 @@ describe('vendor form', () => {
     await user.selectOptions(select('Image API'), 'chat');
     await user.selectOptions(select('Fast mode'), 'provider_options');
     await user.click(within(drawer).getByRole('switch', { name: 'Send the limit as max_completion_tokens' }));
-    await review(user, drawer);
+    await reviewNew(user, drawer);
     expect(specOf(puts(writes)[0])).toEqual({
       adapter: 'openai', base_url: 'https://host-a.example.com/v1', max_tokens_field: 'max_completion_tokens',
       dialect: { thinking: 'reasoning', image_options: 'provider_options', image_api: 'chat', speed: 'provider_options' },
@@ -368,13 +384,13 @@ describe('vendor form', () => {
     await user.click(body);
     await user.paste('{"zdr": true,');
     expect(within(drawer).getByText(/^This is not valid JSON/)).toBeTruthy();
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Request body: This is not valid JSON');
     expect(puts(writes)).toHaveLength(0);
 
     await user.clear(body);
     await user.paste('["zdr"]');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Request body: Write a JSON object, like {"zdr": true}.');
     expect(puts(writes)).toHaveLength(0);
 
@@ -391,7 +407,7 @@ describe('vendor form', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
     const drawer = await openEdit(user, 'fake-r');
     await addRow(user, drawer, 'Add request header', 'Request header', 'Request header value', 'X-Bobr-Tenant', 'one');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Request headers: remove X-Bobr-Tenant. It carries the key or bobr sets it.');
     expect(puts(writes)).toHaveLength(0);
 
@@ -413,7 +429,7 @@ describe('vendor form', () => {
     expect((within(drawer).getByLabelText('Rows per batch') as HTMLInputElement).value).toBe('100');
     const window = within(drawer).getByLabelText('Completion window');
     await user.type(window, '200');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Completion window: at most 168 hours.');
     expect(window.getAttribute('aria-invalid')).toBe('true');
     expect(puts(writes)).toHaveLength(0);
@@ -454,7 +470,7 @@ describe('vendor form', () => {
     await user.type(within(drawer).getByLabelText('Upload path'), '/files/upload');
     await user.type(within(drawer).getByLabelText('Upload purpose'), 'batch_jobs');
     await user.type(within(drawer).getByLabelText('File name field'), 'file');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('File name field: not file or purpose, which the upload already sends.');
     await retype(user, within(drawer).getByLabelText('File name field'), 'filename');
     await review(user, drawer);
@@ -462,7 +478,7 @@ describe('vendor form', () => {
     await user.click(button(drawer, 'Back'));
 
     await user.selectOptions(within(drawer).getByLabelText('Batch API'), 'anthropic');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Upload path: only the openai batch API takes it. Pick openai as the batch API, or clear it.');
     expect(puts(writes)).toHaveLength(1);
   });
@@ -504,7 +520,7 @@ describe('vendor form', () => {
     await user.type(within(drawer).getByLabelText('Provider'), 'demo-b');
     await user.selectOptions(within(drawer).getByLabelText('Prices'), 'manual');
     await user.click(button(drawer, 'Add a template'));
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain('Id template 1: name at least one lab.');
     const labs = within(drawer).getByRole('combobox', { name: 'Labs 1' });
     await user.type(labs, 'acme');
@@ -533,7 +549,7 @@ describe('vendor form', () => {
     const labs = within(drawer).getByRole('combobox', { name: 'Labs 1' }) as HTMLInputElement;
     await user.type(labs, 'acme');
     await user.type(within(drawer).getByRole('textbox', { name: 'Template 1' }), 'b-{{model}');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const words = 'Press Enter to add "acme", or clear it.';
     expect(footerOf(drawer).textContent).toContain(words);
     const templates = drawer.querySelector('[data-field="catalog.templates"]') as HTMLElement;
@@ -575,7 +591,7 @@ describe('vendor form', () => {
     const drawer = await openEdit(user, 'fake-b');
     await user.clear(within(drawer).getByLabelText('Base URL'));
     await addRow(user, drawer, 'Add header', 'Header', 'Value', 'X-Bobr-Op', 'one');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain("Base URL: enter where bobr sends this vendor's calls");
     expect(footerOf(drawer).textContent).toContain('1 more problem to fix.');
     expect(within(drawer).getByLabelText('Base URL').getAttribute('aria-invalid')).toBe('true');
@@ -593,7 +609,7 @@ describe('vendor form', () => {
     await user.click(button(drawer, 'Batch'));
     // A closed fold keeps its fields drawn, hidden, so they keep what was typed.
     expect(within(drawer).getByLabelText('Completion window').closest('[hidden]')).not.toBeNull();
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const window = await within(drawer).findByLabelText('Completion window');
     await waitFor(() => expect(document.activeElement).toBe(window));
     expect(window.getAttribute('aria-invalid')).toBe('true');
@@ -613,7 +629,7 @@ describe('vendor form', () => {
     expect(within(types).getByText('No call types yet.')).toBeTruthy();
 
     // Review before a call type says what is missing, and sends nothing.
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     expect(footerOf(drawer).textContent).toContain('Add a call type: a mapped vendor needs at least one.');
     expect(puts(writes)).toHaveLength(0);
 
@@ -629,7 +645,7 @@ describe('vendor form', () => {
     // The path is checked as the server checks it, and the expressions and a sample are asked for.
     await user.type(within(block).getByLabelText('Path'), '//score');
     await user.type(within(block).getByLabelText('Refuse expression'), '""');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     // The footer says the first problem and how many more; each problem is said under its own field.
     const footer = footerOf(drawer).textContent!;
     expect(footer).toContain('Evaluation: start the path with one /, not two');
@@ -662,7 +678,7 @@ describe('vendor form', () => {
       mapping: { evaluation: { path: '/score', request: 'req', response: 'resp.body', usage: 'resp.body.usage', refuse: '""' } },
       samples: [{ type: 'evaluation', request: { items: [{ id: 'a', text: 'hello' }] }, response: { results: [] } }],
     };
-    await review(user, drawer);
+    await reviewNew(user, drawer);
     expect(linesOf(drawer)).toEqual(said(undefined, spec));
     await save(user, drawer, 'Create vendor');
     await waitFor(() => expect(puts(writes)).toHaveLength(2));
@@ -699,7 +715,7 @@ describe('vendor form', () => {
     const { user } = renderWithApp({ routes: routes(writes), hash: '#/vendors' });
     const drawer = await openEdit(user, 'fake-a');
     await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'openai');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerOf(drawer).textContent).toContain(
       "Adapter: this vendor's call types and samples work only with the mapped adapter. Pick mapped again, or remove each call type under Call types.",
     );

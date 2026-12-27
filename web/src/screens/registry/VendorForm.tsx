@@ -499,8 +499,9 @@ export function DialectFields({ value, onChange, at, errorFor, stored, inherit, 
     const next = inherit ? patch(d, { [k]: v || undefined }) : patch(d, { [k]: unlessDefault(stored, k, v, DIALECT[k][0][0]) });
     onChange(Object.keys(next).length ? next : undefined);
   };
+  // A row each: half a row cuts the longer words ("Always a stream, answered whole when not streamed").
   return (
-    <div className="vf-row vf-two-up">
+    <div className="vf-col">
       {(Object.keys(DIALECT_LABEL) as DialectKey[]).map((k) => {
         const options = inherit
           ? [
@@ -591,14 +592,13 @@ export function PrivacyClaimFields({ value, onChange, at, errorFor, disabled }: 
 
   return (
     <>
-      <div className="vf-two">
-        <Field label="Zero data retention" data-field={`${at}.zdr`} error={errorFor(`${at}.zdr`)}>
-          <Select value={p.zdr || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('zdr', v)} />
-        </Field>
-        <Field label="No training" data-field={`${at}.no_training`} error={errorFor(`${at}.no_training`)}>
-          <Select value={p.no_training || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('no_training', v)} />
-        </Field>
-      </div>
+      {/* A row each: a level's words ("Account: every call on the operator's account") are cut in half a row. */}
+      <Field label="Zero data retention" data-field={`${at}.zdr`} error={errorFor(`${at}.zdr`)}>
+        <Select value={p.zdr || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('zdr', v)} />
+      </Field>
+      <Field label="No training" data-field={`${at}.no_training`} error={errorFor(`${at}.no_training`)}>
+        <Select value={p.no_training || ABSENT} options={levels} disabled={disabled} onChange={(v) => setLevel('no_training', v)} />
+      </Field>
       <Field label="Regions" hint="Where the vendor processes data, like eu-west-1. None declared means unknown." data-field={`${at}.regions`}
         error={errorFor(`${at}.regions`)}>
         <MultiSelect value={p.regions ?? []} options={[]} allowCustom max={MAX_REGIONS} placeholder="Type a region" disabled={disabled}

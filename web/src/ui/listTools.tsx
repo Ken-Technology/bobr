@@ -289,6 +289,7 @@ export interface ListTools<T> {
   search: {
     value: string; onChange(text: string): void; onCommit(text: string): void; error?: string;
     fields?: { value: string; label: string }[]; field?: string; onField?(value: string): void;
+    keys: readonly string[]; // the fields' keys, which the field's help names
   };
   // spread on FilterBuilder: the terms are its chips; the plain words stay in the search field
   builder: { fields: FilterField[]; value: string; onChange(text: string): void };
@@ -355,6 +356,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
     address.onChange(next.filters, next.q);
   };
 
+  const keys = useMemo(() => fields.map((f) => f.key), [fields]);
   const all = given ?? (NONE as readonly T[]);
   const rows = useMemo(() => filterRows(all, read, fields, looksIn), [all, read, fields, looksIn]);
   const filtered = read.terms.length > 0 || read.words.length > 0;
@@ -376,6 +378,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
     // The pick is part of what the rows are, when it is not the first field and there is text to look for.
     scope: picked && picked !== scopes?.[0] && read.search ? `${SEARCH_IN}:${picked.value} ${scope}` : scope,
     search: {
+      keys,
       value: typed,
       // A term of the address its field refuses (a link written by hand) is said until the person types.
       error: refused ?? (typed.trim() === read.search && read.errors.length ? read.errors.join(' ') : undefined),

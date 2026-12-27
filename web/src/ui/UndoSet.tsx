@@ -7,16 +7,18 @@
 // "change set N cannot be undone as it is:"); Undo anyway asks again with force=true, which writes the
 // state from before the set over those later changes. Any other refusal (a set holding a key change, a
 // set that is gone, a model the set made that an operation now uses) is the server's message, and the
-// dialog's Close in its header.
+// dialog's Close in its bar. It is a Sheet, as the bulk drawer is (ui/BulkDrawer.tsx): Cancel and the step's
+// one filled button are in its title bar, and the line about history is at its foot.
 import { type ReactElement, useEffect, useState } from 'react';
 import { ApiError } from '../api/client';
 import { type BulkResult, revertChangeSet } from '../lib/changeSets';
 import { count } from '../lib/format';
 import { headerProblem } from '../lib/objects';
 import { ReviewList } from './BulkDrawer';
-import { Button, Icon, Panel } from './kit';
+import { Button, Icon } from './kit';
 import { NoteField } from './NoteField';
 import { useBehalf } from './ObjectEditor';
+import { Sheet } from './Sheet';
 import '../styles/form.css';
 import '../styles/bulk.css';
 import '../styles/undo.css';
@@ -84,8 +86,18 @@ export function UndoSetDialog({ id, title, onClose, onUndone }: {
     }
   }
 
+  // The step's one filled button, in the sheet's bar after Cancel. A refusal has none: its bar only closes.
+  const primary = step.kind === 'changed' ? (
+    <Button variant="primary" className="danger" onClick={() => setForce(true)}>Undo anyway</Button>
+  ) : step.kind === 'review' ? (
+    <Button variant="primary" className={force ? 'danger' : undefined} disabled={n === 0 || noteProblem !== undefined} held={busy}
+      onClick={() => void apply()}>{undoText(n)}</Button>
+  ) : undefined;
+
   return (
-    <Panel modal size="wide" title={`Undo · ${title ?? `change set ${id}`}`} onClose={onClose} className="undo-dr" aria-busy={busy || step.kind === 'asking' || undefined}>
+    <Sheet title={`Undo · ${title ?? `change set ${id}`}`} onClose={onClose} className="undo-dr bulk-sht" aria-busy={busy || step.kind === 'asking' || undefined}
+      cancelLabel={step.kind === 'refused' ? 'Close' : 'Cancel'} primary={primary}
+      footer={n > 0 ? <span className="bulk-foot"><Icon name="hist" size={14} />One entry in history</span> : undefined}>
       <div className="bulk-step">
         {step.kind === 'asking' && <p className="undo-wait">Asking bobr what the undo puts back...</p>}
         {step.kind === 'changed' && (
@@ -105,18 +117,7 @@ export function UndoSetDialog({ id, title, onClose, onUndone }: {
             {behalf.field}
           </>
         )}
-        {step.kind !== 'refused' && (
-          <div className="bulk-ft">
-            {n > 0 && <span className="bulk-foot"><Icon name="hist" size={14} />One entry in history</span>}
-            <Button onClick={onClose}>Cancel</Button>
-            {step.kind === 'changed' && <Button variant="primary" className="danger" onClick={() => setForce(true)}>Undo anyway</Button>}
-            {step.kind === 'review' && (
-              <Button variant="primary" className={force ? 'danger' : undefined} disabled={n === 0 || noteProblem !== undefined} held={busy}
-                onClick={() => void apply()}>{undoText(n)}</Button>
-            )}
-          </div>
-        )}
       </div>
-    </Panel>
+    </Sheet>
   );
 }

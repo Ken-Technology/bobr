@@ -11,20 +11,20 @@
 /* a plan's levers, in a row of the list and in the peek's history */
 .pc .pc-chips{display:flex;flex-wrap:wrap;gap:4px 6px}
 
+/* The sort arrow sits after its label in every column, as on Traces and on the response cache's list. The kit
+   puts it before the label of a column of numbers, so the label lines up with the numbers under it: here the arrow
+   hangs in the cell's padding instead (its 12px and the 3px gap, past the button's own 4px), and the label still
+   does. A phone's sort chips are the kit's as they are. This is the one rule here that names a part of the kit. */
+@media (min-width:768px){
+  .pc .dtbl .r .dtbl-sort{flex-direction:row;margin-right:-19px}
+}
+
 /* the peek */
 .pc .pc-none{margin:0;font-size:13px;color:var(--muted)}
 .pc .pc-fail{padding:12px}
 .pc .pc-sub{display:block;font-size:11.5px;color:var(--faint)}
 /* the chart card stands before the titled parts: the part under it needs no rule above it */
 .pc .pc-after{border-top:0}
-
-/* tables */
-.pc .pc-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.pc .pc-table caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:4px}
-.pc .pc-table th{font-weight:400;font-size:11.5px;color:var(--faint);text-align:right;padding:4px 6px}
-.pc .pc-table td{text-align:right;padding:6px;border-top:1px solid var(--line)}
-.pc .pc-table th:first-child,.pc .pc-table td:first-child{text-align:left;padding-left:0}
-.pc .pc-table th:last-child,.pc .pc-table td:last-child{padding-right:0}
 
 /* plan history */
 .pc .pc-hist{margin:0;padding:0;list-style:none}

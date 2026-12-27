@@ -3,7 +3,7 @@
 
 // The label queue's types, named from the generated schema, and the pure helpers its screen uses.
 import type { components, operations } from '../../api/schema';
-import { count } from '../../lib/format';
+import { count, NONE } from '../../lib/format';
 
 type S = components['schemas'];
 // Ok is an operation's 200 JSON answer. The infer form is needed: indexing [200] directly does not
@@ -72,9 +72,10 @@ export function tally(prev: Tally, mine: Marks, judge: Marks | null | undefined)
   return { agreed, compared };
 }
 
-// agreement is the pill's text and title for the session so far.
+// agreement is the pill's text and title for the session so far; with nothing compared yet the text is the dash
+// every empty value has (NONE).
 export function agreement(t: Tally): { text: string; title: string } {
-  if (t.compared === 0) return { text: '-', title: 'No marks yet' };
+  if (t.compared === 0) return { text: NONE, title: 'No marks yet' };
   return { text: `${Math.round((t.agreed / t.compared) * 100)}%`, title: `${t.agreed} of ${t.compared} marks so far` };
 }
 
@@ -95,7 +96,8 @@ export function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
-// scoreTone is how a picked choice shows: a score of 1 is good, 0 is bad, anything between is mid.
+// scoreTone is what a choice's score says: a score of 1 is good, 0 is bad, anything between is mid. The label
+// session does not colour a picked choice by it: a pick is a selection, drawn in violet.
 export function scoreTone(score: number): 'good' | 'bad' | 'mid' {
   if (score >= 1) return 'good';
   if (score <= 0) return 'bad';

@@ -4,7 +4,7 @@
 // Settings > Export: what the project's registry holds, kind by kind, and the header's button that saves it as
 // the YAML file bobr export writes and bobr apply reads. Both read GET /admin/v1/export: the counts as
 // JSON, the file as YAML.
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { ExportDocument, ObjectKind } from '../../api/types';
 import { downloadText } from '../../lib/download';
@@ -13,7 +13,7 @@ import { useApi } from '../../lib/useApi';
 import { useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon } from '../../ui/kit';
 
 // KIND_WORDS names each kind in a person's words, plural, in the order the server writes kinds
 // (core.AllKinds). A new kind fails the typecheck until it has its words here.
@@ -67,7 +67,7 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
   else if (docs.loading || !docs.data) body = null;
   else if (!docs.data.length) {
     body = (
-      <EmptyState icon="layers" title="No objects yet" action={<Button variant="primary" href={href('operations')}>Go to Operations</Button>}>
+      <EmptyState icon="layers" title="No objects yet" action={<Button variant="primary" href={href('operations')}>Open Operations</Button>}>
         The file holds every vendor, model, operation and budget once the project has one.
       </EmptyState>
     );
@@ -75,17 +75,16 @@ export function ExportPage({ extra }: { extra?: ReactNode }) {
   else {
     body = (
       <>
-        <table className="ex-kinds">
-          <tbody>
-            {kindCounts(docs.data).map(([kind, n]) => (
-              <tr key={kind}>
-                <td>{KIND_WORDS[kind] ?? kind}</td>
-                <td className="num">{count(n)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {failed && <div className="ex-act"><p className="ex-err" role="alert">Could not download the registry: {failed}</p></div>}
+        {/* What the file holds, in the kit's rows of a key and a value: a kind in words, then its count. */}
+        <dl className="kv plain ex-kinds">
+          {kindCounts(docs.data).map(([kind, n]) => (
+            <Fragment key={kind}>
+              <dt>{KIND_WORDS[kind] ?? kind}</dt>
+              <dd>{count(n)}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        {failed && <p className="note warn ex-failed" role="alert"><Icon name="warn" size={14} /><span>Could not download the registry: {failed}</span></p>}
         <p className="ex-foot">API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.</p>
       </>
     );
