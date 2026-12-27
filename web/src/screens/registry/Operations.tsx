@@ -33,6 +33,7 @@ import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type RowGroup, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
+import { RouteTags } from '../../ui/RouteView';
 import { type Filter, filterHref, parseTerm, splitTerms, termOf } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Segmented } from '../../ui/kit';
@@ -97,24 +98,6 @@ export function ModelTag({ r, name, text }: { r: Pick<Registry, 'models' | 'fami
   return <span className="mono">{name}</span>;
 }
 
-// VendorTags is where an operation's calls go: each vendor its tag, tier by tier, with an arrow between the tiers, as
-// the Models list draws a route.
-function VendorTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }[] }) {
-  const names = tiers.map((t) => [...new Set((t.vendors ?? []).map((x) => x.vendor))]).filter((t) => t.length > 0);
-  if (!names.length) return <span className="faint">No route</span>;
-  return (
-    <span className="rg-vendors">
-      {names.map((t, i) => (
-        // The arrow is the tier's own, so a long route breaks before it and never after.
-        <span key={i} className="rg-tier">
-          {i > 0 && <span className="rg-then">→</span>}
-          {t.map((x) => <EntityLink key={x} kind="vendor" name={x} variant="tag" />)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
 // The page orders the rows itself (ordered), so a sortable column needs only a header that is a button.
 const noSort = () => 0;
 
@@ -174,7 +157,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
         if (!spec) return '';
         const { tiers, missing } = effectiveRoute(spec, v.settings.vendors?.value as string[] | undefined);
         if (missing) return <span className="rg-warn"><EntityLink kind="vendor" name={missing} preview={false} /> is not on the route</span>;
-        return <VendorTags tiers={tiers} />;
+        return <RouteTags tiers={tiers} />;
       },
     },
     {

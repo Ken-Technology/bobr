@@ -3,13 +3,14 @@
 
 // Each model's upstream state (up to date, newer version, price changed, retiring) from
 // GET /admin/v1/upstream/models, read once per page for the list and the model page.
-import { Fragment, type ReactElement, useMemo } from 'react';
+import { type ReactElement, useMemo } from 'react';
 import type { components } from '../../api/schema';
 import { dateShort } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { type EntityKind, EntityLink } from '../../ui/EntityLink';
+import { ChangeLine } from '../../ui/ChangeLine';
+import type { EntityKind } from '../../ui/EntityLink';
 import { Icon } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { localNoon } from '../catalog/catalog';
@@ -115,21 +116,6 @@ function usePriceVendor(s: ModelState | undefined): string | undefined {
   return (ask && inbox.data?.items.find((it) => it.id === s.item_id)?.vendor) || undefined;
 }
 
-// Said draws the notice's sentence: a name in backticks that is another record (the vendor, the model bobr added)
-// is the kit's link to it, in the face its kind has everywhere; the page's own model and a vendor's id, which have
-// no page to go to from here, are in the code font.
-function Said({ text, names }: { text: string; names: ReadonlyMap<string, EntityKind> }): ReactElement {
-  return (
-    <>
-      {text.split('`').map((part, i) => {
-        if (i % 2 === 0) return <Fragment key={i}>{part}</Fragment>;
-        const kind = names.get(part);
-        return kind ? <EntityLink key={i} kind={kind} name={part} preview={false} /> : <span key={i} className="mono">{part}</span>;
-      })}
-    </>
-  );
-}
-
 // UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, the
 // kit's warning note, a sentence that names who did what ("fake-a changed the price of large-1."), with Review
 // switch on a newer version for a person who may change the registry (Replace needs it), and Open in inbox while an
@@ -141,16 +127,17 @@ export function UpstreamNotice({ name }: { name: string }): ReactElement | null 
   if (!needsLook(s)) return null;
   const review = s.state === 'newer_version' && canChange;
   const inbox = s.item_id !== '' || s.state === 'retiring';
-  // The records the sentence names beside this model: its own name stays text, whatever else shares it.
-  const names = new Map<string, EntityKind>();
+  // The records the sentence names beside this model, each the kit's link in the face its kind has everywhere: its
+  // own name is the name alone, with no page to go to from here, whatever else shares it.
+  const names = new Map<string, EntityKind>([[name, 'model']]);
   for (const [n, kind] of [[s.new_model, 'model'], [s.vendor, 'vendor'], [priceVendor, 'vendor']] as const) {
-    if (n && n !== name && !names.has(n)) names.set(n, kind);
+    if (n && !names.has(n)) names.set(n, kind);
   }
   return (
     <p className="note warn rg-upn">
       <Icon name="warn" size={14} />
       <span>
-        <Said text={noticeText(name, s, new Date(), priceVendor)} names={names} />
+        <ChangeLine text={noticeText(name, s, new Date(), priceVendor)} names={names} links={(n) => n !== name} />
         {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
         {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
       </span>

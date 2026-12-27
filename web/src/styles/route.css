@@ -58,3 +58,6 @@
 }
 /* a route written as names (RouteNames): the arrow and the name after it break as one piece */
 .rv-keep{white-space:nowrap}
+/* a route as tags (RouteTags): the tiers in a row that wraps, each tier its tags after its arrow */
+.rv-tags,.rv-tier{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.rv-then{color:var(--faint)}

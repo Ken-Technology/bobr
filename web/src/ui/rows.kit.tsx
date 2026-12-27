@@ -142,7 +142,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <div className="kit-frame">
               <HeaderRoot.Provider value={null}>
                 <PageHeader icon="eval" label="run-q3" idChip="tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0e7f1a2b3c4d5e6f708192a3b4c5d6e7f"
-                  title={<><span className="mono">support-quality</span> <Chip>dev</Chip> <span className="mono">run-q3</span></>}
+                  title={<>support-quality <Chip>dev</Chip> <span className="mono">run-q3</span></>}
                   crumbs={[{ label: 'Evals', href: '#/kit/rows' }]} />
               </HeaderRoot.Provider>
             </div>
@@ -284,7 +284,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <>
         <div className="kit-row">
           <It note="neutral, with an icon, mono">
-            <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>large-1</Chip></span>
+            <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>key_91b7d3e4</Chip></span>
           </It>
           <It note="ok, run (the same green: bobr at work), warn, fail">
             <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="run">Catching up</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
@@ -311,7 +311,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It grow note="a step's row: the status mark first on every step, small chips on one line, a failed step's time and reason in red">
             <div className="kit-frame" style={{ maxWidth: 292, padding: 6 }}>
               <Step status="recovered" icon="bot" name="invoke_agent support-bot"><DurationChip ms={3700} size="sm" /><TokensChip n={5700} size="sm" /><CostChip usd={0.03} size="sm" /></Step>
-              <Step status="unset" icon="model" depth={1} name={<>chat <span className="mono">large-1</span></>}><DurationChip ms={1200} size="sm" /><TokensChip n={2410} size="sm" /><CostChip usd={0.012} size="sm" /></Step>
+              <Step status="unset" icon="model" depth={1} name={<>chat large-1</>}><DurationChip ms={1200} size="sm" /><TokensChip n={2410} size="sm" /><CostChip usd={0.012} size="sm" /></Step>
               <Step status="error" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={402} fail size="sm" /><Chip size="sm" tone="fail">timeout</Chip></Step>
               <Step status="ok" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={288} size="sm" /><Chip size="sm" outline>retry</Chip></Step>
             </div>
@@ -392,11 +392,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <It note="an operation">
           <HoverCard title="support.reply" icon="ops"
             chips={<><Chip>6,766 calls, 7 d</Chip><Chip>$1,554.63</Chip><Chip>2.9% errors</Chip><Chip icon="clock">4.2 s p95</Chip></>}
-            note={<>Runs on <span className="mono">large-1</span> at fake-a, falls back to <span className="mono">small-1</span>. Served by its fallback since 00:39.</>}
+            note="Runs on large-1 at fake-a, falls back to small-1. Served by its fallback since 00:39."
             links={[{ label: 'Open operation', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
         <It note="a model">
-          <HoverCard title="large-1" mono icon="model"
+          <HoverCard title="large-1" icon="model"
             chips={<><Chip>11,159 calls, 7 d</Chip><Chip>$2,200.38</Chip><Chip>1.9% errors</Chip></>}
             note="Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens."
             links={[{ label: 'Open model', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />

@@ -346,16 +346,18 @@ describe('kit.css: the page column, the sentence link and hidden text', () => {
     expect(await phoneRules()).toContain('.content{padding:18px 16px 40px}');
   });
 
-  it('draws a link in a sentence in the color of the text with an underline, never in violet', async () => {
+  it('draws a link in a sentence in the color and weight of the text, underlined under the pointer and on keyboard focus only, never in violet', async () => {
     const css = await sheet('kit.css');
-    // Violet is for selection, focus and the active tab only: the underline says it is a link.
+    // Regular weight, and no underline at rest: a page of links read as bold, underlined words. Violet is for
+    // selection, focus and the active tab only.
     const link = /\.link\{([^}]*)\}/.exec(css)![1];
-    expect(link).toBe('color:var(--text);font-weight:500;font-size:13px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--line-strong)');
-    expect(css).toContain('.link:hover{text-decoration-color:currentColor}');
+    expect(link).toBe('color:var(--text);font-size:13px;text-decoration-thickness:1px;text-underline-offset:3px');
+    expect(link).not.toContain('font-weight');
+    expect(css).toContain('.link:hover,.link:focus-visible{text-decoration:underline}');
     expect(css).not.toMatch(/\.link[^{]*\{[^}]*var\(--violet\)/);
   });
 
-  it('keeps the underline of a sentence link on every screen: no screen sheet takes it off or colors it', async () => {
+  it('keeps the look of a sentence link on every screen: no screen sheet underlines it at rest, takes its underline off or colors it', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string, options: { recursive: true }): string[] };
     const src = `${(import.meta as ImportMeta & { dirname: string }).dirname}/..`;

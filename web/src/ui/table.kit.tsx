@@ -29,7 +29,7 @@ const WORD = { ok: 'Success', fail: 'Error', warn: 'Recovered' } as const;
 
 // ModelTag is a model beside a name: an outlined tag, and the whole tag is the link to the model.
 function ModelTag({ model }: { model: string }) {
-  return <a className="chip dtbl-tag" href={`#/models/${model}`}><Icon name="model" size={12} /><span className="mono">{model}</span></a>;
+  return <a className="chip dtbl-tag" href={`#/models/${model}`}><Icon name="model" size={12} />{model}</a>;
 }
 
 const STATE: Column<Run> = {
@@ -279,7 +279,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <It note="maxWidth also holds a cell that draws its own link: the name and the chip after it share 460px here in place of 320px. rowTitle gives the row's link the page's own tooltip. A cell with no value is the faint dash under its header, and on a phone it is left out with its label: the second row has no Chunk and no Model.">
             <DataTable rows={[LONG, RUNS[1]]} rowKey={id} label="Chunks" rowHref={(r) => `#/kit/table?run=${r.id}`} rowTitle={(r) => `${r.name} (${r.id})`}
-              columns={[STATE, { ...NAME, maxWidth: '460px', cell: (r) => <span className="mono">{r.name}</span>, after: (r) => (r === LONG ? <Chip size="sm" tone="run">Catching up</Chip> : undefined) },
+              columns={[STATE, { ...NAME, maxWidth: '460px', cell: (r) => <span>{r.name}</span>, after: (r) => (r === LONG ? <Chip size="sm" tone="run">Catching up</Chip> : undefined) },
                 { key: 'chunk', header: 'Chunk', cell: (r) => (r === LONG ? 'chunk-2' : undefined) },
                 { key: 'model', header: 'Model', cell: (r) => (r === LONG ? <ModelTag model={r.model} /> : null), maxWidth: '120px', phoneLabel: false }, STARTED, TOOK]} />
           </It>

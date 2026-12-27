@@ -7,8 +7,9 @@
    drawer's height */
 .panel.oe{overflow:clip}
 .panel.oe .pbody{display:flex;flex-direction:column;min-height:0;padding:0;overflow:clip}
+/* The object's name in a title is a name: the text face, as its page writes it, never the code font. */
 .oe-title{display:flex;align-items:baseline;gap:8px;min-width:0}
-.oe-title .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.oe-title .oe-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .oe-kind{flex:none;font-size:12px;font-weight:500;color:var(--muted)}
 /* the kind starts the title, so it starts with a capital: drawn, the text stays the noun as the app writes it */
 .oe-kind::first-letter{text-transform:uppercase}
@@ -93,9 +94,9 @@
      it moves to the next line whole, and breaks inside only when it is wider than the line, where the editor
      allows (after a dot, a dash or a slash). */
   .oe-sheet .ph-t .oe-title{display:inline}
-  .oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}
+  .oe-sheet .ph-t .oe-title > .oe-name{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}
   /* A box of its own does not take the line the sheet draws under a title that has the focus: it draws the same. */
-  .oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
+  .oe-sheet .ph-t:focus-visible .oe-title > .oe-name{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
   .oe-sheet .ph-t .oe-kind{display:inline-block;font-size:inherit;font-weight:inherit}
   /* Stacked, the summary has the one column; Name's row keeps its title over the field, as every section does. */
   .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}

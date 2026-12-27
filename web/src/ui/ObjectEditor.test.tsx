@@ -192,18 +192,20 @@ describe('ObjectEditor', () => {
 
   it('lets a long name in the title break after a dot, a dash or a slash, and nowhere else', async () => {
     await setup({ props: { object: { ...STORED, name: 'quota.caller/ana-example_com.f13e92a8' } } });
-    const name = sheet().querySelector('.sht-t .oe-title > .mono')!;
+    const name = sheet().querySelector('.sht-t .oe-title > .oe-name')!;
     // The text is the name, whole: a reader and a copy get it as it is.
     expect(name.textContent).toBe('quota.caller/ana-example_com.f13e92a8');
     expect(name.innerHTML).toBe('quota.<wbr>caller/<wbr>ana-<wbr>example_com.<wbr>f13e92a8');
+    // A name is in the text face in a title too: the code font is for an id.
+    expect(sheet().querySelector('.sht-t .mono')).toBeNull();
     const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
       .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     // On a phone the kind keeps the first line when the name needs the second: the name moves there whole.
     expect(phone).toContain('.oe-sheet .ph-t .oe-title{display:inline}');
-    expect(phone).toContain('.oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}');
+    expect(phone).toContain('.oe-sheet .ph-t .oe-title > .oe-name{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}');
     // The name's box carries the title's focus mark itself: a line under a box's parent is not drawn under the box.
-    expect(phone).toContain('.oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+    expect(phone).toContain('.oe-sheet .ph-t:focus-visible .oe-title > .oe-name{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
   });
 
   it('takes a title in place of the noun and the name, and keeps the review title', async () => {
@@ -1883,7 +1885,7 @@ describe('EditorPlace', () => {
     const panel = dialog.closest('.panel')!;
     expect(['sht', 'oe', 'oe-sheet'].every((c) => panel.classList.contains(c))).toBe(true);
     // The title the editor gives the object once it is there, so nothing moves when it arrives.
-    expect(panel.querySelector('.oe-title')!.innerHTML).toBe('<span class="oe-kind">budget</span> <span class="mono">team-<wbr>a.<wbr>support-<wbr>cap</span>');
+    expect(panel.querySelector('.oe-title')!.innerHTML).toBe('<span class="oe-kind">budget</span> <span class="oe-name">team-<wbr>a.<wbr>support-<wbr>cap</span>');
     const wait = within(dialog).getByRole('status');
     expect([wait.className, wait.textContent]).toEqual(['oe-wait', 'Loading the budget']);
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();

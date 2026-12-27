@@ -38,8 +38,8 @@ const TRACES: Trace[] = [
 const COLUMNS: Column<Trace>[] = [
   { key: 'status', header: 'Status', icon: true, keep: true, cell: (t) => <StatusMark value={t.status} /> },
   { key: 'name', header: 'Name', cell: (t) => t.name },
-  { key: 'model', header: 'Model', cell: (t) => t.model, mono: true },
-  { key: 'vendor', header: 'Vendor', cell: (t) => t.vendor, mono: true },
+  { key: 'model', header: 'Model', cell: (t) => t.model },
+  { key: 'vendor', header: 'Vendor', cell: (t) => t.vendor },
   { key: 'ms', header: 'Took', cell: (t) => duration(t.ms), align: 'right', keep: true },
 ];
 
@@ -153,7 +153,7 @@ function PeekWithLayers() {
               <RangeChip value={range} options={STEP_RANGES} onChange={setRange} />
               <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
             </Toolbar>
-            <KeyValues plain rows={[['Model', <span className="mono">{row.model}</span>], ['Vendor', <span className="mono">{row.vendor}</span>], ['Took', duration(row.ms)]]} />
+            <KeyValues plain rows={[['Model', row.model], ['Vendor', row.vendor], ['Took', duration(row.ms)]]} />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 'auto', paddingTop: 16 }}>
               <span className="muted" style={{ fontSize: 12.5 }}>{sort}</span>
               <Popover label="Sort steps" align="end" button={(b) => <Button {...b} aria-label="Sort steps">Sort</Button>}>
@@ -508,7 +508,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-it grow">
           <div className="kit-frame pad" style={{ maxWidth: 460, paddingTop: 4, paddingBottom: 4 }}>
             <KeyValues rows={[
-              ['gen_ai.request.model', <span className="mono">large-1</span>],
+              ['gen_ai.request.model', 'large-1'],
               ['gen_ai.usage.input_tokens.cached.read.by.the.vendor.this.month', '2,410'],
               ['http.url', 'https://fake-a.example.com/v1/chat/completions?stream=false&trace=tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0'],
             ]} />
@@ -517,7 +517,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-it">
           <div className="kit-frame pad" style={{ width: 200, paddingTop: 4, paddingBottom: 4 }}>
-            <KeyValues rows={[['gen_ai.request.model', <span className="mono">large-1</span>], ['http.status', '200'], ['retries', '2 of 3 allowed']]} />
+            <KeyValues rows={[['gen_ai.request.model', 'large-1'], ['http.status', '200'], ['retries', '2 of 3 allowed']]} />
           </div>
           <small>KeyValues in a narrow box on a wide screen: the keys take two fifths of the box, not 120px of it</small>
         </div>

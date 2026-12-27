@@ -1,8 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// ChangeLine draws one sentence of describeChange (or of a route): each part in backticks is a name, drawn in
-// mono; the rest is plain text. The caller gives the element the line sits in.
+// ChangeLine draws one sentence of describeChange (or of a route): each part in backticks is set apart from the
+// words around it, and the rest is plain text. A part the caller says is a name (names) is in the text face, as a
+// name is everywhere; any other part (an id, a version, a value, a field) is in the code font. The caller gives the
+// element the line sits in.
 import type { ReactElement, ReactNode } from 'react';
 import { type EntityKind, EntityLink } from './EntityLink';
 
@@ -16,18 +18,26 @@ export function nameBreaks(name: string): ReactNode {
   return name.split(BREAK).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
 }
 
-// ChangeLine draws a change sentence: each name in backticks in mono, and a link when names says it is a vendor or a
-// model the change names (namesIn). breaks lets a name wrap only at its parts (nameBreaks); a change row sets it.
-export function ChangeLine({ text, names, breaks }: { text: string; names?: ReadonlyMap<string, EntityKind>; breaks?: boolean }): ReactElement {
+// ChangeLine draws a change sentence. names says which of its parts in backticks are names, and of what kind: the
+// vendors and models a change names (namesIn), a route's vendors. Such a part is the kit's link to the record, in
+// the face its kind has everywhere (a name in the text face); with links false it is the name alone, a little
+// heavier than the words around it, for a sentence that already sits in a link or beside the same links (a row of
+// the history, a route's summary over its vendors). links may also say it name by name: a page's own name is no
+// link on that page. A part names does not hold is in the code font. breaks lets a name wrap only at its parts
+// (nameBreaks); a change row sets it.
+export function ChangeLine({ text, names, links = true, breaks }: {
+  text: string; names?: ReadonlyMap<string, EntityKind>; links?: boolean | ((name: string) => boolean); breaks?: boolean;
+}): ReactElement {
   return (
     <>
       {text.split('`').map((part, i) => {
         if (i % 2 === 0) return part;
         const kind = names?.get(part);
         const shown = breaks ? nameBreaks(part) : part;
-        return kind
-          ? <EntityLink key={i} kind={kind} name={part} mono preview={false}>{shown}</EntityLink>
-          : <span key={i} className="mono">{shown}</span>;
+        if (!kind) return <span key={i} className="mono">{shown}</span>;
+        return (typeof links === 'function' ? links(part) : links)
+          ? <EntityLink key={i} kind={kind} name={part} preview={false}>{shown}</EntityLink>
+          : <span key={i} className="nm">{shown}</span>;
       })}
     </>
   );

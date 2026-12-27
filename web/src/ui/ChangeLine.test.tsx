@@ -6,17 +6,36 @@ import { render, screen } from '@testing-library/react';
 import { ChangeLine } from './ChangeLine';
 
 describe('ChangeLine', () => {
-  it('draws each name in backticks in mono, without the backticks', () => {
+  it('draws each part in backticks in mono, without the backticks, when nothing says it is a name', () => {
     const { container } = render(<p><ChangeLine text="Moved `fake-b` to the second tier, after `fake-a`." /></p>);
     expect(container.textContent).toBe('Moved fake-b to the second tier, after fake-a.');
     expect([...container.querySelectorAll('.mono')].map((s) => s.textContent)).toEqual(['fake-b', 'fake-a']);
   });
 
-  it('links a name the change names, and leaves any other in mono', () => {
-    render(<ChangeLine text="Added `fake-b` to the second tier, as `b-large`." names={new Map([['fake-b', 'vendor' as const]])} />);
+  it('links a name the change names, in the text face, and leaves any other part in mono', () => {
+    render(<ChangeLine text="Added `fake-b` to the second tier, as `b-large`, for `large-1`." names={new Map([['fake-b', 'vendor' as const], ['large-1', 'model' as const]])} />);
     const link = screen.getByRole('link', { name: 'fake-b' });
-    expect([link.getAttribute('href'), link.className]).toEqual(['#/vendors/fake-b', 'ent mono']);
-    expect(screen.getByText('b-large').tagName).toBe('SPAN');
+    // A vendor's and a model's name are names: the link is the kit's, with no code font on it.
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/vendors/fake-b', 'ent']);
+    expect([screen.getByRole('link', { name: 'large-1' }).getAttribute('href'), screen.getByRole('link', { name: 'large-1' }).className]).toEqual(['#/models/large-1', 'ent']);
+    // The vendor's own id for the model is an id: the code font, and no link.
+    expect([screen.getByText('b-large').tagName, screen.getByText('b-large').className]).toEqual(['SPAN', 'mono']);
+  });
+
+  it('draws a name as the name alone, in the text face, when the line is told to link nothing', () => {
+    const { container } = render(<p><ChangeLine links={false} text="Calls go to `fake-a`, as `a-large`." names={new Map([['fake-a', 'vendor' as const]])} /></p>);
+    expect(container.querySelector('a')).toBeNull();
+    expect([...container.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['fake-a']);
+    expect([...container.querySelectorAll('.mono')].map((n) => n.textContent)).toEqual(['a-large']);
+    expect(container.textContent).toBe('Calls go to fake-a, as a-large.');
+  });
+
+  it('links name by name when told which: the page\'s own name is the name alone', () => {
+    const names = new Map([['small-1', 'model' as const], ['small-1-1214', 'model' as const]]);
+    const { container } = render(<p><ChangeLine text="A newer version of `small-1` is out, added as model `small-1-1214`." names={names} links={(n) => n !== 'small-1'} /></p>);
+    expect([...container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['small-1-1214', '#/models/small-1-1214']]);
+    expect(container.querySelector('.nm')!.textContent).toBe('small-1');
+    expect(container.querySelector('.mono')).toBeNull();
   });
 
   it('draws a line with no name as plain text', () => {

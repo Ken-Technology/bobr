@@ -183,7 +183,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   if (!rows.length) return null;
   const now = new Date();
   const columns: Column<Row>[] = [
-    { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a className="ent" href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
+    { key: 'vendor', header: 'Vendor', cell: (r) => <a className="ent" href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
     // The Route card above names each tier's place; here its number is enough, and the table fits its card.
     { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{`Tier ${r.tier}`}</span> },
     { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
@@ -223,7 +223,7 @@ export function holdFor(h: Pick<VendorHold, 'held_until'>, now: Date): string {
 }
 
 // HoldList is a vendor's holds, one sentence each: which key bobr skips, for how long and why, then the caller's
-// action for it. "Tenant key tk_... is skipped for 4 more minutes: fake-a said its account has no money 6 min
+// action for it. A key's id is in the code font and the vendor's name in the text face. "Tenant key tk_... is skipped for 4 more minutes: fake-a said its account has no money 6 min
 // ago." billing is the only reason the server writes; another reads as bobr's own.
 export function HoldList({ holds, now, action }: { holds: VendorHold[]; now: Date; action?: (h: VendorHold) => ReactNode }) {
   return (
@@ -233,7 +233,7 @@ export function HoldList({ holds, now, action }: { holds: VendorHold[]; now: Dat
           <span>
             {h.key_id ? <>Tenant key <span className="mono">{h.key_id}</span></> : 'The operator key'} is skipped {holdFor(h, now)}:{' '}
             {h.reason === 'billing'
-              ? <><span className="mono">{h.vendor}</span> said its account has no money {ago(h.set_at, now)}.</>
+              ? <><span className="nm">{h.vendor}</span> said its account has no money {ago(h.set_at, now)}.</>
               : <>bobr held it ({h.reason}) {ago(h.set_at, now)}.</>}
           </span>
           {action?.(h)}

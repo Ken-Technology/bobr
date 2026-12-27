@@ -621,15 +621,15 @@ describe('operation page in words', () => {
     expect(src.textContent).toBe('Inherited: small-1, from group support');
     expect(within(src).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(within(src).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    // The model is an id, in the code font; the group is a name, plain.
-    expect([...src.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent mono', 'ent']);
+    // The model and the group are names, both plain.
+    expect([...src.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent', 'ent']);
   });
 
   it("links the model the Thinking card's warning names, and keeps the line of what each vendor is sent plain", async () => {
     const { card } = await thinkingCard('small-1', 'medium');
     const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
     const link = within(warn).getByRole('link', { name: 'small-1' });
-    expect([link.getAttribute('href'), link.className]).toEqual(['#/models/small-1', 'ent mono']);
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/models/small-1', 'ent']);
     cleanup();
     const other = (await thinkingCard('large-1', 'max')).card;
     expect((await within(other).findByText('fake-a gets Xhigh, fake-b gets Max')).querySelector('a')).toBeNull();
@@ -656,7 +656,7 @@ describe('operation page in words', () => {
   it('says on the Thinking card when the level set is not one the model has, and what calls send', async () => {
     const { card } = await thinkingCard('small-1', 'medium');
     const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
-    expect(warn.querySelector('.mono')?.textContent).toBe('small-1');
+    expect(warn.querySelector('a.ent')?.textContent).toBe('small-1');
     expect(steps(card)).toEqual(['Low', 'High']);
     expect(card.querySelector('.rg-level')?.textContent).toBe('High');
     expect(within(card).getByText('Sent as High')).toBeTruthy();

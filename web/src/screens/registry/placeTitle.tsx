@@ -11,7 +11,7 @@ export function PlaceTitle({ noun, name }: { noun: string; name: string }): Reac
   return (
     <span className="oe-title">
       <span className="oe-kind">{noun}</span>{' '}
-      <span className="mono">
+      <span className="oe-name">
         {/* Keyed by place: the parts of a name are never reordered. */}
         {name.split(/(?<=[./-])(?=.)/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}
       </span>
