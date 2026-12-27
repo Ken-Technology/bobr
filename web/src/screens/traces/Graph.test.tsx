@@ -35,7 +35,7 @@ describe('trace view: graph', () => {
   it("$T draws six nodes, the refund and its edge in the error color", async () => {
     const { calls } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }).getAttribute('aria-pressed')).toBe('true');
     expect(nodesOf(svg).map((g) => g.getAttribute('aria-label'))).toEqual([
       'invoke_agent support-bot, 1 run, 0 errors, 3.7 s total, $0.00',
       'chat, 1 run, 0 errors, 800 ms total, $0.0012',

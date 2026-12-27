@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
+import { type Column, DataTable } from './DataTable';
 import { Button } from './kit';
 import { ListBody } from './ListBody';
 
@@ -130,11 +131,13 @@ describe('ListBody', () => {
     expect(screen.getByRole('list', { name: 'Traces' })).toBeTruthy();
   });
 
-  it('counts the rows in a footer: "30 loaded", or "14 of 32 traces" when the total is known', () => {
-    const { container, rerender } = render(<ListBody label="Traces" count={30}>{ROWS}</ListBody>);
+  it('counts the rows in a footer: "30 loaded" while more can be loaded, or "14 of 32 traces" when the total is known', () => {
+    const { container, rerender } = render(<ListBody label="Traces" count={30} onMore={() => undefined}>{ROWS}</ListBody>);
     const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
     expect(said()).toBe('30 loaded');
     expect(screen.getByRole('list')).toBeTruthy();
+    rerender(<ListBody label="Traces" count={30}>{ROWS}</ListBody>);
+    expect(said()).toBe('30 traces');
     rerender(<ListBody label="Traces" count={14} total={32}>{ROWS}</ListBody>);
     expect(said()).toBe('14 of 32 traces');
     // every row is here: the total alone, one of them in the singular
@@ -229,5 +232,108 @@ describe('ListBody', () => {
     expect(css).toMatch(/\.lbody-foot\{[^}]*min-height:48px;[^}]*box-shadow:0 -1px 0 var\(--line\)/);
     expect(wide).toContain('.lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}');
     expect(css.slice(css.indexOf('@media (max-width:767px)'))).not.toContain('sticky');
+  });
+
+  it('without a total says the count with its noun, and "loaded" only while more can be loaded', () => {
+    const { container, rerender } = render(<ListBody label="Runs" count={9}>{ROWS}</ListBody>);
+    const said = () => container.querySelector('.lbody-foot [role="status"]')!.textContent;
+    expect(said()).toBe('9 runs');
+    rerender(<ListBody label="Runs" count={1}>{ROWS}</ListBody>);
+    expect(said()).toBe('1 run');
+    rerender(<ListBody noun={['eval run', 'eval runs']} count={1204}>{ROWS}</ListBody>);
+    expect(said()).toBe('1,204 eval runs');
+    // more pages to come: the rows here are not all of them
+    rerender(<ListBody label="Runs" count={9} onMore={() => undefined}>{ROWS}</ListBody>);
+    expect(said()).toBe('9 loaded');
+    // a later page failed: more could still be loaded
+    rerender(<ListBody label="Runs" count={9} error="The server answered 503." onRetry={() => undefined}>{ROWS}</ListBody>);
+    expect(said()).toBe('9 loaded');
+    // no name for the rows at all: the number alone would say nothing
+    rerender(<ListBody count={9}>{ROWS}</ListBody>);
+    expect(said()).toBe('9 loaded');
+  });
+
+  it('draws a footer of the page after the count: totals, a count per state', async () => {
+    const { container, rerender } = render(<ListBody label="Alerts" count={6} total={6} footer="2 firing, 1 paused">{ROWS}</ListBody>);
+    const foot = container.querySelector('.lbody-foot')!;
+    expect([...foot.children].map((c) => `${c.className || c.getAttribute('role')}: ${c.textContent}`)).toEqual(['status: 6 alerts', 'lbody-more: 2 firing, 1 paused']);
+    // it stays before Load more, and a footer of nothing draws no box
+    rerender(<ListBody label="Alerts" count={6} footer={<b>$12.40 in all</b>} onMore={() => undefined}>{ROWS}</ListBody>);
+    expect([...foot.children].map((c) => c.textContent)).toEqual(['6 loaded', '$12.40 in all', 'Load more']);
+    rerender(<ListBody label="Alerts" count={6} footer={false}>{ROWS}</ListBody>);
+    expect(foot.querySelector('.lbody-more')).toBeNull();
+    const css = await sheet();
+    expect(css).toContain('.lbody-more{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}');
+  });
+
+  it('words the no-match state and the error per list, and keeps today\'s words by default', () => {
+    const { rerender } = render(<ListBody label="Runs" count={0} filtered filteredTitle="No runs in this suite" filteredHint="Pick another suite, or clear the filters." onClear={() => undefined} />);
+    expect(screen.getByText('No runs in this suite')).toBeTruthy();
+    expect(screen.getByText('Pick another suite, or clear the filters.')).toBeTruthy();
+    expect(screen.queryByText('Nothing matches these filters.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
+    rerender(<ListBody label="Runs" count={0} filtered />);
+    expect(screen.getByText('No runs match')).toBeTruthy();
+    expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
+    rerender(<ListBody label="Runs" error="The server answered 503." errorTitle="The eval runs are not reachable" />);
+    expect(within(screen.getByRole('alert')).getByText('The eval runs are not reachable')).toBeTruthy();
+    expect(screen.queryByText('Runs did not load')).toBeNull();
+    rerender(<ListBody label="Runs" error="The server answered 503." />);
+    expect(screen.getByText('Runs did not load')).toBeTruthy();
+  });
+
+  describe('after Load more', () => {
+    interface Run { id: string; name: string }
+    const RUNS: Run[] = ['a', 'b', 'c', 'd', 'e'].map((x) => ({ id: x, name: `run-${x}` }));
+    const COLS: Column<Run>[] = [{ key: 'name', header: 'Run', cell: (r) => r.name }];
+    const List = (p: { n: number; more?: boolean; busy?: boolean; open?: boolean; href?: boolean; error?: string }) => (
+      <ListBody label="Runs" count={p.n} busy={p.busy} error={p.error} onMore={p.more ? () => undefined : undefined}>
+        <DataTable rows={RUNS.slice(0, p.n)} columns={COLS} rowKey={(r) => r.id} label="Runs"
+          onRowClick={p.open ? () => undefined : undefined} rowHref={p.href ? (r) => `#/runs/${r.id}` : undefined} />
+      </ListBody>
+    );
+    const rows = () => [...document.querySelectorAll<HTMLElement>('tr.dtbl-row')];
+
+    it('puts the focus on the first new row, also when that was the last page and the button is gone', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<List n={2} more open />);
+      screen.getByRole('button', { name: 'Load more' }).focus();
+      await user.keyboard('{Enter}');
+      rerender(<List n={2} more open busy />);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Loading' }));
+      rerender(<List n={5} open />);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      expect(document.activeElement).toBe(rows()[2]);
+    });
+
+    it('goes to the new row\'s link when the row takes no focus, and to the row itself when it has none', async () => {
+      const user = userEvent.setup();
+      const { rerender, unmount } = render(<List n={2} more href />);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      rerender(<List n={4} more href />);
+      expect(document.activeElement).toBe(within(rows()[2]).getByRole('link', { name: 'run-c' }));
+      unmount();
+      const plain = render(<List n={3} more />);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      plain.rerender(<List n={5} more />);
+      expect(document.activeElement).toBe(rows()[3]);
+      expect(rows()[3].getAttribute('tabindex')).toBe('-1');
+    });
+
+    it('leaves the focus where the person put it meanwhile, and moves nothing when the page failed', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<><input aria-label="Elsewhere" /><List n={2} more open /></>);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      screen.getByRole('textbox', { name: 'Elsewhere' }).focus();
+      rerender(<><input aria-label="Elsewhere" /><List n={4} more open /></>);
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Elsewhere' }));
+      // a press, then a failure, then rows that arrive for another reason: the press is forgotten
+      const more = screen.getByRole('button', { name: 'Load more' });
+      await user.click(more);
+      rerender(<><input aria-label="Elsewhere" /><List n={4} open error="The server answered 503." /></>);
+      rerender(<><input aria-label="Elsewhere" /><List n={5} open /></>);
+      expect(rows()).toHaveLength(5);
+      expect(rows().includes(document.activeElement as HTMLElement)).toBe(false);
+    });
   });
 });

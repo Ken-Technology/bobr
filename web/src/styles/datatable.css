@@ -64,10 +64,25 @@
 /* a row's link (rowHref): the name, plain, with a thin underline on hover and focus */
 .dtbl .dtbl-link{color:inherit}
 .dtbl .dtbl-link:hover,.dtbl .dtbl-link:focus-visible{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+/* a name with something after it (Column.after: a pill, a chip): one line, where the name is the part that is cut
+   and what follows keeps its width. The line is the box of 320px, so the cell is not cut and the chip never is. */
+.dtbl .dtbl-name{display:flex;align-items:center;gap:6px;min-width:0;max-width:var(--cut,320px)}
+.dtbl .dtbl-n{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl .dtbl-after{display:inline-flex;align-items:center;gap:6px;flex:none}
+/* a row that is off (rowClass answers dtbl-dim: a paused alert, a revoked key): its text and everything drawn in
+   the text's color (its link, its chips, its icons) are muted. The status mark keeps its color, which is a fill
+   and no text color: it is what says why. */
+.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim > * *{color:var(--muted)}
 /* a sub-row (subRows): what the caller draws under a row, edge to edge */
 .dtbl tbody .dtbl-sub > td{height:auto;padding:0}
 /* a group row (groupBy): the day or the prefix of the rows under it, muted, on the header's tint */
 .dtbl tbody .dtbl-band > td{height:28px;padding:0 16px 0 20px;background:var(--well);font-size:12px;font-weight:500;color:var(--muted);border-bottom:1px solid var(--line)}
+/* a group row with more than a word (groupBy answers a RowGroup): the label, how many rows it holds as a faint
+   number, and at the right what the page puts there (a small action, a menu) */
+.dtbl-band-in{display:flex;align-items:center;gap:8px;min-height:28px}
+.dtbl-band-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtbl-band-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.dtbl-band-end{display:flex;align-items:center;gap:4px;margin-left:auto}
 /* a record beside a name (a model, a vendor) is an outlined tag, and the whole tag is its link: a chip with this
    class. chip.css draws the chip; the outline and the link's hover are the table's until the chip has its own. */
 .dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
@@ -103,6 +118,10 @@
 @media (min-width:768px){
   .dark .dtbl thead th,.dark .dtbl thead td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
   .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
+  /* brief (a short table in a card, Home's summaries): tighter gutters between the columns, so a reason pill
+     fits beside a name */
+  .dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}
+  .dtbl.brief th:last-child:not(:first-child),.dtbl.brief td:last-child:not(:first-child){padding-left:6px}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > *{border-top:0}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :first-child{border-top-left-radius:10px}
   .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :last-child{border-top-right-radius:10px}
@@ -172,6 +191,22 @@
   .dtbl.compact .dtbl-row > .dtbl-ic{top:8px}
   .dtbl.compact .dtbl-row > .dtbl-ck{top:-1px}
   .dtbl tbody .dtbl-band > td{display:flex;align-items:center;padding:0 16px}
+  .dtbl-band-in{flex:1;min-width:0}
+  /* a name with something after it: the line is as wide as the row lets it be */
+  .dtbl .dtbl-row .dtbl-name{max-width:100%}
+  /* brief: no header, and one line a row, 44px high: the icon, the name, the second-line cells without their
+     labels, then the end cell in the text's color (the one number that ranks the row) */
+  .dtbl.brief thead{display:none}
+  .dtbl.brief .dtbl-row{flex-wrap:nowrap;min-height:44px;padding:0 12px 0 14px;gap:6px}
+  .dtbl.brief .dtbl-row:has(> .dtbl-ic){padding-left:40px}
+  .dtbl.brief .dtbl-row::before{display:none}
+  .dtbl.brief .dtbl-row > .dtbl-ic{top:0;bottom:0;left:14px;height:auto}
+  .dtbl.brief .dtbl-row > td{order:2}
+  .dtbl.brief .dtbl-row > .dtbl-title{font-size:13.5px}
+  .dtbl.brief .dtbl-row > .dtbl-aside{order:3;color:var(--text);font-size:13px}
+  .dtbl.brief .dtbl-named > .dtbl-lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  /* a row with something after its name drops its middle cells, so the name is not cut for them */
+  .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}
   .dtbl .dtbl-sub > td{display:block;border-bottom:1px solid var(--line)}
 }

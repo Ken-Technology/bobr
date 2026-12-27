@@ -80,10 +80,10 @@ describe('shell', () => {
   it('lists the project, Search, the sections in three groups, and the person', async () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(names(nav, 'link')).toEqual(['Inbox', 'Agents', 'Operations', 'Models', 'Calls', 'Monitoring', 'Evals', 'Spend']);
+    expect(names(nav, 'link')).toEqual(['Home', 'Inbox', 'Agents', 'Operations', 'Models', 'Calls', 'Monitoring', 'Evals', 'Spend']);
     // A divider sits where the group changes: after Inbox and after Models.
     expect([...nav.children].map((el) => (el.tagName === 'HR' ? '|' : el.textContent))).toEqual([
-      'Inbox', '|', 'Agents', 'Operations', 'Models', '|', 'Calls', 'Monitoring', 'Evals', 'Spend',
+      'Home', 'Inbox', '|', 'Agents', 'Operations', 'Models', '|', 'Calls', 'Monitoring', 'Evals', 'Spend',
     ]);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     expect(within(nav).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('#/keys');
@@ -222,20 +222,20 @@ describe('shell', () => {
     renderWithApp({ hash: '#/prompts/support' });
     expect((await screen.findByTestId('root')).textContent).toBe('Operations #/operations');
     // Before it stands the project, which opens the first page of the sidebar.
-    expect(screen.getByTestId('project').textContent).toBe('demo #/inbox');
+    expect(screen.getByTestId('project').textContent).toBe('demo #/home');
     found.screen = { path: 'nowhere', render: () => <Root /> };
     act(() => {
       location.hash = '#/nowhere';
     });
     await waitFor(() => expect(screen.getByTestId('root').textContent).toBe('none'));
-    expect(screen.getByTestId('project').textContent).toBe('demo #/inbox');
+    expect(screen.getByTestId('project').textContent).toBe('demo #/home');
   });
 
   it('lists the bar entries on the phone bar, and More opens the others, Settings, the theme and Sign out', async () => {
     const { user } = renderWithApp();
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
     expect([...names(bar, 'link'), ...names(bar, 'button')]).toEqual([...barLabels, 'More']);
-    expect(barLabels).toEqual(['Inbox', 'Calls', 'Agents', 'Operations']);
+    expect(barLabels).toEqual(['Home', 'Inbox', 'Calls', 'Agents']);
     await user.click(within(bar).getByRole('button', { name: 'More' }));
     const sheet = screen.getByRole('dialog', { name: 'More' });
     expect(names(sheet, 'link')).toEqual([...moreLabels, 'Settings']);
@@ -355,16 +355,16 @@ describe('shell', () => {
     expect(location.hash).toBe('#/observability/ingest?x=1');
   });
 
-  it('shows "Nothing here" for an unknown path, with a link to Inbox', async () => {
+  it('shows "Nothing here" for an unknown path, with a link to Home', async () => {
     renderWithApp({ hash: '#/nope' });
     expect(await screen.findByText('Nothing here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Inbox' }).getAttribute('href')).toBe('#/inbox');
+    expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('#/home');
   });
 
-  it('shows Inbox for an empty hash', async () => {
+  it('shows Home for an empty hash', async () => {
     renderWithApp({ hash: '#' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('switches the theme and remembers it', async () => {
@@ -514,12 +514,12 @@ describe('shell', () => {
     found.screen = { path: 'calls', render: () => <SectionHeader tab="calls" /> };
     renderWithApp({ hash: '#/calls' });
     await screen.findByRole('heading', { name: 'Calls' });
-    expect(line()).toEqual(['demo #/inbox', 'Calls']);
+    expect(line()).toEqual(['demo #/home', 'Calls']);
     found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
     act(() => {
       location.hash = '#/traces';
     });
-    await waitFor(() => expect(line()).toEqual(['demo #/inbox', 'Calls #/calls', 'Traces']));
+    await waitFor(() => expect(line()).toEqual(['demo #/home', 'Calls #/calls', 'Traces']));
     // The title is still the section's, with its tabs.
     expect(screen.getByRole('heading', { level: 1, name: 'Calls' })).toBeTruthy();
     // A section with one tab is that page.
@@ -527,20 +527,20 @@ describe('shell', () => {
     act(() => {
       location.hash = '#/inbox';
     });
-    await waitFor(() => expect(line()).toEqual(['demo #/inbox', 'Inbox']));
+    await waitFor(() => expect(line()).toEqual(['demo #/home', 'Inbox']));
   });
 
   it("writes an object's page as project, section, object, and a page outside the sections under the project", async () => {
     found.screen = { path: 'operations', render: () => <PageHeader title="support.reply" crumbs={[{ label: 'Operations', href: '#/operations' }]} /> };
     renderWithApp({ hash: '#/operations/support.reply' });
     await screen.findByRole('heading', { name: 'support.reply' });
-    expect(line()).toEqual(['demo #/inbox', 'Operations #/operations', 'support.reply']);
+    expect(line()).toEqual(['demo #/home', 'Operations #/operations', 'support.reply']);
     found.screen = undefined;
     act(() => {
       location.hash = '#/nope';
     });
     await screen.findByText('Nothing here');
-    expect(line()).toEqual(['demo #/inbox', 'Not found']);
+    expect(line()).toEqual(['demo #/home', 'Not found']);
   });
 
   it('keeps a tab page out of Recently viewed: only an object is a viewed page', async () => {
