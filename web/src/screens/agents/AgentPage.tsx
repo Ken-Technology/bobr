@@ -8,12 +8,13 @@
 // state that says so (AdminOnly).
 //
 // The page is one view, so its header has no tabs: its traces, its access and its history are blocks and cards
-// of it, not pages of their own. Nothing here is the page's one main action, so no button is filled.
+// of it, not pages of their own. Nothing here is the page's one main action, so no button is filled. Each tile
+// has the week before under its number (agent.ts, tilesOf), and each card is as tall as what it holds.
 import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
-import { ago, count, dateTime, money, percent, stampFull } from '../../lib/format';
+import { ago, count, dateTime, money, NONE, percent, stampFull } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -28,7 +29,7 @@ import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import type { IconName } from '../../ui/Icon';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { Meter } from '../../ui/Meter';
 import { MoreMenu } from '../../ui/MoreMenu';
@@ -39,6 +40,8 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { KeyValues } from '../../ui/ValueRows';
 import { type QueryResult, useQuery } from '../analytics/analytics';
+import { resetsText } from '../budget/budget';
+import type { BudgetList } from '../budgets/budgets';
 import { grantWords } from '../keys/grants';
 import { keyActions } from '../keys/KeysBulk';
 import { authors } from '../keys/KeysTable';
@@ -195,12 +198,13 @@ function RecentTraces({ name, former, now, calls, kind, unused }: { name: string
   );
 }
 
-// FactCard is one of the page's three cards: an icon and a title, its facts, and its buttons along the bottom edge.
-// The buttons are the actions on what the card shows, and the page has them nowhere else.
-function FactCard({ title, icon, children, actions }: { title: string; icon: IconName; children: ReactNode; actions?: ReactNode }) {
+// FactCard is one of the page's three cards: an icon and a title, its facts, and its buttons under them. The
+// buttons are the actions on what the card shows, and the page has them nowhere else. end is what the head says
+// after the title: the role's tag, when the quota starts again. A card is as tall as what it holds (agent.css).
+function FactCard({ title, icon, end, children, actions }: { title: string; icon: IconName; end?: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
     <Card className="agp-card" role="group" aria-label={title}>
-      <CardHeader title={title} icon={icon} />
+      <CardHeader title={title} icon={icon}>{end}</CardHeader>
       <div className="agp-body">{children}</div>
       {actions && <div className="agp-foot">{actions}</div>}
     </Card>
@@ -213,8 +217,14 @@ type Facts = [key: string, value: ReactNode][];
 type Quotas = ReturnType<typeof useQuotas>;
 
 // QuotaCard is the caller's quota: what it spent as the card's large amount, over the kit's meter (amber from
-// the quota's alert on, red past its limit, as in the list) and what the limit is and does.
+// the quota's alert on, red past its limit, as in the list) and what the limit is and does. Its head says when the
+// quota's window starts again. A quota is a budget, and the budget list is the read that holds that time, so it
+// is asked only for a caller with a quota and written as the budget's own page writes it ("Resets Jan 1, 00:00
+// UTC"). Without an answer the head says nothing of it: the card is whole without the line.
 function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas; revoked: boolean; actions?: ReactNode }) {
+  const budgets = useApi<BudgetList>(q ? '/admin/v1/budgets' : null);
+  const budget = q && budgets.data?.budgets?.find((b) => b.name === q.budget);
+  const resets = budget ? resetsText(budget) : null;
   if (!quotas.data) {
     return (
       <FactCard title="Quota" icon="gauge">
@@ -228,7 +238,7 @@ function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas;
   const warn = !over && q.share >= q.alert_at;
   const left = q.limit_usd - q.spent_usd;
   return (
-    <FactCard title="Quota" icon="gauge" actions={actions}>
+    <FactCard title="Quota" icon="gauge" actions={actions} end={resets && <span className="agp-sub">{resets}</span>}>
       <div className="agp-quota">
         <span className="agp-big">{money(q.spent_usd)}</span>
         <Meter value={q.share} label="Quota used" text={`${percent(q.share)} used`} tone={over ? 'fail' : warn ? 'warn' : undefined} />
@@ -408,22 +418,35 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
       </EmptyState>
     );
   } else {
-    const role = ROLES.find((r) => r.role === key.role);
-    const may: Facts = [
-      // The role's word (the roles table's, as every screen writes it) on its own line, over the sentence that says
-      // what the role may do.
-      ['Role', <><div><Chip outline size="sm">{roleLabel(key.role)}</Chip></div><div>{role?.text}</div></>],
+    // What else binds the key, beside what it may do: the client it was made for and the tenant it is bound to.
+    const bound: Facts = [
       ...(key.client ? [['Client', clientLabel(key.client)] as Facts[number]] : []),
       ...(key.tenant ? [['Tenant', <EntityLink kind="tenant" name={key.tenant} variant="tag" />] as Facts[number]] : []),
-      ['Grants', key.grants?.length ? <ul className="agp-grants">{key.grants.map((g) => <li key={g}>{grantWords(g)}</li>)}</ul> : 'No extra grants.'],
     ];
+    const rank = ROLES.findIndex((r) => r.role === key.role);
+    // The checklist: one line a permission, in the roles' order. The roles build on each other, so a key may do
+    // its own role's line and those above it (a check); the lines below are a dash, in the secondary tone, and a
+    // screen reader hears "not allowed" after them. A grant is one more thing the key may do, a checked line of
+    // its own.
+    const may = (
+      <ul className="agp-may" aria-label="What it may do">
+        {ROLES.map((r, i) => (i <= rank
+          ? <li key={r.role}><Icon name="check" size={14} /><span className="agp-may-t">{r.may}</span></li>
+          : <li key={r.role} className="off"><span className="agp-dash" aria-hidden="true">{NONE}</span><span className="agp-may-t">{r.may}</span><span className="sr agp-no">, not allowed</span></li>))}
+        {(key.grants ?? []).map((g) => <li key={g}><Icon name="check" size={14} /><span className="agp-may-t">{grantWords(g)}</span></li>)}
+      </ul>
+    );
     body = (
       <>
         <Tiles name={name} former={former} since={since} now={now} />
         <Charts name={name} former={former} since={since} now={now} />
         <RecentTraces name={name} former={former} now={now} calls={calls} kind={kind} unused={live && !key.last_used_at} />
         <div className="agp-three">
-          <FactCard title="What it may do" icon="shield" actions={button('role')}><KeyValues plain rows={may} /></FactCard>
+          {/* The role is the kit's soft tag, as in the lists: a ring would read as a button over "Change role". */}
+          <FactCard title="What it may do" icon="shield" end={<Chip size="sm">Role: {roleLabel(key.role)}</Chip>} actions={button('role')}>
+            {may}
+            {bound.length > 0 && <KeyValues plain rows={bound} />}
+          </FactCard>
           <QuotaCard q={quota} quotas={quotas} revoked={!!key.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
           <KeyCard k={key} changes={changes.items} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
         </div>

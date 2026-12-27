@@ -113,7 +113,8 @@ export function ErrorCell({ rate }: { rate?: ErrorRate }): ReactElement {
   );
 }
 
-// RoleCell is a key's role as one chip that holds the role's word ("Change"), a link to Access. Its card says
+// RoleCell is a key's role as one soft tag that holds the role's word ("Change"), a link to Access. It is never
+// ringed: a ring is a button's. Its card says
 // what the role may do and lists what else binds the key, its tenant and its grants; the count after the chip
 // says there is that much more to read.
 export function RoleCell({ k }: { k: APIKey }): ReactElement {
@@ -126,7 +127,7 @@ export function RoleCell({ k }: { k: APIKey }): ReactElement {
   return (
     <span className="ky-role">
       <HoverCard title={`Role ${roleLabel(k.role)}`} icon="shield" note={ROLES.find((r) => r.role === k.role)?.text} rows={rows} links={[{ label: 'Open access', href: href('access') }]}>
-        <Chip outline size="sm" href={href('access')}>{roleLabel(k.role)}</Chip>
+        <Chip size="sm" href={href('access')}>{roleLabel(k.role)}</Chip>
       </HoverCard>
       {more > 0 && <span className="ky-more" title={bound}>+{count(more)}</span>}
     </span>

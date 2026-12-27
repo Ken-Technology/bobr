@@ -67,6 +67,11 @@ const WEEK = '#/calls?q=caller%3Asupport-bot&since=2026-12-09&until=2026-12-16';
 const MONTH = '#/calls?q=caller%3Asupport-bot&since=2026-12-01&until=2027-01-01';
 const header = () => document.querySelector('header.hdr') as HTMLElement;
 const card = (name: string) => screen.getByRole('group', { name });
+// mayLines are the lines of "What it may do": what each says, its mark (a check, or the dash of a thing the key
+// may not do) and what a screen reader hears after it.
+const mayLines = (may: HTMLElement) => within(within(may).getByRole('list', { name: 'What it may do' })).getAllByRole('listitem').map((li) => [
+  li.querySelector('.agp-may-t')!.textContent, li.querySelector('svg') ? 'check' : li.querySelector('.agp-dash')!.textContent, li.querySelector('.agp-no')?.textContent ?? '',
+]);
 const menu = async (user: UserEvent) => {
   await user.click(within(header()).getByRole('button', { name: 'More' }));
   return screen.getAllByRole('menuitem').map((m) => m.textContent);
@@ -354,13 +359,23 @@ describe("an agent's page", () => {
   it('says what it may do, its quota and its key', async () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     const may = card('What it may do');
-    // The role's word on a line of its own, over the sentence that says what the role may do.
-    const role = within(may).getByText('Role').nextElementSibling!;
-    expect([...role.children].map((el) => el.textContent)).toEqual(['Change', 'Also change the registry: models, operations, prompts, experiments, evals and alerts.']);
-    expect([...role.children].map((el) => getComputedStyle(el).display)).toEqual(['block', 'block']);
+    // The role is the kit's soft tag in the card's head, never ringed like a button.
+    const tag = may.querySelector('.card-h .chip')!;
+    expect([tag.textContent, tag.className, tag.tagName]).toEqual(['Role: Change', 'chip sm', 'SPAN']);
+    // One line a permission, in the roles' order: a check for what its role may do, a dash for the rest, which a
+    // screen reader hears as not allowed. Its two grants follow as lines of their own, in words.
+    expect(mayLines(may)).toEqual([
+      ['Make AI calls', 'check', ''],
+      ['Read the registry, spend, calls and the audit trail', 'check', ''],
+      ['Change models, operations, prompts, experiments, evals and alerts', 'check', ''],
+      ['Manage vendors, keys, secrets, project settings and members', '–', ', not allowed'],
+      ['sets tenant keys', 'check', ''],
+      ['sets bucket limits of budget support', 'check', ''],
+    ]);
+    // No sentence of prose in a narrow column beside a key.
+    expect(within(may).queryByText('Role')).toBeNull();
+    expect(within(may).queryByText(/^Also change the registry/)).toBeNull();
     expect(within(may).getByText('Claude Code')).toBeTruthy();
-    // Its two grants, each on a line of its own, in words.
-    expect(may.querySelectorAll('.agp-grants li')).toHaveLength(2);
     // The facts of each card are the kit's table of keys and values.
     for (const name of ['What it may do', 'Quota', 'Key']) expect(card(name).querySelector('dl.kv.plain'), name).toBeTruthy();
     const key = card('Key');
@@ -381,13 +396,37 @@ describe("an agent's page", () => {
     expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota']);
   });
 
-  it("writes a key's role with the word the roles table has for it", async () => {
-    for (const r of ROLES) {
+  it("writes a key's role with the word the roles table has for it, and checks what that role may do", async () => {
+    for (const [i, r] of ROLES.entries()) {
       await renderSettled({ routes: [oneKey({ role: r.role }), ...traced([]), ...all()], hash: '#/agents/shop-web' });
-      const role = within(card('What it may do')).getByText('Role').nextElementSibling!;
-      expect([...role.children].map((el) => el.textContent), r.role).toEqual([r.label, r.text]);
+      const may = card('What it may do');
+      expect(may.querySelector('.card-h .chip')!.textContent, r.role).toBe(`Role: ${r.label}`);
+      // The roles build on each other: a role may do what the ones before it may.
+      expect(mayLines(may).map((l) => l[1]), r.role).toEqual(ROLES.map((_, at) => (at <= i ? 'check' : '–')));
+      expect(mayLines(may).map((l) => l[0])).toEqual(ROLES.map((x) => x.may));
       cleanup();
     }
+  });
+
+  it("says when the quota's window starts again, as its budget does, and asks only for a key with a quota", async () => {
+    const budgets: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/budgets',
+      reply: () => ({ body: { budgets: [
+        { name: 'monthly-cap', spec: { timezone: 'UTC' }, resets_at: '2026-12-16T00:00:00Z' },
+        { name: 'quota.caller.support-bot', spec: { timezone: 'UTC' }, window_start: '2026-12-01T00:00:00Z', resets_at: '2027-01-01T00:00:00Z' },
+      ] } }),
+    };
+    await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(within(card('Quota')).getByText('Resets Jan 1, 00:00 UTC').closest('.card-h')).toBeTruthy();
+    cleanup();
+    // A budget list that does not answer, or has no row for the quota, leaves the line out: the card is whole without it.
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    expect(within(card('Quota')).getByText(/^of \$3,000\.00 a month\./)).toBeTruthy();
+    expect(within(card('Quota')).queryByText(/^Resets /)).toBeNull();
+    cleanup();
+    const { calls } = await renderSettled({ routes: [budgets, ...traced([]), ...all()], hash: '#/agents/ci-deploy' });
+    expect(within(card('Quota')).queryByText(/^Resets /)).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
   });
 
   it("draws the quota's meter grey, amber from its alert on and red past its limit", async () => {
@@ -411,7 +450,8 @@ describe("an agent's page", () => {
     await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/checkout-web' });
     const may = card('What it may do');
     expect(within(may).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('#/tenants/tenant-a');
-    expect(within(may).getByText('No extra grants.')).toBeTruthy();
+    // A key with no grant has the role's four lines and no more.
+    expect(mayLines(may).map((l) => l[1])).toEqual(['check', '–', '–', '–']);
     expect(within(may).queryByText('Client')).toBeNull();
   });
 

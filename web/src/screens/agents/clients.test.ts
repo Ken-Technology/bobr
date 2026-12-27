@@ -52,6 +52,17 @@ describe('the clients of the connect flow', () => {
     expect(fillSnippet(ENV_TAB.code, values)).toBe('export BOBR_KEY=bobr_secret');
   });
 
+  it("give Claude Code its one command, which reads the key from BOBR_KEY and never holds it", () => {
+    const values = { mcp: 'https://bobr.example/mcp', base: 'https://bobr.example', key: 'bobr_secret' };
+    // Project scope: the command writes the .mcp.json entry the file tab shows, where Claude Code expands
+    // ${BOBR_KEY} itself. The single quotes keep the shell from expanding it onto the command line.
+    expect(fillSnippet(clientOf('claude-code')!.command!, values)).toBe(
+      "claude mcp add --transport http --scope project bobr https://bobr.example/mcp \\\n  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    );
+    // No other client has a command today.
+    expect(CLIENTS.filter((c) => c.command).map((c) => c.slug)).toEqual(['claude-code']);
+  });
+
   it("keep each client's way of reading the key", () => {
     const file = (slug: string, tab = 0) => clientOf(slug)!.tabs[tab].code;
     expect(JSON.parse(file('claude-code'))).toEqual({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } });
