@@ -12,7 +12,7 @@
 // admin, deletes one: each comment's can_delete says whether the server lets the caller, since a
 // comment an admin imported in someone's name is not theirs to delete. A sensitive trace keeps none.
 // Score and comment text comes from people and apps: it is only ever React text, never markup.
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { ago, count } from '../../lib/format';
@@ -39,16 +39,32 @@ function Unread({ what, onRetry }: { what: string; onRetry(): void }) {
   return <p className="tv-note">{`${what} could not be read.`} <button type="button" className="tv-fb-link" onClick={onRetry}>Try again</button></p>;
 }
 
-export function Feedback({ trace, span }: { trace: TraceDetail['trace']; span: TraceSpan }) {
+// onCount hears how many scores and comments the step has, once both lists are read: the count a step's
+// Feedback tab shows.
+export function Feedback({ trace, span, onCount }: { trace: TraceDetail['trace']; span: TraceSpan; onCount?(n: number): void }) {
   const t = { trace, span, root: span.span_id === trace.root_span_id };
-  return <><Scores {...t} /><Comments {...t} /></>;
+  const [scores, setScores] = useState<number>();
+  const [comments, setComments] = useState<number>();
+  useEffect(() => {
+    if (scores !== undefined && comments !== undefined) onCount?.(scores + comments);
+  }, [scores, comments, onCount]);
+  return <><Scores {...t} onCount={setScores} /><Comments {...t} onCount={setComments} /></>;
 }
 
-function Scores(t: Target) {
+// useCount tells onCount how many of a read list are the step's: nothing while it loads, 0 when it failed.
+function useCount(n: number | undefined, failed: boolean, onCount: (n: number) => void) {
+  const told = failed ? 0 : n;
+  useEffect(() => {
+    if (told !== undefined) onCount(told);
+  }, [told, onCount]);
+}
+
+function Scores({ onCount, ...t }: Target & { onCount(n: number): void }) {
   const { trace, span, root } = t;
   const session = useSession();
   const list = useApi<{ scores: TraceScore[] }>(`/admin/v1/traces/${encodeURIComponent(trace.trace_id)}/scores`);
   const mine = (list.data?.scores ?? []).filter((s) => (s.span_id ? s.span_id === span.span_id : s.call_id ? s.call_id === span.call_id : root));
+  useCount(list.data && mine.length, !!list.error, onCount);
   const cmd = `bobr score add --trace ${trace.trace_id}${root ? '' : ` --span ${span.span_id}`} --name <name> --value <value>`;
   return (
     <section className="tv-fb" aria-label="Scores">
@@ -122,11 +138,12 @@ function ScoreForm({ trace, span, root, onDone }: Target & { onDone(): void }) {
   );
 }
 
-function Comments(t: Target) {
+function Comments({ onCount, ...t }: Target & { onCount(n: number): void }) {
   const { trace, span, root } = t;
   const session = useSession();
   const list = useApi<S['CommentList']>('/admin/v1/comments', { trace: trace.trace_id });
   const mine = (list.data?.comments ?? []).filter((c) => (c.span_id ? c.span_id === span.span_id : root));
+  useCount(list.data && mine.length, !!list.error, onCount);
   return (
     <section className="tv-fb" aria-label="Comments">
       <h3>Comments</h3>

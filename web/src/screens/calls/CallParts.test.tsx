@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { messageJson } from '../../ui/MessageCard';
-import { messagesOf, StepFrame, StepSection, stepTabOf, TextSection } from './CallParts';
+import { messagesOf, StepFrame, StepHolder, StepSection, stepTabOf, TextSection } from './CallParts';
 import type { Turn } from './capture';
 
 const TURNS: Turn[] = [
@@ -26,14 +25,17 @@ function frame(props: Partial<Parameters<typeof StepFrame>[0]> = {}) {
   );
 }
 const isOpen = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-expanded') === 'true';
-const tab = (name: string) => screen.getByRole('tab', { name });
+// A tab's name starts with its section's and may end with a count: "Input 3".
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}( \\d+)?$`) });
+const tabs = () => within(screen.getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent);
 
 describe('StepFrame', () => {
   it('names the step, shows its chips, and opens Input and Output with Attributes and Feedback folded', () => {
     render(frame());
     expect(screen.getByRole('heading', { name: 'support.reply', level: 2 })).toBeTruthy();
     expect(screen.getByText('1.2 s')).toBeTruthy();
-    expect(within(screen.getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input', 'Output', 'Attributes', 'Feedback']);
+    // Input holds three cards (the thinking is folded away); Output is text the parser could not read.
+    expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes', 'Feedback']);
     expect(['Input', 'Output', 'Attributes', 'Feedback'].map(isOpen)).toEqual([true, true, false, false]);
     expect(tab('Input').getAttribute('aria-selected')).toBe('true');
   });
@@ -104,6 +106,84 @@ describe('StepFrame', () => {
     expect(screen.getByText('1.2 s')).toBeTruthy();
   });
 
+  it('counts what each section holds, in its tab and on its title line', () => {
+    render(
+      <StepFrame icon="calls" title="chat">
+        <TextSection tab="input" value={[{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'hi' }]} />
+        <TextSection tab="output" value={[{ role: 'assistant', content: 'hello' }]} />
+        <StepSection tab="attributes" title="Attributes" count={12}><p>the facts</p></StepSection>
+        <StepSection tab="feedback" title="Feedback" count={0}><p>the scores</p></StepSection>
+      </StepFrame>,
+    );
+    expect(tabs()).toEqual(['Input 2', 'Output 1', 'Attributes 12', 'Feedback 0']);
+    // The count line is beside the title, not in it: the section keeps its name.
+    const input = screen.getByRole('region', { name: 'Input' });
+    expect(within(input).getByText('2 messages').classList.contains('sd-n')).toBe(true);
+    expect(within(screen.getByRole('region', { name: 'Output' })).getByText('1 message')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Attributes' })).getByText('12').classList.contains('sd-n')).toBe(true);
+    expect(within(screen.getByRole('region', { name: 'Feedback' })).getByText('0').classList.contains('sd-n')).toBe(true);
+  });
+
+  it('moves between its tabs with the arrow keys, one tab stop for all four', async () => {
+    const user = userEvent.setup();
+    render(frame());
+    expect(within(screen.getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+    tab('Input').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(tab('Output'));
+    expect(tab('Output').getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(tab('Feedback'));
+    expect(isOpen('Feedback')).toBe(true);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(tab('Input'));
+  });
+
+  it('marks the tab of the section under the tabs as its box scrolls, as anchors of one scroller do', () => {
+    // jsdom lays nothing out: the sections are said to start at these places in the box.
+    const tops: Record<string, number> = { input: 40, output: -300, attributes: 20, feedback: 600 };
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function top(this: Element) {
+      return { top: tops[this.getAttribute('data-step') ?? ''] ?? 0, bottom: 0 } as DOMRect;
+    });
+    try {
+      render(<div data-testid="box" style={{ overflowY: 'auto' }}>{frame({ open: ['input', 'output', 'attributes', 'feedback'] })}</div>);
+      expect(tab('Input').getAttribute('aria-selected')).toBe('true');
+      // Output has passed the tabs and Attributes has reached them: Attributes is the one being read.
+      fireEvent.scroll(screen.getByTestId('box'));
+      expect(tab('Attributes').getAttribute('aria-selected')).toBe('true');
+      expect(tab('Input').getAttribute('aria-selected')).toBe('false');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('draws its tags on a line of their own under the chips, and shortens nothing it copies', async () => {
+    // userEvent gives the page a clipboard to read back.
+    const user = userEvent.setup();
+    render(frame({ idChip: '0194a3c0-5e1d-7a00-8000-000000000171', idLabel: 'call id', tags: <a href="#/operations/support.reply">support.reply</a> }));
+    const tags = screen.getByRole('link', { name: 'support.reply' }).closest('.sd-tags')!;
+    expect(tags.compareDocumentPosition(screen.getByText('1.2 s')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    // The chip is cut by its box (calls.css); the id it copies is whole.
+    await user.click(screen.getByRole('button', { name: 'Copy the call id 0194a3c0-5e1d-7a00-8000-000000000171' }));
+    expect(await navigator.clipboard.readText()).toBe('0194a3c0-5e1d-7a00-8000-000000000171');
+  });
+
+  it('takes the name, the chips and the lead its holder knows, in place of its own', () => {
+    render(
+      <StepHolder.Provider value={{ icon: 'model', title: 'chat large-1', idChip: '00f067aa0ba90205', meta: <span>2.2 s</span>, tags: <span>support.reply</span>, lead: <p>2 attempts</p>, actions: <a href="#/calls/1">Open call</a> }}>
+        {frame({ lead: <p>No text was kept</p> })}
+      </StepHolder.Provider>,
+    );
+    expect(screen.getByRole('heading', { name: 'chat large-1', level: 2 })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'support.reply' })).toBeNull();
+    expect(screen.getByText('2.2 s')).toBeTruthy();
+    expect(screen.queryByText('1.2 s')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open call' })).toBeTruthy();
+    // The holder's lead comes first; the step's own stays.
+    const mine = screen.getByText('No text was kept');
+    expect(screen.getByText('2 attempts').compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('puts what leads the step before the tabs', () => {
     render(frame({ lead: <p>refund not allowed</p> }));
     const lead = screen.getByText('refund not allowed');
@@ -112,27 +192,47 @@ describe('StepFrame', () => {
 });
 
 describe('TextSection', () => {
-  it('draws each message as a card, a tool call and its result as sent, and thinking folded', () => {
+  it('draws each message as a card, a tool call and its result as rows, and thinking folded', () => {
     render(<TextSection tab="input" parsed={{ turns: TURNS }} />);
     const input = screen.getByRole('region', { name: 'Input' });
     expect(within(input).getByText('Where is order 1234?').closest('article')!.getAttribute('aria-label')).toBe('User message');
     expect(within(input).getByText('The id is in the question.').closest('details')).toBeTruthy();
     const call = within(input).getByText('lookup_order').closest('article')!;
     expect(within(call).getByText('Tool call')).toBeTruthy();
-    expect(call.querySelector('pre.msg-code')!.textContent).toBe('{"order_id":"1234"}');
-    expect(within(input).getByText('Tool result').closest('article')!.querySelector('pre.msg-code')!.textContent).toBe('{"status":"shipped"}');
+    // Rendered never shows a line of JSON: the arguments and the result are rows of keys and values.
+    expect(within(call).getByText('order_id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('1234');
+    const result = within(input).getByText('Tool result').closest('article')!;
+    expect(within(result).getByText('status', { selector: 'dt' }).nextElementSibling!.textContent).toBe('shipped');
+    expect(input.querySelector('pre')).toBeNull();
+    expect(input.textContent).not.toMatch(/[{}]|":/);
   });
 
-  it('switches its messages to JSON and back', async () => {
+  it('switches its messages to the JSON that was sent, and back', async () => {
     const user = userEvent.setup();
     render(<TextSection tab="input" parsed={{ turns: TURNS }} />);
     const format = screen.getByRole('group', { name: 'Input format' });
     expect(within(format).getByRole('button', { name: 'Rendered' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(format).getByRole('button', { name: 'JSON' }));
-    const first = screen.getAllByRole('article')[0];
-    expect(first.querySelector('pre.msg-code')!.textContent).toBe(messageJson('User', undefined, 'Where is order 1234?'));
+    const cards = screen.getAllByRole('article').map((a) => JSON.parse(a.querySelector('pre.msg-code')!.textContent!) as unknown);
+    // Lowercase roles and the keys a call carries; no display label, no envelope.
+    expect(cards).toEqual([
+      { role: 'user', content: 'Where is order 1234?' },
+      { role: 'assistant', content: [{ type: 'thinking', text: 'The id is in the question.' }] },
+      { role: 'assistant', tool_calls: [{ name: 'lookup_order', arguments: { order_id: '1234' } }] },
+      { role: 'tool', content: { status: 'shipped' } },
+    ]);
     await user.click(within(format).getByRole('button', { name: 'Rendered' }));
     expect(screen.getByText('Where is order 1234?').tagName).not.toBe('PRE');
+  });
+
+  it('shows the request as it was sent on the JSON side when its caller has it', async () => {
+    const user = userEvent.setup();
+    const sent = '{"system":[{"type":"text","text":"Be brief."}],"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],"temperature":0}';
+    render(<TextSection tab="input" parsed={{ turns: [{ role: 'System', kind: 'text', text: 'Be brief.' }, { role: 'User', kind: 'text', text: 'hi' }] }} sent={sent} />);
+    await user.click(screen.getByRole('button', { name: 'JSON' }));
+    const cards = screen.getAllByRole('article');
+    expect(cards).toHaveLength(1);
+    expect(JSON.parse(cards[0].querySelector('pre.msg-code')!.textContent!)).toEqual(JSON.parse(sent));
   });
 
   it('shows text it cannot read exactly as it was sent, says when it was cut, and offers no format', () => {
@@ -152,8 +252,74 @@ describe('TextSection', () => {
     expect(within(input).getByText('Refund order 1234').closest('article')!.getAttribute('aria-label')).toBe('User message');
     expect(within(input).queryByText('messages', { selector: 'dt' })).toBeNull();
     await user.click(within(input).getByRole('button', { name: 'JSON' }));
+    // One block: the value itself, with its own keys and nothing around it.
     expect(within(input).getAllByRole('article')).toHaveLength(1);
-    expect(input.querySelector('pre.msg-code')!.textContent).toBe(messageJson('input', undefined, JSON.stringify(value)));
+    expect(JSON.parse(input.querySelector('pre.msg-code')!.textContent!)).toEqual(value);
+  });
+
+  it("keeps every key of a span's message, and reads a null content as no text", () => {
+    const value = [
+      { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'lookup_order', arguments: '{"order_id":"1234"}' } }] },
+      { role: 'tool', tool_call_id: 't1', content: '{"status":"shipped"}' },
+      { role: 'assistant', content: 'It shipped.', finish_reason: 'stop' },
+    ];
+    render(<TextSection tab="input" value={value} />);
+    const [asked, tool, answer] = screen.getAllByRole('article');
+    expect(within(asked).getByText('No text')).toBeTruthy();
+    expect(within(asked).queryByText('null')).toBeNull();
+    // The tool call the message carried, its arguments read as rows.
+    expect(within(asked).getByText('lookup_order')).toBeTruthy();
+    expect(within(asked).getByText('order_id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('1234');
+    expect(within(tool).getByText('tool_call_id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('t1');
+    expect(within(tool).getByText('status', { selector: 'dt' }).nextElementSibling!.textContent).toBe('shipped');
+    expect(within(answer).getByText('finish_reason', { selector: 'dt' }).nextElementSibling!.textContent).toBe('stop');
+  });
+
+  it("titles a tool's arguments and result in words, not by their attribute keys", () => {
+    const { unmount } = render(<TextSection tab="input" tool="lookup_order" value={{ 'gen_ai.tool.call.arguments': { order_id: '1234' } }} />);
+    let card = screen.getByRole('article', { name: 'Tool message' });
+    expect(within(card).getByText('lookup_order')).toBeTruthy();
+    expect(within(card).getByText('Arguments')).toBeTruthy();
+    expect(within(card).getByText('order_id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('1234');
+    expect(screen.queryByText('gen_ai.tool.call.arguments')).toBeNull();
+    unmount();
+    render(<TextSection tab="output" tool="lookup_order" value={{ 'gen_ai.tool.call.result': { status: 'shipped' } }} />);
+    card = screen.getByRole('article', { name: 'Tool message' });
+    expect(within(card).getByText('Result')).toBeTruthy();
+    expect(screen.queryByText('gen_ai.tool.call.result')).toBeNull();
+  });
+
+  it("reads a step's one value under the section's own name, and several keys as words", () => {
+    const { unmount } = render(<TextSection tab="input" value={{ 'input.value': 'Where is order 1234?' }} />);
+    expect(screen.getByRole('article', { name: 'Input message' }).textContent).toContain('Where is order 1234?');
+    expect(screen.queryByText('input.value')).toBeNull();
+    unmount();
+    render(<TextSection tab="output" value={{ status_message: 'refund not allowed', exceptions: [{ type: 'PermissionDenied' }], 'acme.trace.note': 'x' }} />);
+    const output = screen.getByRole('region', { name: 'Output' });
+    expect(within(output).getByText('Status message', { selector: 'dt' }).nextElementSibling!.textContent).toBe('refund not allowed');
+    expect(within(output).getByText('Exceptions', { selector: 'dt' })).toBeTruthy();
+    // A key the screen has no word for is shown as it was sent.
+    expect(within(output).getByText('acme.trace.note', { selector: 'dt' })).toBeTruthy();
+  });
+
+  it('prints a bare value as it is on the JSON side, and offers no JSON for plain text', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<TextSection tab="output" value={{ count: 0, ok: false }} />);
+    await user.click(screen.getByRole('button', { name: 'JSON' }));
+    expect(JSON.parse(screen.getByRole('article').querySelector('pre.msg-code')!.textContent!)).toEqual({ count: 0, ok: false });
+    unmount();
+    render(<TextSection tab="output" value="plain answer" />);
+    expect(screen.getByText('plain answer')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Output format' })).toBeNull();
+  });
+
+  it('copies the whole section as the JSON it holds', async () => {
+    const user = userEvent.setup();
+    const value = { 'gen_ai.tool.call.arguments': { order_id: '1234' } };
+    render(<TextSection tab="input" tool="lookup_order" value={value} />);
+    await user.click(screen.getByRole('button', { name: 'Copy input' }));
+    expect(JSON.parse(await navigator.clipboard.readText())).toEqual(value);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
   it('holds a busy placeholder while the text loads, and says so when there is none', () => {
@@ -161,6 +327,10 @@ describe('TextSection', () => {
     expect(screen.getByLabelText('Loading').getAttribute('aria-busy')).toBe('true');
     rerender(<TextSection tab="input" />);
     expect(screen.getByText('No input text.')).toBeTruthy();
+    // A read that failed says so once, where its error is: the section does not claim there is no text.
+    rerender(<TextSection tab="input" empty="Not loaded." />);
+    expect(screen.queryByText('No input text.')).toBeNull();
+    expect(screen.getByText('Not loaded.')).toBeTruthy();
     rerender(<TextSection tab="output" parsed={{ turns: [] }} />);
     expect(screen.getByText('Empty.')).toBeTruthy();
   });
@@ -173,9 +343,13 @@ describe('the step helpers', () => {
   });
 
   it('finds the messages of a span value', () => {
-    expect(messagesOf([{ role: 'user', content: 'hi' }])).toEqual({ turns: [{ role: 'user', kind: 'text', name: undefined, text: 'hi' }] });
-    expect(messagesOf({ n: 1, messages: [{ role: 'tool', name: 'lookup_order', content: [1, 2] }] }))
-      .toEqual({ turns: [{ role: 'tool', kind: 'text', name: 'lookup_order', text: '[1,2]' }], rest: { n: 1 } });
+    const hi = { role: 'user', content: 'hi' };
+    expect(messagesOf([hi])).toEqual({ turns: [{ role: 'user', kind: 'text', name: undefined, text: 'hi', raw: hi }] });
+    const tool = { role: 'tool', name: 'lookup_order', content: [1, 2] };
+    expect(messagesOf({ n: 1, messages: [tool] }))
+      .toEqual({ turns: [{ role: 'tool', kind: 'text', name: 'lookup_order', text: '[1,2]', raw: tool }], rest: { n: 1 } });
+    // A message with no content has no text; it is not the word "null".
+    expect(messagesOf([{ role: 'assistant', content: null }])!.turns[0].text).toBe('');
     expect(messagesOf({ order_id: '1234' })).toBeUndefined();
     expect(messagesOf({ list: [] })).toBeUndefined();
     expect(messagesOf('text')).toBeUndefined();

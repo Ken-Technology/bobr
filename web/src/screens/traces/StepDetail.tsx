@@ -2,28 +2,38 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One step of a trace in the step frame (calls/CallParts.tsx): a span's own detail, or the call's for a
-// step that went through bobr. A span shows its error first when it failed, its text in the format the
-// server answers, then under Attributes its facts, media, attributes and events, and under Feedback its
-// scores and comments. Span text comes from an outside app: it is only ever React text, never markup, a
-// link or an image source.
+// step that went through bobr. Its header is its tree row's: the same name, status and measures, then the
+// records it ran for as linked tags (agent, operation, model, vendor) and "Open call" when a call of
+// bobr's is behind it. A span shows its error first when it failed, its text in the format the server
+// answers, then under Attributes its facts, media, attributes and events as rows, and under Feedback its
+// scores and comments. A step through bobr leads with its attempts: each vendor tried, with how it ended.
+// Span text comes from an outside app: it is only ever React text, never markup, a link or an image source.
 import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { duration, utcStamp, utcTime } from '../../lib/format';
+import { count, duration, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
-import { ErrorState, Icon, Status } from '../../ui/kit';
-import { StatusIcon } from '../../ui/StatusIcon';
-import { CallStep } from '../calls/CallPanel';
-import { StepFrame, StepSection, type StepTab, TextSection } from '../calls/CallParts';
+import { Chip, CostChip, DurationChip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
+import { quote } from '../../ui/filter';
+import { Section } from '../../ui/form';
+import { HoverCard } from '../../ui/HoverCard';
+import { Button, ErrorState, Icon } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
+import { KeyValues } from '../../ui/ValueRows';
+import { errorWords } from '../calls/calls';
+import { CallStep, CallView, useCall } from '../calls/CallPanel';
+import { StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSection, useStepReveal } from '../calls/CallParts';
 import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
-import { fetchMedia, type SpanDetail, type TraceDetail, type TraceSpan, TYPE_ICON } from './traces';
+import { listHref } from './list';
+import { type CallNode, fetchMedia, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan } from './traces';
+import { kindIcon, rowOf, StepChips, type StepItem, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const TONE = { ok: 'ok', error: 'fail', unset: 'none' } as const;
 const NO_MEDIA: string[] = [];
 
 // Media shows inline only as these images, or as audio/* and video/*, which a browser plays but never
@@ -39,14 +49,11 @@ function errorText(d: SpanDetail): string | undefined {
   return [ex.message, out.status_message].find((v): v is string => typeof v === 'string' && v !== '');
 }
 
-function Pairs({ rows, className }: { rows: [string, ReactNode][]; className: string }) {
-  return <dl className={className}>{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>;
-}
-
-function Facts({ s }: { s: SpanDetail['span'] }) {
+// factRows are a span's own facts, as a label and its value.
+function factRows(s: SpanDetail['span']): [string, ReactNode][] {
   const rows: [string, ReactNode][] = [
-    ['Type', s.type],
-    ['Status', <Status tone={TONE[s.status]}>{s.status}</Status>],
+    ['Type', TYPE_WORD[s.type] ?? s.type],
+    ['Status', <StatusMark value={s.status} ended={!!s.ended_at} word />],
     ['Duration', duration(s.latency_ms)],
     ['Started', `${utcStamp(s.started_at, true)} UTC`],
   ];
@@ -54,7 +61,7 @@ function Facts({ s }: { s: SpanDetail['span'] }) {
     if (v) rows.push([label as string, v]);
   }
   if (s.call_id) rows.push(['Call', <a className="ent mono" href={href('calls', s.call_id)}>{s.call_id}</a>]);
-  return <Pairs className="tv-facts" rows={rows} />;
+  return rows;
 }
 
 const attrRows = (a?: Record<string, string>): [string, ReactNode][] => Object.keys(a ?? {}).sort().map((k) => [k, a![k]]);
@@ -106,19 +113,18 @@ function Media({ ids }: { ids: string[] }) {
   );
 }
 
-const WORD = { ok: 'Success', error: 'Error', unset: 'No status' } as const;
-
-// Attributes is a span's facts, its media, its attributes sorted by key, and its events.
+// Attributes is a span's facts, its media, its attributes sorted by key, and its events, each as rows: a
+// long key wraps in its own column and never pushes its value out of view.
 function Attributes({ d }: { d: SpanDetail }) {
   const s = d.span;
   return (
     <>
-      <Facts s={s} />
+      <KeyValues plain className="tv-own" rows={factRows(s)} />
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && (
         <>
-          <h4 className="sd-sub">Span attributes</h4>
-          <Pairs className="tv-attrs" rows={attrRows(s.attributes)} />
+          <h4 className="sd-sub">Step attributes</h4>
+          <KeyValues className="tv-attrs" rows={attrRows(s.attributes)} />
         </>
       )}
       {(s.dropped_attributes ?? 0) > 0 && (
@@ -132,7 +138,7 @@ function Attributes({ d }: { d: SpanDetail }) {
           {s.events!.map((e, i) => (
             <div key={i} className="tv-event">
               <b>{e.name}</b> <span className="muted">{utcTime(e.at)} UTC</span>
-              <Pairs className="tv-attrs" rows={attrRows(e.attributes)} />
+              {Object.keys(e.attributes ?? {}).length > 0 && <KeyValues className="tv-attrs" rows={attrRows(e.attributes)} />}
             </div>
           ))}
         </>
@@ -141,10 +147,66 @@ function Attributes({ d }: { d: SpanDetail }) {
   );
 }
 
+// AddFeedback sits on the Feedback section's title line: it opens the section, brings it under the tabs
+// and puts the cursor in its first field, the score's name or the comment.
+function AddFeedback(): ReactElement {
+  const reveal = useStepReveal();
+  const [to, setTo] = useState<{ section: Element | null }>();
+  useEffect(() => {
+    to?.section?.querySelector<HTMLElement>('form input:not(:disabled), form textarea:not(:disabled)')?.focus();
+  }, [to]);
+  return (
+    <Button size="sm" variant="ghost" icon="plus" className="sd-add"
+      onClick={(e) => {
+        reveal('feedback');
+        setTo({ section: e.currentTarget.closest('[data-step="feedback"]') });
+      }}>
+      Add feedback
+    </Button>
+  );
+}
+
+// agentTag is the agent a step ran for, as a tag. An agent has no page of its own: the tag opens the
+// traces of that agent, and its card says where that leads.
+function agentTag(agent: string): ReactElement {
+  const traces = listHref({ q: `agent:${quote(agent)}` });
+  return (
+    <HoverCard key="agent" title={agent} icon="bot" label={`Agent ${agent}`} note="The agent this step ran for." links={[{ label: 'Its traces', href: traces }]}>
+      <Chip href={traces} outline icon="bot">{agent}</Chip>
+    </HoverCard>
+  );
+}
+
+// tagsOf are the records a step ran for, as linked tags in one order: agent, operation, model, vendor.
+// An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not
+// have says so there.
+function tagsOf(o: { agent?: string; operation?: string; model?: string; vendor?: string }): ReactNode {
+  const tags = [
+    o.agent && agentTag(o.agent),
+    o.operation && <EntityLink key="operation" kind="operation" name={o.operation} variant="tag" />,
+    o.model && <EntityLink key="model" kind="model" name={o.model} variant="tag" />,
+    o.vendor && <EntityLink key="vendor" kind="vendor" name={o.vendor} variant="tag" />,
+  ].filter(Boolean);
+  return tags.length ? tags : undefined;
+}
+
+// metaOf is the first line under a step's name: its status in a word, then its row's chips, every one of
+// them, then what kind of step it is.
+function metaOf(row: StepRow, below?: number): ReactNode {
+  return (
+    <>
+      <StatusMark {...stepStatus(row, below)} word className="sd-st" />
+      <StepChips row={row} all />
+      <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
+    </>
+  );
+}
+
 // SpanStep is one span. span is the tree's row, so the chips draw at once; the detail (text, attributes,
 // events, media) is read here. The scores and comments have reads of their own, so they show while the
-// detail loads or when it fails.
-export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open }: {
+// detail loads or when it fails. item is the span's row in the tree, agent the agent it ran for and below
+// how many steps under it failed: with them the header says what the row says.
+export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open, item, agent, below }: {
   traceId: string;
   trace: TraceDetail['trace'];
   span: TraceSpan;
@@ -152,6 +214,9 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   onTab?(tab: StepTab): void;
   header?: boolean;
   open?: StepTab[];
+  item?: StepItem;
+  agent?: string;
+  below?: number;
 }): ReactElement {
   const d = useApi<SpanDetail>(`/admin/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(span.span_id)}`);
   const data = d.data;
@@ -163,18 +228,19 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   const wait = !data && !d.error;
   const s = data?.span;
   const err = data && s?.status === 'error' ? errorText(data) : undefined;
-  const used = span.input_tokens + span.cache_read_tokens + span.cache_write_tokens + span.reasoning_tokens + span.output_tokens;
+  const row = rowOf(item ?? { kind: 'span', span, depth: 0 });
+  const [feedback, setFeedback] = useState<number>();
+  const session = useSession();
+  // The Feedback section has a form to go to when a key can score or the person may comment.
+  const canAdd = session.mode === 'key' || (can(session, 'change') && !trace.sensitive);
+  const facts = s ?? span;
+  // A read that failed is said once, by its error: the sections do not then claim there is no text.
+  const empty = d.error !== undefined ? 'Not loaded.' : undefined;
   return (
-    <StepFrame icon={TYPE_ICON[span.type] ?? 'hist'} title={span.name} idChip={span.span_id} header={header} tab={tab} onTab={onTab} open={open}
+    <StepFrame icon={kindIcon(span.type)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
       actions={span.call_id && <a className="btn out sm" href={href('calls', span.call_id)}>Open call</a>}
-      meta={<>
-        <span className="sd-st"><StatusIcon tone={TONE[span.status]} label={WORD[span.status]} />{WORD[span.status]}</span>
-        <DurationChip ms={span.latency_ms} />
-        {used > 0 && <TokensChip n={used} />}
-        {span.cost_usd > 0 && <CostChip usd={span.cost_usd} />}
-        <Chip>{span.type}</Chip>
-        {span.model && <Chip mono>{span.model}</Chip>}
-      </>}
+      meta={metaOf(row, below)}
+      tags={tagsOf({ agent, operation: span.operation, model: span.model })}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {s?.status === 'error' && (s.error_type || err) && (
@@ -186,25 +252,104 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
           </p>
         )}
       </>}>
-      <TextSection tab="input" parsed={request} value={own ? data.input : undefined} wait={wait} />
-      <TextSection tab="output" parsed={response} value={own ? data.output : undefined} wait={wait} note={data?.truncated && 'Cut to fit 1 MiB'} />
-      <StepSection tab="attributes" title="Attributes">
+      <TextSection tab="input" parsed={request} sent={call && typeof data.input === 'string' ? data.input : undefined} value={own ? data.input : undefined} tool={span.tool} wait={wait} empty={empty} />
+      <TextSection tab="output" parsed={response} sent={call && typeof data.output === 'string' ? data.output : undefined} value={own ? data.output : undefined} tool={span.tool} wait={wait} empty={empty}
+        note={data?.truncated && 'Cut to fit 1 MiB'} />
+      <StepSection tab="attributes" title="Attributes" count={wait ? undefined : factRows(facts).length + Object.keys(facts.attributes ?? {}).length}>
         {/* When the detail cannot be read, the facts the tree's row holds are still true. */}
-        {data ? <Attributes d={data} /> : wait ? <div className="sd-wait" aria-busy="true" aria-label="Loading" /> : <Facts s={span} />}
+        {data ? <Attributes d={data} /> : wait ? <div className="sd-wait" aria-busy="true" aria-label="Loading" /> : <KeyValues plain className="tv-own" rows={factRows(span)} />}
       </StepSection>
-      <StepSection tab="feedback" title="Feedback"><Feedback trace={trace} span={span} /></StepSection>
+      <StepSection tab="feedback" title="Feedback" count={feedback} aside={canAdd && <AddFeedback />}>
+        <Feedback trace={trace} span={span} onCount={setFeedback} />
+      </StepSection>
     </StepFrame>
   );
 }
 
+// Attempts is the ledger of a call a step went through: each vendor attempt in order with how it ended,
+// its vendor and that vendor's model, its tier (counted from 0, as the ledger and the calls screen count
+// them), how long it took and what it cost, and the prompt version the call used. It folds: the line beside
+// its title says how many there were, and it starts open only on a call that failed, where the attempts are
+// what the step is opened for.
+function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
+  const prompt = splitPrompt(node.prompt);
+  const n = node.attempts.length;
+  const rows: [string, ReactNode][] = node.attempts.map((a, i) => [
+    `Attempt ${count(i + 1)}, tier ${a.tier}`,
+    <span className="sd-at">
+      <StatusMark value={a.status} ended word />
+      {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
+      <span className="mono muted">{a.vendor_model}</span>
+      <span className="chips">
+        <DurationChip ms={a.latency_ms} fail={a.status === 'error'} />
+        {a.error_kind && <Chip tone="fail" title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
+        {a.cost_usd > 0 && <CostChip usd={a.cost_usd} />}
+      </span>
+    </span>,
+  ]);
+  if (prompt) {
+    rows.push(['Prompt', <a className="ent mono" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>]);
+  }
+  // The call's own time, said when it is not the step's: the app's span waits a little longer than bobr works.
+  const through = node.latency_ms !== ms ? `, ${duration(node.latency_ms)} in bobr` : '';
+  return (
+    <Section fold className="sd-sec sd-atts" title="Attempts" defaultOpen={node.status === 'error'}
+      aside={<span className="sd-n">{`${count(n)} ${n === 1 ? 'attempt' : 'attempts'}${through}`}</span>}>
+      <KeyValues plain className="sd-at-rows" rows={rows} />
+    </Section>
+  );
+}
+
 export type Step =
-  | { kind: 'span'; traceId: string; trace: TraceDetail['trace']; span: TraceSpan }
-  | { kind: 'call'; callId: string; traceUrl?: string };
+  | { kind: 'span'; traceId: string; trace: TraceDetail['trace']; span: TraceSpan; item?: StepItem; agent?: string; below?: number }
+  | { kind: 'call'; callId: string; traceUrl?: string; item?: StepItem; agent?: string };
+
+type FrameProps = { tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
+
+// heldOf is what the trace knows about a step that went through bobr, for the call's frame to draw in
+// place of its own: the row's name, measures and tags, "Open call" and the attempts.
+function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
+  const row = rowOf(item);
+  const node = row.node;
+  return {
+    icon: kindIcon(row.type), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
+    actions: <a className="btn out sm" href={href('calls', id)}>Open call</a>,
+    meta: metaOf(row),
+    tags: tagsOf({ agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
+    lead: node && <Attempts node={node} ms={row.ms} />,
+  };
+}
+
+// CallHolder gives a call drawn under it (the call's side panel on the trace page) what the trace knows
+// about the step, so its measures, its tags and its attempts read as they do beside the trace list.
+export function CallHolder({ id, item, agent, children }: { id: string; item: StepItem; agent?: string; children: ReactNode }): ReactElement {
+  return <StepHolder.Provider value={heldOf(id, item, agent)}>{children}</StepHolder.Provider>;
+}
+
+// HeldCall is a step that went through bobr, drawn by the call's own reader (calls/CallPanel.tsx) under
+// what the trace knows about it. Until the call is read, and when it cannot be, the same header stands
+// over the call's answer, so a step never loses its name.
+function HeldCall({ id, traceUrl, item, agent, ...frame }: { id: string; traceUrl?: string; item: StepItem; agent?: string } & FrameProps): ReactElement {
+  const call = useCall(id);
+  const held = heldOf(id, item, agent);
+  const wait = !call.last && !call.missing && !call.error;
+  return (
+    <StepHolder.Provider value={held}>
+      {call.last ? <CallView id={id} call={call} traceUrl={traceUrl} {...frame} /> : (
+        <StepFrame icon={held.icon!} title={held.title} {...frame} lead={<CallView id={id} call={call} />}>
+          <TextSection tab="input" wait={wait} empty="Not loaded." />
+          <TextSection tab="output" wait={wait} empty="Not loaded." />
+        </StepFrame>
+      )}
+    </StepHolder.Provider>
+  );
+}
 
 // StepDetail is a trace's selected step: a span's own detail, or the call's for a step that went through
 // bobr. A new step starts a new detail (its key), so no text or fold of the last one shows under it.
-export function StepDetail({ step, ...frame }: { step: Step; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] }): ReactElement | null {
-  return step.kind === 'call'
-    ? <CallStep key={step.callId} id={step.callId} traceUrl={step.traceUrl} {...frame} />
-    : <SpanStep key={step.span.span_id} traceId={step.traceId} trace={step.trace} span={step.span} {...frame} />;
+export function StepDetail({ step, ...frame }: { step: Step } & FrameProps): ReactElement | null {
+  if (step.kind === 'span') return <SpanStep key={step.span.span_id} traceId={step.traceId} trace={step.trace} span={step.span} item={step.item} agent={step.agent} below={step.below} {...frame} />;
+  return step.item
+    ? <HeldCall key={step.callId} id={step.callId} traceUrl={step.traceUrl} item={step.item} agent={step.agent} {...frame} />
+    : <CallStep key={step.callId} id={step.callId} traceUrl={step.traceUrl} {...frame} />;
 }
