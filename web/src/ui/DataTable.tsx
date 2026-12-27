@@ -321,7 +321,7 @@ export function DataTable<R>(p: {
   const paging = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
   // A folded group's rows are not drawn: shown are the rows that are.
   const { groupBy } = p;
-  // The folds are the signed-in person's own (ui/columns.ts): a table drawn with nobody signed in keeps none.
+  // The folds are the signed-in person's own (ui/folds.ts): a table drawn with nobody signed in keeps none.
   const me = useOptionalSession()?.principal;
   const [folded, setFold] = useFolds(p.groupFold, me && { project: me.project, who: me.name });
   const folds = p.groupFold !== undefined && groupBy !== undefined;

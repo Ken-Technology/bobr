@@ -8,7 +8,7 @@ import { createContext, createElement, type ReactNode, useCallback, useContext, 
 import { api, ApiError, onUnauthorized } from '../api/client';
 import type { Health, Principal, Role4Key } from '../api/types';
 import { forgetRecent } from '../shell/recent';
-import { forgetFolds } from '../ui/columns';
+import { forgetFolds } from '../ui/folds';
 import { forgetKey, storedKey, storeKey } from './key';
 
 export { storedKey } from './key';
@@ -152,7 +152,7 @@ export function SessionProvider(props: { children: ReactNode }) {
     forgetKey();
     // Nor the pages this person viewed in this project on this browser: signing out is how a person clears their
     // own, and an ended session (a 401) is not. The lists of other people on the browser stay theirs. The same
-    // goes for the groups this person folded in a list (ui/columns.ts).
+    // goes for the groups this person folded in a list (ui/folds.ts).
     if (s.principal) {
       forgetRecent(s.principal.project, s.principal.name);
       forgetFolds(s.principal.project, s.principal.name);
