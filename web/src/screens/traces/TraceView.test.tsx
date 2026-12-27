@@ -185,9 +185,10 @@ describe('trace view: side panel', () => {
     await user.click(pick(row(await tree(), 4)));
     const s5 = await panel('execute_tool refund');
     await within(s5).findAllByText(/refund not allowed for order 1234/);
-    const first = s5.querySelector('.pbody')!.firstElementChild!;
-    expect(first.textContent).toContain('PermissionDenied');
-    expect(first.textContent).toContain('refund not allowed for order 1234');
+    const err = s5.querySelector('.tv-err')!;
+    expect(err.textContent).toContain('PermissionDenied');
+    expect(err.textContent).toContain('refund not allowed for order 1234');
+    expect(err.compareDocumentPosition(within(s5).getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(s5).getByText('exception')).toBeTruthy(); // the event
   });
 
