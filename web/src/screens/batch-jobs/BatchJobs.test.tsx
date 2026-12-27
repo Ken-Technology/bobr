@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, timeOfDay } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
+import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
@@ -109,7 +110,7 @@ describe('batch jobs', () => {
     expect(await screen.findByText('support.reply')).toBeTruthy();
   });
 
-  it('an old link with a state opens filtered; a state the field does not offer filters nothing and says why', async () => {
+  it('an old link with a state opens filtered; a state no job can be in is not asked for, and matches no job', async () => {
     const { calls } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?state=completed' });
     await screen.findByText('50 of 50');
     expect(listCalls(calls)[0].query.get('state')).toBe('completed');
@@ -117,11 +118,19 @@ describe('batch jobs', () => {
     cleanup();
 
     const again = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch?state=bogus' });
-    await screen.findByText('38 of 100');
+    // The list is the filtered one with no job, not every job; older jobs are not offered, as none would match.
+    expect(await screen.findByText('No batch jobs match')).toBeTruthy();
     expect(listCalls(again.calls)[0].query.get('state')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
-    expect((screen.getByRole('textbox', { name: 'Search jobs' }) as HTMLInputElement).value).toBe('state:bogus');
-    expect(screen.getByRole('alert').textContent).toMatch(/^State takes /);
+    expect(screen.getByRole('button', { name: 'Remove filter: State is bogus' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Search jobs' }) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    await again.user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await screen.findByText('38 of 100');
+    // Typed in the search field, the same state is refused with the reason, and the jobs stay.
+    await again.user.type(screen.getByRole('textbox', { name: 'Search jobs' }), 'state:bogus{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^State takes /);
+    expect(screen.getByText('38 of 100')).toBeTruthy();
   });
 
   it('the operation filter asks the list route, also when it is typed into the search field', async () => {
@@ -305,6 +314,8 @@ describe('batch jobs', () => {
     expect(screen.getByText('The id in the address matches no job on this server.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Copy the id/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Batch job' })).toBeTruthy();
+    // A job that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
     expect(screen.queryByText(/not found/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });

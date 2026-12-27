@@ -94,8 +94,16 @@ describe('models: change vendors and set limits', () => {
     const vendor = within(dialog).getByRole('combobox', { name: 'Vendor to remove' });
     expect(choices(vendor)).toEqual(['fake-a', 'fake-b', 'fake-c']);
     await user.selectOptions(vendor, 'fake-b');
-    expect(dialog.querySelector('.mb-warn')!.textContent)
+    // The warning is the kit's warning note, an amber box after its icon; the choice is the kit's radio cards.
+    const warn = dialog.querySelector('.note.warn') as HTMLElement;
+    expect(warn.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(warn.textContent)
       .toBe('With one vendor left, a call to small-2 fails when fake-a is down or at its limit: bobr has no second place to send it.');
+    const what = within(dialog).getByRole('radiogroup', { name: 'What to change' });
+    expect(what.className).toBe('rcards');
+    expect([...what.querySelectorAll('.rcard')].map((c) => [c.querySelector('b')?.textContent, c.classList.contains('on')]))
+      .toEqual([['Add a vendor', false], ['Remove a vendor', true], ['Change the order', false]]);
+    expect(dialog.querySelector('.mb-opt, .mb-warn')).toBeNull();
     await review(user, dialog);
     expect(posts[0].query.get('dry_run')).toBe('true');
     expect(JSON.parse(posts[0].body!)).toEqual({

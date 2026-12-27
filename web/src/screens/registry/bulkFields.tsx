@@ -3,33 +3,24 @@
 
 // Fields the registry's bulk drawers share: one pick among a few choices, each a card that says what it
 // does, and the names a drawer was opened on.
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { Pill } from '../../ui/kit';
+import { RadioCards } from '../../ui/RadioCards';
 import './models-bulk.css';
 
 export interface ChoiceOption<T extends string> { value: T; label: string; hint?: string }
 
-// Choice is one pick among a few: radio buttons drawn as cards, the label and a line on what it does. Each
-// radio is named by its label alone; the line describes it.
+// Choice is one pick among a few: the kit's radio cards under the label a drawer's fields have. Each radio is named
+// by its label alone; the line under it describes it.
 export function Choice<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: ChoiceOption<T>[]; onChange(v: T): void;
 }): ReactElement {
-  const id = useId();
   return (
-    <fieldset className="mb-choice">
-      <legend>{label}</legend>
-      {options.map((o) => (
-        <label key={o.value} className={o.value === value ? 'mb-opt on' : 'mb-opt'}>
-          <input type="radio" name={id} aria-label={o.label} aria-describedby={o.hint ? `${id}-${o.value}` : undefined}
-            checked={o.value === value} onChange={() => onChange(o.value)} />
-          <span>
-            <b>{o.label}</b>
-            {o.hint && <small id={`${id}-${o.value}`}>{o.hint}</small>}
-          </span>
-        </label>
-      ))}
-    </fieldset>
+    <div className="mb-picked">
+      <span className="mb-label" aria-hidden="true">{label}</span>
+      <RadioCards<T> label={label} value={value} onChange={onChange} options={options.map((o) => ({ value: o.value, title: o.label, hint: o.hint }))} />
+    </div>
   );
 }
 

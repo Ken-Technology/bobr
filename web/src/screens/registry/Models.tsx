@@ -3,18 +3,19 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, replaceHash } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ago, count, money, NONE } from '../../lib/format';
+import { ago, count, dateShort, money, NONE } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
-import { type Column, DataTable } from '../../ui/DataTable';
+import { Chip } from '../../ui/Chip';
+import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { type Filter, parseTerm, splitTerms, termOf } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
@@ -33,6 +34,7 @@ import {
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
 import { ReplaceButton } from '../replace/links';
+import { replaceHref } from '../replace/replace';
 import { Changes } from './Changes';
 import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
@@ -43,7 +45,7 @@ import { billsTokens, included, listPrices, type Price, priceSource, priceText, 
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
-import { UnreadUseProp, useUsage } from './usage';
+import { useUsage } from './usage';
 import './models-bulk.css';
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -88,7 +90,8 @@ const rated = (m: ModelSpec) => listPrices(m).prices.filter((p) => !included(p))
 // PriceCell is the In column: the input price per 1M tokens rounded to the cent, or the price in words when it bills
 // neither input nor output tokens ("Included", "$0.006 per second", "No price"), then how it is kept on a small line.
 // Its title has the exact prices when the cents hide digits or the columns leave a unit price out, and the note when
-// the prices are not the model's own.
+// the prices are not the model's own. A phone has no Out column: there the cell is both prices in one sentence
+// ("$3.00 in, $15.00 out"), and of how the price is kept only the warning, so a row stays two lines.
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
@@ -97,43 +100,74 @@ function PriceCell({ m }: { m: ModelSpec }) {
   const output = rateSpan(billed, OUT);
   const hidden = input !== span(billed, IN) || output !== span(billed, OUT) || (!!(input || output) && !!span(billed, unitRates));
   const title = [hidden ? priceText(prices) : '', note ?? ''].filter(Boolean).join('. ');
+  const unconfirmed = keep === 'unconfirmed' && <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>;
   return (
-    <span className="mb-price">
-      <span className="mb-rate" title={title || undefined}>{input ?? (output ? NONE : priceText(prices))}</span>
-      {billed.length > 0 && billed.length < prices.length && <small>Included at some vendors</small>}
-      {keep === 'unconfirmed'
-        ? <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>
-        : keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
-    </span>
+    <>
+      <span className="mb-price hide-phone">
+        <span className="mb-rate" title={title || undefined}>{input ?? (output ? NONE : priceText(prices))}</span>
+        {billed.length > 0 && billed.length < prices.length && <small>Included at some vendors</small>}
+        {unconfirmed || (keep !== 'none' && keep !== 'unconfirmed' && <small>{KEEPING_WORDS[keep]}</small>)}
+      </span>
+      <span className="mb-phone only-phone">
+        <span>{priceText(prices, false)}</span>
+        {unconfirmed}
+      </span>
+    </>
   );
 }
 
-// The columns between the status mark and the upstream state. phone says where a cell goes in a phone row: the types
-// end the first line, the rest make the second; a price shows its header before it there ("In, per 1M $3.00"), a row
-// of tags needs none.
+// lowest is the least rate a model bills for input or output tokens, which the price columns sort by. A model
+// that bills none (included, priced by the unit, no price) sorts as 0: its tokens cost nothing.
+const lowest = (o: ApiObject, rate: (p: Price) => (number | undefined)[]) =>
+  Math.min(...rated(specOf<ModelSpec>(o)).flatMap(rate).filter((v): v is number => (v ?? 0) > 0), Infinity);
+const byRate = (rate: (p: Price) => (number | undefined)[]) => (a: ApiObject, b: ApiObject) => {
+  const [x, y] = [lowest(a, rate), lowest(b, rate)].map((v) => (v === Infinity ? 0 : v));
+  return x - y || byText(a.name, b.name);
+};
+
+// The columns between the status mark and the upstream state. phone says where a cell goes in a phone row, which is
+// two lines: the upstream state ends the first, and the types and the price (both rates in one sentence) make the
+// second. The Out column and the route's tags would take a third line, so a phone leaves them to the model's page.
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name) },
   {
-    key: 'types', header: 'Types', width: '120px', phone: 'end', phoneLabel: false,
-    cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span>,
+    key: 'types', header: 'Types', width: '140px', phone: 'line', phoneLabel: false,
+    cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).map(typeWord).join(', ')}</span>,
   },
-  { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', phone: 'line', phoneLabel: true, cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
   {
-    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right', phone: 'line', phoneLabel: true,
+    key: 'in', header: 'In, per 1M', width: '140px', align: 'right', phone: 'line', phoneLabel: false, sort: byRate(IN),
+    cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} />,
+  },
+  {
+    key: 'out', header: 'Out, per 1M', width: '130px', align: 'right', phone: 'hide', sort: byRate(OUT),
     cell: (o) => {
       const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', phone: 'line', phoneLabel: false, cell: (o) => <RouteTags route={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', phone: 'hide', cell: (o) => <RouteTags route={specOf<ModelSpec>(o).route} /> },
 ];
+
+// The list's sort is in the address, as the trace list's is: ?order=in, and ?order=-in for highest first. By name,
+// A to Z, is the list as it opens and takes no parameter.
+const SORTED = new Set(['name', 'in', 'out']);
+// KEEP is what the address holds beside the filter: it stays through a change of the filter and through its clear.
+const KEEP = ['order'];
+const BY_NAME: Sort = { key: 'name', dir: 'asc' };
+function sortOf(order: string | null): Sort {
+  const desc = !!order?.startsWith('-');
+  const key = desc ? order!.slice(1) : order ?? '';
+  return SORTED.has(key) ? { key, dir: desc ? 'desc' : 'asc' } : BY_NAME;
+}
+const orderOf = (s: Sort) => (s.key === BY_NAME.key && s.dir === BY_NAME.dir ? '' : `${s.dir === 'desc' ? '-' : ''}${s.key}`);
 
 // ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
 // the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
-// list body with its states and its count, and the table edge to edge. The filter is kept in the address, which
-// useListTools reads and writes. Someone who may write models ticks rows, and the bar docked under the list (the
-// kit's dock "foot") acts on them; a new filter starts from nothing ticked.
-export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
+// list body with its states and its count, and the table edge to edge. The filter and the sort are kept in the
+// address: useListTools reads and writes the filter and keeps order through a change of it. Someone who may write
+// models ticks rows, and the bar docked under the list (the kit's dock "foot") acts on them; a new filter starts
+// from nothing ticked.
+export function ModelList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canEdit = can(session, editRole('model'));
   const states = useUpstreamStates();
@@ -145,9 +179,10 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
       cell: (o) => (states ? <UpstreamStatus s={states.get(o.name)} /> : null),
     },
     ...COLUMNS,
-    // The state in words. A model with no state, and a read that failed, leave the cell empty.
+    // The state in words, which ends a phone row's first line. A model with no state, and a read that failed, leave
+    // the cell empty.
     {
-      key: 'upstream', header: 'Upstream', width: '140px', phone: 'line', phoneLabel: false,
+      key: 'upstream', header: 'Upstream', width: '140px', phone: 'end',
       cell: (o) => {
         const s = states?.get(o.name);
         return s ? <UpstreamState s={s} /> : undefined;
@@ -172,14 +207,22 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   ], [types, vendors]);
   // The rows are read when every list has answered; until then, and when a read failed, the list body says so.
   const read = !r.loading && r.error === undefined;
-  const tools = useListTools({ path: 'models', rows: read ? r.models : undefined, fields, text: modelText, noun: ['model', 'models'] });
+  const tools = useListTools({ path: 'models', rows: read ? r.models : undefined, fields, text: modelText, noun: ['model', 'models'], keep: KEEP });
+  const sort = sortOf(query.get('order'));
+  // A header press is a step of the history, as a filter is: Back gives the order before it.
+  const setSort = (next: Sort) => {
+    const q = new URLSearchParams(query);
+    q.delete('order');
+    const order = orderOf(next);
+    const rest = q.toString();
+    navigate(`${href('models')}${order || rest ? '?' : ''}${[order && `order=${order}`, rest].filter(Boolean).join('&')}`);
+  };
   // In name order, as the table starts: the bar's actions list the ticked models in that order, as today.
   const rows = useMemo(() => [...tools.rows].sort((a, b) => byText(a.name, b.name)), [tools.rows]);
   const sel = useSelection(tools.scope, rows.map((o) => o.name));
   const picked = rows.filter((o) => sel.selected.has(o.name));
   const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload, dock: 'foot' });
-  // none: the project has no model. The empty state then holds the page's filled button, so the header leaves its
-  // own out, and there is nothing for a toolbar to search.
+  // none: the project has no model. The header and the toolbar stay, as on every list; the list body says so.
   const none = read && r.models.length === 0;
   // The scope switch reads the type off the filter's terms and writes it back first, so the address reads
   // ?type=chat&vendor=fake-c; picking a type takes any other term of the type away.
@@ -188,14 +231,16 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
   const setType = (t: string) => tools.builder.onChange(
     [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
   );
-  // A model is added from its catalog page (Add to project), so the page's filled button goes there.
-  const add = (size: 'md' | 'sm') => <Button variant="primary" size={size} href={href('catalog')}>Add a model</Button>;
+  // A model is added from its catalog page (Add to project), so the page's one filled button goes there, with the
+  // plus every create button has. The empty list's own is an outline: the header holds the filled one.
   return (
     <>
-      <SectionHeader tab="models" actions={canEdit && !none ? add('sm') : undefined} />
+      <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
+        actions={canEdit ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
-      {!none && (
-        <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        {/* A switch with All alone picks nothing: a project with no model has none. */}
+        {types.length > 0 && (
           <Segmented label="Types" className="mb-types" value={type} onChange={setType}
             options={[
               { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
@@ -204,20 +249,20 @@ export function ModelList({ r }: { r: Registry; query: URLSearchParams }) {
                 label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
               })),
             ]} />
-          <SearchField {...tools.search} placeholder="Search models" help />
-          <FilterBuilder {...tools.builder} inSearch={isType} />
-        </Toolbar>
-      )}
+        )}
+        <SearchField {...tools.search} placeholder="Search models" help />
+        <FilterBuilder {...tools.builder} inSearch={isType} />
+      </Toolbar>
       {/* A project with no model says so whatever filter the address holds: nothing is there to match. */}
       <ListBody label="Models" density={density} loading={r.loading} error={r.error} onRetry={r.reload} {...tools.body}
         filtered={tools.body.filtered && !none}
         empty={{
           icon: 'model', title: 'No models yet',
           body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
-          action: canEdit ? add('md') : undefined,
+          action: canEdit ? <Button href={href('catalog')}>Add a model</Button> : undefined,
         }}>
         <DataTable label="Models" rows={rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
-          sort={{ key: 'name', dir: 'asc' }} rowHref={(o) => href('models', o.name)}
+          sort={sort} onSort={setSort} rowHref={(o) => href('models', o.name)}
           selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
       </ListBody>
       {bulk.bar}
@@ -274,6 +319,15 @@ function IncludedRows({ p }: { p: Price }) {
 }
 
 const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
+// A date-only "2026-11-20" read as UTC midnight shows the day before west of UTC: read it at noon.
+const noon = (d: string) => `${d}T12:00:00Z`;
+// releaseDay is a release date as the app writes a day, "Nov 20", with its year when that is not this one
+// ("Nov 20, 2025"): a model is often older than a year, and a phone has no tooltip to say which November.
+export function releaseDay(date: string, now: Date = new Date()): string {
+  const at = noon(date);
+  const year = new Date(at).getFullYear();
+  return year === now.getFullYear() ? dateShort(at) : `${dateShort(at)}, ${year}`;
+}
 
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
@@ -315,24 +369,46 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const use = useUsage('model');
   const thinking = useModelThinking(o ? name : undefined);
   const crumbs = [{ label: 'Models', href: href('models') }];
-  // The duplicate dialog rides with the header, so it stays open whatever the page under it draws: a reload
-  // that fails after the copy is made must not close it before it opens the copy's page.
+  const m = specOf<ModelSpec>(o);
+  const known = facts.data?.model;
+  const week = use.of(name);
+  // fact is one chip of the header's line: what it is in grey, then its value.
+  const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
+  // The header is the page's name and state, as the operation and trace pages have theirs: the upstream state in
+  // words, the catalog identity as the id chip, the facts on the kit's line under the bar, and for an editor the
+  // one filled button, Edit, after a More menu with the rest. The duplicate dialog rides with the header, so it
+  // stays open whatever the page under it draws: a reload that fails after the copy is made must not close it
+  // before it opens the copy's page.
   const header = (
     <>
       <PageHeader
         icon="model"
         crumbs={crumbs}
         title={name}
+        idChip={o && m.catalog ? m.catalog : undefined}
         status={o && <UpstreamHeader name={name} />}
+        facts={o && (
+          <>
+            {m.family && <EntityLink kind="family" name={m.family} variant="tag" />}
+            {fact('Types', typesOf(m).map(typeWord).join(', ') || NONE)}
+            {!m.catalog && fact('Catalog', 'Not linked')}
+            {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
+            {known?.context_window ? fact('Context', count(known.context_window)) : null}
+            {known?.release_date ? fact('Released', releaseDay(known.release_date), known.release_date) : null}
+            {use.error
+              ? fact('Calls and spend, 7 days', 'Could not be read')
+              : fact('Last 7 days', week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : NONE)}
+            {fact('Updated', `${o.updated_by}, ${ago(o.updated_at)}`)}
+          </>
+        )}
         actions={o && can(session, editRole('model')) && (
           <>
-            {/* Edit and Replace everywhere are buttons at every width; the rarer actions are one menu beside them. */}
             <MoreMenu label={`More for model ${name}`} items={[
               { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
               { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
+              { key: 'replace', label: 'Replace everywhere', run: () => navigate(replaceHref({ from: [name] })) },
             ]} />
-            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
-            <ReplaceButton from={[name]} primary />
+            <Button size="sm" variant="primary" onClick={() => setEditing('form')}>Edit</Button>
           </>
         )}
       />
@@ -352,13 +428,12 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     return (
       <>
         {header}
-        <EmptyState icon="model" title={`No model named ${name}.`} action={<Button href={href('models')}>All models</Button>}>
-          It may have been renamed or deleted.
+        <EmptyState icon="model" title={`No model named ${name}`} action={<Button href={href('models')}>All models</Button>}>
+          It may have been renamed or deleted, or the address is mistyped.
         </EmptyState>
       </>
     );
   }
-  const m = specOf<ModelSpec>(o);
   const source = priceSource(m);
   const price = source.from === 'none' ? undefined : source.price;
   const unconfirmed = priceKeeping(m) === 'unconfirmed';
@@ -383,25 +458,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       </div>
     </Card>
   );
-  const known = facts.data?.model;
-  const week = use.of(name);
   return (
     <>
       {header}
       <div className="scroll">
         <div className="content">
-          <dl className="props">
-            {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
-            <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
-            {!m.catalog && <div><dt>Catalog</dt><dd>Not linked</dd></div>}
-            {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
-            {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
-            {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
-            {use.error ? <UnreadUseProp /> : (
-              <div><dt>Last 7 days</dt><dd>{week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : '-'}</dd></div>
-            )}
-            <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
-          </dl>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <UpstreamNotice name={name} />
           <div className="two rg-top">
@@ -440,7 +501,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
               {catalogCard}
             </div>
           )}
-          <ModelUsedBy name={name} />
+          <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
               onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('model', name, renamedTo)) : r.reload())} />

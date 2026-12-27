@@ -4,7 +4,7 @@
 // Fixtures answer the app's API requests in the browser, for tests and for `pnpm demo`.
 // Nothing in src/fixtures reaches the production bundle.
 import type { ApiRequest, Transport } from '../api/client';
-import { emptied, emptyDemo, namesOf, writtenAt } from './empty';
+import { emptied, emptyDemo, everywhere, namesOf, writtenAt } from './empty';
 
 // FixtureReply is a route's answer: body is sent as JSON; text, when set, is the body as it is (a
 // YAML or CSV answer).
@@ -42,10 +42,17 @@ function writtenIn(writes: Writes, path: string): Set<string> | undefined {
   return found;
 }
 
+// writtenAnywhere is what the writes left in every collection, for the one list that is of them all (the audit
+// log): the names and ids their answers held. undefined when nothing was written.
+function writtenAnywhere(writes: Writes): Set<string> | undefined {
+  return writes.size ? new Set([...writes.values()].flatMap((names) => [...names])) : undefined;
+}
+
 // fixtureTransport answers each request from the first route that matches it; no match is a 404. Under
 // ?fixture=empty it answers every list with no rows (./empty), until a write: the list of the collection that
 // was written then holds what was written, and nothing the demo started with, for as long as the page lives.
-// A write is any other method than GET that answers 2xx and is no dry run.
+// The audit log holds the changes of what was written in any collection. A write is any other method than GET
+// that answers 2xx and is no dry run.
 export function fixtureTransport(routes: FixtureRoute[]): Transport {
   const writes: Writes = new Map();
   return async (req) => {
@@ -64,9 +71,10 @@ export function fixtureTransport(routes: FixtureRoute[]): Transport {
       if (status >= 200 && status < 300 && emptyDemo()) {
         const path = req.path.split('?')[0];
         // A GET that answered JSON answers it with no rows but the written ones: for the ledger, the calls of
-        // the keys that were written.
-        if (req.method === 'GET' && out.text === undefined && body !== undefined) body = emptied(req.path, body, writtenIn(writes, writtenAt(path)));
-        else if (req.method !== 'GET' && req.query.get('dry_run') !== 'true') {
+        // the keys that were written; for the audit log, the changes of anything that was written.
+        if (req.method === 'GET' && out.text === undefined && body !== undefined) {
+          body = emptied(req.path, body, everywhere(path) ? writtenAnywhere(writes) : writtenIn(writes, writtenAt(path)));
+        } else if (req.method !== 'GET' && req.query.get('dry_run') !== 'true') {
           const names = writes.get(path) ?? new Set<string>();
           writes.set(path, names);
           for (const name of returned(out.body)) names.add(name);

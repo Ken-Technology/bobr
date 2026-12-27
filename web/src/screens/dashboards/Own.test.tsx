@@ -63,6 +63,8 @@ const traced: FixtureRoute = {
   },
 };
 const traces1: DashboardChart = { title: 'Traces', type: 'line', span: 1, query: { measures: ['traces'], by: ['trace_name'] } };
+// The same over one list the test keeps: what it changes there is what someone else stored since the page read it.
+const overViews = (views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
 
 describe("the project's own dashboards", () => {
   beforeEach(() => {
@@ -78,6 +80,9 @@ describe("the project's own dashboards", () => {
     expect([links[7].textContent, links[7].getAttribute('href')]).toEqual(['Support costs', '#/dashboards/support-costs?range=24h']);
     // New dashboard is the strip's last item.
     expect(screen.getByRole('navigation', { name: 'Dashboards' }).lastElementChild).toBe(strip().getByRole('button', { name: 'New dashboard' }));
+    // It is the kit's quiet button, small, with its plus: no button of the strip's own.
+    expect(strip().getByRole('button', { name: 'New dashboard' }).className).toBe('btn gh sm dash-new');
+    expect(strip().getByRole('button', { name: 'New dashboard' }).querySelector('svg')).toBeTruthy();
     // A preset is bobr's own: no Add chart, and so no filled button.
     expect(filled()).toEqual([]);
   });
@@ -107,6 +112,9 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    // The sheet is in the address.
+    expect(location.hash).toBe('#/dashboards/support-costs?add');
+    const entries = history.length;
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     // Nothing is picked yet: the filled button waits for a metric, and the preview says so.
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
@@ -128,6 +136,9 @@ describe("the project's own dashboards", () => {
     expect(preview.getByRole('heading', { level: 3, name: 'Error rate by operation' }).closest('[inert]')).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    // Saved, the dashboard's address takes the sheet's place in the history: Back does not open the form again.
+    expect(location.hash).toBe('#/dashboards/support-costs');
+    expect(history.length).toBe(entries);
     const added = { title: 'Error rate by operation', type: 'line', span: 1, query: { measures: ['error_rate'], by: ['operation'] } };
     expect(writes(calls)).toHaveLength(1);
     expect(writes(calls)[0].slice(0, 3)).toEqual(['PUT', '/admin/v1/views/support-costs', '']);
@@ -173,6 +184,8 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await menu(user, 'More for Error rate', 'Edit chart');
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    // The address names the chart by its key, as chart= does: the second of three.
+    expect(location.hash).toBe('#/dashboards/support-costs?edit=c2');
     expect(shown(sheet, 'Metric')).toBe('Error rate');
     expect(sheet.queryByRole('combobox', { name: 'From a saved view' })).toBeNull();
     // Nothing changed yet: Save chart waits.
@@ -182,6 +195,7 @@ describe("the project's own dashboards", () => {
     await user.click(sheet.getByRole('button', { name: 'Save chart' }));
     await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Failing calls', 'Calls by vendor']));
     expect(await screen.findByText('Saved the chart Failing calls.')).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards/support-costs');
 
     // By keyboard: Enter opens the menu on its first row, the arrow goes down to Move earlier, Enter moves the chart.
     screen.getByRole('button', { name: 'More for Failing calls' }).focus();
@@ -233,6 +247,58 @@ describe("the project's own dashboards", () => {
     await user.click(sheet.getByRole('button', { name: 'Save chart' }));
     expect(await screen.findByText('Saved the chart Failing and falling back.')).toBeTruthy();
     expect(writes(calls).at(-1)![3]).toEqual([calls1, { ...rates, title: 'Failing and falling back' }]);
+  });
+
+  it('keep the Add chart sheet over a reload, and close it to the dashboard\'s own address', async () => {
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&add' });
+    const sheet = within(screen.getByRole('dialog', { name: 'Add chart' }));
+    expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
+    // The dashboard is drawn under it, over the address's range.
+    expect(cards().slice(0, 3)).toEqual(SAVED);
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
+  });
+
+  it('keep the Edit chart sheet over a reload, on the chart the address names', async () => {
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?edit=c3' });
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit chart' }));
+    expect(shown(sheet, 'Metric')).toBe('Calls');
+    expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe('Calls by vendor');
+    // Escape closes it, as the cross does.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit chart' })).toBeNull());
+    expect(location.hash).toBe('#/dashboards/support-costs');
+  });
+
+  it('open no sheet the address cannot mean, and put the address right', async () => {
+    // No fourth chart.
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&edit=c4' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
+    expect(cards()).toEqual(SAVED);
+  });
+
+  it('open no sheet for who may not change the dashboard, or on one that is full', async () => {
+    const first = await renderSettled({ routes: [reader, ...withViews(shared('team', [calls1]))], hash: '#/dashboards/team?add' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/team');
+    expect(writes(first.calls)).toEqual([]);
+    cleanup();
+
+    const many = Array.from({ length: 24 }, (_, i): DashboardChart => ({ ...calls1, title: `Calls ${i + 1}` }));
+    await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team?add' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/team');
+    // A full dashboard still changes the charts it has.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team?edit=c24' });
+    expect(within(screen.getByRole('dialog', { name: 'Edit chart' })).getByRole<HTMLInputElement>('textbox', { name: 'Title' }).value).toBe('Calls 24');
+  });
+
+  it('leave the sheet behind on the way to another dashboard', async () => {
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&add' });
+    expect(strip().getByRole('link', { name: 'Errors', hidden: true }).getAttribute('href')).toBe('#/dashboards/errors?range=24h');
   });
 
   it('put a removed chart back among the charts the dashboard holds by then', async () => {
@@ -358,6 +424,72 @@ describe("the project's own dashboards", () => {
     await user.click(within(box('Bars')).getByRole('link', { name: 'Expand Bars' }));
     const peek = within(await screen.findByRole('complementary', { name: 'Bars' }));
     expect(read(await peek.findByRole('table', { name: 'Series' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–'], ['All calls', '420 ms']]);
+  });
+
+  it("keep the other person's chart when two people change the project's dashboard at once", async () => {
+    const x: DashboardChart = { title: 'Errors', type: 'number', span: 1, query: { measures: ['errors'] } };
+    const views = [shared('team', [calls1])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Calls']);
+    // Someone else adds a chart while this page still shows one.
+    const theirs = (charts: DashboardChart[], at: string) => {
+      const i = views.findIndex((v) => v.name === 'team');
+      views[i] = { ...views[i], charts, updated_at: at, updated_by: 'bo@example.com' };
+    };
+    theirs([calls1, x], '2026-11-24T10:00:00Z');
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    await pick(user, sheet, 'Metric', 'Cost');
+    await user.click(sheet.getByRole('button', { name: 'Add chart' }));
+    // The save with what the page read is refused, the list read again, and the chart added to what it holds now.
+    await waitFor(() => expect(cards()).toEqual(['Calls', 'Errors', 'Cost']));
+    expect(writes(calls).map((w) => w[3]!.map((c) => c.title))).toEqual([['Calls', 'Cost'], ['Calls', 'Errors', 'Cost']]);
+    // The person is told what they did, and nothing of the second try.
+    expect(await screen.findByText('Added the chart Cost.')).toBeTruthy();
+    expect(document.querySelector('.toast.err')).toBeNull();
+
+    // A move follows its chart to where it is now, and the focus with it.
+    theirs([x, calls1, views[0].charts![2]], '2026-11-24T10:05:00Z');
+    await menu(user, 'More for Cost', 'Move earlier');
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Cost', 'Calls']));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Cost' })));
+
+    // Undo puts its chart back among the charts the dashboard holds by then, the other person's too.
+    await menu(user, 'More for Calls', 'Remove chart');
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Cost']));
+    theirs([views[0].charts![0]], '2026-11-24T10:10:00Z');
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!);
+    await user.click(within(toasts.getByText('Removed the chart Calls.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Calls']));
+    expect(await screen.findByText('Put back the chart Calls.')).toBeTruthy();
+  });
+
+  it('say so, and show the dashboard as it is now, when a change cannot be made on what someone else stored', async () => {
+    const views = [shared('team', [calls1, { ...calls1, title: 'Calls again', span: 2 }])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    // Someone else removed the chart this page is about to remove.
+    views[0] = { ...views[0], charts: [views[0].charts![1]], updated_at: '2026-11-24T10:00:00Z' };
+    await menu(user, 'More for Calls', 'Remove chart');
+    const toast = await screen.findByText('The chart Calls is no longer on the dashboard: it was changed or removed since this page read it.');
+    expect(toast.closest('.toast')!.className).toContain('err');
+    // Nothing was stored over theirs, and the page draws what the dashboard holds.
+    expect(writes(calls)).toHaveLength(1);
+    expect(views[0].charts!.map((c) => c.title)).toEqual(['Calls again']);
+    await waitFor(() => expect(cards()).toEqual(['Calls again']));
+
+    // An edit of a chart that is gone says so in its sheet, which stays open with what was typed.
+    await menu(user, 'More for Calls again', 'Edit chart');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    views[0] = { ...views[0], charts: [calls1], updated_at: '2026-11-24T10:05:00Z' };
+    await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
+    await user.type(sheet.getByRole('textbox', { name: 'Title' }), 'Renamed');
+    await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+    expect((await sheet.findByRole('alert')).textContent).toBe('The chart Calls again is no longer on the dashboard: it was changed or removed since this page read it.');
+    expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe('Renamed');
+    // Behind the sheet the page already draws what the dashboard holds.
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(cards()).toEqual(['Calls']));
+    expect(views[0].charts).toEqual([calls1]);
   });
 
   it('make a new dashboard under a name of its own, and start it empty', async () => {

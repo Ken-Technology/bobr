@@ -412,7 +412,8 @@ describe('call viewer: scores and Add to dataset', () => {
     expect(await screen.findByRole('heading', { name: 'Scores' })).toBeTruthy();
     const helpful = (await screen.findByText('helpful')).closest('.ds-sc') as HTMLElement;
     expect(within(helpful).getByText('yes')).toBeTruthy();
-    expect(within(helpful).getByText('judge helpful v2')).toBeTruthy();
+    // Where a score came from is an outlined pill, a judge's too: violet is for what is selected.
+    expect(within(helpful).getByText('judge helpful v2').className).toBe('pill ol');
     const rating = screen.getByText('user_rating').closest('.ds-sc') as HTMLElement;
     expect(within(rating).getByText('0.00')).toBeTruthy();
     expect(within(rating).getByText('feedback')).toBeTruthy();
@@ -428,8 +429,12 @@ describe('call viewer: scores and Add to dataset', () => {
     renderWithApp({ routes: [scores, ...callRoutes([callRow()]), ...fixtures], hash: `#/calls/${CALL}` });
     const row = (await screen.findByText('tone', { selector: '.ds-sc .mono' })).closest('.ds-sc') as HTMLElement;
     expect(within(row).getByText('warmth')).toBeTruthy();
-    expect(within(row).getByText('grader error').className).toContain('warn');
-    expect(within(row).getByText('judge tone v1')).toBeTruthy();
+    // A grader that failed is the kit's status mark, the amber dash and the word, as an eval run says it.
+    const failed = within(row).getByText('Grader error');
+    expect([failed.className, failed.getAttribute('data-tone')]).toEqual(['si-w', 'warn']);
+    expect(failed.querySelector('.si')!.getAttribute('aria-hidden')).toBe('true');
+    expect(row.querySelector('.st')).toBeNull();   // no dot and word
+    expect(within(row).getByText('judge tone v1').className).toBe('pill ol');
   });
 
   it('says when a call has no scores', async () => {

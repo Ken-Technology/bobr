@@ -300,6 +300,109 @@ describe('kit', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  // ListPage is a page with a header and a list whose rows each open a modal panel: from the row's Edit button, or
+  // from the start, as from an address. The panel can delete its row, and can turn every Edit button off the page.
+  function ListPage({ names = ['fake-a', 'fake-b'], start, rowsFocus = false }: { names?: string[]; start?: string; rowsFocus?: boolean }) {
+    const [rows, setRows] = useState(names);
+    const [editing, setEditing] = useState<string | undefined>(start);
+    const [locked, setLocked] = useState(false);
+    return (
+      <section className="view">
+        <header className="hdr"><h1 className="title">Budgets</h1></header>
+        <table className="dtbl">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r} className="dtbl-row" tabIndex={rowsFocus ? 0 : undefined} aria-label={rowsFocus ? `Row ${r}` : undefined}>
+                <td><a className="dtbl-link" href={`#/budget/${r}`}>{r}</a></td>
+                <td>{!locked && <button type="button" onClick={() => setEditing(r)}>Edit {r}</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {editing && (
+          <Panel title={`Budget ${editing}`} modal onClose={() => setEditing(undefined)}>
+            <input aria-label="Limit" />
+            <button type="button" onClick={() => {
+              setRows(rows.filter((r) => r !== editing));
+              setEditing(undefined);
+            }}>Delete</button>
+            <button type="button" onClick={() => setLocked(true)}>Lock the list</button>
+          </Panel>
+        )}
+      </section>
+    );
+  }
+
+  it('puts the focus on the first row left when a modal panel closes after its opener left the page, never on the body', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ListPage />);
+    await user.click(screen.getByRole('button', { name: 'Edit fake-b' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'fake-b' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'fake-a' }));
+    // The last row deleted: the page's heading takes it.
+    await user.click(screen.getByRole('button', { name: 'Edit fake-a' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const heading = screen.getByRole('heading', { level: 1, name: 'Budgets' });
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    unmount();
+  });
+
+  it('puts it there too when a modal panel opened from its address closes', async () => {
+    const user = userEvent.setup();
+    render(<ListPage start="fake-b" />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Limit'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'fake-a' }));
+  });
+
+  it('puts it on the row of an opener that left, when the row is still there and takes the focus', async () => {
+    const user = userEvent.setup();
+    render(<ListPage rowsFocus />);
+    await user.click(screen.getByRole('button', { name: 'Edit fake-b' }));
+    await user.click(screen.getByRole('button', { name: 'Lock the list' }));
+    expect(screen.queryByRole('button', { name: 'Edit fake-b' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('row', { name: 'Row fake-b' }));
+  });
+
+  it('keeps the focus in the panel below when a panel over it closes after its opener left', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [vendor, setVendor] = useState(false);
+      const [step, setStep] = useState(1);
+      return (
+        <section className="view">
+          <header className="hdr"><h1 className="title">Models</h1></header>
+          <table className="dtbl"><tbody><tr className="dtbl-row"><td><a className="dtbl-link" href="#/models/large-1">large-1</a></td></tr></tbody></table>
+          <Panel title="New model" modal onClose={() => undefined}>
+            {step === 1 ? <button type="button" onClick={() => setVendor(true)}>New vendor</button> : <p>The vendor is fake-a.</p>}
+          </Panel>
+          {vendor && (
+            <Panel title="New vendor" modal onClose={() => setVendor(false)}>
+              <button type="button" onClick={() => {
+                setStep(2);
+                setVendor(false);
+              }}>Save</button>
+            </Panel>
+          )}
+        </section>
+      );
+    }
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'New vendor' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const below = screen.getByRole('dialog', { name: 'New model' });
+    expect(screen.getAllByRole('dialog')).toEqual([below]);
+    // The page behind is still inert, so its first row could not take it: the open panel's title does.
+    expect(document.activeElement).toBe(below.querySelector('.ph-t'));
+  });
+
   it('gives the focus back to what opened a loading panel when the form drawn in its place closes', async () => {
     const user = userEvent.setup();
     // The test says when the loading ends, so no timer races its checks.
@@ -898,6 +1001,15 @@ describe('kit', () => {
   it('keeps an empty state with a title alone as it was', () => {
     const { container } = render(<EmptyState title="Nothing here" className="sm" />);
     expect(container.innerHTML).toBe('<div class="empty sm"><p class="empty-t">Nothing here</p></div>');
+  });
+
+  it("marks the empty state of an object that is not there, for the shell's list of viewed pages, and looks the same", () => {
+    const { container } = render(<EmptyState gone title="This trace is not stored." />);
+    expect(container.innerHTML).toBe('<div class="empty" data-gone=""><p class="empty-t">This trace is not stored.</p></div>');
+    // An error keeps no such mark: a request that failed says nothing about the object.
+    cleanup();
+    const failed = render(<ErrorState error={new Error('down')} />);
+    expect(failed.container.querySelector('[data-gone]')).toBeNull();
   });
 
   it('gives each mark its own mask id', () => {

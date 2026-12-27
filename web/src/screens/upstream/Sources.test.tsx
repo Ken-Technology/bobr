@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { headerProblem } from '../../lib/objects';
@@ -22,11 +22,12 @@ const NOW = new Date('2026-12-15T12:00:00Z');
 const at = (min: number) => new Date(NOW.getTime() - min * 60e3).toISOString();
 const named = (n: string) => sources().find((s) => s.name === n)!;
 const syncs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/catalog/sync');
-// countCell is the rule row's Last 30 days cell that reads text.
+// countCell is the rule row's Last 30 days cell that reads text: its value, after the label the kit's table draws
+// before it on a phone.
 const countCell = (text: string) => waitFor(() => {
-  const td = [...document.querySelectorAll('.up-rules td.up-n')].find((c) => c.textContent === `Last 30 days: ${text}`);
+  const td = [...within(screen.getByRole('table', { name: 'Project rules' })).getAllByRole('cell')].find((c) => c.querySelector('.dtbl-v')?.textContent === text);
   if (!td) throw new Error(`no count cell reads ${text}`);
-  return td as HTMLElement;
+  return td;
 });
 const DOT = '\u00a0· ';
 
@@ -94,8 +95,9 @@ describe('sources in words', () => {
     expect(switchSentence(named('vendors'), false)).toBe(
       "bobr stops reading every vendor's model list, in every project on this server: no new model, newer version or gone id is found until they are on again. What bobr already found stays.");
     expect(switchSentence(named('vendors'), true)).toBe("bobr reads every vendor's model list every hour again, in every project on this server.");
-    expect(switchedText(named('modelsdev'), false)).toBe('models.dev is off.');
-    expect(switchedText(named('vendors'), true)).toBe("The vendors' lists are on.");
+    // The toast after a switch: a sentence, the verb first.
+    expect(switchedText(named('modelsdev'), false)).toBe('Turned off models.dev.');
+    expect(switchedText(named('vendors'), true)).toBe("Turned on the vendors' lists.");
   });
 
   it('counts 30 days per kind', () => {
@@ -165,6 +167,58 @@ describe('where bobr looks', () => {
     expect(md.querySelector('.mono')).toBeNull();
   });
 
+  // emptyIn is the empty state a table draws in place of its rows: its title, its sentence and its one button.
+  const emptyIn = async (table: string) => {
+    const box = (await screen.findByRole('table', { name: table })).querySelector<HTMLElement>('tr.dtbl-empty .empty')!;
+    const buttons = box.querySelectorAll<HTMLElement>('.btn');
+    expect(buttons).toHaveLength(1);
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    return { title: box.querySelector('.empty-t')!.textContent, says: box.querySelector('.empty-b')!.textContent, button: buttons[0] };
+  };
+  // noLists answers the sources with no vendor list and no catalog, as a server whose vendors publish none.
+  const noLists: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/catalog/sources', reply: () => ({ body: { sources: [{ ...named('vendors'), vendors: [] }] } }),
+  };
+
+  it('says that no vendor has a list bobr can read, and leads to the vendors', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [noLists, ...sourceRoutes(), ...registry] });
+    const lists = await emptyIn('Vendor lists');
+    expect(lists.title).toBe('No vendor list to read');
+    expect(lists.says).toBe('No vendor of this project has a list bobr can read.');
+    expect(lists.button.textContent).toBe('Open Vendors');
+    expect(lists.button.getAttribute('href')).toBe('#/vendors');
+  });
+
+  it('says what a catalog source is when there is none, and leads to how sources work', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [noLists, ...sourceRoutes(), ...registry] });
+    const catalogs = await emptyIn('Catalog sources');
+    expect(catalogs.title).toBe('No catalog sources');
+    expect(catalogs.says).toBe('A public catalog or a catalog file fills in what a vendor does not publish.');
+    expect(catalogs.button.textContent).toBe('How sources work');
+    expect(catalogs.button.getAttribute('href')).toBe('https://github.com/Ken-Technology/bobr/blob/main/docs/upstream.md#sources-and-their-status');
+    expect(catalogs.button.getAttribute('target')).toBe('_blank');
+    expect(document.body.textContent).not.toContain('No catalog sources.');
+  });
+
+  it('offers to add a vendor in a project that has none, and only names the page to a person who cannot add one', async () => {
+    // The emptied demo: no vendor, no vendor list, no catalog.
+    renderWithApp({ hash: '#/upstream', search: '?fixture=empty', routes: [...sourceRoutes(), ...registry] });
+    const lists = await emptyIn('Vendor lists');
+    expect(lists.title).toBe('No vendor lists yet');
+    expect(lists.says).toBe('bobr reads the model list of each vendor that publishes one.');
+    expect(lists.button.textContent).toBe('Add a vendor');
+    expect(lists.button.getAttribute('href')).toBe('#/vendors');
+    const rules = await emptyIn('Vendor rules');
+    expect(rules.title).toBe('No vendors yet');
+    expect(rules.says).toBe('A vendor can have its own rule for each kind of change.');
+    expect(rules.button.textContent).toBe('Add a vendor');
+    expect(rules.button.getAttribute('href')).toBe('#/vendors');
+    cleanup();
+    renderWithApp({ hash: '#/upstream', search: '?fixture=empty', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
+    expect((await emptyIn('Vendor lists')).button.textContent).toBe('Open Vendors');
+    expect((await emptyIn('Vendor rules')).button.textContent).toBe('Open Vendors');
+  });
+
   it('checks one source, every vendor, or everything, with no note', async () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
@@ -229,6 +283,9 @@ describe('where bobr looks', () => {
     const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
     const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
     expect(within(md).getByText('Checking now')).toBeTruthy();
+    // A check that runs draws the kit's running mark, not the empty ring of a source never checked.
+    expect(within(md).getByText('Checking now').closest('.up-check')!.getAttribute('data-tone')).toBe('run');
+    expect(sourceState({ ...named('modelsdev'), last_status: 'running' }, NOW)).toEqual({ text: 'Checking now', tone: 'run' });
     expect(within(md).queryByRole('button')).toBeNull();
     expect(within(within(catalogs).getByText('LiteLLM').closest('tr') as HTMLElement).getByRole('button', { name: 'Check LiteLLM now' })).toBeTruthy();
   });
@@ -246,10 +303,12 @@ describe('where bobr looks', () => {
   it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     const cell = await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`);
-    expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
+    // The kit's table names the cell on a phone: the column's header, before the value.
+    expect(cell.classList.contains('dtbl-named')).toBe(true);
+    expect(cell.querySelector('.dtbl-lbl')!.textContent).toBe('Last 30 days');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
-    expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
-    expect(retiring.querySelector('td.up-n')!.textContent).toBe('Not counted');
+    // Its count says it is not counted, and a phone leaves that cell out (upstream.css, .up-skip).
+    expect(within(retiring).getByText('Not counted').className).toBe('faint up-skip');
   });
 
   it('has no check buttons for a reader, and counts 30 days per rule', async () => {
@@ -302,7 +361,9 @@ describe('turning a source on or off', () => {
     expect(within(dlg).getByText(/^bobr stops fetching models\.dev for every project on this server\./)).toBeTruthy();
     await user.type(within(dlg).getByRole('textbox', { name: 'Note (optional)' }), 'prices come from our own file now');
     await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
-    expect(await screen.findByText('models.dev is off.')).toBeTruthy();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Turned off models.dev.')).toBeTruthy();
+    // The card's line is for what a check found: a switch says nothing there.
+    expect(document.querySelector('.up-said')!.textContent).toBe('');
     const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/modelsdev')!;
     expect(JSON.parse(put.body!)).toEqual({ enabled: false });
     expect(put.headers['X-Bobr-Reason']).toBe('prices come from our own file now');
@@ -321,7 +382,7 @@ describe('turning a source on or off', () => {
     const dlg = await screen.findByRole('dialog', { name: 'Turn on OpenRouter?' });
     expect(within(dlg).getByText(/Read OpenRouter's terms first/)).toBeTruthy();
     await user.click(within(dlg).getByRole('button', { name: 'Turn on' }));
-    expect(await screen.findByText('OpenRouter is on.')).toBeTruthy();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Turned on OpenRouter.')).toBeTruthy();
     const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/openrouter')!;
     expect(JSON.parse(put.body!)).toEqual({ enabled: true });
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();

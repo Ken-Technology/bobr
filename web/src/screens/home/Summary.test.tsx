@@ -12,7 +12,7 @@ import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
-import type { TraceSummary } from '../traces/list';
+import { summaryStatus, type TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, operationRows, tilesOf } from './summary';
 
 const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
@@ -40,6 +40,8 @@ const callerSpend = (calls: Sent[]) => calls.find((c) => c.path === '/admin/v1/s
 const OWN = ['/admin/v1/objects/vendor', '/admin/v1/objects/model', '/admin/v1/calls', '/admin/v1/keys', '/admin/v1/budgets', '/admin/v1/eval/runs',
   '/admin/v1/query', '/admin/v1/spend', '/admin/v1/traces'];
 const sent = (calls: Sent[]) => calls.filter((c) => OWN.includes(c.path)).map((c) => `${c.method} ${c.path}${c.query.get('by') ? `?by=${c.query.get('by')}` : ''}`);
+// A trace's mark by the status the trace list gives its row.
+const MARK: Record<string, string> = { ok: 'Success', error: 'Error', recovered: 'Recovered' };
 const TABLES = ['Agents by spend this week', 'Operations by spend this week', 'Recent traces', 'Budgets nearest their limit'];
 
 describe("Home's summary on the demo", () => {
@@ -52,8 +54,11 @@ describe("Home's summary on the demo", () => {
     expect(tiles.every((t) => t.href)).toBe(true);
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).getByText('against the 24 hours before')).toBeTruthy();
-    expect(within(block).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
+    expect(within(block.querySelector<HTMLElement>('.tiles')!).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual(
       tiles.map((t) => [[t.label, t.value, t.delta?.text, t.hint].filter(Boolean).join(', '), t.href]));
+    // The one other link of the block is the quiet way to the sheet that sends a call, at the right of its heading.
+    const send = within(block).getByRole('link', { name: 'Send another call' });
+    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'hm-blk-h']);
     // The page is the kit's column, with the blocks in order.
     const column = document.querySelector('main .content')!;
     expect([...column.querySelectorAll(':scope > section, :scope > .hm-grid > section')].map((s) => s.querySelector('h2')!.textContent)).toEqual(
@@ -97,7 +102,7 @@ describe("Home's summary on the demo", () => {
     const name = TABLES[2];
     expect(headers(name)).toEqual(['Status', 'Trace', 'Duration', 'Cost', 'Started']);
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
-      t.status === 'error' ? 'Error' : 'Success', t.name || t.trace_id,
+      MARK[summaryStatus(t)], t.name || t.trace_id,
       t.failed_steps.length === 0 ? undefined : t.failed_steps.length === 1 ? t.failed_steps[0] : `${t.failed_steps[0]} +${count(t.failed_steps.length - 1)}`,
       `#/traces?peek=${t.trace_id}`,
     ]));
@@ -206,12 +211,30 @@ describe("Home's summary on a project with less", () => {
       ['Spend', 'Calls', 'Error rate', 'p95 latency'].map((l) => `${l}, –, No calls in 24 hours`));
     expect(within(block).queryByText('against the 24 hours before')).toBeNull();
     expect(screen.getByText('Nothing to list yet')).toBeTruthy();
+    // The row above holds the next step, so the block's one way on is quiet: the written quickstart.
     const empty = screen.getByText('Agents, operations, traces and budgets show here after the first call.').closest('.empty')!;
-    expect(empty.querySelector('a,button')).toBeNull();
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.querySelector('.btn')).toBeNull();
+    const links = [...empty.querySelectorAll('a')];
+    expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual(
+      [['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
     expect(screen.getByRole('region', { name: 'Get started' }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The page's one filled thing is the next step: no filled button in the summary.
     expect(document.querySelector('main .btn.pri')).toBeNull();
+  });
+
+  it('offers the first call itself in the block once the steps are dismissed: the page has no other filled button', async () => {
+    const { user } = await renderSettled({ hash: '#/home', routes: nothing });
+    await user.click(within(screen.getByRole('region', { name: 'Get started' })).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull());
+    const empty = screen.getByText('Nothing to list yet').closest('.empty')!;
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Agents, operations, traces and budgets show here after the first call.');
+    const action = within(empty as HTMLElement).getByRole('link', { name: 'Send your first call' });
+    expect(action.getAttribute('href')).toBe('#/quickstart');
+    expect(action.classList.contains('pri')).toBe(true);
+    expect(empty.querySelectorAll('a,button')).toHaveLength(1);
+    expect(document.querySelectorAll('main .btn.pri')).toHaveLength(1);
   });
 
   it('gives an empty table its own empty state with one action, when another table has rows', async () => {
@@ -238,13 +261,28 @@ describe("Home's summary on a project with less", () => {
     await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/budgets', { budgets: [quota] }) });
     const block = screen.getByRole('region', { name: 'Recent traces' });
     expect(within(block).getByText('No traces yet')).toBeTruthy();
-    expect(within(block).getByText('A trace lists once your app sends spans.')).toBeTruthy();
+    // A call sent alone through the gateway has a trace page and is not listed: the block says where it is.
+    expect(within(block).getByText('A trace lists once your app sends spans. A call on its own shows under Calls.')).toBeTruthy();
     expect(within(block).getByRole('link', { name: 'Open Traces' }).getAttribute('href')).toBe('#/traces');
     // The budget that blocks is red, and says so in words.
     const row = rowsOf(TABLES[3])[0];
     expect([markOf(row), toneOf(row), row.querySelector('.hm-bar')!.className, row.querySelector('.hm-used small')!.textContent]).toEqual(
       ['Blocking', 'fail', 'hm-bar fail', '$50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
+  });
+
+  it('gives a trace the status the trace list gives it: recovered in amber when a step under it failed, an error when it failed itself', async () => {
+    const recovered = { ...TRACE, trace_id: 't2', name: 'invoke_agent support-bot', status: 'error', failed_steps: ['execute_tool refund'] };
+    const own = { ...TRACE, trace_id: 't3', name: 'invoke_agent billing-bot', status: 'error', failed_steps: ['execute_tool charge', 'invoke_agent billing-bot'] };
+    const bare = { ...TRACE, trace_id: 't4', name: 'support.reply', status: 'error', failed_steps: [] };
+    await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/traces', { traces: [recovered, own, bare, TRACE] }) });
+    // The row opens beside the trace list, whose row for the same trace says the same: the list's own rule.
+    expect(rowsOf('Recent traces').map((r) => [markOf(r), toneOf(r), nameOf(r), whyOf(r)])).toEqual([
+      ['Recovered', 'warn', 'invoke_agent support-bot', 'execute_tool refund'],
+      ['Error', 'fail', 'invoke_agent billing-bot', 'execute_tool charge +1'],
+      ['Error', 'fail', 'support.reply', undefined],
+      ['Success', 'ok', 'support.answer', undefined],
+    ]);
   });
 
   it('marks an agent and an operation that are not green, and says why after the name', async () => {

@@ -192,8 +192,8 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
           </Button>
         </>
       }>
-      <div className="sr-form">
-        <p className="sr-lede">
+      <div className="srun-form">
+        <p className="srun-lede">
           Scores this run's kept answers again with the suite's checks as they are now, in a new run. No answer is made again, so only the
           judges spend. Preview it first: nothing is spent until you start it.
         </p>
@@ -204,9 +204,9 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
           onChange={(v) => change(() => setFresh(v))} />
         {error && <div className="dlg-err" role="alert">{error}</div>}
         {preview && (
-          <section ref={shown} className="sr-pv" aria-label="Preview">
-            <h3 className="sr-h">What will be scored</h3>
-            <div className="sr-pvl">{rescoreLines(preview.answer, preview.body.fresh === true).map((l) => <p key={l}>{l}</p>)}</div>
+          <section ref={shown} className="srun-pv" aria-label="Preview">
+            <h3 className="srun-h">What will be scored</h3>
+            <div className="srun-pvl">{rescoreLines(preview.answer, preview.body.fresh === true).map((l) => <p key={l}>{l}</p>)}</div>
             <TestedCard tested={preview.answer.tested} />
           </section>
         )}

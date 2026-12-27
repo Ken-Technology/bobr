@@ -101,9 +101,9 @@ function noticeText(name: string, s: ModelState, now = new Date()): string {
   }
 }
 
-// UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, in the
-// box an unmet privacy check uses, with Review switch on a newer version for a person who may change the registry
-// (Replace needs it), and Open in inbox while an item waits, or for a retirement. Up to date draws nothing.
+// UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, the
+// kit's warning note, with Review switch on a newer version for a person who may change the registry (Replace needs
+// it), and Open in inbox while an item waits, or for a retirement. Up to date draws nothing.
 export function UpstreamNotice({ name }: { name: string }): ReactElement | null {
   const canChange = can(useSession(), 'change');
   const s = useUpstreamStates()?.get(name);
@@ -111,13 +111,13 @@ export function UpstreamNotice({ name }: { name: string }): ReactElement | null 
   const review = s.state === 'newer_version' && canChange;
   const inbox = s.item_id !== '' || s.state === 'retiring';
   return (
-    <div className="rg-unmet rg-upn">
-      <Icon name="info" size={16} />
-      <p className="rg-unmet-h">
+    <p className="note warn rg-upn">
+      <Icon name="warn" size={14} />
+      <span>
         <ChangeLine text={noticeText(name, s)} />
         {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
         {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
-      </p>
-    </div>
+      </span>
+    </p>
   );
 }

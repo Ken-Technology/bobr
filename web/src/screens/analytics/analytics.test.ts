@@ -655,11 +655,48 @@ describe('the demo fixture of task 20', () => {
     expect(await send({ page: 'dashboard', query: { where: 'vendor:fake-a' } })).toEqual([400, 'a dashboard holds charts, not a query']);
     expect(await send({ page: 'dashboard', query: { limit: 5 } })).toEqual([400, 'a dashboard holds charts, not a query']);
     // What is empty is left out of the stored query, as the server's JSON leaves it out; null is as if not sent.
-    const [, plain] = await send({ page: 'analytics', charts: null, query: { measures: ['calls'], by: [], where: '', limit: 0, raw: false, window: null } });
+    // Under a name of its own: a view of one query does not replace the dashboard saved above.
+    const [, plain] = await send({ page: 'analytics', charts: null, query: { measures: ['calls'], by: [], where: '', limit: 0, raw: false, window: null } }, '/admin/v1/views/plain');
     expect(JSON.stringify((plain as SavedView).query)).toBe('{"measures":["calls"]}');
     expect('charts' in (plain as SavedView)).toBe(false);
     const [, chart] = await send(board({ measures: ['calls'], where: '', order: '-calls', limit: 5, raw: true }));
     expect(JSON.stringify((chart as SavedView).charts![0].query)).toBe('{"measures":["calls"],"order":"-calls","limit":5,"raw":true}');
+  });
+
+  it('refuses what the server\'s store refuses, 409: a dashboard over a view of one query and the reverse, and a view that moved since it was read', async () => {
+    const views: SavedView[] = [];
+    const put = viewFixtures(views).find((r) => r.method === 'PUT')!;
+    const send = async (name: string, body: unknown): Promise<[number, string] | SavedView> => {
+      const path = `/admin/v1/views/${name}`;
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify(body) }, path.match(put.path)!);
+      const error = (reply.body as { error?: { code: string; message: string } }).error;
+      if (error) expect(error.code).toBe('conflict');
+      return error ? [reply.status ?? 200, error.message] : (reply.body as SavedView);
+    };
+    const plain = { page: 'traces', query: { measures: ['calls'] } };
+    const dash = { page: 'dashboard', charts: [ok] };
+    const first = (await send('team-board', dash)) as SavedView;
+    await send('errs', plain);
+    expect(await send('team-board', plain))
+      .toEqual([409, 'view team-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first']);
+    expect(await send('errs', dash))
+      .toEqual([409, 'view errs is a view of the traces page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first']);
+    // The project's view of a name is another view than one's own.
+    expect(((await send('errs?shared=true', dash)) as SavedView).owner).toBe('');
+    expect(views.find((v) => v.name === 'team-board')).toEqual(first);
+
+    // With the updated_at that was read, a write lands once: the next one that names it is refused.
+    const second = (await send('team-board', { ...dash, charts: [ok, ok], expected_updated_at: first.updated_at })) as SavedView;
+    expect(second.charts).toHaveLength(2);
+    // Each write stores a later time, also when the clock has not moved.
+    expect(Date.parse(second.updated_at!)).toBeGreaterThan(Date.parse(first.updated_at!));
+    expect(await send('team-board', { ...dash, expected_updated_at: first.updated_at })).toEqual([409, 'view team-board was changed by another write since it was read']);
+    expect(await send('gone', { ...dash, expected_updated_at: first.updated_at })).toEqual([409, 'view gone was deleted since it was read']);
+    // The same instant written another way is the same time; none, or null, replaces whatever is stored.
+    const at = new Date(second.updated_at!).toISOString().replace('Z', '+00:00');
+    expect(((await send('team-board', { ...dash, expected_updated_at: at })) as SavedView).charts).toHaveLength(1);
+    expect(((await send('team-board', { ...dash, charts: [], expected_updated_at: null })) as SavedView).charts).toBeUndefined();
+    expect(((await send('team-board', dash)) as SavedView).charts).toHaveLength(1);
   });
 
   it('answers 400 for a body that is not a view, and never throws', async () => {

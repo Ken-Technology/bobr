@@ -116,7 +116,7 @@ Each span is read by the attribute families below. A span that one of them calls
 
 The row's operation is the first of the operation attributes that holds a value (`observability.ingest.operation_attributes` replaces the built-in list), else `service.name` and the span's operation word, like `shop-api.chat`. An operation the registry does not hold goes to the group in `bobr.group`, or to `unsorted`; a project takes 1,000 such new names a day in each bobr process (a restart starts the count again), and past that the rows go to `unsorted.overflow`. The model is bobr's model of that name, and the vendor the registered vendor whose name, `otel_provider` or adapter matches the span's provider.
 
-Settings > Integrations > Ingest lists the operation names ingest saw that the registry does not hold. Register opens the operation form on one, and its next ingested calls are filed under the group it gets. An admin edits the gateway hosts, the operation attributes and the span limit there under Ingest settings.
+Settings > Observability > Ingest lists the operation names ingest saw that the registry does not hold. Register opens the operation form on one, and its next ingested calls are filed under the group it gets. An admin edits the gateway hosts, the operation attributes and the span limit there under Ingest settings.
 
 Ingest never writes the registry. Its rows are untrusted (`trusted` false), are priced from bobr's own price table (`cost_usd`; the span's own cost is kept as `vendor_cost_usd`), are never exported again by an exporter, and do not count toward budgets. Cache tokens a model has no cache price for are billed at its input price and the cost is marked `estimate`. A sensitive operation's text is never kept (`text_dropped_sensitive`).
 
@@ -336,9 +336,11 @@ bobr explain errors --since 2h --by vendor
 
 ### Saved views and presets
 
-A saved view is a named query and the page of the web app it opens (`analytics`, `calls` or `traces`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
+A saved view is a named query and the page of the web app it opens (`analytics`, `calls` or `traces`). An `analytics` view opens as a chart over Monitoring > Dashboards (`#/dashboards?view=<name>`). Your own views are yours; a shared view (`--shared`) is the project's, and writing one needs the `change` role.
 
-A view whose page is `dashboard` is a dashboard: it holds no query of its own but `charts`, a list of up to 24, each with a `title`, a `type` (`line`, `bar`, `number` or `table`), a `query` under the rules of a view's query, and a `span` of 1 or 2 columns. `PUT /admin/v1/views/NAME` with `{"page":"dashboard","charts":[...]}` saves it, and the list sent replaces the stored one, so its order is the dashboard's. `bobr view save` saves a view of one query, and `bobr query --view` does not run a dashboard.
+A view whose page is `dashboard` is a dashboard: it holds no query of its own but `charts`, a list of up to 24, each with a `title`, a `type` (`line`, `bar`, `number` or `table`), a `query` under the rules of a view's query, and a `span` of 1 or 2 columns. `PUT /admin/v1/views/NAME` with `{"page":"dashboard","charts":[...]}` saves it, and the list sent replaces the stored one, so its order is the dashboard's. `bobr view save` saves a view of one query, and `bobr query --view` does not run a dashboard. Two people who change a shared dashboard at once would undo each other that way, so a writer that read the dashboard first sends the `updated_at` it read as `expected_updated_at`: the write answers 409 `conflict` when the dashboard was written or deleted since, and the writer reads it again and sends its change again. A write without it replaces whatever is stored.
+
+A dashboard and a view of one query never replace each other: saving one under the name the other has, for the same owner, answers 409 `conflict` and says which the stored one is. Pick another name, or delete the stored one first.
 
 ```sh
 bobr view save errs --measure error_rate --by vendor --since 24h
@@ -466,7 +468,7 @@ A Slack channel posts the title in bold and the text to a Slack incoming webhook
 bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' --note "health to ops"
 ```
 
-In the app, an admin picks it under Settings > Notifications > Channels: the line under the channels says where health notifications go, and Change (Pick a channel when none is set) opens a list of the project's channels, with Nowhere to send none.
+In the app, an admin picks it under Settings > Channels: the line under the channels says where health notifications go, and Change (Pick a channel when none is set) opens a list of the project's channels, with Nowhere to send none.
 
 Each process checks its own counters every minute and reports: ledger rows spilled to its spill file or lost, an exporter that sent nothing while failing for 10 minutes, a channel whose deliveries fail, and ingest refusing spans over its limit. Each problem is sent at most once an hour per process. `bobr channel list` shows which channel it is.
 

@@ -13,8 +13,9 @@ import { BarList } from '../../ui/charts/BarList';
 import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
 import { DataTable } from '../../ui/DataTable';
 import { type Filter, parseTerm, splitTerms } from '../../ui/filter';
-import { drillHref, formatValue, type Interval, lastOpen, OTHER } from '../analytics/analytics';
+import { drillQuery, formatValue, type Interval, lastOpen, OTHER } from '../analytics/analytics';
 import { traceDrillHref, traceMeasure } from '../traces/list';
+import { callsHref } from './address';
 import { type Scope, type Shape, whereOf } from './plan';
 import type { ChartDef } from './presets';
 
@@ -41,7 +42,7 @@ export function drillFor(c: ChartDef, shape: Shape, scope: Scope, at: { key?: st
   };
   if (traceMeasure(measure)) return traceDrillHref({ ...o, filters: splitTerms(where).map(parseTerm).filter((f): f is Filter => f !== undefined) });
   const named = [...shape.lines, ...shape.rows].map((x) => x.key).filter((k) => k !== OTHER);
-  return drillHref({ ...o, where, others: [...new Set(named)] });
+  return callsHref(drillQuery({ ...o, where, others: [...new Set(named)] }));
 }
 
 // day is a UTC day bucket as "Nov 23": dateShort reads local time, so it gets the local midnight of that UTC date.

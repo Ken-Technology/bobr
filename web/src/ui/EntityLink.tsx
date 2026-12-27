@@ -141,26 +141,53 @@ function useFacts(kind: EntityKind, name: string): { facts: Fact[]; missing: boo
   return { facts, missing: !o && list.data !== undefined, loading: list.data === undefined && list.error === undefined };
 }
 
-// Usage is the 7-day calls and spend of a kind the spend report sums by, as the value of the card's row.
-function Usage({ kind, name }: { kind: EntityKind; name: string }) {
+// The kinds the spend report filters by name, with the filter's name: for these it answers for one name.
+const SPEND_FILTER: Partial<Record<EntityKind, 'operation' | 'group' | 'tenant'>> = { operation: 'operation', group: 'group', tenant: 'tenant' };
+// The most names the spend report keeps a row each for; the rest it sums into its others row.
+const SPEND_ROWS = 1000;
+
+// used writes calls and their cost as the value of the card's "Last 7 days" row.
+function used(calls: number, cost: number): ReactNode {
+  return calls ? `${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}` : <span className="faint">No calls</span>;
+}
+
+// OneUsage is the 7-day calls and spend of one name, asked for by that name: the report's total is that
+// name's alone.
+function OneUsage({ kind, filter, name, since }: { kind: EntityKind; filter: 'operation' | 'group' | 'tenant'; name: string; since: string }) {
+  const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, [filter]: name, since });
+  if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
+  if (spend.data === undefined) return <span className="faint">Loading</span>;
+  return used(spend.data.total.calls, spend.data.total.cost_usd);
+}
+
+// useUsage is the value of the card's "Last 7 days" row: the 7-day calls and spend of a kind the spend
+// report sums by. Every card of a kind shares one report, which holds a row for each of the 1000 names
+// that cost the most and one others row for the rest. So a name with no row of its own has no calls only
+// when there is no others row. Under an others row it may have calls: it is asked for by name where the
+// report filters by its kind, and where it does not (a model, a vendor) the answer is null and the card
+// leaves the row out, rather than say "No calls" of a name that has some.
+function useUsage(kind: EntityKind, name: string): ReactNode | null {
   const since = sinceDays(PREVIEW_DAYS);
-  const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since: since.iso, limit: 1000 });
+  const spend = useSharedGet<SpendReport>('/admin/v1/spend', { by: kind, since: since.iso, limit: SPEND_ROWS });
   if (spend.error !== undefined) return <span className="faint">Could not be read</span>;
   if (spend.data === undefined) return <span className="faint">Loading</span>;
   const row = spend.data.rows.filter((r) => r.key === name && !r.others);
-  const calls = row.reduce((n, r) => n + r.calls, 0);
-  const cost = row.reduce((n, r) => n + r.cost_usd, 0);
-  return calls ? <>{`${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}`}</> : <span className="faint">No calls</span>;
+  if (row.length === 0 && spend.data.rows.some((r) => r.others)) {
+    const filter = SPEND_FILTER[kind];
+    return filter ? <OneUsage kind={kind} filter={filter} name={name} since={since.iso} /> : null;
+  }
+  return used(row.reduce((n, r) => n + r.calls, 0), row.reduce((n, r) => n + r.cost_usd, 0));
 }
 
 // MONO are the kinds whose name is an id: a model id, a catalog identity, and the ids of a run, a trace and a batch.
 const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch', 'catalog'];
 
-// PreviewBody is the card of a kind that has one: its facts from the registry and its last 7 days.
-function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
+// Preview draws the card of a kind that has one: its facts from the registry, then usage, the value of
+// its "Last 7 days" row, when there is one.
+function Preview({ kind, name, usage }: { kind: EntityKind; name: string; usage?: ReactNode }) {
   const { facts, missing } = useFacts(kind, name);
   const by = CALLS_BY[kind];
-  const rows: HoverCardRow[] = by ? [...facts, ['Last 7 days', <Usage kind={kind} name={name} />]] : facts;
+  const rows: HoverCardRow[] = usage !== undefined && usage !== null ? [...facts, ['Last 7 days', usage]] : facts;
   return (
     <HoverCard
       title={name} mono={MONO.includes(kind)} icon={KIND_ICON[kind]} rows={rows}
@@ -171,6 +198,17 @@ function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
       ]}
     />
   );
+}
+
+// PreviewWithUsage is the card of a kind the spend report sums by: its facts and its last 7 days.
+function PreviewWithUsage({ kind, name }: { kind: EntityKind; name: string }) {
+  const usage = useUsage(kind, name);
+  return <Preview kind={kind} name={name} usage={usage} />;
+}
+
+// PreviewBody is the card of a kind that has one. Only a kind with calls to count reads the spend report.
+function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
+  return CALLS_BY[kind] ? <PreviewWithUsage kind={kind} name={name} /> : <Preview kind={kind} name={name} />;
 }
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
@@ -186,7 +224,8 @@ type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 // gives a kind without one (a trace, an alert, a budget, an agent, a user, a session, a suite, a family, a
 // catalog model) a card. With the card open, the down arrow moves
 // focus to its first link, and Escape, Tab past its last link or Shift+Tab before its first brings focus
-// back to the name and closes it. A link drawn inside another link's card has none.
+// back to the name and closes it. A link drawn inside an open card (another link's, or a HoverCard's) is a
+// plain link whatever preview and card say: the hook turns itself off there.
 export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, className, ...rest }:
   { kind: EntityKind; name: string; children?: ReactNode; mono?: boolean; preview?: boolean; variant?: 'text' | 'tag'; card?: ReactNode } & LinkProps) {
   const own = card !== undefined && card !== null && card !== false;

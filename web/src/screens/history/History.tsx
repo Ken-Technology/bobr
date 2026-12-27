@@ -1,216 +1,124 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Settings > History: every change to the project's objects, newest first, each change set once under
-// its title (collapse=sets). Each entry reads who and when, its note, then its change. A set opens to every
-// object's change in sentences and undoes in one step; a change made alone reads as its sentences and reverts in
-// one step, after the server's dry run says what the revert writes. Changes made alone, side by side, by one actor
-// on one behalf with one note in one minute show who and the note once, then each change with its own Revert. The
-// rows reuse the registry's change rows (.rg .chg).
-import { type ReactElement, useEffect, useState } from 'react';
-import { api, ApiError } from '../../api/client';
-import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
-import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, setUndoable, undoable } from '../../lib/changeSets';
-import { namesIn } from '../../lib/describeChange';
-import { ago, count } from '../../lib/format';
+// Settings > History: every change to the project's objects, newest first, under the day it was made. It is built
+// the way a list page is built: a Toolbar (whose changes, the search, Add filter, then columns and row height), a
+// ListBody for the loading, failed, empty and filtered states and the count, and the shared table with one row a
+// change. A change set is one row under its title (collapse=sets). A row opens beside the list (ChangePeek.tsx):
+// a change with its before and after and its Revert, a set with every object's change and its Undo. Revert and
+// Undo are also at the row's end, so neither needs the peek.
+//
+// The address holds all of it: #/history?actor=upstream keeps what bobr changed by itself, ?kind=model one kind,
+// ?q= the search, ?set=12 and ?change=150 the row open beside the list. The server pages the list and filters it
+// by kind; it has no filter by who or by words, so those two narrow the changes loaded so far, and the page says
+// so when they leave none of them.
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { api } from '../../api/client';
+import type { Change, ChangeList, ChangeSet } from '../../api/types';
+import { type BulkResult, howMany, NO_UNDO_KINDS, setUndoable } from '../../lib/changeSets';
+import { count, utcTime } from '../../lib/format';
 import { editRole } from '../../lib/objects';
-import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { navigate } from '../../shell/route';
+import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ReviewList } from '../../ui/BulkDrawer';
-import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
-import { type EntityKind, EntityLink } from '../../ui/EntityLink';
-import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Chip } from '../../ui/Chip';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, Segmented } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { PeekLayout } from '../../ui/Peek';
+import { SearchField, SEARCH_FORMS } from '../../ui/SearchField';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
+import { Toolbar } from '../../ui/Toolbar';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
+import { dayOf } from '../traces/list';
+import { By, ChangePeek, kindWords, linesOf, MissingPeek, ObjectName, SetPeek } from './ChangePeek';
 import { RevertChangeDialog } from './RevertChange';
 
 const PAGE = 50;
 
-// The kinds with a page of their own: a change names its object as a link there.
-const LINKED = new Set<string>(['operation', 'group', 'model', 'vendor', 'prompt', 'budget', 'experiment', 'dataset', 'judge', 'alert']);
+// Entry is one row: a change made alone, or a change set, which the list answers as its newest change (c).
+export interface Entry { key: string; c: Change; set?: ChangeSet }
 
-function ObjectName({ kind, name }: { kind: string; name: string }) {
-  return (
-    <div className="hs-obj">
-      <span className="hs-kind">{kind.replace(/_/g, ' ')}</span>{' '}
-      {LINKED.has(kind)
-        ? <EntityLink kind={kind as EntityKind} name={name}>{nameBreaks(name)}</EntityLink>
-        : <code className="mono">{nameBreaks(name)}</code>}
-    </div>
-  );
-}
+// KINDS are the kinds a change has (the API's Kind), in the order Add filter lists them.
+const KINDS = [
+  'operation', 'group', 'model', 'vendor', 'override', 'prompt', 'prompt_labels', 'experiment', 'budget', 'alert', 'rate_limit', 'family',
+  'catalog_source', 'settings', 'key', 'secret', 'tenant_key', 'pick', 'rubric', 'judge', 'judge_status', 'suite', 'dataset', 'cache', 'origin',
+  'capacity', 'hold', 'bills', 'trace_deletion', 'tenant_deletion',
+];
 
-// Who is who made a change or a set, on whose behalf, and when.
-function Who({ c }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_behalf_of' | 'created_at'> }) {
-  return (
-    <>
-      <span><Actor c={c} />{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
-      <span>{ago(c.created_at)}</span>
-    </>
-  );
-}
+// who is the change or the set that says who made the row, when and why.
+const who = (e: Entry) => e.set ?? e.c;
+const noteOf = (e: Entry) => (e.set ? e.set.note : e.c.reason) || '';
+const plain = (line: string) => line.replace(/`/g, '');
 
-// OneChange is a change made alone: who and when, its note, its object and its sentences. Revert opens the
-// revert's review. A reader gets none, and neither does a change of a kind bobr never reverts (a key's, a secret's).
-// bare is a change in a Block, whose who, when and note the block says once: it draws its object, its sentences and
-// its Revert.
-function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onReverted(): void }) {
-  const session = useSession();
-  const [reverting, setReverting] = useState(false);
-  const lines = entryWords(c);
-  const names = namesIn(c.before, c.after);
-  const canRevert = can(session, editRole(c.kind)) && !NO_UNDO_KINDS.has(c.kind);
-  return (
-    <>
-      <div className={bare ? 'hs-sub' : 'chg'}>
-        {!bare && <Avatar c={c} />}
-        <div>
-          {!bare && <div className="meta"><Who c={c} /><span>version {c.version}</span></div>}
-          {!bare && c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
-          <ObjectName kind={c.kind} name={c.name} />
-          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
-        </div>
-        {canRevert && (
-          <span className="rg-chg-acts">
-            <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
-          </span>
-        )}
-      </div>
-      {reverting && (
-        <RevertChangeDialog c={c} onClose={() => setReverting(false)}
-          onReverted={() => {
-            setReverting(false);
-            onReverted();
-          }} />
-      )}
-    </>
-  );
-}
-
-// sameBlock: two changes made alone, side by side in the list, by the same actor on the same behalf with the same
-// note in the same minute. The page draws them as one block; nothing in the data joins them.
-const minute = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
-const sameBlock = (a: Change, b: Change): boolean =>
-  a.actor === b.actor && (a.on_behalf_of ?? '') === (b.on_behalf_of ?? '') && (a.reason ?? '') === (b.reason ?? '')
-  && minute(a.created_at) === minute(b.created_at);
-
-type Row = { set: ChangeSet; c: Change } | { alone: Change[] };
-
-// rowsOf groups the list: each set once, and each run of changes made alone that sameBlock joins. A set between two
-// changes ends their run.
-function rowsOf(shown: Change[], setOf: (c: Change) => ChangeSet | undefined): Row[] {
-  const rows: Row[] = [];
-  for (const c of shown) {
-    const set = setOf(c);
-    const last = rows.at(-1);
-    if (set) rows.push({ set, c });
-    else if (last && 'alone' in last && sameBlock(last.alone[0], c)) last.alone.push(c);
-    else rows.push({ alone: [c] });
-  }
-  return rows;
-}
-
-// Block is a run of changes made alone that sameBlock joins: who, when and the note once, then each change with its
-// object, its sentences and its own Revert. It has no Revert of its own.
-function Block({ changes, onReverted }: { changes: Change[]; onReverted(): void }) {
-  const c = changes[0];
-  return (
-    <div className="chg hs-block">
-      <Avatar c={c} />
-      <div>
-        <div className="meta"><Who c={c} /><span>{howMany(changes.length, 'change')}</span></div>
-        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
-        {changes.map((x) => <OneChange key={x.id} c={x} bare onReverted={onReverted} />)}
-      </div>
-    </div>
-  );
-}
-
-// SetEntry is one change set: who and when, how many changes, its note, then its title. Show changes reads
-// the set and lists each object's change; Undo opens the undo's review. detail is the set when the
-// caller has read it already; kind is the kind of the set's change the list shows.
-function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
-  set: ChangeSet; kind?: string; detail?: ChangeSetDetail; open?: boolean; onUndone(res: BulkResult): void;
-}) {
-  const session = useSession();
-  const [open, setOpen] = useState(opened);
-  const [detail, setDetail] = useState(read);
-  const [error, setError] = useState<unknown>();
-  const [undoing, setUndoing] = useState(false);
-  useEffect(() => {
-    if (!open || detail || error !== undefined) return;
-    let live = true;
-    getChangeSet(set.id).then((d) => live && setDetail(d), (e: unknown) => live && setError(e));
-    return () => {
-      live = false;
-    };
-  }, [open, detail, error, set.id]);
-  // A set the server marks as never undone (no_undo: it holds a key's change, say) or already undone (undone_by)
-  // shows no Undo. Until the set is read, the kind of the one change the list shows of it covers a server that
-  // marks nothing; a set read in full is checked change by change.
-  const canUndo = can(session, 'change') && setUndoable(set) && (detail ? undoable(detail.changes) : !NO_UNDO_KINDS.has(kind ?? ''));
-  return (
-    <>
-      <div className="chg hs-set">
-        <Avatar c={set} />
-        <div>
-          <div className="meta">
-            <Who c={set} />
-            <span>{howMany(set.size, 'change')}</span>
-            {set.revert_of ? <a className="link hs-of" href={historyHref({ set: set.revert_of })}>Undoes change set {set.revert_of}</a> : null}
-            {set.undone_by ? <a className="link hs-of" href={historyHref({ set: set.undone_by })}>Undone by change set {set.undone_by}</a> : null}
-          </div>
-          {set.note && <div className="why"><span>Note: </span>{set.note}</div>}
-          <div className="what">{set.title}</div>
-          {open && (error !== undefined
-            ? <ErrorState className="hs-err" error={error} onRetry={() => setError(undefined)} />
-            : detail && <ReviewList result={detail} describe={changeWords} />)}
-        </div>
-        <span className="rg-chg-acts">
-          <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide changes' : 'Show changes'}</Button>
-          {canUndo && <Button size="xs" icon="undo" onClick={() => setUndoing(true)}>Undo</Button>}
-        </span>
-      </div>
-      {undoing && (
-        <UndoSetDialog id={set.id} title={set.title} onClose={() => setUndoing(false)}
-          onUndone={(res) => {
-            setUndoing(false);
-            onUndone(res);
-          }} />
-      )}
-    </>
-  );
-}
+// FIELDS is what Add filter offers. One exact kind is in the address as ?kind=model and goes to the server, which
+// looks through every change; any other form (a kind left out, two kinds) narrows the changes loaded.
+const FIELDS: ListField<Entry>[] = [
+  { key: 'kind', label: 'Kind', values: KINDS, words: Object.fromEntries(KINDS.map((k) => [k, kindWords(k)])), negatable: true, many: true, get: (e) => e.c.kind },
+];
+// entryText is what the plain words of the search look in: the object, who made the change, its note and what it says.
+const entryText = (e: Entry) => (e.set
+  ? [e.set.title, e.set.note, e.set.actor, e.set.on_behalf_of]
+  : [e.c.name, kindWords(e.c.kind), e.c.actor, e.c.on_behalf_of, e.c.reason, ...linesOf(e.c).map(plain)]);
+const NOUN = ['change', 'changes'] as const;
+const KEEP = ['actor', 'set', 'change'];
 
 interface Pages { changes: Change[]; sets: ChangeSet[]; next: string; error?: unknown; more?: unknown }
 
-// AllChanges reads the project's changes with collapse=sets, fifty at a time. upstream keeps the changes
-// bobr made by itself (actor kind system): the change list has no filter by who, so the page filters what
-// it read.
-function AllChanges({ upstream }: { upstream: boolean }) {
+// hrefWith is the list's address as it is now, with open the row beside it (none closes the peek). It reads the
+// address itself, not the last draw's: the press that opens a row also settles a search still being typed.
+function hrefWith(open: { set?: number; change?: number } = {}): string {
+  const q = new URLSearchParams(parseHash(window.location.hash).query);
+  q.delete('set');
+  q.delete('change');
+  if (open.set) q.set('set', String(open.set));
+  if (open.change) q.set('change', String(open.change));
+  const s = q.toString();
+  return href('history') + (s ? `?${s}` : '');
+}
+const entryHref = (e: Entry) => hrefWith(e.set ? { set: e.set.id } : { change: e.c.id });
+const idOf = (v: string | null) => {
+  const n = Number(v ?? '');
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+};
+
+export function History({ query }: { query: URLSearchParams }): ReactElement {
+  const session = useSession();
+  const upstream = query.get('actor') === 'upstream';
+  const kind = KINDS.includes(query.get('kind') ?? '') ? query.get('kind')! : undefined;
+  const openSet = idOf(query.get('set'));
+  const openChange = openSet ? undefined : idOf(query.get('change'));
+  const [density, setDensity] = useDensity('history');
+
+  // The pages: fifty changes at a time, each set once. A new kind, or a write, reads from the first page again.
   const [pages, setPages] = useState<Pages>();
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const ask = useMemo(() => ({ collapse: 'sets', limit: PAGE, ...(kind ? { kind } : {}) }), [kind]);
   useEffect(() => {
     let live = true;
-    api.get<ChangeList>('/admin/v1/changes', { collapse: 'sets', limit: PAGE }).then(
+    api.get<ChangeList>('/admin/v1/changes', ask).then(
       (l) => live && setPages({ changes: l.changes ?? [], sets: l.change_sets ?? [], next: l.next_cursor ?? '' }),
       (error: unknown) => live && setPages({ changes: [], sets: [], next: '', error }),
     );
     return () => {
       live = false;
     };
-  }, [tick]);
-
+  }, [tick, ask]);
+  const reload = () => setTick((t) => t + 1);
   // more adds the next page to the pages it was asked from; a reload while it loads (an undo) wins.
   const more = async () => {
     const from = pages;
-    if (!from) return;
+    if (!from || busy) return;
     setBusy(true);
     try {
-      const l = await api.get<ChangeList>('/admin/v1/changes', { collapse: 'sets', limit: PAGE, cursor: from.next });
+      const l = await api.get<ChangeList>('/admin/v1/changes', { ...ask, cursor: from.next });
       setPages((p) => (p === from ? { changes: [...p.changes, ...(l.changes ?? [])], sets: [...p.sets, ...(l.change_sets ?? [])], next: l.next_cursor ?? '' } : p));
     } catch (e) {
       setPages((p) => (p === from ? { ...p, more: e } : p));
@@ -219,75 +127,161 @@ function AllChanges({ upstream }: { upstream: boolean }) {
     }
   };
 
-  const filter = (
-    <>
-      <div className="hs-bar">
-        <Segmented label="Whose changes" value={upstream ? 'upstream' : 'all'}
-          options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr' }]}
-          onChange={(v) => navigate(historyHref(v === 'upstream' ? { actor: 'upstream' } : {}))} />
-      </div>
-      <p className="hs-lede">Every change to this project, newest first. Revert writes the old value back as a new change.</p>
-    </>
-  );
-  if (!pages) return filter;
-  if (pages.error !== undefined) return <>{filter}<ErrorState error={pages.error} onRetry={() => setTick((t) => t + 1)} /></>;
-  const sets = new Map(pages.sets.map((s): [number, ChangeSet] => [s.id, s]));
-  const setOf = (c: Change) => (c.change_set ? sets.get(c.change_set) : undefined);
-  const shown = upstream ? pages.changes.filter((c) => (setOf(c) ?? c).actor_kind === 'system') : pages.changes;
-  const empty = !upstream ? 'No changes yet.'
-    : pages.next ? `bobr made none of the newest ${count(pages.changes.length)} changes.` : 'bobr has changed nothing on its own yet.';
-  return (
-    <>
-      {filter}
-      <Card className="hs-list">
-        {shown.length === 0 && <p className="rg-note hs-empty">{empty}</p>}
-        {rowsOf(shown, setOf).map((r) => ('set' in r
-          ? <SetEntry key={`set-${r.set.id}`} set={r.set} kind={r.c.kind} onUndone={() => setTick((t) => t + 1)} />
-          : r.alone.length === 1
-            ? <OneChange key={r.alone[0].id} c={r.alone[0]} onReverted={() => setTick((t) => t + 1)} />
-            : <Block key={`block-${r.alone[0].id}`} changes={r.alone} onReverted={() => setTick((t) => t + 1)} />))}
-        {pages.next && (
-          <div className="rg-more">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
-            {pages.more !== undefined && <span className="rg-err">Could not load more changes.</span>}
-          </div>
-        )}
-      </Card>
-    </>
-  );
-}
+  // The rows: each change, a set once. "Made by bobr" keeps the ones whose actor is bobr itself (actor kind system).
+  const loaded = useMemo(() => {
+    if (!pages || pages.error !== undefined) return undefined;
+    const sets = new Map(pages.sets.map((s): [number, ChangeSet] => [s.id, s]));
+    const all = pages.changes.map((c): Entry => {
+      const set = c.change_set ? sets.get(c.change_set) : undefined;
+      return set ? { key: `set-${set.id}`, c, set } : { key: `c-${c.id}`, c };
+    });
+    return upstream ? all.filter((e) => who(e).actor_kind === 'system') : all;
+  }, [pages, upstream]);
+  const tools = useListTools<Entry>({ path: 'history', rows: loaded, fields: FIELDS, text: entryText, noun: NOUN, keep: KEEP });
+  const shown = tools.rows;
 
-// OneSet is #/history?set=<id>: that set, opened. After an undo it opens the undo's own set.
-function OneSet({ id }: { id: number }) {
-  const d = useApi<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
-  const all = <a className="link" href={historyHref()}>All changes</a>;
-  if (d.error instanceof ApiError && d.error.status === 404) return <EmptyState title={`No change set ${id}.`} action={all} />;
-  const bar = <div className="hs-bar">{all}</div>;
-  if (d.error !== undefined) return <>{bar}<ErrorState error={d.error} onRetry={d.reload} /></>;
-  if (!d.data) return bar;
-  return (
-    <>
-      {bar}
-      <Card className="hs-list">
-        <SetEntry set={d.data.change_set} detail={d.data} open
-          onUndone={(res) => navigate(historyHref(res.change_set?.id ? { set: res.change_set.id } : {}))} />
-      </Card>
-    </>
-  );
-}
+  // Revert and Undo, from a row's end or from the peek. After either the list is read again and a toast says so; an
+  // undo then opens its own set beside the list.
+  const [reverting, setReverting] = useState<Change>();
+  const [undoing, setUndoing] = useState<ChangeSet>();
+  const canRevert = (c: Change) => can(session, editRole(c.kind)) && !NO_UNDO_KINDS.has(c.kind);
+  // Until a set is read, the kind of the one change the list shows of it covers a server that marks nothing.
+  const canUndo = (set: ChangeSet, shownKind?: string) => can(session, 'change') && setUndoable(set) && !NO_UNDO_KINDS.has(shownKind ?? '');
+  const undone = (res: BulkResult) => {
+    setUndoing(undefined);
+    // The kit's words for an undone set (ui/SetApplied.tsx).
+    const undid = `Undid ${howMany(res.changes.length, 'change')}.`;
+    toast(res.change_set ? `${undid} One entry in history.` : undid);
+    reload();
+    if (res.change_set?.id) navigate(hrefWith({ set: res.change_set.id }));
+  };
 
-export function History({ query }: { query: URLSearchParams }): ReactElement {
-  const set = Number(query.get('set') ?? '');
+  const now = new Date();
+  const columns: Column<Entry>[] = [
+    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+    { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, keep: true, hideable: false,
+      cell: (e) => (e.set?.undone_by ? <StatusMark tone="off" label="Undone" /> : <StatusMark tone="ok" label="Applied" />) },
+    // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
+    // sentence draws its names in the code font and links none: the row itself is the link.
+    { key: 'change', header: 'Change', keep: true, hideable: false,
+      cell: (e) => {
+        if (e.set) return e.set.title;
+        const first = linesOf(e.c)[0];
+        return <span className="hs-line" title={plain(first)}><ChangeLine text={first} /></span>;
+      },
+      after: (e) => {
+        const rest = e.set ? 0 : linesOf(e.c).length - 1;
+        return rest > 0 ? <Chip size="sm" title={`${howMany(rest, 'more change')} in this save`}>+{count(rest)}</Chip> : null;
+      } },
+    { key: 'object', header: 'Object', phone: 'line', phoneLabel: false,
+      cell: (e) => (e.set ? <span className="hs-muted">{howMany(e.set.size, 'change')}</span> : <ObjectName kind={e.c.kind} name={e.c.name} />) },
+    { key: 'by', header: 'Made by', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} /> },
+    { key: 'note', header: 'Note', phone: 'hide', maxWidth: '140px', cell: (e) => noteOf(e) },
+    { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, phone: 'end', phoneLabel: false,
+      cell: (e) => <span className="hs-when">{utcTime(who(e).created_at, false)}</span> },
+    { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', phone: 'hide',
+      cell: (e) => (e.set
+        ? canUndo(e.set, e.c.kind) && <Button size="xs" icon="undo" onClick={() => setUndoing(e.set)}>Undo</Button>
+        : canRevert(e.c) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(e.c)}>Revert</Button>) },
+  ];
+  const cols = useColumns('history', columns);
+
+  const scope = upstream ? 'Made by bobr' : 'All changes';
+  const toolbar = (
+    <Toolbar label="History" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+      summary={`${scope} · ${tools.counts}`} onSummary={() => navigate(hrefWith())}>
+      <Segmented className="pk-hide" label="Whose changes" value={upstream ? 'upstream' : 'all'}
+        options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr', title: 'What bobr changed by itself, under the upstream rules' }]}
+        onChange={(v) => {
+          const q = new URLSearchParams(parseHash(window.location.hash).query);
+          if (v === 'upstream') q.set('actor', 'upstream');
+          else q.delete('actor');
+          const s = q.toString();
+          navigate(href('history') + (s ? `?${s}` : ''));
+        }} />
+      {/* The help names the forms the one field takes: a kind, and a kind left out. */}
+      <SearchField {...tools.search} placeholder="Search changes" help={[SEARCH_FORMS.exact, SEARCH_FORMS.not]} />
+      <FilterBuilder {...tools.builder} />
+    </Toolbar>
+  );
+
+  // The row open beside the list. Its place among the shown rows gives the peek its position and its neighbours;
+  // a set the filter leaves out, or one on a later page, still opens, with neither. Opening is a step of the
+  // history; Previous and Next replace the address, so one Back leaves the peek.
+  const openKey = openSet ? `set-${openSet}` : openChange ? `c-${openChange}` : undefined;
+  const at = openKey ? shown.findIndex((e) => e.key === openKey) : -1;
+  const open = at >= 0 ? shown[at] : loaded?.find((e) => e.key === openKey);
+  const close = () => navigate(hrefWith());
+  const moves = {
+    position: at < 0 ? undefined : `${count(at + 1)} of ${count(shown.length)}`,
+    onPrev: at > 0 ? () => replaceHash(entryHref(shown[at - 1])) : undefined,
+    onNext: at >= 0 && at < shown.length - 1 ? () => replaceHash(entryHref(shown[at + 1])) : undefined,
+    onClose: close,
+  };
+  let peek: ReactElement | undefined;
+  if (openSet) {
+    peek = (
+      <SetPeek key={openSet} id={openSet} set={open?.set} {...moves} listHref={hrefWith()} onUndo={setUndoing} />
+    );
+  } else if (openChange && open) {
+    peek = <ChangePeek key={openChange} c={open.c} {...moves} onRevert={canRevert(open.c) ? () => setReverting(open.c) : undefined} />;
+  } else if (openChange && loaded) {
+    // A change is read with the list: one the pages loaded do not hold cannot be shown yet.
+    peek = <MissingPeek what={`change ${openChange}`} listHref={hrefWith()} more={pages?.next ? () => void more() : undefined} busy={busy} onClose={close} />;
+  }
+
+  // Nothing to show. While older changes are still unread the page says how far it looked and loads the next page
+  // from there, and says so there when that page did not come. With every change read: bobr changed nothing by
+  // itself (the page of its rules is the way on), or the project has no change yet.
+  const older = shown.length === 0 && !!pages?.next;
+  const newest = count(pages?.changes.length ?? 0);
+  let none: ListEmpty;
+  if (older) {
+    none = {
+      icon: tools.filtered ? 'filter' : 'hist',
+      title: tools.filtered ? `None of the newest ${newest} changes match` : `bobr made none of the newest ${newest} changes`,
+      body: pages?.more !== undefined ? <div className="dlg-err" role="alert">Could not load more changes.</div> : 'Older changes are not loaded yet.',
+      action: <Button held={busy} onClick={() => void more()}>Load more</Button>,
+      link: tools.filtered ? { label: 'Clear filters', href: href('history') } : undefined,
+    };
+  } else if (upstream) {
+    none = {
+      icon: 'sync', title: 'bobr has changed nothing on its own yet',
+      body: 'What your rules let bobr apply by itself lists here, with its revert.',
+      action: <Button href={href('upstream')}>Open Upstream changes</Button>,
+    };
+  } else {
+    none = {
+      icon: 'hist', title: 'No changes yet',
+      body: 'A change to an operation, a model or any other object of this project lists here, with its revert.',
+      action: <Button href={href('operations')}>Open Operations</Button>,
+    };
+  }
+  // A later page that failed is said in the footer under the rows, or in the empty state when there is none.
+  const failed = pages?.error ?? (older ? undefined : pages?.more);
+
   return (
-    <div className="rg hs">
+    <div className="hs">
       <SectionHeader tab="history" />
-      <div className="scroll">
-        <div className="content">
-          {Number.isInteger(set) && set > 0
-            ? <OneSet key={set} id={set} />
-            : <AllChanges upstream={query.get('actor') === 'upstream'} />}
-        </div>
-      </div>
+      <PeekLayout toolbar={toolbar} peek={peek}>
+        <ListBody label="Changes" density={density} loading={!pages} error={failed} onRetry={pages?.error !== undefined ? reload : () => void more()}
+          count={shown.length} noun={['change', 'changes']} filtered={tools.filtered && !older} onClear={() => navigate(href('history'))}
+          empty={none} onMore={pages?.next && pages.more === undefined ? () => void more() : undefined} busy={busy}>
+          <DataTable label="Changes" rows={shown} columns={cols.columns} rowKey={(e) => e.key} stickyHeader density={density}
+            groupBy={(e) => dayOf(who(e).created_at, now)} activeKey={at >= 0 ? openKey : undefined}
+            rowHref={entryHref} onRowClick={(e) => navigate(entryHref(e))}
+            // A set an undo undid is the kit's dimmed row: its mark, the slash, keeps its color.
+            rowClass={(e) => (e.set?.undone_by ? 'dtbl-dim' : undefined)} />
+        </ListBody>
+      </PeekLayout>
+      {reverting && (
+        <RevertChangeDialog c={reverting} onClose={() => setReverting(undefined)}
+          onReverted={() => {
+            setReverting(undefined);
+            reload();
+          }} />
+      )}
+      {undoing && <UndoSetDialog id={undoing.id} title={undoing.title} onClose={() => setUndoing(undefined)} onUndone={undone} />}
     </div>
   );
 }

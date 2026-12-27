@@ -12,6 +12,7 @@ import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { SessionProvider } from '../../session/session';
 import { renderWithApp } from '../../test/render';
+import { budgetDetailFixtures } from '../budget/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
 import { type BudgetSpec, dayKeyIn } from './budgets';
 import { BudgetEditor } from './BudgetForm';
@@ -21,7 +22,11 @@ import { budgetFixtures, budgetObject, channelSettings, storedBudgets } from './
 const NOW = new Date();
 
 // routes answers the budgets, then the registry objects the pickers list.
-const routes = (extra: FixtureRoute[] = []): FixtureRoute[] => [...extra, ...budgetFixtures(NOW), channelSettings(), ...registry];
+// routes answers the list and, for the page a stored budget is edited from, its detail, over one store of budgets.
+const routes = (extra: FixtureRoute[] = []): FixtureRoute[] => {
+  const list = budgetFixtures(NOW);
+  return [...extra, ...budgetDetailFixtures(NOW, list), ...list, channelSettings(), ...registry];
+};
 
 const drawerOf = (name: string) => screen.findByRole('dialog', { name });
 const footerOf = (drawer: HTMLElement) => drawer.querySelector('.oe-foot') as HTMLElement;
@@ -59,9 +64,12 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
   return drawerOf('New budget');
 }
 
-// openEdit opens the drawer on a stored budget and waits for its form: the drawer reads the budget first.
+// openEdit opens the drawer on a stored budget and waits for its form: the drawer reads the budget first. A stored
+// budget is edited from its page, which its row in the list opens: the list has no Edit of its own.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  await user.click(await screen.findByRole('link', { name }));
+  await waitFor(() => expect(location.hash).toBe(`#/budget/${name}`));
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
   await screen.findByRole('spinbutton', { name: 'Limit' });
   return drawerOf(`budget ${name}`);
 }
@@ -375,17 +383,22 @@ describe('budget form', () => {
   it('explains the words it uses, and labels the note once', async () => {
     const { user } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openEdit(user, 'fake-a-monthly');
-    const rc = within(drawer).getAllByText('Recounts when changed');
-    expect(rc.length).toBeGreaterThan(0);
-    for (const t of rc) expect(t.getAttribute('aria-describedby')).toBeTruthy();
+    // A section whose fields start a recount says so in its hint, a plain sentence: no word with a dotted underline.
+    const hints = [...drawer.querySelectorAll('.fsec-d')].map((h) => h.textContent ?? '');
+    expect(hints.filter((h) => h.endsWith(' A change here recounts the window.'))).toHaveLength(3);
+    expect(within(drawer).queryByText('Recounts when changed')).toBeNull();
+    expect(drawer.querySelector('.term')).toBeNull();
     expect(within(drawer).getByRole('textbox', { name: 'Note' })).toBeTruthy();
     expect([...drawer.querySelectorAll('label')].filter((l) => l.textContent === 'Note')).toHaveLength(0);
     // Every section is a field now: no hint sends the person to JSON.
     expect(within(drawer).queryByText(/Not in the form yet/)).toBeNull();
     expect(within(drawer).queryByText(/as JSON (above|tab)/)).toBeNull();
     // A link in a hint looks like one (form.test reads the rule that underlines it).
-    expect(within(drawer).getByRole('link', { name: 'Observability' }).closest('.field-hint')).not.toBeNull();
-    expect(within(drawer).getByRole('link', { name: 'Observability' }).getAttribute('href')).toBe('#/observability/channels');
+    // Channels are named where they are set now: under Settings > Notifications > Channels.
+    const channels = within(drawer).getByRole('link', { name: 'Channels' });
+    expect(channels.closest('.field-hint')!.textContent).toBe('With none, alerts show only in bobr. Channels (Slack or a webhook) are set under Settings > Notifications > Channels.');
+    expect(channels.getAttribute('href')).toBe('#/channels');
+    expect(within(drawer).queryByText(/Observability/)).toBeNull();
   });
 
   it('leaving Never removes starts_at', async () => {
@@ -471,8 +484,9 @@ describe('budget form', () => {
     const tables = await within(drawer).findAllByRole('table', { name: 'As it is and after the change' });
     expect(within(tables[0]).getByRole('columnheader', { name: 'As it is, $5.00' })).toBeTruthy();
     expect(within(tables[0]).getByRole('columnheader', { name: 'After, $10.00' })).toBeTruthy();
-    const preview = first.calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview')!;
-    expect(JSON.parse(preview.body!)).toEqual({ ...storedBudgets(NOW)['fake-a-monthly'].spec, limit: 10 });
+    // The review asks for the draft's preview beside the stored budget's: the one with the new limit is the draft's.
+    const previews = first.calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview').map((c) => JSON.parse(c.body!) as BudgetSpec);
+    expect(previews.find((p) => p.limit === 10)).toEqual({ ...storedBudgets(NOW)['fake-a-monthly'].spec, limit: 10 });
     cleanup();
 
     const failed: FixtureRoute = {
@@ -496,7 +510,7 @@ describe('budget form', () => {
     await user.type(send, 'slak-ops');
     await user.keyboard('{Enter}');
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    const message = 'No channel named slak-ops. Add it on Observability first.';
+    const message = 'No channel named slak-ops. Add it under Settings > Notifications > Channels first.';
     expect(within(footerOf(drawer)).getByText(message)).toBeTruthy();
     const field = drawer.querySelector('[data-field="notify"]') as HTMLElement;
     expect(within(field).getByText(message)).toBeTruthy();
@@ -692,8 +706,10 @@ describe('budget form', () => {
     // promo-1 ended in 2020; promo-2 and promo-3 run until 2099.
     expect((within(ex).getByLabelText('Until 1') as HTMLInputElement).value).toBe('2020-01-01');
     expect((within(ex).getByLabelText('Until 1') as HTMLInputElement).min).toBe('');
-    expect(within(ex).getByText('Ended')).toBeTruthy();
-    expect(within(ex).getByText('Active')).toBeTruthy();
+    // Each row's state is the kit's chip: the green of running while it is active, plain once it ended.
+    expect(within(ex).getByText('Ended').className).toBe('chip sm');
+    expect(within(ex).getByText('Active').className).toBe('chip run sm');
+    expect(ex.querySelector('.pill')).toBeNull();
     // The ended row's day moved, then put back as it was: the stored entry again, so it may keep a day that has begun.
     const until1 = within(ex).getByLabelText('Until 1') as HTMLInputElement;
     fireEvent.change(until1, { target: { value: nextMonth } });
@@ -816,8 +832,7 @@ describe('budget form', () => {
 
   it('reads a budget by name before drawing its form, saves with no note, and closes', async () => {
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
-    await user.click(await screen.findByRole('button', { name: 'Edit metered-op' }));
-    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await openEdit(user, 'metered-op');
     expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/metered-op')).toBe(true);
     const drawer = await drawerOf('budget metered-op');
     await setNumber(user, within(drawer).getByRole('spinbutton', { name: 'Limit' }), '8');
@@ -968,6 +983,30 @@ describe('budget editor', () => {
     fail = false;
     await user.click(within(drawer).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('spinbutton', { name: 'Limit' })).toBeTruthy();
+  });
+
+  it("holds a budget's place in the editor's own sheet: the same title, width and class before and after it is read", async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/budget/watch',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is out of reach' } } } : { body: budgetObject('watch', storedBudgets(NOW).watch.spec, storedBudgets(NOW).watch.version) }),
+    };
+    setTransport(fixtureTransport([flaky, ...routes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    render(<SessionProvider><BudgetEditor name="watch" onSaved={() => undefined} onClose={() => undefined} /></SessionProvider>);
+    // shape is what a person sees of the sheet's frame: its title as drawn (ids aside), and its class.
+    const shape = (d: HTMLElement) => ({ title: d.querySelector('h2.sht-t')?.innerHTML.replace(/ id="[^"]*"/g, ''), className: d.className });
+    const waiting = await drawerOf('budget watch');
+    await within(waiting).findByText(/the store is out of reach/);
+    const before = shape(waiting);
+    expect(before.title).toContain('<span class="oe-kind">budget</span> <span class="mono">watch</span>');
+    expect(before.className.split(' ')).toEqual(expect.arrayContaining(['sht', 'wide', 'oe', 'oe-sheet']));
+    // The bar says Close, as a sheet that changes nothing does.
+    expect(within(waiting).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+    fail = false;
+    await user.click(within(waiting).getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    expect(shape(await drawerOf('budget watch'))).toEqual(before);
   });
 });
 

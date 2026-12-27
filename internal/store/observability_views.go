@@ -6,9 +6,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -49,8 +52,21 @@ func (s *PG) ListViews(ctx context.Context, project, owner string) ([]core.View,
 }
 
 // PutView creates or replaces the view of v's project, owner and name, with v.UpdatedAt and v.UpdatedBy as given.
-// Its charts replace the stored ones; none is stored as an empty list.
+// Its charts replace the stored ones; none is stored as an empty list. A dashboard never replaces a view of one
+// query, nor the reverse: that is ErrConflict, with a sentence that says which the stored one is.
 func (s *PG) PutView(ctx context.Context, v core.View) error {
+	return s.putView(ctx, v, nil)
+}
+
+// PutViewIfUnchanged is PutView for a writer that read the view first: it replaces the stored view only while its
+// UpdatedAt is still readAt, and creates none. A view written or deleted since is ErrConflict.
+func (s *PG) PutViewIfUnchanged(ctx context.Context, v core.View, readAt time.Time) error {
+	return s.putView(ctx, v, &readAt)
+}
+
+// putView writes v in one statement that also checks what it replaces: a view of the same kind (a dashboard or a
+// view of one query), and with readAt the one that was read. A statement that wrote no row was refused.
+func (s *PG) putView(ctx context.Context, v core.View, readAt *time.Time) error {
 	query, err := json.Marshal(v.Query)
 	if err != nil {
 		return err
@@ -61,12 +77,50 @@ func (s *PG) PutView(ctx context.Context, v core.View) error {
 			return err
 		}
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO views (project, owner, name, page, query, charts, updated_at, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT (project, owner, name) DO UPDATE SET page = EXCLUDED.page, query = EXCLUDED.query,
-			charts = EXCLUDED.charts, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by`,
-		v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy)
-	return err
+	var tag pgconn.CommandTag
+	if readAt == nil {
+		tag, err = s.pool.Exec(ctx, `INSERT INTO views (project, owner, name, page, query, charts, updated_at, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (project, owner, name) DO UPDATE SET page = EXCLUDED.page, query = EXCLUDED.query,
+				charts = EXCLUDED.charts, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+			WHERE (views.page = $9) = (EXCLUDED.page = $9)`,
+			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy, core.ViewPageDashboard)
+	} else {
+		tag, err = s.pool.Exec(ctx, `UPDATE views SET page = $4, query = $5, charts = $6, updated_at = $7, updated_by = $8
+			WHERE project = $1 AND owner = $2 AND name = $3 AND updated_at = $10 AND (page = $9) = ($4 = $9)`,
+			v.Project, v.Owner, v.Name, v.Page, query, charts, v.UpdatedAt, v.UpdatedBy, core.ViewPageDashboard, *readAt)
+	}
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	return s.viewRefusal(ctx, v, readAt != nil)
+}
+
+// viewRefusal says why putView wrote no row, from the view stored now. The read comes after the refused write, so
+// it only words the error: nothing is decided from it.
+func (s *PG) viewRefusal(ctx context.Context, v core.View, wasRead bool) error {
+	var page string
+	err := s.pool.QueryRow(ctx, `SELECT page FROM views WHERE project = $1 AND owner = $2 AND name = $3`,
+		v.Project, v.Owner, v.Name).Scan(&page)
+	gone := errors.Is(err, pgx.ErrNoRows)
+	board, toBoard := page == core.ViewPageDashboard, v.Page == core.ViewPageDashboard
+	switch {
+	case err != nil && !gone:
+		return err
+	case gone && wasRead:
+		return core.Errorf(core.ErrConflict, "view %s was deleted since it was read", v.Name)
+	case !gone && board && !toBoard:
+		return core.Errorf(core.ErrConflict,
+			"view %s is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first", v.Name)
+	case !gone && !board && toBoard:
+		return core.Errorf(core.ErrConflict,
+			"view %s is a view of the %s page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first",
+			v.Name, page)
+	case wasRead:
+		return core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", v.Name)
+	}
+	// A write that read nothing is refused only by a view of the other kind, and that one is gone or replaced by now.
+	return core.Errorf(core.ErrConflict, "view %s was changed by another write at the same time; send it again", v.Name)
 }
 
 // DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound.

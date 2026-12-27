@@ -224,10 +224,11 @@ describe('Start a run', () => {
 });
 
 describe('Start a run on the Suites tab', () => {
-  it('is drawn on each suite for the role change and opens on that suite', async () => {
+  it("is in each suite's menu for the role change and opens on that suite", async () => {
     const { user } = at('#/suites');
     const row = (await screen.findAllByText('support-smoke'))[0].closest('tr') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Start a run' }));
+    await user.click(within(row).getByRole('button', { name: 'More for suite support-smoke' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Start a run' }));
     const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
     expect(within(dialog).getByText('support-smoke')).toBeTruthy();
     // support-smoke sets no gate: its result reads the held-out cases, so the form opens on them.
@@ -272,7 +273,7 @@ describe('Start a run: what the form sends', () => {
     await user.type(model, 'large-1');
     await user.keyboard('{Enter}');
     expect(await within(row).findByText('model:large-1')).toBeTruthy();
-    expect(row.querySelector('.sr-sent')!.textContent).toBe('The run names it model:large-1.');
+    expect(row.querySelector('.srun-sent')!.textContent).toBe('The run names it model:large-1.');
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     expect(JSON.parse(starts(calls)[0].body!).candidates).toEqual(['model:large-1']);

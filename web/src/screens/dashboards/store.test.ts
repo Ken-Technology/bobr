@@ -3,8 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { type ApiRequest, setTransport } from '../../api/client';
+import { fixtureTransport } from '../../fixtures/transport';
 import type { SavedView } from '../analytics/analytics';
-import { dashboardOf, deleteDashboard, moved, nameProblem, saveDashboard, storedOf, takenElsewhere } from './store';
+import { viewFixtures } from '../analytics/fixtures';
+import type { DashboardChart } from './presets';
+import {
+  added, changeDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced, saveDashboard, shifted,
+  type Stored, storedOf, takenElsewhere,
+} from './store';
 
 const ME = 'ana@example.com';
 const chart = { title: 'Calls', type: 'line' as const, span: 1 as const, query: { measures: ['calls'] } };
@@ -18,9 +24,10 @@ describe("the project's own dashboards", () => {
   ];
 
   it('are the dashboard views a person sees, their own in place of the project\'s of the same name', () => {
+    // Each with the updated_at it was read with, which a save names.
     expect(storedOf(views, ME)).toEqual([
-      { name: 'ops', shared: true, charts: [] },
-      { name: 'team', shared: false, charts: [chart, chart] },
+      { name: 'ops', shared: true, charts: [], updatedAt: '2026-11-24T00:00:00Z' },
+      { name: 'team', shared: false, charts: [chart, chart], updatedAt: '2026-11-24T00:00:00Z' },
     ]);
     expect(storedOf(views, 'rui@example.com').map((s) => [s.name, s.shared])).toEqual([['team', true], ['ops', true]]);
   });
@@ -59,10 +66,13 @@ describe("the project's own dashboards", () => {
     await saveDashboard({ name: 'support team', shared: true, charts: [chart] });
     await saveDashboard({ name: 'mine', shared: false, charts: [] });
     await deleteDashboard({ name: 'mine', shared: false });
+    // One that was read names the updated_at it was read with, as it came: the server refuses the save when it moved.
+    await saveDashboard({ name: 'mine', shared: false, charts: [chart], updatedAt: '2026-11-24T00:00:00.123456Z' });
     expect(sent.map((r) => [r.method, r.path, r.query.toString(), r.body ? JSON.parse(r.body) : undefined])).toEqual([
       ['PUT', '/admin/v1/views/support%20team?shared=true', '', { page: 'dashboard', query: {}, charts: [chart] }],
       ['PUT', '/admin/v1/views/mine', '', { page: 'dashboard', query: {}, charts: [] }],
       ['DELETE', '/admin/v1/views/mine', '', undefined],
+      ['PUT', '/admin/v1/views/mine', '', { page: 'dashboard', query: {}, charts: [chart], expected_updated_at: '2026-11-24T00:00:00.123456Z' }],
     ]);
   });
 
@@ -74,3 +84,123 @@ describe("the project's own dashboards", () => {
     expect(moved(list, -1, 0)).toBe(list);
   });
 });
+
+describe('one change to a dashboard two people have open', () => {
+  const named = (title: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: ['calls'] } });
+  const [one, x, y] = [named('One'), named('X'), named('Y')];
+  const titles = (charts: DashboardChart[]) => charts.map((c) => c.title);
+  // The demo's views with the project's dashboard Team, as both people read it: what the test changes in views is
+  // what the other person stored since.
+  const open = (charts: DashboardChart[]) => {
+    const views = [view('team', '', 'dashboard', charts)];
+    const sent: ApiRequest[] = [];
+    const send = fixtureTransport(viewFixtures(views));
+    setTransport((req) => {
+      sent.push(req);
+      return send(req);
+    });
+    const mine = storedOf(views, ME)[0];
+    // other stores the dashboard as someone else would: a later updated_at, these charts.
+    const other = (now: DashboardChart[]) => {
+      views[0] = { ...views[0], charts: now, updated_at: '2026-11-24T00:05:00.5Z', updated_by: 'bo@example.com' };
+    };
+    return { views, sent, mine, other, asked: () => sent.map((r) => `${r.method} ${r.path}`) };
+  };
+
+  it('is saved once when nobody else changed it, and answers the dashboard as it is stored now', async () => {
+    const { views, mine, asked } = open([one]);
+    const after = await changeDashboard(mine, added(x));
+    expect(asked()).toEqual(['PUT /admin/v1/views/team?shared=true']);
+    expect([after.name, after.shared, titles(after.charts)]).toEqual(['team', true, ['One', 'X']]);
+    // The next change names what this one stored.
+    expect(after.updatedAt).toBe(views[0].updated_at);
+    expect(titles((await changeDashboard(after, added(y))).charts)).toEqual(['One', 'X', 'Y']);
+  });
+
+  it('is made again on what the dashboard holds now when someone else stored it first, so neither chart is lost', async () => {
+    const { views, sent, mine, other, asked } = open([one]);
+    other([one, x]);
+    const after = await changeDashboard(mine, added(y));
+    // Refused with what the page read, read again, then saved on the list that holds X.
+    expect(asked()).toEqual(['PUT /admin/v1/views/team?shared=true', 'GET /admin/v1/views', 'PUT /admin/v1/views/team?shared=true']);
+    expect(sent.filter((r) => r.method === 'PUT').map((r) => (JSON.parse(r.body!) as { expected_updated_at: string }).expected_updated_at))
+      .toEqual(['2026-11-24T00:00:00Z', '2026-11-24T00:05:00.5Z']);
+    expect(titles(views[0].charts!)).toEqual(['One', 'X', 'Y']);
+    expect(titles(after.charts)).toEqual(['One', 'X', 'Y']);
+  });
+
+  it('follows its chart to where it is now: a removal, an edit and a move find it by what it is', async () => {
+    for (const [change, want] of [
+      [removed(one, 0), ['X', 'Y']],
+      [replaced(one, 0, named('Uno')), ['X', 'Uno', 'Y']],
+      [shifted(one, 0, 1), ['X', 'Y', 'One']],
+      [putBack(named('Back'), 1), ['X', 'Back', 'One', 'Y']],
+    ] as const) {
+      const { views, mine, other } = open([one, y]);
+      other([x, one, y]);
+      await changeDashboard(mine, change);
+      expect(titles(views[0].charts!)).toEqual(want);
+    }
+  });
+
+  it('says so, and stores nothing, when the change cannot be made on what the dashboard holds now', async () => {
+    const full = Array.from({ length: MAX_CHARTS }, (_, i) => named(`Calls ${i + 1}`));
+    for (const [now, change, message] of [
+      [[y], removed(one, 0), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
+      [[y], replaced(one, 0, named('Uno')), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
+      [[y], shifted(one, 0, 1), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
+      [[y, one], shifted(one, 0, 1), 'The chart One is the last chart now.'],
+      [[y, one], shifted(y, 1, -1), 'The chart Y is the first chart now.'],
+      [full, added(x), 'The dashboard holds 24 charts now, the most it can.'],
+      [full, putBack(x, 0), 'The dashboard holds 24 charts now, the most it can.'],
+    ] as const) {
+      const { views, mine, other, asked } = open([one, y]);
+      other([...now]);
+      const failed = await changeDashboard(mine, change).catch((e: unknown) => e);
+      expect(failed).toBeInstanceOf(Outdated);
+      expect((failed as Error).message).toBe(message);
+      expect(asked()).toEqual(['PUT /admin/v1/views/team?shared=true', 'GET /admin/v1/views']);
+      expect(views[0].charts).toEqual(now);
+    }
+  });
+
+  it('says so when the dashboard is gone, or is stored yet again while the change is made a second time', async () => {
+    const gone = open([one]);
+    gone.other([one, x]);
+    gone.views.splice(0, 1, view('team', 'bo@example.com', 'dashboard', [one]));
+    await expect(changeDashboard(gone.mine, added(y))).rejects.toThrow('The dashboard Team was deleted since this page read it.');
+
+    // Someone stores it between the second read and the second save: one retry, then the person is told.
+    const busy = open([one]);
+    busy.other([one, x]);
+    const send = fixtureTransport(viewFixtures(busy.views));
+    setTransport(async (req) => {
+      const out = await send(req);
+      if (req.method === 'GET') busy.views[0] = { ...busy.views[0], updated_at: '2026-11-24T00:06:00Z' };
+      return out;
+    });
+    const failed = await changeDashboard(busy.mine, added(y)).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(Outdated);
+    expect((failed as Error).message).toBe('Someone else changed the dashboard Team at the same moment. Try again.');
+    expect(titles(busy.views[0].charts!)).toEqual(['One', 'X']);
+  });
+
+  it('passes on any other refusal as it is, and reads nothing again', async () => {
+    const { mine, asked } = open([one]);
+    await expect(changeDashboard(mine, () => [{ ...one, title: '' }])).rejects.toThrow('charts[0].title is empty');
+    expect(asked()).toEqual(['PUT /admin/v1/views/team?shared=true']);
+    // A change that cannot be made on what the page itself holds is no one else's doing.
+    const own = await changeDashboard({ ...mine, charts: [] } as Stored, removed(one, 0)).catch((e: unknown) => e);
+    expect(own).not.toBeInstanceOf(Outdated);
+    expect(asked()).toEqual(['PUT /admin/v1/views/team?shared=true']);
+  });
+
+  it('finds a chart at its old place first, then by what it is', () => {
+    expect(placeOf([one, x, one], one, 2)).toBe(2);
+    expect(placeOf([x, one, one], one, 0)).toBe(1);
+    // The same chart whatever order its keys came in.
+    expect(placeOf([x, { span: 1, query: { measures: ['calls'] }, type: 'line', title: 'One' }], one, 0)).toBe(1);
+    expect(placeOf([x], one, 0)).toBe(-1);
+  });
+});
+

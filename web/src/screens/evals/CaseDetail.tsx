@@ -4,15 +4,21 @@
 // One case of a run, opened in place under its row (or above the table when the list leaves it out): its input
 // and expected answer, a trace case's steps, each candidate's answer side by side with its checks marked passed
 // or failed, then why the judge scored it so, labelled with the judge. A link opens the trace while it is kept.
-// Case text, answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only
-// that it is held out.
+// A message of the case and each answer is the kit's message card (ui/MessageCard.tsx), as a step's input and
+// output are on the trace page; a state is the kit's status mark with the kit's word (ui/status.ts). Case text,
+// answers and reasons are only ever React text, never markup; a 403 on a held-out case shows only that it is
+// held out.
 import type { ReactElement } from 'react';
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { duration, money } from '../../lib/format';
+import { duration, money, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
-import { EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
+import { Chip } from '../../ui/Chip';
+import { EmptyState, ErrorState } from '../../ui/kit';
+import { MessageCard } from '../../ui/MessageCard';
+import { StatusMark } from '../../ui/StatusIcon';
+import { statusOf } from '../../ui/status';
 import { Transcript } from '../../ui/Transcript';
 import { ValueRows } from '../../ui/ValueRows';
 import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type EvalRunDetail, fmtScore, type GateDecision, recorded, type Score } from './evals';
@@ -20,60 +26,59 @@ import { type CaseExplain, candidatesOf, decidedText, type EvalResult, type Eval
 type Part = components['schemas']['ContentPart'];
 type Message = components['schemas']['Message'];
 
-const SOURCE_TONE = { code: 'neutral', judge: 'violet', human: 'green', feedback: 'amber', imported: 'outline' } as const;
-// Stored values in words, as KIND_WORDS words a run's kind: a result's status and state, a check's source.
-const STATUS_WORDS: Record<string, string> = { ok: 'Answered', error: 'Failed', reused: 'Reused from an earlier run', skipped: 'Skipped' };
-const STATE_WORDS: Record<string, string> = { scored: 'Scored', unscored: 'Not scored' };
+// A check's source in words: where its score came from. It is a kind and no state, so it is a neutral chip.
 const SOURCE_WORDS: Record<string, string> = { code: 'Code', judge: 'Judge', human: 'Person', feedback: 'Feedback', imported: 'Imported' };
-// resultWords is a result's status: "Answered", or a failure with its kind, "Failed: rate limit".
-const resultWords = (r: EvalResult) => {
-  const s = STATUS_WORDS[r.status] ?? r.status;
-  return r.error_kind ? `${s}: ${r.error_kind.replace(/_/g, ' ')}` : s;
-};
+
+// ResultState is a result's status as the kit's mark and word; a failure names its kind after the word,
+// "Error: rate limit".
+function ResultState({ r }: { r: EvalResult }) {
+  const kind = r.error_kind?.replace(/_/g, ' ');
+  return <StatusMark value={r.status} word size={14} label={kind ? `${statusOf(r.status).word}: ${kind}` : undefined} />;
+}
 
 // partsText is the text parts as they are, and any other part as [type].
 function partsText(parts: Part[] | undefined): string {
   return (parts ?? []).map((p) => (p.type === 'text' ? p.text ?? '' : `[${p.type}]`)).join('\n');
 }
 
+// callsOf is a message's tool calls as the rows its card draws under its text; undefined with none.
+function callsOf(calls: Message['tool_calls']): Record<string, unknown> | undefined {
+  return calls?.length ? { tool_calls: calls } : undefined;
+}
+
 function Input({ system, messages }: { system?: Part[]; messages: Message[] }) {
-  const turns = [...(system?.length ? [{ role: 'system', text: partsText(system) }] : []), ...messages.map((m) => ({
-    role: m.role,
-    text: [partsText(m.content), ...(m.tool_calls ?? []).map((t) => `[tool call ${t.name}]`)].filter(Boolean).join('\n'),
-  }))];
+  const some = Boolean(system?.length) || messages.length > 0;
   return (
     <section className="ev-sec">
       <h3>Input</h3>
-      <div className="ev-box">
-        {turns.length ? turns.map((t, i) => (
-          <div key={i} className="ev-turn">
-            <span className="ev-role">{t.role}</span>
-            <div className="ev-text">{t.text}</div>
-          </div>
-        )) : <div className="ev-turn muted">No messages</div>}
-      </div>
+      {some ? (
+        <div className="ev-msgs">
+          {system?.length ? <MessageCard role="system" text={partsText(system)} /> : null}
+          {messages.map((m, i) => <MessageCard key={i} role={m.role} text={partsText(m.content)} extra={callsOf(m.tool_calls)} />)}
+        </div>
+      ) : <p className="ev-box muted">No messages</p>}
     </section>
   );
 }
 
+// Expected is what the case expects: text as the answer it is, an assistant's message; any other value as rows of
+// its keys and values in a card of the same look, never as JSON.
 function Expected({ value }: { value: unknown }) {
   return (
     <section className="ev-sec ev-expected">
       <h3>Expected</h3>
-      <div className="ev-box">
-        {typeof value === 'string' ? <div className="ev-text ev-pad">{value}</div> : <div className="ev-pad"><ValueRows value={value} /></div>}
-      </div>
+      {typeof value === 'string' ? <MessageCard role="assistant" text={value} /> : <div className="ev-box"><ValueRows value={value} /></div>}
     </section>
   );
 }
 
-type Mark = 'pass' | 'fail' | 'none';
+type Mark = 'passed' | 'failed' | 'none';
 
 // scoreMark is whether a check passed: a score at least item_pass passes, a lower one fails. A grader error, an
 // unscored check and a pairwise judge's preference (which compares two answers) are neither.
 function scoreMark(s: Score, itemPass: number, pairwise: ReadonlySet<string>): Mark {
   if (s.state !== 'scored' || s.value === null || s.value === undefined || pairwise.has(s.name)) return 'none';
-  return s.value >= itemPass ? 'pass' : 'fail';
+  return s.value >= itemPass ? 'passed' : 'failed';
 }
 
 // ScoreLine is one check of an answer: its mark, name, criterion, source, state, choice and value. A judge's
@@ -82,13 +87,11 @@ function ScoreLine({ s, mark }: { s: Score; mark: Mark }) {
   return (
     <li className="ev-sc">
       <div className="ev-sch">
-        {mark === 'pass' && <span className="cs-mk ok" role="img" aria-label="Passed">✓</span>}
-        {mark === 'fail' && <span className="cs-mk fail" role="img" aria-label="Failed">✗</span>}
-        {mark === 'none' && <span className="cs-mk" aria-hidden="true" />}
+        {mark === 'none' ? <span className="cs-mk" aria-hidden="true" /> : <StatusMark value={mark} size={14} />}
         <b>{s.name}</b>
         {s.criterion && <span className="muted">{s.criterion}</span>}
-        <Pill tone={SOURCE_TONE[s.source] ?? 'outline'}>{SOURCE_WORDS[s.source] ?? s.source}</Pill>
-        {s.state === 'grader_error' ? <Status tone="warn">grader error</Status> : s.state !== 'scored' && <span className="muted">{STATE_WORDS[s.state] ?? s.state}</span>}
+        <Chip size="sm">{SOURCE_WORDS[s.source] ?? s.source}</Chip>
+        {s.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : s.state !== 'scored' && <span className="muted">{statusOf(s.state).word}</span>}
         {s.choice && <span className="mono">{s.choice}</span>}
         {s.value !== null && s.value !== undefined && <span className="mono">{fmtScore(s.value)}</span>}
       </div>
@@ -124,18 +127,17 @@ function Why({ scores }: { scores: Score[] }) {
 
 function Output({ r, run, gate, itemPass, pairwise }: { r: EvalResult; run: EvalRunDetail; gate?: GateDecision; itemPass: number; pairwise: ReadonlySet<string> }) {
   const imported = run.kind === 'import';
-  const text = r.output ? [partsText(r.output.content), ...(r.output.tool_calls ?? []).map((t) => `[tool call ${t.name}]`)].filter(Boolean).join('\n') : undefined;
   const scores = r.scores ?? [];
   return (
     <div className="ev-out">
       {r.repeat > 0 && <div className="ev-rep muted">{`Repeat ${r.repeat}`}</div>}
-      <div className="ev-box">
-        {text === undefined ? <div className="ev-pad muted">Output not stored</div> : <div className="ev-text ev-pad">{text}</div>}
-      </div>
+      {r.output
+        ? <MessageCard role="assistant" text={partsText(r.output.content)} extra={callsOf(r.output.tool_calls)} />
+        : <p className="ev-box muted">Output not stored</p>}
       <div className="ev-of">
-        <span>{resultWords(r)}</span>
-        <span>{`score ${fmtScore(r.score)}`}</span>
-        {r.state === 'grader_error' ? <Status tone="warn">grader error</Status> : r.state && <span>{STATE_WORDS[r.state] ?? r.state}</span>}
+        <ResultState r={r} />
+        <span>{`score ${r.score === null || r.score === undefined ? NONE : fmtScore(r.score)}`}</span>
+        {r.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : r.state && <span>{statusOf(r.state).word}</span>}
         {r.decided_by && <span>{decidedText(run, r.decided_by, gate)}</span>}
         {recorded(r.cost_usd, imported) && <span>{money(r.cost_usd)}</span>}
         {recorded(r.latency_ms, imported) && <span>{duration(r.latency_ms)}</span>}

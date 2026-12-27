@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
 import { fixtures, runs } from './fixtures';
@@ -31,8 +32,8 @@ describe('a run: the code diff', () => {
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
     expect(within(lead).getByText('variant:concise vs variant:default')).toBeTruthy();
-    expect(within(lead).getByText('-0.100')).toBeTruthy();
-    expect(within(lead).getByText('[-0.200, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('\u22120.100')).toBeTruthy();
+    expect(within(lead).getByText('[\u22120.200, 0.000]')).toBeTruthy();
     const card = lead.closest('.card') as HTMLElement;
     const flips = within(card).getByText('Flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -52,7 +53,7 @@ describe('a run: the code diff', () => {
       reply: () => ({ body: { ...runs['run-q2'], tested: runTested['run-q2'], verdicts: runVerdicts['run-q2'].map((v) => ({ ...v, measure: 'score' as const })) } }),
     };
     at('#/evals/runs/run-q2', [onScore, diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
-    const line = await screen.findByText('Code score -0.100 [-0.200, 0.000] on 33 cases');
+    const line = await screen.findByText('Code score \u22120.100 [\u22120.200, 0.000] on 33 cases');
     const card = line.closest('.card') as HTMLElement;
     const codeFlips = within(card).getByText('Code flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -182,7 +183,10 @@ describe('a run: what the split keeps', () => {
     const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
     const mark = await within(header).findByText('Failed');
     expect(mark.getAttribute('data-tone')).toBe('fail');
-    expect(within(header).getByText('spend cap reached').getAttribute('title')).toBe('spend cap reached');
+    // Why it stopped is under the bar, whole, as text: nothing to hover for.
+    const why = within(header).getByText('Failed: spend cap reached');
+    expect(why.className.split(' ')).toEqual(expect.arrayContaining(['chip', 'fail', 'rl-why', 'whole']));
+    expect(why.getAttribute('title')).toBeNull();
   });
 
   it('heads a run with its suite, its id as a chip that copies, and its status mark', async () => {
@@ -206,6 +210,8 @@ describe('a run: what the split keeps', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
     await screen.findByText('No run missing');
     expect(screen.getByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();
+    // A run that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
   });
 
   // A server that answers verdicts and what was tested must not break the page before the sections that

@@ -5,7 +5,8 @@
 // happened, with Undo where bobr has one. toast() shows one from anywhere, in or out of a component; ToastHost,
 // mounted once in app.tsx, draws them. A plain toast leaves after 4 seconds. One with an action, one that
 // says something failed, or one its caller marks wait (a line the person must read, such as a new name)
-// waits for the person: it stays until it is dismissed or the person leaves the screen.
+// waits for the person: it stays until it is dismissed or the person leaves the screen. None outlives the
+// session it was shown in: when the person signs out or the session ends, the toasts go.
 //
 // How a toast is worded. It is one full sentence that starts with the verb, in the past, and ends in a
 // period. It names its object when there is one, by kind and name:
@@ -15,6 +16,7 @@
 // full sentence too, and says what did not happen: "The key was not revoked: the server answered 409."
 // Toast.wording.test.ts reads every toast('...') in the app and fails on one with no period.
 import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useOptionalSession } from '../session/session';
 import { parseHash, type Route, useRoute } from '../shell/route';
 import { ICONS } from './icons';
 import { Button, Icon, IconButton, type IconName } from './kit';
@@ -38,6 +40,7 @@ const CLOCK = 2 ** 31 - 1;
 // info mark stands in.
 const WARN = ('warn' in ICONS ? 'warn' : 'info') as IconName;
 
+const NO_TOASTS: Item[] = [];
 let items: Item[] = [];
 let ids = 0;
 const listeners = new Set<() => void>();
@@ -265,8 +268,20 @@ function useSheetLift(showing: boolean): number | undefined {
 // open, else to the page's first row or its main heading, never to the body (landFocus). The same holds
 // when a toast is left with nowhere to give the focus back to. While a sheet is open the toasts sit over
 // its footer.
+// A toast belongs to the session it was shown in. The host reads the session and, when it ends (Sign out, or
+// a 401), empties the list and closes what a toast opened: an Undo holds what one person did and would run
+// with the next person's credential, and a line that names an object must not stay over the sign-in screen.
+// Until someone signs in again, a toast shown after that (a request that was on its way reports its failure)
+// goes at once. With no session to end (the host alone, or under a provider nobody signed in to, as the kit's
+// tests draw it) the toasts are left alone.
 export function ToastHost(): ReactElement {
-  const list = useSyncExternalStore(subscribe, () => items);
+  const all = useSyncExternalStore(subscribe, () => items);
+  const signedIn = useOptionalSession()?.status === 'signed-in';
+  const hadSession = useRef(false);
+  if (signedIn) hadSession.current = true;
+  const ended = hadSession.current && !signedIn;
+  // Nothing is drawn from the first draw after the end, before the list is emptied.
+  const list = ended ? NO_TOASTS : all;
   const route = useRoute();
   const page = pageOf(route);
   const host = useRef<HTMLDivElement>(null);
@@ -283,6 +298,11 @@ export function ToastHost(): ReactElement {
     if (items.some(gone)) set(items.filter((t) => !gone(t)));
     setOpened((o) => (o && o.page !== page ? undefined : o));
   }, [page, route]);
+  useLayoutEffect(() => {
+    if (!ended) return;
+    if (items.length) set([]);
+    setOpened(undefined);
+  }, [ended, all]);
   // After what a toast opened has closed and given the focus back, a focus left on the body goes to the page.
   useEffect(() => {
     if (opened || !closed.current) return;
@@ -332,7 +352,7 @@ export function ToastHost(): ReactElement {
             onOpen={() => setOpened({ id: t.id, page: t.page, draw: t.action!.opens! })} />
         ))}
       </div>
-      {opened && <Opened key={opened.id} draw={opened.draw} close={close} />}
+      {opened && !ended && <Opened key={opened.id} draw={opened.draw} close={close} />}
     </>
   );
 }

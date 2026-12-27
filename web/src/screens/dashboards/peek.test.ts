@@ -115,6 +115,15 @@ describe('the list behind an open chart', () => {
     expect(behind(c, shape, scope, { key: '_other' }).query!.q).toBe(`vendor:fake-a -operation:${named.join(',')}`);
   });
 
+  it('links to the call list with no filter at all when nothing narrows the chart', () => {
+    const c = chartOf('cost-and-tokens', 'cost_usd');
+    const open = { ...scope, where: '' };
+    const b = behind(c, shapeFor(c, open), open);
+    expect(b.href).toBe(`#/calls?${window.slice(1)}`);
+    // The request still names its filter, empty: GET /admin/v1/calls takes that.
+    expect(b.query).toEqual({ q: '', since: WEEK.since, until: WEEK.until });
+  });
+
   it('keeps to the failures for a failure measure, and to the slow calls for a latency', () => {
     const errors = chartOf('errors', 'errors');
     expect(behind(errors, shapeFor(errors, scope), scope).query!.q).toBe('vendor:fake-a -status:ok');

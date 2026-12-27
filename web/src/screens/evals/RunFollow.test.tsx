@@ -202,7 +202,7 @@ describe('a running run', () => {
 
   // The cases route answers 4 a page here, whatever the limit: a refresh reads PAGE (50) of them, at least as many
   // as show, and keeps the rows after the last one it read.
-  it('keeps the cases a person loaded with Show more while it follows the run', async () => {
+  it('keeps the cases a person loaded with Load more while it follows the run', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const run = ending(99);
     expect(casePage('run-q3').counts.all).toBe(9); // 4 a page: 4, then 8, then 9
@@ -211,9 +211,10 @@ describe('a running run', () => {
       reply: (req) => ({ body: casePage('run-q3', { cursor: req.query.get('cursor') ?? undefined, limit: 4 }) }),
     };
     const { calls, user } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [run.route, cases, ...fixtures, calibrationRoute] });
-    const rows = () => document.querySelectorAll('.cs-table tbody tr.dtbl-row').length;
-    await user.click(await screen.findByRole('button', { name: 'Show 5 more' }));
-    await user.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    const rows = () => document.querySelectorAll('table[aria-label="Cases"] > tbody > tr.dtbl-row').length;
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(rows()).toBe(8));
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows()).toBe(9));
     await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
     await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
@@ -221,7 +222,7 @@ describe('a running run', () => {
     expect(reads.at(-1)!.query.get('cursor')).toBeNull();
     expect(reads.at(-1)!.query.get('limit')).toBe('50');
     expect(rows()).toBe(9);
-    expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
   it('still shows the error when the first read fails, and no page', async () => {
@@ -233,7 +234,7 @@ describe('a running run', () => {
     expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
   });
 
-  it('leaves Show more ready when a read of the cases while it follows the run fails', async () => {
+  it('leaves Load more ready when a read of the cases while it follows the run fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const run = ending(99);
     let reads = 0;
@@ -241,17 +242,17 @@ describe('a running run', () => {
       method: 'GET', path: `${PATH}/cases`,
       reply: (req) => {
         reads++;
-        if (req.query.get('cursor')) return new Promise(() => {}); // Show more: still on its way when the run is read again
+        if (req.query.get('cursor')) return new Promise(() => {}); // Load more: still on its way when the run is read again
         if (reads > 1) return { status: 503, body: { error: { code: 'unavailable', message: 'the server is restarting' } } };
         return { body: casePage('run-q3', { limit: 2 }) };
       },
     };
     const { user } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [run.route, cases, ...fixtures, calibrationRoute] });
-    const more = await screen.findByRole('button', { name: /^Show \d+ more$/ });
+    const more = await screen.findByRole('button', { name: 'Load more' });
     await user.click(more);
     expect(more.getAttribute('aria-disabled')).toBe('true');
     await act(() => vi.advanceTimersByTimeAsync(RUN_POLL));
     expect(reads).toBe(3);
-    expect(screen.getByRole('button', { name: /^Show \d+ more$/ }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more' }).getAttribute('aria-disabled')).toBeNull();
   });
 });

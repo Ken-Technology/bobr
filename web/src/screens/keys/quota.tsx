@@ -42,9 +42,10 @@ export function atLimitWords(q: Pick<Quota, 'at_limit' | 'switch_to'>, mono = fa
   return `switch to ${mono ? `\`${model}\`` : model}`;
 }
 
-// overWords is what a quota past its limit does to its holder's calls now, for its cell.
+// overWords is what a quota past its limit does to its holder's calls now, for its cell. One that blocks is
+// "Blocking", the word of a budget that blocks (ui/status.ts): it still does.
 export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
-  if (q.at_limit === 'block') return 'Blocked';
+  if (q.at_limit === 'block') return 'Blocking';
   if (q.at_limit === 'alert') return 'Over, alerting only';
   return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
 }

@@ -19,6 +19,7 @@ import { patch, unlessDefault, useObjects, useSharedGet } from '../../lib/object
 import { MultiSelect, type Option } from '../../ui/Combobox';
 import { NOT_SET, NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import { type FormContext, type Problem, useFormProblem } from '../../ui/formContext';
+import { Icon } from '../../ui/Icon';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
@@ -365,9 +366,12 @@ function VendorRow({ v, set, at, n, label, share, hints, pooled, model, disabled
         </Field>
       </div>
       {laneOf(v) === 'batch' && spec && !spec.batch && (
-        <p className="re-note re-warn">
-          Vendor {v.vendor} takes no batch jobs, so batch jobs skip this entry. Turn on Takes batch jobs in its Batch section on
-          the <a href="#/vendors">Vendors</a> screen, or pick another lane.
+        <p className="note warn">
+          <Icon name="warn" size={14} />
+          <span>
+            Vendor {v.vendor} takes no batch jobs, so batch jobs skip this entry. Turn on Takes batch jobs in its Batch section on
+            the <a className="link" href="#/vendors">Vendors</a> screen, or pick another lane.
+          </span>
         </p>
       )}
       {claimAsked && question('claim', 'privacy', `Privacy claim set for ${switched!.from}`, `Remove it (use ${v.vendor}'s own)`)}

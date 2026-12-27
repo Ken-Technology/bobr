@@ -38,7 +38,7 @@ import { isPreset, type ViewList } from '../analytics/analytics';
 import { CallPanel } from './CallPanel';
 import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, RANGES, readText, terms, textOf, viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
-import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, withSearch } from './filterKeys';
+import { CALL_FIELDS, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -218,9 +218,20 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const saved = everyPage.filter((v) => v.page === 'calls');
   const open = place.view === undefined ? undefined
     : saved.find((v) => v.name === place.view && v.owner === me) ?? saved.find((v) => v.name === place.view && v.owner === '');
+  // A name in the address that no saved view of this page has (a link to a deleted view, a mistyped one, another
+  // page's view) is not an open view, as on the trace list: the page shows the default one, and the address loses
+  // the name in place, so Back does not return to it. The views have to have answered first; one saved here is
+  // open before they list it.
+  const savedHere = useRef<string | undefined>(undefined);
+  const unknown = place.view !== undefined && !open && views.data !== undefined && !views.loading && place.view !== savedHere.current;
+  const view = unknown ? undefined : place.view;
+  useEffect(() => {
+    // The rest of the address stays as it is written, the open call too.
+    if (unknown) replaceHash(callHref(openId, [...query].filter(([k]) => k !== 'view')));
+  }, [unknown, openId, query]);
   // Changed since its view was opened: the filter or the range is not the view's. With no view open the view is
   // the default one, every call. All / Failed and a batch job are not part of a view, so they change nothing here.
-  const dirty = place.view === undefined ? placeKey(place) !== placeKey({ q: '' }) : !!open && placeKey(place) !== placeKey(placeOfView(open));
+  const dirty = view === undefined ? placeKey(place) !== placeKey({ q: '' }) : !!open && placeKey(place) !== placeKey(placeOfView(open));
 
   // outcome is read from the rows here, as the API filters rows; see callQuery.
   const groups = groupCalls(list.rows).filter((g) => !place.outcome || outcomeOf(g.latest) === place.outcome);
@@ -297,13 +308,14 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const before = at > 0 ? groups.slice(0, at).findLast((g) => callId(g)) : undefined;
   const after = at >= 0 ? groups.slice(at + 1).find((g) => callId(g)) : undefined;
   const peek = openId && (
-    <CallPanel id={openId} traceUrl={traceUrl} onClose={close}
+    // The row's name stands in the bar while the call is read: the operation, as the row's own link says it.
+    <CallPanel id={openId} traceUrl={traceUrl} onClose={close} name={at >= 0 ? groups[at].latest.operation || openId : undefined}
       position={at >= 0 ? `${count(at + 1)} of ${count(groups.length)}` : undefined}
       onPrev={before ? () => replaceHash(here(callId(before))) : undefined}
       onNext={after ? () => replaceHash(here(callId(after))) : undefined} />
   );
   // What the toolbar says in one line beside the open call: the view and the range.
-  const viewName = place.view === undefined ? ALL : viewWords(place.view);
+  const viewName = view === undefined ? ALL : viewWords(view);
   const rangeName = dates ? shortRange(place.since, place.until) || dates : (RANGES.find((r) => r.value === place.range) ?? RANGES[0]).label;
 
   // What the list says with no row. ListBody words a filter that matches nothing; the three below are the page's
@@ -338,7 +350,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
-        current={place.view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
+        current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
@@ -352,6 +364,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
         onSave={async (name, shared) => {
           await api.send('PUT', viewPath(name, shared), { page: 'calls', query: viewSpec(place) });
+          savedHere.current = name;
           views.reload();
           toast(`Saved the view ${name}.`);
           go({ view: name });
@@ -363,13 +376,16 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A name in both groups is open as the person's own.
           if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges}
+      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges} hour
+        onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === 'all' ? undefined : r, since: undefined, until: undefined })} />
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />
       <Search q={place.q} field={field} error={list.refused} onField={setPicked} onApply={search} onOpen={openTyped} />
+      {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
+          builder's text starts with q, so a term has the place there it has in q. */}
       <FilterBuilder label="Add filter" fields={CALL_FIELDS} value={textOf({ q: place.q, job_id: place.job_id })}
-        inSearch={(term) => isSearchTerm(term, field)}
+        inSearch={(_term, at) => at === searchPlace(place.q, field)}
         onChange={(text) => {
           const read = readText(text);
           go({ q: read.view.q, job_id: read.view.job_id });

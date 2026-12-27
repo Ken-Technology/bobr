@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../../api/client';
 import { baseFixtures } from '../../fixtures/base';
@@ -110,6 +110,57 @@ describe('KeyStep', () => {
     expect(Object.keys(JSON.parse(posts()[0].body!) as object)).toEqual(['name', 'role']);
   });
 
+  it('has no note unless its caller asks for one, and then sends none', async () => {
+    const { user, posts } = mount();
+    await nameField();
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await screen.findByText('This key is shown once. Copy it now.');
+    expect(posts()[0].headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it("takes an optional note under the name and sends it as the write's reason, trimmed", async () => {
+    const { user, posts } = mount({ note: true });
+    const name = await nameField();
+    const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
+    // Under the name, over the button: the order a person fills them in.
+    expect(name.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(screen.getByRole('button', { name: 'Create a key' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.type(note, '  for the docs build ');
+    // Enter in the note creates, as it does in the name.
+    await user.keyboard('{Enter}');
+    await screen.findByText('This key is shown once. Copy it now.');
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].headers['X-Bobr-Reason']).toBe('for the docs build');
+    expect(JSON.parse(posts()[0].body!)).toEqual({ name: 'quickstart', role: 'call' });
+    // The made key shows its name and the secret: the note is in the history.
+    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+  });
+
+  it('sends no reason for a note left empty, and refuses one the header cannot hold before asking', async () => {
+    const empty = mount({ note: true });
+    await nameField();
+    await empty.user.type(screen.getByLabelText('Note (optional)'), '   ');
+    await empty.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await screen.findByText('This key is shown once. Copy it now.');
+    expect(empty.posts()[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    cleanup();
+    const long = mount({ note: true });
+    await nameField();
+    const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
+    fireEvent.change(note, { target: { value: 'x'.repeat(1001) } });
+    await long.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    expect(await screen.findByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
+    expect(note.getAttribute('aria-invalid')).toBe('true');
+    expect(long.posts()).toHaveLength(0);
+    // Typing takes the problem away, and the shorter note goes with the key.
+    fireEvent.change(note, { target: { value: 'short' } });
+    expect(screen.queryByText('Keep the note under 1000 bytes, on one line.')).toBeNull();
+    await long.user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await screen.findByText('This key is shown once. Copy it now.');
+    expect(long.posts()[0].headers['X-Bobr-Reason']).toBe('short');
+  });
+
   it('says a taken name under the field, clears it on typing, and creates under the next name on Enter', async () => {
     const { user, onMade, posts } = mount({}, keyRoutes({ quickstart: 'key "quickstart" already exists' }));
     const field = await nameField();
@@ -140,6 +191,54 @@ describe('KeyStep', () => {
     await user.click(screen.getByRole('button', { name: 'Create a key' }));
     expect(await screen.findByText(/^Use 1 to 128 characters of a-z, 0-9/)).toBeTruthy();
     expect(posts()).toHaveLength(0);
+  });
+
+  it("says its caller's line for a key the person already has, and none when its caller has none", async () => {
+    const first = mount({ ownKeyLine: 'A key you already have works too: the Config reads it from $BOBR_KEY.' });
+    await nameField();
+    expect(screen.getByText('A key you already have works too: the Config reads it from $BOBR_KEY.')).toBeTruthy();
+    expect(screen.queryByText(/snippet/)).toBeNull();
+    cleanup();
+    void first;
+    mount({ ownKeyLine: null });
+    await nameField();
+    expect(screen.queryByText(/A key you already have/)).toBeNull();
+    expect(document.querySelector('.qs-key-line')).toBeNull();
+  });
+
+  it('tells its caller that the key exists, also when the step was closed while the create ran, and hands no secret over then', async () => {
+    // answer is set when the request reaches the route; it lets the server make the key.
+    let answer: (() => void) | undefined;
+    const made = keyRoutes()[0];
+    const held: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(made.reply(req, m)); }) };
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport([held, ...baseFixtures()]));
+    const user = userEvent.setup();
+    const onMade = vi.fn();
+    const onCreated = vi.fn();
+    const view = render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} defaultName="late-key" /></SessionProvider>);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    view.unmount();
+    answer!();
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    // Only the name: the secret is shown once, by a step that is still open.
+    expect(onCreated.mock.calls[0]).toEqual(['late-key']);
+    expect(onMade).not.toHaveBeenCalled();
+  });
+
+  it('tells its caller that the key exists when the step is still open, once, beside handing the key over', async () => {
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport([...keyRoutes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    const onMade = vi.fn();
+    const onCreated = vi.fn();
+    render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} /></SessionProvider>);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET }));
+    expect(onCreated.mock.calls).toEqual([['quickstart']]);
   });
 
   it('copies the key and says so in a sentence', async () => {

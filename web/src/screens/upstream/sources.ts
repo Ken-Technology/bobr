@@ -11,7 +11,8 @@ export type Source = S['CatalogSourceInfo'];
 export type VendorList = S['CatalogVendorListState'];
 export type SyncResult = S['CatalogSyncResult'];
 export type Stats = S['UpstreamStats'];
-export interface Shown { text: string; tone: 'ok' | 'fail' | 'warn' | 'none' }
+// Shown is a check in words, with the kit's tone for its mark: run is a check running now.
+export interface Shown { text: string; tone: 'ok' | 'fail' | 'warn' | 'run' | 'none' }
 
 export const SOURCES = '/admin/v1/catalog/sources';
 export const SYNC = '/admin/v1/catalog/sync';
@@ -60,10 +61,9 @@ export function switchSentence(s: Source, on: boolean): string {
   return `bobr ${does} ${name} ${often}, for every project on this server.${terms}`;
 }
 
-// switchedText is the line after a switch: "models.dev is off.", "The vendors' lists are on."
+// switchedText is the toast after a switch: "Turned off models.dev.", "Turned on the vendors' lists."
 export function switchedText(s: Source, on: boolean): string {
-  const state = on ? 'on' : 'off';
-  return s.kind === 'vendors' ? `The vendors' lists are ${state}.` : `${switchName(s)} is ${state}.`;
+  return `Turned ${on ? 'on' : 'off'} ${switchName(s)}.`;
 }
 
 const reason = (e: string | undefined) => (e || 'no reason given').replace(/\.$/, '');
@@ -75,7 +75,7 @@ export function sourceState(s: Source, now = new Date()): Shown {
   const good = s.state.last_ok_at ? ` Last good check ${ago(s.state.last_ok_at, now)}.` : '';
   switch (s.last_status) {
     case '': return { text: 'Never checked', tone: 'none' };
-    case 'running': return { text: 'Checking now', tone: 'none' };
+    case 'running': return { text: 'Checking now', tone: 'run' };
     case 'failed': return { text: `Failed: ${reason(errorWords(s.state.last_error, s.kind === 'vendors'))}.${good}`, tone: 'fail' };
     case 'guarded': return { text: `Held back: the data looked wrong, so nothing was written.${good}`, tone: 'warn' };
     default: return { text: s.state.last_ok_at ? `Checked ${ago(s.state.last_ok_at, now)}` : 'Checked', tone: 'ok' };

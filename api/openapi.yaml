@@ -9426,7 +9426,14 @@ paths:
         `change`. A view is not a config change: this takes no
         `X-Bobr-Reason` and has no dry run. A dashboard is a view whose
         `page` is `dashboard`: it sends `charts` and no `query`, and the
-        list sent replaces the stored one.
+        list sent replaces the stored one. With `expected_updated_at`, the
+        `updated_at` the client read, the write fails with `conflict` (409)
+        unless the stored view still has it: a view written or deleted since
+        is not replaced. Read the view again and send the change again.
+        Without it the write replaces whatever is stored. A dashboard never
+        replaces a view of one query of the same owner and name, nor the
+        reverse: that answers `conflict` too, with a message that says which
+        the stored one is.
       x-bobr-role: read
       requestBody:
         required: true
@@ -9447,6 +9454,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
     delete:
       operationId: deleteView
       tags: [admin]
@@ -29970,6 +29979,10 @@ components:
           description: The charts of a dashboard, in its order; the list replaces the stored one. Only a dashboard takes them.
           items:
             $ref: "#/components/schemas/DashboardChart"
+        expected_updated_at:
+          type: string
+          format: date-time
+          description: Write only if the stored view's `updated_at` is this, as the client read it. A view written or deleted since answers 409.
     ViewDeleted:
       type: object
       required: [name, deleted]
@@ -30392,6 +30405,25 @@ components:
           maxItems: 200
           items:
             type: string
+        root_status:
+          type: string
+          enum:
+            - ok
+            - error
+          description: |
+            Whether a step at the top of the trace's tree failed itself: a span
+            with no parent (when every span has one, the root), or, in a trace
+            with no span, a call. A top span around one call to bobr and nothing
+            else fails with that call. A trace whose `status` is `error` and
+            whose `root_status` is `ok` went on after the steps that failed.
+            Left out of a summary stored before bobr kept it.
+        first_failed_step:
+          type: string
+          description: |
+            The name of the step the trace failed in: of its failed steps the
+            deepest, then the one that started first, as `failing` of the trace
+            orders them. Left out when no step failed, and of a summary stored
+            before bobr kept it.
         truncated:
           type: boolean
           description: The trace reached `max_spans_per_trace`, so later spans were dropped.

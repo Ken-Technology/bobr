@@ -19,10 +19,11 @@ import { formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
 import { DashChart } from './DashChart';
-import { emptyOf, subtitleOf } from './DashGrid';
+import { byWord, emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
 import type { ChartDef, Dashboard } from './presets';
+import { headTotal } from './total';
 import { useDashboard } from './useDashboard';
 
 // The call list's columns the peek keeps, in the list's order.
@@ -81,7 +82,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   };
   // The keys the answer names, when it folded the rest into Others.
   const top = rows.some((r) => r.key === OTHER) ? rows.filter((r) => !r.all && r.key !== OTHER).length : 0;
-  const by = shape?.by ? (byLabel ?? shape.by.replace(/_/g, ' ')) : 'series';
+  const by = shape?.by ? byWord(shape.by, byLabel) : 'series';
   const every: Column<SeriesRow>[] = [
     { key: 'key', header: by[0].toUpperCase() + by.slice(1),
       cell: (r) => {
@@ -112,7 +113,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
           empty={none ? emptyOf(c, scope) : undefined}
-          total={shape && c.type !== 'number' && shape.total !== null ? format(shape.total) : undefined} totalHref={whole?.href}>
+          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined} totalHref={whole?.href}>
           {shape && (
             <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}
               words={open.compare === 'week' ? [words?.[0] ?? 'This window', 'A week earlier'] : words}
@@ -148,8 +149,8 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
               <a className="qlink" href={list.href}>{list.traces ? 'See the traces' : 'See all calls'}<Icon name="chevr" size={14} /></a>
             </div>
             {!list.traces && (
-              // The call list's cells take their look from the rules under its page's class (screens/calls/calls.css).
-              <div className="calls-page dash-pk-calls">
+              // The call list's cells take their look from rules under the table itself (screens/calls/calls.css).
+              <div className="dash-pk-calls">
                 {/* count is given only as 0, for the empty state: a count over 0 would draw the list's footer. */}
                 <ListBody className="card" label="Calls behind this chart" noun={['call', 'calls']} loading={calls.loading} rows={5} error={calls.error} onRetry={calls.reload}
                   count={found.length === 0 ? 0 : undefined}

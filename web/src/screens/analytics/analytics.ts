@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import { count, dateShort, delta, duration, money, NONE, percent, timeOfDay } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { quote, termOf } from '../../ui/filter';
 
 type S = components['schemas'];
@@ -352,7 +353,8 @@ export function drillQuery(o: Drill): { q: string; since: string; until: string 
     else if (key !== OTHER) terms.push(`${dim}:${quote(key)}`);
     else if (o.others?.length) terms.push(termOf({ key: dim, op: 'eq', values: o.others, negate: true }));
   });
-  if (FAILS[o.measure]) terms.push(FAILS[o.measure]);
+  const fails = lookup(FAILS, o.measure);
+  if (fails) terms.push(fails);
   if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
   return { q: terms.join(' '), since, until };
 }

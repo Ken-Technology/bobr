@@ -13,7 +13,7 @@ import { Button, Field, Segmented } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
 import { Sheet } from '../../ui/Sheet';
 import { viewWords } from '../../ui/ViewPicker';
-import { BYS, formatValue, measureLabel, MEASURES, type SavedView } from '../analytics/analytics';
+import { BYS, measureLabel, MEASURES, type SavedView } from '../analytics/analytics';
 import { TRACE_FIELDS } from '../traces/filterKeys';
 import { bysOf, TRACE_MEASURES, traceMeasure } from '../traces/list';
 import type { DashAddress } from './address';
@@ -22,6 +22,7 @@ import { DashChart } from './DashChart';
 import { emptyOf, subtitleOf } from './DashGrid';
 import { planFor, type Scope, shapeOf, windowOf } from './plan';
 import type { ChartDef, DashboardChart } from './presets';
+import { headTotal } from './total';
 import { useClock, useDashboard } from './useDashboard';
 
 // Draft is the form's state. measure is '' until one is picked; by is a dimension, or "none".
@@ -110,7 +111,7 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       {c && a && (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
           empty={none ? emptyOf(c, scope) : undefined}
-          total={shape && c.type !== 'number' && shape.total !== null ? formatValue(shape.total, shape.unit) : undefined}>
+          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}>
           {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
         </ChartCard>
       )}

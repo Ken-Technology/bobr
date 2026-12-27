@@ -2,33 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One alert's peek, beside the list: its state and rule, its details, a 24-hour chart with the threshold, its
-// events, and for the change role mute, disable and edit. Every write is a PUT of the whole
-// object with an optional note (writeAlert). Edit reads the object again and opens the alert form (AlertEditor)
-// over the peek; a save reloads the list and the events, and Delete, in the form's More menu, closes the peek.
+// events, and for the change role mute and disable in its body and Edit in its bar. Every write is a PUT of the
+// whole object with an optional note (writeAlert), and ends in a toast that says what it did. Edit reads the
+// object again and opens the alert form (AlertEditor) over the peek; a save reloads the list and the events, and
+// Delete, in the form's More menu, closes the peek. The page keeps the Edit sheet in the address (editing and
+// onEditing), so a reload opens it again; without them the peek keeps it itself.
 import { type FormEvent, Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
-import { dateShort, timeOfDay } from '../../lib/format';
+import { code } from '../../lib/describeChange';
+import { dateTime } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
-import { Button, EmptyState } from '../../ui/kit';
+import { Section } from '../../ui/form';
+import { Button, EmptyState, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
+import { KeyValues } from '../../ui/ValueRows';
 import { headerProblem } from '../registry/registry';
 import { Chart } from './AlertChart';
 import { AlertEditor } from './AlertForm';
 import {
-  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, MAX_ALERTS, MIN_CALLS, MUTE_HOURS,
-  objectPath, sentence, valueText, windowWords, stateOf, writeAlert, writeError,
+  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, MAX_ALERTS, measureTitle, MIN_CALLS, MUTE_HOURS,
+  objectPath, sentence, stateOf, stateWord, valueText, windowWords, writeAlert, writeError,
 } from './alerts';
 
 const HOUR = 3_600_000;
-const STATES: Record<string, string> = { ok: 'OK', pending: 'Pending', firing: 'Firing', resolved: 'Resolved' };
-
-// when is a time as "Nov 25, 14:03", in local time.
-const when = (t: string) => `${dateShort(t)}, ${timeOfDay(t).slice(0, 5)}`;
 
 // State is the alert's state as its mark and its word, and Muted beside it while muted. The word is printed, so
 // StatusMark hides the mark from a screen reader.
@@ -42,7 +46,7 @@ function State({ a, now }: { a: AlertStatus; now: Date }) {
   );
 }
 
-export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onClose, onChanged }: {
+export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onClose, onChanged, editing, onEditing }: {
   name: string;
   alert?: AlertStatus;
   loaded: boolean; // the list answered, so a missing alert does not exist
@@ -51,41 +55,85 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
   onNext?(): void;
   onClose(): void;
   onChanged(): void; // reloads the list
+  // The Edit sheet as the page keeps it, in the address: editing says it is open, and onEditing is told when Edit
+  // opens it (true) and when it closes (false). settled says the sheet leaves nothing to come back to (the alert
+  // was saved, or could not be read), so the page takes its address out of the history. Without them the peek
+  // keeps the sheet itself.
+  editing?: boolean;
+  onEditing?(open: boolean, settled?: boolean): void;
 }) {
   const changer = can(useSession(), 'change');
-  // editing is the alert object as read when Edit was clicked: the list's version may be old.
-  const [editing, setEditing] = useState<ApiObject | null>(null);
+  const [own, setOwn] = useState(false);
+  const wanted = changer && alert !== undefined && (editing ?? own);
+  const setWanted = useCallback((open: boolean, settled?: boolean) => (onEditing ? onEditing(open, settled) : setOwn(open)), [onEditing]);
+  // object is the alert as read when its sheet opened: the list's version may be old. unread is why it could
+  // not be read; the sheet then stays shut and the peek says so.
+  const [object, setObject] = useState<ApiObject | null>(null);
+  const [unread, setUnread] = useState<string>();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => {
     onChanged();
     setTick((t) => t + 1);
   }, [onChanged]);
   const state = alert && stateOf(alert, new Date());
+  // The setter is read through a ref: the page hands a new one at each draw, and the alert is read once per opening.
+  const close = useRef(setWanted);
+  close.current = setWanted;
+  useEffect(() => {
+    if (!wanted) {
+      setObject(null);
+      return;
+    }
+    let live = true;
+    setUnread(undefined);
+    api.get<ApiObject>(objectPath(name)).then(
+      (o) => live && setObject(o),
+      (err: unknown) => {
+        if (!live) return;
+        setUnread(writeError(err));
+        close.current(false, true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted, name]);
 
   return (
     <>
       <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel"
-        status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}>
+        status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}
+        // Edit is the peek's own action, in its bar: the body's buttons are the quick ones, mute and disable.
+        actions={changer && alert && <Button size="sm" onClick={() => setWanted(true)}>Edit</Button>}>
         {!alert ? (
           loaded && (
-            <EmptyState icon="bell" title={`No alert named ${name}.`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>
+            <EmptyState icon="bell" title={`No alert named ${name}`} action={<Button size="sm" onClick={onClose}>Back to alerts</Button>}>
               It may have been renamed or deleted.
             </EmptyState>
           )
         ) : (
           <>
             <Summary a={alert} />
-            {changer && <Actions a={alert} onDone={reload} onEdit={setEditing} />}
-            <h3 className="al-h">Last 24 hours</h3>
-            <Chart name={alert.name} spec={alert.spec} />
-            <h3 className="al-h">Events</h3>
-            <Events name={alert.name} spec={alert.spec} tick={tick} />
+            {unread && <p className="field-err al-err" role="alert">{unread}</p>}
+            {changer && <Actions a={alert} onDone={reload} />}
+            {/* The chart sits in the kit's chart card, as the sheet's preview does. */}
+            <ChartCard title={`${measureTitle(alert.spec.measure)} by hour`} subtitle="The last 24 hours">
+              <Chart name={alert.name} spec={alert.spec} />
+            </ChartCard>
+            <Section className="al-sec" title="Events">
+              <Events name={alert.name} spec={alert.spec} tick={tick} />
+            </Section>
           </>
         )}
       </Peek>
-      {/* The alert form is a modal sheet over the peek. After a 409 it offers the latest version itself. */}
-      {editing && alert && (
-        <AlertEditor object={editing} onClose={() => setEditing(null)} onSaved={reload}
+      {/* The alert form is a modal sheet over the peek. After a 409 it offers the latest version itself. A save
+          tells the page first (settled), so the close that follows it finds nothing left to leave. */}
+      {wanted && object && (
+        <AlertEditor object={object} onClose={() => setWanted(false)}
+          onSaved={() => {
+            reload();
+            setWanted(false, true);
+          }}
           onDeleted={() => {
             onChanged();
             onClose();
@@ -98,9 +146,10 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
 function Summary({ a }: { a: AlertStatus }) {
   const s = a.spec;
   const now = new Date();
+  const muted = isMuted(s, now);
   const notify = s.notify ?? [];
   const details: [string, ReactNode][] = [
-    ['Filter', s.where || 'every call'],
+    ['Filter', s.where ? <span className="mono">{s.where}</span> : 'every call'],
     ['By', s.by || 'one series'],
     ['Minimum calls', String(s.min_calls ?? MIN_CALLS)],
     ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
@@ -115,23 +164,25 @@ function Summary({ a }: { a: AlertStatus }) {
         <Chip>{s.severity === 'critical' ? 'Critical' : 'Warning'}</Chip>
       </div>
       <p className="al-words">{sentence(s)}</p>
-      {a.where_error && <p className="al-bad" role="alert">The filter does not parse: {a.where_error}</p>}
-      {a.over_limit && <p className="al-note">Not evaluated: only the first {MAX_ALERTS} alerts by name are checked</p>}
-      {isMuted(s, now) && <p className="al-note">Muted until {when(s.muted_until!)}: {s.mute_reason || 'no reason given'}</p>}
-      <ul className="al-dl" aria-label="Details">
-        {details.map(([k, v]) => (
-          <li key={k}><span>{k}</span><span className={k === 'Filter' && s.where ? 'mono' : undefined}>{v}</span></li>
-        ))}
-      </ul>
+      {/* The kit's note lines: a warning for a filter the alert cannot run with, a plain one for the rest. */}
+      {(a.where_error || a.over_limit || muted) && (
+        <div className="al-notes">
+          {a.where_error && <p className="note warn" role="alert"><Icon name="warn" size={14} /><span>The filter does not parse: {a.where_error}</span></p>}
+          {a.over_limit && <p className="note"><Icon name="info" size={14} /><span>Not evaluated: only the first {MAX_ALERTS} alerts by name are checked</span></p>}
+          {muted && <p className="note"><Icon name="info" size={14} /><span>Muted until {dateTime(s.muted_until!)}: {s.mute_reason || 'no reason given'}</span></p>}
+        </div>
+      )}
+      <KeyValues plain className="al-kv" aria-label="Details" rows={details} />
     </>
   );
 }
 
-interface Act { title: string; change(reason: string): Partial<AlertSpec> }
+// done is what the toast says once the write is saved, the alert's name in backticks: "Muted the alert `x` for 1 hour."
+interface Act { title: string; done: string; change(reason: string): Partial<AlertSpec> }
 
-// Actions are mute, unmute, disable, enable and edit. Each write takes an optional note first. Edit
-// reads the alert object and hands it on, so the editor starts from its current version.
-function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit(o: ApiObject): void }) {
+// Actions are mute, unmute, disable and enable. Each write takes an optional note first, and a toast says what
+// it did. The note's Save is an outline button: the page's one filled button is New alert, in its header.
+function Actions({ a, onDone }: { a: AlertStatus; onDone(): void }) {
   const [act, setAct] = useState<Act | null>(null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string>();
@@ -155,6 +206,7 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
     try {
       await writeAlert(a.name, act.change(reason.trim()), reason.trim());
       setAct(null);
+      toast({ message: <ChangeLine text={act.done} /> });
       onDone();
     } catch (err) {
       setFailed(writeError(err));
@@ -164,54 +216,49 @@ function Actions({ a, onDone, onEdit }: { a: AlertStatus; onDone(): void; onEdit
     }
   }
 
-  async function edit() {
-    setFailed(undefined);
-    try {
-      onEdit(await api.get<ApiObject>(objectPath(a.name)));
-    } catch (err) {
-      setFailed(writeError(err));
-    }
-  }
-
   const muted = isMuted(a.spec, new Date());
+  const named = `the alert ${code(a.name)}`;
   return (
     <div className="al-actions">
       <div className="al-acts">
         {muted ? (
-          <Button size="sm" onClick={() => open({ title: 'Unmute', change: () => ({ muted_until: null, mute_reason: '' }) })}>Unmute</Button>
+          <Button size="sm" onClick={() => open({ title: 'Unmute', done: `Unmuted ${named}.`, change: () => ({ muted_until: null, mute_reason: '' }) })}>Unmute</Button>
         ) : (
-          MUTE_HOURS.map((h) => (
-            <Button
-              key={h}
-              size="sm"
-              onClick={() => open({
-                title: `Mute for ${h} hour${h === 1 ? '' : 's'}`,
-                // The note is the mute's reason when there is one; an empty note sends none.
-                change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r || undefined }),
-              })}
-            >
-              Mute {h} h
-            </Button>
-          ))
+          MUTE_HOURS.map((h) => {
+            const span = `${h} hour${h === 1 ? '' : 's'}`;
+            return (
+              <Button
+                key={h}
+                size="sm"
+                onClick={() => open({
+                  title: `Mute for ${span}`,
+                  done: `Muted ${named} for ${span}.`,
+                  // The note is the mute's reason when there is one; an empty note sends none.
+                  change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r || undefined }),
+                })}
+              >
+                Mute {h} h
+              </Button>
+            );
+          })
         )}
         {a.spec.disabled ? (
-          <Button size="sm" onClick={() => open({ title: 'Enable', change: () => ({ disabled: false }) })}>Enable</Button>
+          <Button size="sm" onClick={() => open({ title: 'Enable', done: `Turned on ${named}.`, change: () => ({ disabled: false }) })}>Enable</Button>
         ) : (
-          <Button size="sm" onClick={() => open({ title: 'Disable', change: () => ({ disabled: true }) })}>Disable</Button>
+          <Button size="sm" onClick={() => open({ title: 'Disable', done: `Turned off ${named}.`, change: () => ({ disabled: true }) })}>Disable</Button>
         )}
-        <Button size="sm" onClick={() => void edit()}>Edit</Button>
       </div>
       {act && (
         <form className="al-form" aria-label={act.title} onSubmit={(e) => void save(e)}>
           <p className="al-form-t">{act.title}</p>
           <NoteField value={reason} onChange={setReason} error={problem} />
           <div className="al-acts">
-            <Button type="submit" size="sm" variant="primary" disabled={busy}>Save</Button>
+            <Button type="submit" size="sm" disabled={busy}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setAct(null)}>Cancel</Button>
           </div>
         </form>
       )}
-      {failed && <p className="al-bad" role="alert">{failed}</p>}
+      {failed && <p className="field-err al-err" role="alert">{failed}</p>}
     </div>
   );
 }
@@ -251,9 +298,9 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
           {page.events.map((e) => (
             <li key={e.id} className="al-ev">
               <div className="al-ev1">
-                <span className="al-when">{when(e.at)}</span>
+                <span className="al-when">{dateTime(e.at)}</span>
                 {spec.by && <span className="mono">{e.series || '(none)'}</span>}
-                <span>{STATES[e.from] ?? e.from} to {STATES[e.to] ?? e.to}</span>
+                <span>{stateWord(e.from)} to {stateWord(e.to)}</span>
               </div>
               <div className="al-ev2">{valueText(e.value, spec)} against {valueText(e.threshold, spec)}</div>
               {Object.keys(e.channels ?? {}).length > 0 && (
@@ -273,7 +320,7 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
         </EmptyState>
       )}
       {page.error !== undefined && (
-        <p className="al-bad">{page.error instanceof ApiError ? page.error.message : 'The events could not load.'}</p>
+        <p className="field-err al-err">{page.error instanceof ApiError ? page.error.message : 'The events could not load.'}</p>
       )}
       {page.more && last && (
         <div className="al-more">

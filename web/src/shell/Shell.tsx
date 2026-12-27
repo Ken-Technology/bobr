@@ -12,12 +12,13 @@ import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
-import { EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
+import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
+import { SectionCounts } from './counts';
 import { ShellPalette } from './palette';
-import { remember } from './recent';
+import { forget, moved as movedRecent, pageOf, remember } from './recent';
 import { redirectFor } from './redirects';
-import { href, parseHash, replaceHash, useRoute } from './route';
+import { href, onReplaced, parseHash, replaceHash, useRoute } from './route';
 import { findScreen } from './screens';
 import { SectionHeader } from './SectionHeader';
 import { phoneBar, SECTIONS, SETTINGS, type Section, sectionOf, visibleTabs } from './sections';
@@ -217,6 +218,11 @@ function Project() {
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+// MISSING is what the page of an object that is not there says: "No operation named support.reply.", "No agent
+// named ci-bot". A page that says it in other words ("This trace is not stored.") marks its empty state gone.
+const MISSING = /^No \S.* named \S/;
+const GONE = '.empty[data-gone]';
+
 // SearchEntry opens the palette. The keys beside it are a hint for the eye; aria-keyshortcuts says them.
 function SearchEntry({ onOpen, button }: { onOpen(): void; button: RefObject<HTMLButtonElement | null> }) {
   return (
@@ -343,20 +349,22 @@ function MoreSheet({ sections, onClose, onEscape, onSearch }: { sections: Sectio
   );
 }
 
-// Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing.
+// Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing. Both are the kit's
+// empty state: an icon, a title, one sentence, and the page's one filled button, which leads home.
 function Placeholder({ path }: { path: string }) {
+  const home = <Button variant="primary" href={href('home')}>Go to Home</Button>;
   if (sectionOf(path)) {
     return (
       <>
         <SectionHeader tab={path} />
-        <EmptyState title="Not in this build yet" />
+        <EmptyState icon="info" title="Not in this build yet" action={home}>This build of bobr does not draw this page yet.</EmptyState>
       </>
     );
   }
   return (
     <>
-      <PageHeader title="Not found" />
-      <EmptyState title="Nothing here" action={<a className="btn out sm" href={href('home')}>Go to Home</a>} />
+      <PageHeader icon="search" title="Not found" />
+      <EmptyState icon="search" title="Nothing here" action={home}>No page has this address. The link may be old, or mistyped.</EmptyState>
     </>
   );
 }
@@ -370,6 +378,9 @@ export function Shell() {
   const searchButton = useRef<HTMLButtonElement>(null);
   const openPalette = useCallback(() => setPalette(true), []);
   const phone = usePhone();
+  // The theme follows the device while the person has picked none, and something on the page must read it for
+  // that: the switches are in the account menu and the More sheet, which are closed most of the time.
+  useTheme();
   const moved = redirectFor(route);
   // An old address goes to its new place before anything draws.
   useLayoutEffect(() => {
@@ -391,11 +402,14 @@ export function Shell() {
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
 
-  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again.
+  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again. It closes the More sheet as the
+  // sheet's Search row does: left open under the palette, the sheet would take the palette's Escape and move
+  // the focus out of its field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
+      setMore(false);
       setPalette((open) => !open);
     };
     window.addEventListener('keydown', onKey);
@@ -417,13 +431,40 @@ export function Shell() {
   const back = inSettings ? backHref(keptFor) : '#/';
   const drawn = useRef(route);
   drawn.current = route;
+  // gone is the address of an object's page that said no such object is there: it is no page to come back to.
+  const gone = useRef<string | undefined>(undefined);
   const viewed = useCallback((v: { href: string; label: string }) => {
     // A header reports the window's address. While a page with unsaved changes holds the person back, that
     // is the page they asked for and not the one drawn, and a page they did not reach is not kept.
     const at = parseHash(v.href);
     if (at.path !== drawn.current.path || at.rest.join('/') !== drawn.current.rest.join('/')) return;
+    if (gone.current === pageOf(v.href)) return;
     remember(project, v, undefined, who);
   }, [project, who]);
+  // A recently viewed page follows its object. A page that sends itself to another address (an object renamed
+  // from its page, a former name's page opening under the name it has now) takes what was kept under the old
+  // address with it.
+  useEffect(() => onReplaced((from, to) => movedRecent(project, from, to, who)), [project, who]);
+  // And an object's page that answers "No operation named ..." (the object was deleted, or renamed somewhere
+  // else) is dropped the first time it is opened, and not kept again. Every such page says it in its empty
+  // state, by its title or by the mark a page with other words puts on it (EmptyState's gone), which is all the
+  // shell can read of a page: it looks as the page draws and as it changes.
+  const main = useRef<HTMLElement>(null);
+  const object = route.rest.length > 0;
+  useEffect(() => {
+    const el = main.current;
+    gone.current = undefined;
+    if (!el || !object) return;
+    const look = () => {
+      if (!el.querySelector(GONE) && ![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
+      gone.current = pageOf(window.location.hash);
+      forget(project, window.location.hash, who);
+    };
+    look();
+    const seen = new MutationObserver(look);
+    seen.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => seen.disconnect();
+  }, [route, object, project, who]);
   const rootHref = section && first(section, s);
   const home = first(sections[0] ?? SETTINGS, s);
   const header = useMemo(
@@ -467,9 +508,11 @@ export function Shell() {
         </aside>
       )}
 
-      <main className="main">
+      <main className="main" ref={main}>
         <HeaderRoot.Provider value={header}>
-          <section className="view" key={route.path}>{page}</section>
+          <SectionCounts section={section} open={route.path}>
+            <section className="view" key={route.path}>{page}</section>
+          </SectionCounts>
         </HeaderRoot.Provider>
       </main>
 

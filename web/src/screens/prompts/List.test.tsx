@@ -201,6 +201,43 @@ describe('prompts list', () => {
     }
   });
 
+  it('asks for the calls of the rows Show more adds, once they come into view', async () => {
+    // 201 prompts: the table draws 200, and "Show 1 more" draws the last without changing the rows it was given.
+    const names = Array.from({ length: 201 }, (_, i) => `team/p${String(i).padStart(3, '0')}`);
+    const asked: string[] = [];
+    const routes: FixtureRoute[] = [
+      {
+        method: 'GET', path: '/admin/v1/prompts',
+        reply: () => ({ body: { prompts: names.map((name) => ({ name, type: 'text', newest_version: 1, labels: {}, updated_at: '2026-11-22T10:00:00Z', updated_by: 'ana@example.com', bindings: [] })) } }),
+      },
+      {
+        method: 'GET', path: /^\/admin\/v1\/prompts\/.+\/stats$/,
+        reply: (req) => {
+          asked.push(decodeURIComponent(req.path.split('/')[4]));
+          return { body: { name: '', since: '2026-11-16T00:00:00Z', versions: [{ version: 1, calls: 7, refused: 0, errors: 0, cost_usd: 0, p50_ms: 0, p95_ms: 0 }] } };
+        },
+      },
+    ];
+    vi.stubGlobal('IntersectionObserver', FakeObserver);
+    try {
+      const { user } = renderWithApp({ routes, hash: '#/prompts' });
+      await screen.findByRole('link', { name: 'p199' });
+      await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(200));
+      expect(screen.queryByRole('link', { name: 'p200' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Show 1 more' }));
+      await screen.findByRole('link', { name: 'p200' });
+      // The new row is watched too, by the observer that watches the others, each row once.
+      await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(201));
+      const io = FakeObserver.last!;
+      expect(io.rows.map((r) => (r as HTMLElement).dataset.prompt)).toEqual(names);
+      io.show(201);
+      await waitFor(() => expect(asked).toHaveLength(201));
+      await waitFor(() => expect(screen.getByTitle('Calls of team/p200 in the last 7 days').textContent).toBe('7'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 30000);
+
   it('says when there are no prompts yet, with the one filled button in the empty state', async () => {
     const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [] } }) };
     renderWithApp({ routes: [empty], hash: '#/prompts' });

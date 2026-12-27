@@ -3,7 +3,7 @@
 
 // The kit page's charts: the chart widget whole, a LineChart, a BarChart or a BarList in its ChartCard with one
 // legend, and then each state of the charts once and the series colors.
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { count, delta, duration, money, percent, tokens } from '../lib/format';
 import { ChartCard } from './ChartCard';
 import { axisText } from './charts/axis';
@@ -132,6 +132,34 @@ function Clickable() {
   );
 }
 
+// Read shows the reading of the chart inside it when the address ends in ?read=<id>, for a screenshot of its
+// tooltip: the plot takes the focus and the End key, as a person at the keyboard gives it.
+function Read({ id, children }: { id: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('read') !== id) return;
+    const plot = box.current?.querySelector<SVGSVGElement>('.ch-plot > svg');
+    plot?.focus();
+    plot?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  }, [id]);
+  return <div ref={box} style={{ display: 'contents' }}>{children}</div>;
+}
+
+// Nine operations and the folded rest, as a dashboard grouped by operation draws them; and fourteen, two more
+// than the tooltip lists.
+const many = (n: number): LineSeries[] => Array.from({ length: n }, (_, i) => ({
+  key: `op-${i + 1}`, label: ['support.reply', 'agents.plan', 'search.rerank', 'support.classify', 'tools.route', 'tools.extract', 'docs.summarize', 'mail.draft', 'voice.transcribe'][i] ?? `batch.job-${i - 8}`,
+  points: DAYS.map((_, d) => Math.round((176 - i * 11) * (0.86 + ((d * (i + 2)) % 5) * 0.04) * 100) / 100),
+}));
+const NINE: LineSeries[] = [...many(9), { key: '_other', label: '5 others', points: [14.2, 15.1, 13.8, 14.9, 15.6, 16.2, 15.8], tone: 'other' }];
+
+// Two vendors' daily pass rate, each over its own baseline band: the baseline plus and minus five points. fake-b
+// is the third vendor of the project, so it has the third color in every card (color), and a day with no baseline.
+const VENDORS: LineSeries[] = [
+  { key: 'fake-a', label: 'fake-a', points: [0.91, 0.9, 0.92, 0.89, 0.78, 0.9, 0.91], band: DAYS.map(() => [0.85, 0.95] as [number, number]) },
+  { key: 'fake-b', label: 'fake-b', color: 2, points: [0.72, 0.74, 0.7, 0.73, 0.71, 0.75, 0.74], band: [[0.66, 0.76], [0.66, 0.76], [0.66, 0.76], null, [0.68, 0.78], [0.68, 0.78], [0.68, 0.78]] },
+];
+
 const PASS: LineSeries[] = [{ key: 'fake-a', label: 'fake-a', points: [0.91, 0.9, 0.92, 0.89, 0.78, 0.9, 0.91] }];
 
 // Reloading is a card whose range changes: fixed keeps it in the state between two plots, the last one dimmed;
@@ -230,6 +258,34 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <ChartCard title="Preview" subtitle="In a form: no name, total or tooltip row is a link">
           <LineChart label="Cost by operation, a preview" series={COST} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} height={H}
             tooltipHref={() => HERE} links={false} />
+        </ChartCard>
+      </div>
+    ),
+  },
+  {
+    title: 'LineChart: a tooltip that lists every series, longer than a short plot (?read=nine, ?read=many), and a band per series in its color',
+    render: () => (
+      <div className="cgrid">
+        <Read id="nine">
+          <ChartCard title="Cost by operation" subtitle="Nine operations and the rest: the tooltip lists all ten and lies over the legend">
+            <LineChart label="Cost by operation, nine and the rest" series={NINE} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} height={150}
+              tooltipHref={() => HERE} tooltipLabel={(p) => `View ${count(CALLS[p.index])} calls`} />
+          </ChartCard>
+        </Read>
+        <Read id="many">
+          <ChartCard title="Cost by operation, fourteen" subtitle="Past twelve lines the tooltip lists the eleven largest and says how many more">
+            <LineChart label="Cost by operation, fourteen" series={many(14)} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} height={150} />
+          </ChartCard>
+        </Read>
+        <Read id="bands">
+          <ChartCard title="Pass rate by vendor" subtitle="Each line over its own baseline band; Dec 25 is flagged for fake-a">
+            <LineChart label="Pass rate by vendor per day" series={VENDORS} buckets={DAYS} format={percent} height={H} bandsLabel="Baseline ± 5 points"
+              marks={[{ x: 'Dec 25', label: 'Shift: fake-a is 12 points under its baseline', series: 'fake-a' }]} />
+          </ChartCard>
+        </Read>
+        <ChartCard title="Cost by operation" subtitle="Nothing to draw, and something to do about it" empty="No calls in this range"
+          emptyAction={<Button size="sm" href={HERE}>Clear the filter</Button>}>
+          {null}
         </ChartCard>
       </div>
     ),
