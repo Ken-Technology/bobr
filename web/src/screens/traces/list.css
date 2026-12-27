@@ -32,8 +32,11 @@
 .tl .tl-name > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* a block and not the chip's flex box, so a long step name ends in an ellipsis; its tooltip names every step */
 .tl .tl-why{display:inline-block;flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis;line-height:20px}
-/* beside an open trace the list is the status, the name and the time: the failed step is in the trace itself */
-.tl .peek-layout[data-peek] .tl-why{display:none}
+/* beside an open trace the list is the status, the name and the time. The failed step stays, as it is what made
+   the row worth opening: it goes under the name, so the name keeps the whole line, and neither is wider than
+   the column */
+.tl .peek-layout[data-peek] .tl-name{flex-direction:column;align-items:flex-start;gap:3px}
+.tl .peek-layout[data-peek] :is(.tl-name > a,.tl-why){max-width:100%}
 /* a trace's text matches: a line of chips under its name, wrapping within the name's column. A chip is never
    wider than that column: a long step name is cut inside it, and the side that matched stays whole */
 .tl .tl-matches{display:flex;flex-wrap:wrap;gap:4px;min-width:0;max-width:440px;margin-top:4px}
@@ -48,6 +51,16 @@
   /* twelve columns: 6px at each side of a cell, not the table's 10px, so all of them fit a 1280px window */
   .tl .dtbl[aria-label="Traces"] :is(th,td):not(:first-child){padding-left:6px}
   .tl .dtbl[aria-label="Traces"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
+  /* beside an open trace Started is the last column drawn: a small time at the right, 12px from the trace, and
+     as narrow as its header, so the name has the room. The header and a row mark their own parts that fold
+     (the unit, the date) with pk-hide */
+  .tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] :is(th,td):has(.tl-at){padding-left:2px;padding-right:12px;text-align:right}
+  .tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] td:has(.tl-at){font-size:12px}
+  /* a failed row is two lines there, and so is one with text matches: a step's 8px above and below at the
+     comfortable height, and its mark and its time stay on the name's line, as in a phone row */
+  .tl .peek-layout[data-peek] .dtbl[aria-label="Traces"]:not(.compact) .dtbl-row:has(.tl-why,.tl-matches) > *{padding-top:8px;padding-bottom:8px}
+  .tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > td{vertical-align:top;line-height:20px}
+  .tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > .dtbl-ic > *{margin-top:2px}
 }
 /* the status column's header: read, not drawn, so the column is as narrow as its icon */
 .tl .tl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
