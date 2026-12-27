@@ -564,6 +564,9 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   );
 }
 
+// STAY is the close of a dialog whose write is being sent: it stays until the answer.
+const STAY = () => {};
+
 // DONE is what the toast says once the server applied each action, before "the experiment" and its name.
 const DONE: Record<Action, string> = { ramp: 'Ramped', stop: 'Stopped', conclude: 'Concluded' };
 
@@ -572,7 +575,10 @@ const DONE: Record<Action, string> = { ramp: 'Ramped', stop: 'Stopped', conclude
 // and says no toast; a write the server applied says one, closes the dialog and the page reads the experiment
 // and the report again. A write an advisory eval gate let through answers its failed checks: the dialog shows
 // them in place of the form until Done, or its close, which also reads the page again, since the write was
-// applied. Inside it an arm and an operation are plain text: a tag's hover card would take the dialog's Escape.
+// applied. While the write is being sent the dialog stays: Cancel waits, and Escape and the close button do
+// nothing, since the server may apply it, and a dialog closed by then would lose the warnings and leave the page
+// as it was before. Inside it an arm and an operation are plain text: a tag's hover card would take the dialog's
+// Escape.
 function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail; onClose(): void; onDone(): void }) {
   const current = d.phases.find((p) => p.number === Math.max(...d.phases.map((x) => x.number)));
   // The weights in the phase's variant order, control first; the server's map comes sorted by name.
@@ -622,10 +628,11 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
   };
 
   return (
-    <Dialog title={`${VERB[action]} ${d.name}`} size={action === 'stop' ? 'sm' : 'md'} className="exp-act" onClose={warnings ? onDone : onClose}
+    <Dialog title={`${VERB[action]} ${d.name}`} size={action === 'stop' ? 'sm' : 'md'} className="exp-act"
+      aria-busy={(busy && !warnings) || undefined} onClose={warnings ? onDone : busy ? STAY : onClose}
       actions={warnings ? <Button variant="primary" onClick={onDone}>Done</Button> : (
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button held={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" form={formId} variant="primary" disabled={busy}>{VERB[action]}</Button>
         </>
       )}>
