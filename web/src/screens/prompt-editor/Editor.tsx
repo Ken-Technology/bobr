@@ -10,6 +10,7 @@ import type { paths } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { SaveVersion } from '../prompts/shared/SaveVersion';
 import type { PromptSpec, PromptVersion, Summaries } from '../prompts/shared/types';
@@ -45,9 +46,10 @@ export function Editor({ name }: { name?: string }) {
   return name ? <Draft name={name} /> : <NewPrompt />;
 }
 
-// label is the prompt's name alone, for the breadcrumb line, where the title holds a pill beside it.
-const header = (title: ReactNode, actions?: ReactNode, label?: string) => (
-  <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} label={label} actions={actions} />
+// header draws a page's header: the crumb back to Prompts (the shell writes the project and the section before it),
+// the name as plain text, what the page holds as a chip, and the page's actions at the right.
+const header = (title: string, o: { status?: ReactNode; actions?: ReactNode } = {}) => (
+  <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} status={o.status} actions={o.actions} />
 );
 
 function NewPrompt() {
@@ -67,22 +69,21 @@ function NewPrompt() {
 
   return (
     <>
-      {header('New prompt')}
+      {header('New prompt', {
+        // Until the list of prompts answers, a name that exists already would open as a new prompt.
+        actions: <Button variant="primary" size="sm" type="submit" form="pe-new" disabled={summaries.loading}>Continue</Button>,
+      })}
       <div className="scroll">
-        <div className="content pe-narrow">
+        <div className="content">
           <Card>
             <CardHeader title="Start a prompt" />
-            <form className="pe-form" onSubmit={start}>
+            <form id="pe-new" className="pe-form pe-start" onSubmit={start}>
               <Field label="Name" hint="Segments joined by /, such as support/reply-system" error={problem}>
                 <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
               </Field>
               <div className="pe-field">
                 <span className="pe-label">Type</span>
                 <Segmented<PromptType> label="Type" value={type} options={TYPES} onChange={setType} />
-              </div>
-              <div className="pe-acts">
-                {/* Until the list of prompts answers, a name that exists already would open as a new prompt. */}
-                <Button variant="primary" type="submit" disabled={summaries.loading}>Continue</Button>
               </div>
             </form>
           </Card>
@@ -155,18 +156,15 @@ function Draft({ name }: { name: string }) {
     return summaries.data ? all : all.filter((w) => w.kind !== 'include');
   }, [draft, summaries.data]);
 
-  const title = (
-    <span className="pe-title">
-      <span className="mono">{name}</span>
-      {base && <Pill tone="neutral">{base.version ? `draft of v${base.version}` : 'new'}</Pill>}
-    </span>
-  );
+  // What this page holds, beside the name: a draft of a stored version, or a prompt not stored yet.
+  const status = base && <Chip>{base.version ? `draft of v${base.version}` : 'new'}</Chip>;
 
   if (!draft) {
     let body = null;
     if (loaded.error instanceof ApiError && loaded.error.status === 404) {
       body = (
         <EmptyState
+          icon="prompt"
           title={`${name} does not exist yet.`}
           action={(
             <div className="pe-acts">
@@ -174,12 +172,14 @@ function Draft({ name }: { name: string }) {
               <Button variant="primary" onClick={() => setOpened({ spec: emptyDraft(newType), version: 0 })}>Start {name} as a new prompt</Button>
             </div>
           )}
-        />
+        >
+          Pick its type and start it as a new prompt.
+        </EmptyState>
       );
     } else if (loaded.error) {
       body = <ErrorState error={loaded.error} onRetry={loaded.reload} />;
     }
-    return <>{header(title, undefined, name)}{body}</>;
+    return <>{header(name, { status })}{body}</>;
   }
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
@@ -192,9 +192,9 @@ function Draft({ name }: { name: string }) {
 
   return (
     <>
-      {header(title, save, name)}
+      {header(name, { status, actions: save })}
       <div className="scroll">
-        <div className="content pe-wide">
+        <div className="content">
           {!allowed && <p className="pe-note">{NO_ROLE}. You can read this draft but not change it.</p>}
           <fieldset className="pe-fs" disabled={!allowed}>
             {warnings.length > 0 && (
