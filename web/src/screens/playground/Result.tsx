@@ -47,7 +47,7 @@ export function Result({ result }: { result: ColumnResult }) {
         <TokensChip n={u.output_tokens ?? 0} dir="out" />
         <CostChip usd={result.cost_usd} />
         <DurationChip ms={result.latency_ms} />
-        {v !== undefined && <Chip>{v === 0 ? 'draft' : `v${v}`}</Chip>}
+        {v !== undefined && <Chip outline mono>{v === 0 ? 'draft' : `v${v}`}</Chip>}
       </div>
       <div className="pg-acts">
         <Button size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>Request</Button>
@@ -55,9 +55,9 @@ export function Result({ result }: { result: ColumnResult }) {
       </div>
       {open && result.request && (
         <div className="pg-req" role="group" aria-label="Request">
-          {result.request.system?.length ? <MessageCard role="system" text={textOf(result.request.system)} format="code" /> : null}
+          {result.request.system?.length ? <MessageCard role="system" text={textOf(result.request.system)} /> : null}
           {result.request.messages.map((m, i) => (
-            <MessageCard key={i} role={m.role} text={textOf(m.content)} format="code" />
+            <MessageCard key={i} role={m.role} text={textOf(m.content)} />
           ))}
         </div>
       )}

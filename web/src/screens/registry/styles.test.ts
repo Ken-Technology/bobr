@@ -116,7 +116,7 @@ describe('registry stylesheets', () => {
     const wide = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:first-child){padding-left:6px}');
     expect(wide).toContain('.rg .dtbl[aria-label="Operations"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}');
-    expect(phone(css)).toContain('.rg :is(.rg-n-calls,.rg-n-errors)::after{content:" " attr(data-unit);');
+    expect(phone(css)).toContain('.rg .rg-n::after{content:" " attr(data-unit);');
   });
 
   it('leaves an override row to the kit table: no grid of its own', async () => {
@@ -180,8 +180,9 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toBe('');
   });
 
-  // Needs you is the kit's amber chip (VendorList.test.tsx pins it), so the sheet colours nothing amber of its own.
-  it('puts the Vendors list in the shared page, leaves the amber of Needs you to the kit, and lets a row menu open past the table', async () => {
+  // The row's mark carries the amber of a change that waits (VendorList.test.tsx pins it), so the sheet colours
+  // nothing amber of its own.
+  it('puts the Vendors list in the shared page, leaves the amber to the row\'s mark, and lets a row menu open past the table', async () => {
     const css = await sheet('vendors-bulk.css');
     expect(css).not.toContain('.vb-page');
     expect(css).not.toContain('.vb-needs');
@@ -189,13 +190,21 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}');
   });
 
-  // Under 1280px Vendors.tsx leaves whole columns out (VendorList.test.tsx), so the row fits from 1024px up and
+  // Under 1440px Vendors.tsx leaves whole columns out (VendorList.test.tsx), so the row fits from 1024px up and
   // Privacy takes what is left: the sheet lets it give way from that width, not only from 1200px.
   it('lets the Vendors list fit from 1024px up: Privacy gives way there, and is cut at a fixed width only under it', async () => {
     const css = await sheet('vendors-bulk.css');
     expect(css).toContain('@media (min-width:1024px){\n  .rg .vb-list td:has(> .dtbl-v > .rg-priv){max-width:0}');
     expect(css).toContain('@media (min-width:768px) and (max-width:1023px){\n  .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}');
     expect(css).not.toContain('1199px');
+  });
+
+  // The reason is one line in the secondary tone, never a pill. A window from 768px to 1151px has no room for it
+  // beside the columns that stay: there the mark's tooltip and the vendor's page say it.
+  it('says why a vendor row\'s mark is not green in plain text, and leaves it to the mark where a window has no room', async () => {
+    const css = await sheet('vendors-bulk.css');
+    expect(css).toContain('.rg .vb-why{color:var(--muted);font-weight:400;white-space:nowrap}');
+    expect(css).toContain('@media (min-width:768px) and (max-width:1151px){\n  .rg .vb-list .vb-why{display:none}\n}');
   });
 
   it('draws an unmet privacy check as an amber box', async () => {

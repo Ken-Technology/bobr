@@ -19,7 +19,7 @@ const asReader: FixtureRoute = {
 };
 
 const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
-// values are a row's cells after its name, as the table draws them: Kind, Operation, Cases, Dev, Held out.
+// values are a row's cells after its name, as the table draws them: Kind, Operation or rubric, Cases, Dev, Held out.
 const values = (name: string) => [...row(name).querySelectorAll('.dtbl-v')].map((v) => v.textContent);
 const shown = () => within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('rowheader').map((h) => h.textContent);
 const links = (name: string) => within(row(name)).getAllByRole('link').map((a) => a.getAttribute('href'));
@@ -34,6 +34,12 @@ describe('datasets', () => {
 
     const gold = values('support-gold');
     expect(gold[0]).toBe('cases');
+    // A kind is plain text in the secondary tone, as the Judges list's Kind is: no chip.
+    expect(row('support-gold').querySelector('.chip:not(a)')).toBeNull();
+    expect(within(row('support-gold')).getByText('cases').className).toBe('muted');
+    // The column names both things it holds: a labels dataset's cell is a rubric, not an operation.
+    expect(within(screen.getByRole('table', { name: 'Datasets' })).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(expect.arrayContaining(['Operation or rubric']));
     expect(gold.slice(2)).toEqual(['40', '34', '6']);
     expect(gold[1]).toContain('support.reply');
     expect(links('support-gold')).toEqual(['#/datasets/support-gold', '#/operations/support.reply']);

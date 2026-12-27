@@ -23,7 +23,9 @@ import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
 import { offeredTemplates, OPERATION_TEMPLATES, type OperationTemplate } from './operationTemplates';
-import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
+import {
+  byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, type SettingKey, specOf,
+} from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
 import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
 import { TemplateStart } from './TemplateStart';
@@ -37,7 +39,7 @@ const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that 
 
 const HINT = {
   group: 'Operations in a group share its settings.',
-  type: 'What the call does. A model serves an operation only if it lists this type.',
+  type: 'Only a model that lists this type can serve it.',
   sensitive: "Never store this operation's text. Turning it on deletes the text already stored for it; turning it off later does not bring "
     + 'it back. Needs the admin role.',
   no_batch: 'Batch jobs, files and plans for this operation are refused.',
@@ -75,16 +77,22 @@ const groupHint = (o: ApiObject) => {
   return m ? `model ${m}` : undefined;
 };
 
-// ownText is what a variant sets, in words: "Thinking high, Model small-1", or "" when it sets nothing. The
-// operation page's A/B card says it the same way.
-export function ownText(s: Settings | undefined): string {
+// ownParts is what a variant sets, a part each: a setting's name and its value in words ("Thinking", "high"), with
+// the setting itself (own) for the operation page's A/B card, which links the model, the vendors and the prompt it
+// names. A block with no one-line value, and what the form does not draw, are said as set and have no own.
+export function ownParts(s: Settings | undefined): { label: string; words: string; own?: readonly [SettingKey, unknown] }[] {
   const own = ownSettings(s)
     .filter(([k]) => !(k in BLOCK_LABEL))
-    .map(([k, v]) => (k === 'capture' ? `Capture ${onOff(v as boolean)}` : `${SETTING_LABEL[k]} ${settingText(k, v)}`));
+    .map(([k, v]) => ({ label: k === 'capture' ? 'Capture' : SETTING_LABEL[k], words: k === 'capture' ? onOff(v as boolean) : settingText(k, v), own: [k, v] as const }));
   const rest = Object.entries(s ?? {})
     .filter(([k, v]) => ((k in BLOCK_LABEL) || !(SETTING_KEYS as string[]).includes(k)) && v !== undefined && v !== null && v !== '')
-    .map(([k]) => (BLOCK_LABEL[k] ? `${BLOCK_LABEL[k]} set` : 'other settings set'));
-  return [...own, ...new Set(rest)].join(', ');
+    .map(([k]) => BLOCK_LABEL[k] ?? 'other settings');
+  return [...own, ...[...new Set(rest)].map((label) => ({ label, words: 'set' }))];
+}
+
+// ownText is ownParts as one text, "Thinking high, Model small-1", or "" when the variant sets nothing.
+export function ownText(s: Settings | undefined): string {
+  return ownParts(s).map((p) => `${p.label} ${p.words}`).join(', ');
 }
 
 // operationProblems is what the server would refuse in the draft, said before any request and all at once: an
@@ -347,7 +355,7 @@ export function OperationEditor(p: {
         const refused = operationRefusals(levelSource(r), ctx.name, draft, ctx.stored);
         return (
           <div ref={root} className="of">
-            <Section title="Operation" hint="What kind of call this is and where it belongs.">
+            <Section title="Operation">
               <div className="of-g2">
                 <div className="of-cell">
                   <Field label="Group" hint={HINT.group} data-field="group" error={ctx.errorFor('group')}>
@@ -377,7 +385,7 @@ export function OperationEditor(p: {
             {/* Open when the operation has variants, when the page's Edit variants opened the editor, and on a problem
                 with a row or with a variant's own settings. */}
             <FoldSection title="Variants"
-              hint="Split this operation's calls between configs, for an A/B test. With none, one variant named default gets every call."
+              hint="Split the calls between configs, for an A/B test."
               held={draft.variants?.length ?? 0} noun={['variant', 'variants']} errorFor={ctx.errorFor} startOpen={p.focus === 'variants'}
               fields={['variants', ...(draft.variants ?? []).flatMap((_, i) => [
                 `variants.${i}.name`, `variants.${i}.weight`, ...settingsFields(`variants.${i}.settings`),
@@ -385,7 +393,7 @@ export function OperationEditor(p: {
               <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
             </FoldSection>
             <FoldSection title="Storage, batch and budget"
-              hint="Whether its text is stored, whether batch jobs are refused, and the model its calls run on when a budget is spent."
+              hint="Sensitive text, batch jobs and the model when a budget runs out."
               held={[draft.sensitive, draft.no_batch, draft.budget_model].filter(Boolean).length}
               fields={['sensitive', 'no_batch', 'budget_model']} errorFor={ctx.errorFor}>
               <div className="field" data-field="sensitive">

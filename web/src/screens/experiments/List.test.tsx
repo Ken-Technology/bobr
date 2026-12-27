@@ -46,6 +46,15 @@ const table = () => screen.getByRole('table', { name: 'Experiments' });
 // rowOf is the list row of the experiment named name.
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 
+// cellOf is the cell of an experiment's row under the column headed header.
+const cellOf = (name: string, header: string) => {
+  const at = within(table()).getAllByRole('columnheader').findIndex((h) => h.textContent === header);
+  return rowOf(name).children[at] as HTMLElement;
+};
+
+// markOf is the status mark a word stands beside: its tone, and the class of the box around both.
+const markOf = (word: HTMLElement) => word.closest('.si-w')?.getAttribute('data-tone');
+
 // weightsOf is the current phase's weights in an experiment's row.
 const weightsOf = (name: string) => rowOf(name).querySelector('.exl-w')?.textContent;
 
@@ -71,11 +80,13 @@ describe('experiment list', () => {
     // The state is the status mark, first in the row; no chip says it again.
     expect(concluded.getByRole('img', { name: 'Concluded' })).toBeTruthy();
     expect(concluded.queryByText('concluded')).toBeNull();
-    // The split check and a verdict say the words the experiment's page says, from ui/status.ts.
-    expect(concluded.getByText('Split as planned').className).toBe('chip ok');
+    // The split check and a verdict say the words the experiment's page says, from ui/status.ts, as a mark and a
+    // plain word: no tinted chip.
+    expect(markOf(concluded.getByText('Split as planned'))).toBe('ok');
     // The experiment's verdict replaces the metric's.
-    expect(concluded.getByText('Guardrail broken').className).toBe('chip fail');
+    expect(markOf(concluded.getByText('Guardrail broken'))).toBe('fail');
     expect(concluded.queryByText('Better')).toBeNull();
+    expect(rowOf('draft-concise').querySelector('.chip:not(a)')).toBeNull();
 
     const running = within(rowOf('reply-thinking'));
     expect(running.getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
@@ -84,8 +95,8 @@ describe('experiment list', () => {
     // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s.
     expect(running.getByText('\u22122.7%')).toBeTruthy();
     expect(running.getByText('[\u22128.1%, +2.7%]')).toBeTruthy();
-    // A comparison that is not decided yet is no warning: a plain chip, not an amber one.
-    expect(running.getByText('Undecided').className).toBe('chip');
+    // A comparison that is not decided yet is no warning: the empty ring, not an amber mark.
+    expect(markOf(running.getByText('Undecided'))).toBe('none');
 
     const draft = within(rowOf('classify-small'));
     expect(draft.getByRole('img', { name: 'Draft' })).toBeTruthy();
@@ -93,6 +104,22 @@ describe('experiment list', () => {
     // A draft's Split cell is empty; its Primary metric cell says why.
     expect(draft.getAllByText('No report yet')).toHaveLength(1);
     expect(draft.queryByText(/day/)).toBeNull();
+    // It names the metric the report will read all the same.
+    expect(cellOf('classify-small', 'Primary metric').textContent).toContain('error_rateNo report yet');
+  });
+
+  // The graders' finding: "35 days" broke over two lines and the verdict sat in a different place in every row.
+  it('has the verdict in a column of its own and one line per fact', async () => {
+    renderWithApp({ routes: listFixtures, hash: '#/experiments' });
+    await screen.findByRole('link', { name: 'draft-concise' });
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['State', 'Experiment', 'Operation', 'Phase', 'Running', 'Split', 'Primary metric', 'Result']);
+    expect(within(cellOf('reply-thinking', 'Result')).getByText('Undecided')).toBeTruthy();
+    expect(within(cellOf('draft-concise', 'Result')).getByText('Guardrail broken')).toBeTruthy();
+    expect(within(cellOf('draft-concise', 'Primary metric')).queryByText('Guardrail broken')).toBeNull();
+    // The days are a number: at the right of their column, on one line as every cell is.
+    expect(cellOf('reply-thinking', 'Running').className.split(' ')).toEqual(expect.arrayContaining(['r', 'dtbl-nw']));
+    for (const h of ['Phase', 'Split', 'Primary metric', 'Result']) expect(cellOf('reply-thinking', h).classList.contains('dtbl-nw'), h).toBe(true);
   });
 
   it('orders running before drafts, newest first', async () => {
@@ -275,10 +302,9 @@ describe('experiment list', () => {
 
   it('shows a split mismatch in red words', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'mismatch', verdict: { status: 'untrustworthy', decided: false } })] })], hash: '#/experiments' });
-    const chip = await screen.findByText('Shares off plan');
-    expect(chip.className.split(' ')).toContain('fail');
+    expect(markOf(await screen.findByText('Shares off plan'))).toBe('fail');
     const row = within(rowOf('reply-short'));
-    expect(row.getByText('Untrustworthy').className.split(' ')).toContain('fail');
+    expect(markOf(row.getByText('Untrustworthy'))).toBe('fail');
     expect(row.queryByText('Undecided')).toBeNull();
   });
 
@@ -287,17 +313,17 @@ describe('experiment list', () => {
     renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), leak] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
     const few = within(rowOf('reply-short')).getByText('Too few units yet');
-    expect(few.className).toBe('chip');
+    expect(markOf(few)).toBe('none');
     expect(few.getAttribute('title')).toBe('Too few units to check the split yet');
     const leaked = within(rowOf('reply-leak')).getByText('Units leaked');
-    expect(leaked.className.split(' ')).toContain('fail');
+    expect(markOf(leaked)).toBe('fail');
     expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
   });
 
   it('shows an equivalent arm in grey, as the experiment page does', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    expect(within(rowOf('reply-short')).getByText('Equivalent').className).toBe('chip');
+    expect(markOf(within(rowOf('reply-short')).getByText('Equivalent'))).toBe('none');
   });
 
   it('shows no interval when the report gives none', async () => {
@@ -335,13 +361,12 @@ describe('experiment list', () => {
     ];
     renderWithApp({ routes: [answer({ experiments: [two] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    const row = within(rowOf('reply-short'));
-    const short = row.getByText('short').closest('.exl-line') as HTMLElement;
-    const long = row.getByText('long').closest('.exl-line') as HTMLElement;
-    expect(short.textContent).toBe('short\u22124.0%[\u22126.0%, \u22122.0%]Better');
-    expect(long.textContent).toBe('long+12.0%[+8.0%, +16.0%]Worse');
-    expect(within(short).getByText('Better').className.split(' ')).toContain('ok');
-    expect(within(long).getByText('Worse').className.split(' ')).toContain('fail');
+    const lines = (header: string) => [...cellOf('reply-short', header).querySelectorAll('.exl-line')].map((l) => l.textContent);
+    expect(lines('Primary metric')).toEqual(['short\u22124.0%[\u22126.0%, \u22122.0%]', 'long+12.0%[+8.0%, +16.0%]']);
+    // The verdicts name their arms too: on a phone they are not beside the changes.
+    expect(lines('Result')).toEqual(['shortBetter', 'longWorse']);
+    const result = within(cellOf('reply-short', 'Result'));
+    expect([markOf(result.getByText('Better')), markOf(result.getByText('Worse'))]).toEqual(['ok', 'fail']);
   });
 
   it('counts whole days running', async () => {

@@ -22,6 +22,7 @@ import { Field } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { SecretField } from '../../ui/pickers';
 import { BLOCK_SECTIONS } from './ProjectBlocks';
+import { FormRow } from './SettingLine';
 
 export type ProjectSection = 'defaults' | 'members' | 'access' | 'retention' | 'webhook' | 'ab' | 'tests' | 'batch' | 'catalog' | 'prompts' | 'cache';
 
@@ -133,7 +134,7 @@ function Members({ draft, set, ctx }: { draft: SettingsSpec; set(next: SettingsS
           const err = ctx.errorFor(memberField(rows, i));
           return (
             <div className="pf-member" data-field={memberField(rows, i)}>
-              <input className="input mono" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
+              <input className="input" value={r.who} aria-label={`Email or domain ${i + 1}`} aria-invalid={err ? true : undefined}
                 aria-describedby={err ? `${id}-e${i} ${id}-who` : `${id}-who`} placeholder="ana@example.com" autoComplete="off"
                 autoCapitalize="none" spellCheck={false} inputMode="email" onChange={(e) => setRow({ ...r, who: lowered(e.target) })} />
               <Select<Role> className="pf-role" aria-label={`Role ${i + 1}`} aria-describedby={`${id}-r${i}`} value={r.role} options={ROLES}
@@ -204,15 +205,15 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
     hint: 'How long bobr keeps what it stores. Whether calls are captured at all is the Capture setting under Defaults, or on an operation.',
     draw: (draft, set, ctx) => (
       <>
-        <Field label="Keep captured text for" hint="0 or empty means 30 days." data-field="capture_days" error={ctx.errorFor('capture_days')}>
-          <NumberField value={draft.capture_days ?? null} integer min={0} unit="days" placeholder="30"
+        <FormRow label="Keep captured text for" hint="0 or empty means 30 days." data-field="capture_days" error={ctx.errorFor('capture_days')}>
+          <NumberField value={draft.capture_days ?? null} integer min={0} unit="days" placeholder="30 (default)"
             onChange={(v) => set(patch(draft, { capture_days: v ?? undefined }))} />
-        </Field>
-        <Field label="Keep verdicts for" hint="A verdict is a judge's or a check's answer on a call. 0 or empty means 30 days." data-field="verdict_days"
+        </FormRow>
+        <FormRow label="Keep verdicts for" hint="0 or empty means 30 days." more="A verdict is a judge's or a check's answer on a call." data-field="verdict_days"
           error={ctx.errorFor('verdict_days')}>
-          <NumberField value={draft.verdict_days ?? null} integer min={0} max={3650} unit="days" placeholder="30"
+          <NumberField value={draft.verdict_days ?? null} integer min={0} max={3650} unit="days" placeholder="30 (default)"
             onChange={(v) => set(patch(draft, { verdict_days: v ?? undefined }))} />
-        </Field>
+        </FormRow>
       </>
     ),
     problem(d) {
@@ -227,16 +228,16 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
     hint: 'bobr posts every config change to this address.',
     draw: (draft, set, ctx) => (
       <>
-        <Field label="URL" hint="Like https://hooks.example.com/bobr. A token in the address is readable by every read key: use the signing secret instead."
+        <FormRow label="URL" hint="Put no token in the address: every read key can read it." more="To let the receiver check who sent a post, use the signing secret."
           data-field="change_webhook_url" error={ctx.errorFor('change_webhook_url')}>
-          <input className="input mono" value={draft.change_webhook_url ?? ''} placeholder="https://" inputMode="url" autoComplete="off"
+          <input className="input mono" value={draft.change_webhook_url ?? ''} placeholder="https://hooks.example.com/bobr" inputMode="url" autoComplete="off"
             autoCapitalize="none" spellCheck={false} onChange={(e) => set(patch(draft, { change_webhook_url: e.target.value.trim() || undefined }))} />
-        </Field>
-        <Field label="Signing secret" hint="Signs each post with X-Bobr-Signature, so the receiver can check it came from bobr."
+        </FormRow>
+        <FormRow label="Signing secret" hint="Signs each post, so the receiver can check it came from bobr." more="The signature is in the post's X-Bobr-Signature header."
           data-field="webhook_secret_ref" error={ctx.errorFor('webhook_secret_ref')}>
           <SecretField value={draft.webhook_secret_ref ?? null} suggestedName="change-webhook"
             onChange={(n) => set(patch(draft, { webhook_secret_ref: n ?? undefined }))} />
-        </Field>
+        </FormRow>
       </>
     ),
     problem(d) {

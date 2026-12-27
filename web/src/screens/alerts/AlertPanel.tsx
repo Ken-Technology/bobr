@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One alert's peek, beside the list: its state and rule, its details, a 24-hour chart with the threshold, its
-// events, and for the change role mute and disable in its body and Edit in its bar. Every write is a PUT of the
-// whole object with an optional note (writeAlert), and ends in a toast that says what it did. Edit reads the
+// events, and for the change role mute and disable in its body and Edit in its bar. Its details start with what
+// the alert's row showed, under the list's own names and drawn by the same parts (cells.tsx): the value now with
+// its count of series, the last change, the scope and the channels. Its bar has Copy link, as every peek has. Every
+// write is a PUT of the whole object with an optional note (writeAlert), and ends in a toast that says what it did. Edit reads the
 // object again and opens the alert form (AlertEditor) over the peek; a save reloads the list and the events, and
 // Delete, in the form's More menu, closes the peek. The page keeps the Edit sheet in the address (editing and
 // onEditing), so a reload opens it again; without them the peek keeps it itself.
-import { type FormEvent, Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { code } from '../../lib/describeChange';
-import { dateTime } from '../../lib/format';
+import { ago, dateTime } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
@@ -28,25 +29,23 @@ import { headerProblem } from '../registry/registry';
 import { Chart } from './AlertChart';
 import { AlertEditor } from './AlertForm';
 import {
-  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, MAX_ALERTS, measureTitle, MIN_CALLS, MUTE_HOURS,
-  objectPath, sentence, stateOf, stateWord, valueText, windowWords, writeAlert, writeError,
+  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, lastChange, MAX_ALERTS, measureTitle, MIN_CALLS,
+  MUTE_HOURS, objectPath, sentence, stateOf, stateWord, valueText, windowWords, worstSeries, writeAlert, writeError,
 } from './alerts';
+import { Channels, type ChannelTypes, Scope, useChannelTypes, Value } from './cells';
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
-// State is the alert's state as its mark and its word, and Muted beside it while muted. The word is printed, so
-// StatusMark hides the mark from a screen reader.
+// State is the alert's state as its mark and its words, "Firing, muted" while it is muted: the state is said once,
+// in plain words beside its mark, and no pill repeats it. The words are printed, so StatusMark hides the mark from
+// a screen reader.
 function State({ a, now }: { a: AlertStatus; now: Date }) {
   const s = stateOf(a, now);
-  return (
-    <>
-      <StatusMark value={s.status} label={s.text} word />
-      {s.muted && <Chip tone="warn">Muted</Chip>}
-    </>
-  );
+  return <StatusMark value={s.status} label={s.muted ? `${s.text}, muted` : s.text} word />;
 }
 
-export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onClose, onChanged, editing, onEditing }: {
+export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onClose, onChanged, editing, onEditing, channelTypes }: {
   name: string;
   alert?: AlertStatus;
   loaded: boolean; // the list answered, so a missing alert does not exist
@@ -61,8 +60,12 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
   // keeps the sheet itself.
   editing?: boolean;
   onEditing?(open: boolean, settled?: boolean): void;
+  // Each channel's type, as the list read them for its chips; without it the peek reads them itself.
+  channelTypes?: ChannelTypes;
 }) {
   const changer = can(useSession(), 'change');
+  const read = useChannelTypes();
+  const types = channelTypes ?? read;
   const [own, setOwn] = useState(false);
   const wanted = changer && alert !== undefined && (editing ?? own);
   const setWanted = useCallback((open: boolean, settled?: boolean) => (onEditing ? onEditing(open, settled) : setOwn(open)), [onEditing]);
@@ -101,7 +104,9 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
 
   return (
     <>
-      <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel" link={!!alert}
+      <Peek title={name} onClose={onClose} onPrev={onPrev} onNext={onNext} position={position} className="al-panel"
+        // The peek copies the page's address, which holds the open alert and the list's filter, and says so.
+        link
         status={state && <StatusMark value={state.status} label={state.muted ? `${state.text}, muted` : state.text} />}
         // Edit is the peek's own action, in its bar: the body's buttons are the quick ones, mute and disable.
         menu={changer && alert ? [{ key: 'edit', label: 'Edit', run: () => setWanted(true) }] : undefined}>
@@ -113,7 +118,7 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
           )
         ) : (
           <>
-            <Summary a={alert} />
+            <Summary a={alert} types={types} />
             {unread && <p className="field-err al-err" role="alert">{unread}</p>}
             {changer && <Actions a={alert} onDone={reload} />}
             {/* The chart sits in the kit's chart card, as the sheet's preview does. */}
@@ -143,19 +148,27 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
   );
 }
 
-function Summary({ a }: { a: AlertStatus }) {
+function Summary({ a, types }: { a: AlertStatus; types: ChannelTypes }) {
   const s = a.spec;
   const now = new Date();
   const muted = isMuted(s, now);
-  const notify = s.notify ?? [];
+  const last = lastChange(a.states ?? []);
   const details: [string, ReactNode][] = [
-    ['Filter', s.where ? <span className="mono">{s.where}</span> : 'every call'],
+    // What the row showed, under the list's names: an alert with no series has neither a value nor a last change.
+    ...(worstSeries(a.states ?? []) ? [['Value', <Value a={a} />] as [string, ReactNode]] : []),
+    // Within a day it reads as the row did ("1 h ago"), with the minute after it; older, ago is a date already.
+    ...(last ? [['Last change', (
+      <time dateTime={last}>
+        {now.getTime() - Date.parse(last) < DAY ? <>{ago(last, now)}<span className="al-at">{dateTime(last)}</span></> : dateTime(last)}
+      </time>
+    )] as [string, ReactNode]] : []),
+    ['Scope', <Scope where={s.where} />],
     ['By', s.by || 'one series'],
     ['Minimum calls', String(s.min_calls ?? MIN_CALLS)],
     ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
     ['Repeats', s.repeat ? `every ${windowWords(s.repeat).replace(/^1 /, '')}` : 'never'],
     // Each channel opens Settings > Notifications: a channel has no page of its own.
-    ['Notifies', notify.length ? notify.map((c, i) => <Fragment key={c}>{i > 0 && ', '}<a className="ent" href={href('channels')}>{c}</a></Fragment>) : 'Inbox only'],
+    ['Channels', <Channels names={s.notify ?? []} types={types} wrap />],
   ];
   return (
     <>
@@ -299,7 +312,8 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
             <li key={e.id} className="al-ev">
               <div className="al-ev1">
                 <span className="al-when">{dateTime(e.at)}</span>
-                {spec.by && <span className="mono">{e.series || '(none)'}</span>}
+                {/* A series is a name (a vendor, an operation) in the text face; only a model's id is in the code font. */}
+                {spec.by && <span className={spec.by === 'model' ? 'mono' : undefined}>{e.series || '(none)'}</span>}
                 <span>{stateWord(e.from)} to {stateWord(e.to)}</span>
               </div>
               <div className="al-ev2">{valueText(e.value, spec)} against {valueText(e.threshold, spec)}</div>

@@ -100,8 +100,14 @@ const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 const lists = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/alerts');
 const table = async () => within(await screen.findByRole('table', { name: 'Alerts' }));
 const rowOf = (t: ReturnType<typeof within>, name: string) => t.getByRole('link', { name }).closest('tr')!;
-// listed is the alerts' names in the order drawn: each row's header cell. A row also holds the links of its scope and its channels.
-const listed = (t: ReturnType<typeof within>) => t.getAllByRole('rowheader').map((h: HTMLElement) => h.textContent);
+// listed is the alerts' names in the order drawn: the link of each row's header cell, which a muted alert's word
+// follows. A row also holds the links of its scope and its channels.
+const listed = (t: ReturnType<typeof within>) => t.getAllByRole('rowheader').map((h: HTMLElement) => h.querySelector('a')!.textContent);
+// SETTINGS answers the project's channels with their types, which the channel chips take their icons from.
+const SETTINGS: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/objects/settings',
+  reply: () => ({ body: [{ project: 'demo', kind: 'settings', name: 'project', version: 1, spec: { observability: { channels: { 'ops-hook': { type: 'webhook' }, pager: { type: 'slack' } } } } }] }),
+};
 // foot is the list's footer: the count of the rows, then the states the page adds after it.
 const foot = () => [...document.querySelectorAll('.lbody-foot > span')].map((x) => x.textContent);
 const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textContent);
@@ -134,15 +140,28 @@ describe('alerts table', () => {
     const rule = within(row).getByText('Error rate is over 50% in the last 5 minutes');
     expect(rule.className).toContain('dtbl-cut');
     expect(rule.getAttribute('title')).toBe('Error rate is over 50% in the last 5 minutes');
-    // A filter that is one operation is that operation's tag.
-    expect(within(row).getByText('support.reply').closest('a')!.getAttribute('href')).toBe('#/operations/support.reply');
-    // The value is red while the alert fires.
-    expect(within(row).getByText('62%').className).toBe('dtbl-bad');
+    // A filter that is one operation reads "Operation support.reply": the kind in the secondary tone and the
+    // name a link to its page, in the text face. No chip and no box around it.
+    const op = within(row).getByRole('link', { name: 'support.reply' });
+    expect(op.getAttribute('href')).toBe('#/operations/support.reply');
+    expect(op.className).toBe('ent');
+    const scope = op.closest('.al-scope')!;
+    expect(scope.textContent).toBe('Operation support.reply');
+    expect(scope.querySelector('.al-scope-k')!.textContent).toBe('Operation');
+    expect(scope.closest('.chip')).toBeNull();
+    // The value is a plain number, also while the alert fires: the row's mark says that once.
+    expect(row.querySelector('.dtbl-bad')).toBeNull();
     // The value and how many series there are share one line.
-    expect(within(row).getByText('62%').closest('.al-value')!.textContent).toBe('62%2 series');
+    expect(within(row).getByText('62%').className).toBe('al-value');
+    expect(within(row).getByText('62%').textContent).toBe('62%2 series');
     expect(row.querySelector('.al-when')!.textContent).toBe('12 min ago');
     // The channels stay on the row's one line: the kit's chips that do not wrap.
-    expect(within(row).getByText('ops-hook').closest('.chips')!.className).toBe('chips one');
+    expect(within(row).getByText('ops-hook').closest('.chips')!.className).toBe('chips one al-chans');
+    // After them, the chip a narrow window shows in place of the channels past the first: it counts and names them.
+    const more = row.querySelector('.al-chans > .al-rest')!;
+    expect([more.textContent, more.getAttribute('title'), more.getAttribute('aria-label'), more.getAttribute('href')])
+      .toEqual(['+1', 'Also pager. Open Notifications', 'and 1 more: pager', '#/channels']);
+    expect(more).toBe(row.querySelector('.al-chans')!.lastElementChild);
     // Each channel is a link to Settings > Notifications.
     for (const channel of ['ops-hook', 'pager']) {
       const chip = within(row).getByText(channel).closest('a')!;
@@ -159,8 +178,11 @@ describe('alerts table', () => {
     expect(latency.querySelector('.dtbl-bad')).toBeNull();
     expect(latency.textContent).not.toContain('series');
     expect(within(latency).getByText('Inbox only')).toBeTruthy();
-    // Any other filter shows as written.
-    expect(within(rowOf(t, 'bad-filter')).getByText('operation:')).toBeTruthy();
+    // Any other filter shows as written, the one part in the code font, after the word Filter.
+    const written = within(rowOf(t, 'bad-filter')).getByText('operation:');
+    expect(written.className).toBe('mono al-scope-f');
+    expect(written.closest('.al-scope')!.textContent).toBe('Filter operation:');
+    expect(written.closest('.chip')).toBeNull();
     // The footer counts the firing marks the rows carry: two, one of them on a muted alert.
     expect(t.getAllByRole('img', { name: /^Firing/ })).toHaveLength(2);
     expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 off']);
@@ -174,6 +196,40 @@ describe('alerts table', () => {
     expect(window.location.hash).toBe('#/alerts/support-errors');
   });
 
+  it('draws a pattern as it draws one record: the kind in the plural, then the pattern, with no chip', async () => {
+    const LEGACY: AlertStatus = { ...OFF, name: 'legacy-check', spec: { ...OFF.spec, where: 'operation:legacy.*', disabled: false } };
+    const MODEL: AlertStatus = { ...LATENCY, name: 'model-latency', spec: { ...LATENCY.spec, where: 'model:large-1' } };
+    renderWithApp({ routes: routes({ list: [SUPPORT, LEGACY, MODEL] }), hash: '#/alerts' });
+    const t = await table();
+    const scopeOf = (name: string) => rowOf(t, name).querySelector('.al-scope')!;
+    expect(scopeOf('legacy-check').textContent).toBe('Operations legacy.*');
+    expect(scopeOf('legacy-check').querySelector('.mono, .chip, a')).toBeNull();
+    expect(scopeOf('support-errors').textContent).toBe('Operation support.reply');
+    // A model's name is an id: the kit's link sets it in the code font, as everywhere.
+    expect(scopeOf('model-latency').textContent).toBe('Model large-1');
+    expect(within(rowOf(t, 'model-latency')).getByRole('link', { name: 'large-1' }).className).toBe('ent mono');
+    // Both shapes share the classes, so one never sits in a box the other lacks.
+    expect(scopeOf('legacy-check').className).toBe(scopeOf('support-errors').className);
+  });
+
+  it('draws each channel chip with the icon of its type, and Inbox only with the inbox', async () => {
+    renderWithApp({ routes: [SETTINGS, ...routes()], hash: '#/alerts' });
+    const t = await table();
+    const row = rowOf(t, 'support-errors');
+    await waitFor(() => expect(within(row).getByText('ops-hook').closest('a')!.querySelector('svg')).not.toBeNull());
+    for (const [channel, type] of [['ops-hook', 'Webhook'], ['pager', 'Slack channel']]) {
+      const chip = within(row).getByText(channel).closest('a')!;
+      expect(chip.querySelectorAll('svg')).toHaveLength(1);
+      expect(chip.getAttribute('title')).toBe(`${type}. Open Notifications`);
+    }
+    // The two types have two icons.
+    const drawn = (channel: string) => within(row).getByText(channel).closest('a')!.querySelector('svg')!.innerHTML;
+    expect(drawn('ops-hook')).not.toBe(drawn('pager'));
+    expect(within(rowOf(t, 'shop-latency')).getByText('Inbox only').querySelector('svg')).not.toBeNull();
+    // One channel, or none, has nothing to fold.
+    expect(rowOf(t, 'shop-latency').querySelector('.al-rest')).toBeNull();
+  });
+
   it('shows muted, off, not evaluated, bad filter and OK, each as the one status mark', async () => {
     const FINE: AlertStatus = { ...LATENCY, name: 'fine', states: [st('fine', '', 'ok', 900, before(40))] };
     renderWithApp({ routes: routes({ list: [...ALL, FINE] }), hash: '#/alerts' });
@@ -182,7 +238,14 @@ describe('alerts table', () => {
 
     const muted = rowOf(t, 'cost-spike');
     expect(mark('cost-spike', 'Firing, muted').getAttribute('data-tone')).toBe('fail');
-    expect(within(muted).getByText('Muted').className).toBe('chip warn');
+    // Muted is a plain word after the name, outside the row's link: not a pill, and not among the channels.
+    const word = within(muted).getByText('Muted');
+    expect(word.className).toBe('al-muted');
+    expect(word.closest('.dtbl-after')).not.toBeNull();
+    expect(word.closest('a')).toBeNull();
+    expect(word.getAttribute('title')).toBe(`Muted until ${dateTime('2026-11-25T15:00:00Z')}`);
+    expect(muted.querySelector('.chips')!.textContent).toBe('Inbox only');
+    expect(muted.querySelector('.chip.warn')).toBeNull();
     expect(muted.textContent).toContain('Cost change is over 50% against the hour before');
     expect(muted.textContent).toContain('80%');
 
@@ -196,8 +259,8 @@ describe('alerts table', () => {
     // An alert whose series are fine reads OK, not the word of a call that succeeded.
     expect(mark('fine', 'OK').getAttribute('data-tone')).toBe('ok');
     expect(within(rowOf(t, 'support-errors')).queryByText('Muted')).toBeNull();
-    // Only a firing alert's value is red.
-    expect(rowOf(t, 'bad-filter').querySelector('.dtbl-bad')).toBeNull();
+    // No value is red: a number of this list is plain.
+    expect(screen.getByRole('table', { name: 'Alerts' }).querySelector('.dtbl-bad')).toBeNull();
     // An alert with no series has no value: the table's dash.
     expect(rowOf(t, 'new-check').querySelectorAll('.none').length).toBeGreaterThan(0);
     // No dot-and-word and no pill for a state: the kit's old Status draws .st and its Pill .pill.
@@ -412,24 +475,44 @@ describe('alert panel', () => {
     // Details are the kit's rows of keys and values, their keys in the text font.
     const rows = p.getByLabelText('Details');
     expect(rows.className).toContain('kv plain');
-    expect([...rows.querySelectorAll('dt')].map((k) => k.textContent)).toEqual(['Filter', 'By', 'Minimum calls', 'Holds for', 'Repeats', 'Notifies']);
+    // The first rows are what the alert's row showed, under the list's own column names.
+    expect([...rows.querySelectorAll('dt')].map((k) => k.textContent)).toEqual(['Value', 'Last change', 'Scope', 'By', 'Minimum calls', 'Holds for', 'Repeats', 'Channels']);
+    const said = (key: string) => [...rows.querySelectorAll('dt')].find((k) => k.textContent === key)!.nextElementSibling as HTMLElement;
+    // The value now with its count of series, and when the state last changed: how long ago, then the minute.
+    expect(said('Value').textContent).toBe('62%2 series');
+    expect(said('Value').querySelector('.dtbl-bad')).toBeNull();
+    expect(said('Last change').textContent).toBe(`12 min ago${dateTime(before(12))}`);
+    expect(said('Last change').querySelector('time')!.getAttribute('datetime')).toBe(before(12));
+    // The scope is the list's: the kind, then the operation as a link to its page.
+    expect(said('Scope').textContent).toBe('Operation support.reply');
+    expect(within(said('Scope')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    expect(rows.querySelector('.mono')).toBeNull();
     const details = rows.textContent!;
-    for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
-    expect(within(rows).getByText('operation:support.reply').className).toBe('mono');
-    // Each channel in Details is a link to Settings > Notifications.
-    expect(within(rows).getByRole('link', { name: 'pager' }).getAttribute('href')).toBe('#/channels');
+    for (const s of ['vendor', '20', '2 minutes', '4 hours']) expect(details).toContain(s);
+    // Each channel in Details is the list's chip, a link to Settings > Notifications.
+    expect([...said('Channels').querySelectorAll('a')].map((c) => `${c.className}:${c.textContent}:${c.getAttribute('href')}`))
+      .toEqual(['chip:ops-hook:#/channels', 'chip:pager:#/channels']);
     // The chart sits in the kit's chart card, and the events in a section of the kit's.
     const card = p.getByRole('heading', { name: 'Error rate by hour' }).closest('.cc')!;
     expect(card.textContent).toContain('The last 24 hours');
     expect(p.getByRole('heading', { name: 'Events' }).closest('.fsec')).not.toBeNull();
 
-    const thr = await p.findByLabelText('Threshold 50%');
+    const thr = await p.findByText('Threshold 50%');
     expect(card.contains(thr)).toBe(true);
-    // The label sits over the right end of the threshold line, where the line ends.
-    const thrText = thr.parentElement!.querySelector('text')!;
-    expect(thrText.textContent).toBe('Threshold 50%');
-    expect(thrText.getAttribute('text-anchor')).toBe('end');
-    expect(thrText.getAttribute('x')).toBe(thr.getAttribute('x2'));
+    // The threshold is named in the legend under the plot, after the lines, with its dashed swatch. The line is
+    // drawn, and the plot's own label, which would sit on it, has no words.
+    expect(card.querySelector('.ch-thr line')).not.toBeNull();
+    expect(card.querySelector('.ch-thr text')!.textContent).toBe('');
+    // A screen reader still gets it, in the caption of the chart's table.
+    expect(card.querySelector('caption')!.textContent).toBe('error rate over the last 24 hours, with the threshold at 50%');
+    const legend = p.getByRole('list', { name: 'Legend' });
+    expect(legend.contains(thr)).toBe(true);
+    expect(card.contains(legend)).toBe(true);
+    expect([...legend.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['fake-a', 'fake-b', 'Threshold 50%']);
+    expect(legend.querySelector('li:last-child i')!.className).toBe('al-thr-k');
+    // Two lines are told by their dots, in the lines' own colors.
+    expect([...legend.querySelectorAll('li i')].slice(0, 2).map((i) => i.className)).toEqual(['ch-s1', 'ch-s2']);
+    expect(card.querySelectorAll('.ch-legend')).toHaveLength(1);
     const queries = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query');
     expect(queries).toHaveLength(1);
     expect(JSON.parse(queries[0].body!)).toEqual({
@@ -478,7 +561,7 @@ describe('alert panel', () => {
     const { calls } = renderWithApp({ routes: [query, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
 
-    expect(await p.findByLabelText('Threshold 50%')).toBeTruthy();
+    expect(await p.findByText('Threshold 50%')).toBeTruthy();
     const q = JSON.parse(calls.find((c) => c.path === '/admin/v1/query')!.body!);
     expect([q.since, q.until]).toEqual(['2026-11-24T12:00:00Z', '2026-11-25T12:20:00Z']);
 
@@ -500,7 +583,7 @@ describe('alert panel', () => {
     const query: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: res }) };
     renderWithApp({ routes: [query, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
-    await p.findByLabelText('Threshold 50%');
+    await p.findByText('Threshold 50%');
     const chart = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-chart')!;
     expect(chart.querySelector('.ch-tip.on')).toBeNull();
     // The chart's values are a table too, for a screen reader: a row per hour, a column per vendor.
@@ -566,7 +649,7 @@ describe('alert panel', () => {
     renderWithApp({ routes: [failing, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
     expect(await p.findByText('measure error_rate is not built yet')).toBeTruthy();
-    expect(p.queryByLabelText('Threshold 50%')).toBeNull();
+    expect(p.queryByText('Threshold 50%')).toBeNull();
   });
 
   it('mute for 1 hour writes the object', async () => {
@@ -713,7 +796,7 @@ describe('alert panel', () => {
     const p = await panel('cost-spike');
     expect(p.getByText(/Muted until .*: planned backfill/)).toBeTruthy();
     expect(await p.findByText(/percent change against the previous window/)).toBeTruthy();
-    expect(p.queryByLabelText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
+    expect(p.queryByText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
     expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Unmute' }));
     await user.type(p.getByLabelText('Note (optional)'), 'backfill done');
@@ -735,7 +818,9 @@ describe('alert panel', () => {
     window.location.hash = '#/alerts/zz-extra';
     const over = await panel('zz-extra');
     expect(over.getByText('Not evaluated: only the first 100 alerts by name are checked').closest('p')!.className).toBe('note');
-    expect(over.getByLabelText('Details').textContent).toContain('every call');
+    expect(over.getByLabelText('Details').textContent).toContain('ScopeWhole project');
+    // An alert with no series has no value and no last change to show.
+    expect(over.getByLabelText('Details').textContent).not.toMatch(/Value|Last change/);
     expect(over.getByLabelText('Details').textContent).toContain('one series');
   });
 
@@ -1019,11 +1104,22 @@ describe('alert panel', () => {
     expect(p.getByText('A line is added here each time this alert starts or stops firing.')).toBeTruthy();
   });
 
+  it('copies its link from its bar, as every peek does', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors?state=firing' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Copy link' }));
+    expect(await navigator.clipboard.readText()).toBe(location.href);
+    expect(location.href).toContain('#/alerts/support-errors?state=firing');
+    await waitFor(() => expect(toasts()).toEqual(['Copied the link.']));
+  });
+
   it('a muted alert reads its state, Muted and its severity on one line, none of them a pill', async () => {
     renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
     const p = await panel('cost-spike');
     const top = screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.al-top')!;
-    expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing', 'chip warn:Muted', 'chip:Warning']);
+    // The state is said once: the mark and its words. No amber pill repeats it beside the red mark.
+    expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing, muted', 'chip:Warning']);
+    expect(top.querySelector('.chip.warn')).toBeNull();
     // Details says where the alert goes when it names no channel.
     expect(p.getByLabelText('Details').textContent).toContain('Inbox only');
     // The mute and its reason are a note line of the kit's, with the date in the app's one format.

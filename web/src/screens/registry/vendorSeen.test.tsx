@@ -105,7 +105,7 @@ describe('vendor list: Your models and Last change', () => {
     expect([table.closest('.lbody') !== null, table.closest('.content'), table.closest('.card')]).toEqual([true, null, null]);
   });
 
-  it('keeps Last change on a phone, and says Needs you in the amber chip of the kit', async () => {
+  it('keeps Last change on a phone, and says Needs you in plain text that opens the inbox', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     const table = screen.getByRole('table', { name: 'Vendors' });
     // A phone row is two lines, so it leaves off what the vendor's page holds: the key, the privacy claims, the
@@ -116,7 +116,7 @@ describe('vendor list: Your models and Last change', () => {
     const row = screen.getByRole('link', { name: 'fake-a' }).closest('tr')!;
     expect(row.children[heads.indexOf('Last change')].classList.contains('hide-phone')).toBe(false);
     const needs = within(row).getByText('Needs you');
-    expect(needs.className).toBe('chip warn sm');
+    expect(needs.className).toBe('ent');
     expect(needs.tagName).toBe('A');
   });
 

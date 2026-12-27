@@ -15,7 +15,6 @@ import { valueLine } from '../../lib/valueWords';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
 import { href, replaceHash, useRoute } from '../../shell/route';
-import { Chip } from '../../ui/Chip';
 import { useColumns } from '../../ui/columns';
 import { ColumnsMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -223,7 +222,8 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
     },
     {
       key: 'side', header: 'Side', phone: 'end', phoneLabel: false,
-      cell: (c) => (c.split === 'holdout' ? <Chip size="sm">held out</Chip> : <Chip size="sm" outline>dev</Chip>),
+      // A side is a kind of case: plain text in the secondary tone.
+      cell: (c) => <span className="muted">{c.split === 'holdout' ? 'held out' : 'dev'}</span>,
     },
     { key: 'input', header: 'Input', maxWidth: '300px', phone: 'line', phoneLabel: true, cell: (c) => oneLine(lastAsk(c.input)) },
     { key: 'expected', header: 'Expected', maxWidth: '220px', phone: 'line', phoneLabel: true, cell: (c) => expectedText(c.expected) },
@@ -356,13 +356,14 @@ export function DatasetPage({ name }: { name: string }) {
       </>
     );
   }
-  // The kind stands beside the title as a chip: a dataset has no state, and no id but its name.
+  // The kind stands beside the title in plain text, as the list's Kind column says it: a dataset has no state, and
+  // no id but its name, so the header has no chip.
   return (
     <>
       <PageHeader
         icon="table" title={name} label={name}
         crumbs={[{ label: 'Datasets', href: '#/datasets' }]}
-        status={d && <Chip size="sm" outline>{d.kind}</Chip>}
+        status={d && <span className="muted">{d.kind}</span>}
         actions={canAdd && (
           <>
             <Button size="sm" onClick={() => setEditing(true)}>Edit description</Button>

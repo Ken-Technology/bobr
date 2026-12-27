@@ -172,10 +172,10 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-9)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // Thinking and Type start hidden: the columns menu shows them, between Vendors and the numbers.
     await showColumns(user, 'Thinking', 'Type');
-    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads().slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // A row heads each group, then its operations by name.
     expect(table.querySelector('tr.dtbl-band .rg-band-n')?.textContent).toBe('support');
     expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
@@ -378,7 +378,7 @@ describe('registry: screens', () => {
     const form = await screen.findByRole('group', { name: 'Project settings' });
     // No days stored: the field is empty and shows the 30-day default.
     const days = within(form).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
-    expect([days.value, days.placeholder]).toEqual(['', '30']);
+    expect([days.value, days.placeholder]).toEqual(['', '30 (default)']);
     expect((within(form).getByRole('textbox', { name: 'URL' }) as HTMLInputElement).value).toBe('https://hooks.example.com/bobr');
     expect((within(form).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).value).toBe('low');
     // The members are on Settings > Access, and the page has no Edit: its one filled button saves the form.
@@ -418,9 +418,11 @@ describe('registry: screens', () => {
     expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin', 'bo@example.comRead']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
     expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
-    // A role is a neutral chip, outlined for one that only reads: never a violet pill. It reads as the account menu
-    // and the members form name it: "Read", "Admin".
-    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['Read', 'chip ol'], ['Admin', 'chip'], ['Read', 'chip ol']]);
+    // Every role is the same outlined chip: its word says its weight, never a fill or a color. It reads as the
+    // account menu and the members form name it: "Read", "Admin".
+    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['Read', 'chip ol'], ['Admin', 'chip ol'], ['Read', 'chip ol']]);
+    // An email and a domain are in the text face, as everywhere else: mono is for ids and code.
+    expect(document.querySelector('.rg-member .mono')).toBeNull();
     expect(document.querySelector('.rg-member .pill')).toBeNull();
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
@@ -434,6 +436,7 @@ describe('registry: screens', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
     expect([...drawer.querySelectorAll('.fsec h3')].map((h) => h.textContent)).toEqual(['Members', 'Only admins may change']);
+    expect(within(drawer).getByRole('textbox', { name: 'Email or domain 1' }).className).toBe('input');
   });
 
   it('shows no Edit on Settings > Access below admin', async () => {
@@ -697,6 +700,17 @@ describe('registry: screens', () => {
       .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices");
     expect(listPrice('large-1').getAttribute('title')).toBeNull();
     expect(listPrice('bare-1').getAttribute('title')).toBeNull();
+  });
+
+  // A phone has no Out column and no tooltip: its one sentence holds both prices, rounded as the columns round them.
+  it("prints a phone row's prices rounded to the cent, as the wide list's columns do", async () => {
+    renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
+    const phone = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-phone')!.textContent;
+    await screen.findByRole('link', { name: 'mid-1' });
+    expect(phone('mid-1')).toBe('$0.11 to $0.20 in, $0.45 to $0.80 out');
+    expect(phone('over-1')).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out');
+    expect(phone('large-1')).toBe('$3.00 in, $15.00 out');
+    expect(phone('bare-1')).toBe('No price');
   });
 
   it("prices a model with no price of its own from tier 0, says so, and gives each route vendor's price", async () => {

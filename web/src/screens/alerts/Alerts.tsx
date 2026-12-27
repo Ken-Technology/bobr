@@ -9,13 +9,16 @@
 //                  address: #/alerts?state=firing&q=cost.
 //   ListBody       the skeleton, the error, the empty and filtered-empty states and the count.
 //   DataTable      the rows: the status mark first, the name, then the rule, the scope, the value and the channels.
+// A row says its state once, with its mark. "Muted" is a plain word after the name: the mark stays the state's own,
+// so a muted alert that fires still reads as firing. The scope, the value and the channels are drawn by cells.tsx,
+// as the opened alert draws them.
 // A person who may change alerts ticks rows to edit, rename or delete them together, and creates one with
 // New alert, which opens the template page (the list's address with ?new) and then the alert's sheet
 // (?new=<key>); a saved alert opens beside the list, and its Edit sheet is in the address too
 // (#/alerts/<name>?edit), so a reload keeps it.
-import { type ReactNode, useMemo } from 'react';
+import { useMemo } from 'react';
 import type { ApiObject } from '../../api/types';
-import { ago, count } from '../../lib/format';
+import { ago, count, dateTime } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
@@ -24,11 +27,9 @@ import { can, useSession } from '../../session/session';
 import { closeSheet, href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
-import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { EntityLink } from '../../ui/EntityLink';
 import { filterHref, filtersFrom } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
@@ -41,11 +42,9 @@ import { Toolbar } from '../../ui/Toolbar';
 import { AlertEditor } from './AlertForm';
 import { AlertPanel } from './AlertPanel';
 import { AlertTemplates } from './AlertTemplates';
-import {
-  type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, scopeOne, sentence, sortAlerts, stateOf, stateTally,
-  valueText, worstSeries,
-} from './alerts';
+import { type AlertList, type AlertStatus, alertFields, alertText, isMuted, lastChange, sentence, sortAlerts, stateOf, stateTally } from './alerts';
 import { alertActions } from './AlertsBulk';
+import { Channels, Scope, useChannelTypes, Value } from './cells';
 import { CUSTOM, newHref, templateOf } from './templates';
 import './alerts.css';
 
@@ -58,49 +57,11 @@ const DOCS: { label: string; href: string; newTab?: boolean } = {
 // pathOf is the list's address without "#/", and with name the alert open beside it.
 const pathOf = (name?: string) => (name ? `alerts/${encodeURIComponent(name)}` : 'alerts');
 
-// scopeCell is what the alert watches: the whole project, the one record its filter names, or the filter as written.
-function scopeCell(a: AlertStatus): ReactNode {
-  const where = a.spec.where?.trim();
-  if (!where) return 'Whole project';
-  const one = scopeOne(where);
-  if (one) return <EntityLink kind={one.kind} name={one.name} variant="tag" />;
-  return <Chip mono title={where}><span className="al-where">{where}</span></Chip>;
-}
-
-// valueCell is the worst series' value, red while the alert fires, with "<n> series" after it on the same line
-// when there are more. An alert with no series has none: the table draws its dash. A null states is no series.
-function valueCell(a: AlertStatus, now: Date): ReactNode {
-  const states = a.states ?? [];
-  const worst = worstSeries(states);
-  if (!worst) return null;
-  const text = valueText(worst.value, a.spec);
-  return (
-    <span className="al-value">
-      {stateOf(a, now).status === 'firing' ? <span className="dtbl-bad">{text}</span> : text}
-      {states.length > 1 && <small className="al-sub">{count(states.length)} series</small>}
-    </span>
-  );
-}
-
-// channelsCell is who hears of the alert: Muted first while it is muted, then each channel as a link to
-// Settings > Notifications (a channel has no page of its own), or the Inbox alone. On a wide screen the chips
-// stay on the row's one line (the kit's chips one); on a phone they wrap inside the row's second line.
-function channelsCell(a: AlertStatus, now: Date, phone: boolean): ReactNode {
-  const channels = a.spec.notify ?? [];
-  return (
-    <span className={phone ? 'chips' : 'chips one'}>
-      {isMuted(a.spec, now) && <Chip tone="warn">Muted</Chip>}
-      {channels.length
-        ? channels.map((c) => <Chip key={c} href={href('channels')} title="Open Notifications">{c}</Chip>)
-        : <Chip icon="inbox">Inbox only</Chip>}
-    </span>
-  );
-}
-
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
   const phone = usePhone();
+  const types = useChannelTypes();
   // new on the list's address is the template page, and new=<key> the sheet from that template ("custom" from
   // the starting rule), for the role that may edit alerts. A key with no rule behind it is the template page: the
   // budget card's as it is, and one no template has (a mistyped one) with a line that says so.
@@ -155,12 +116,18 @@ export function Alerts({ openName }: { openName?: string }) {
         return <StatusMark value={s.status} label={s.muted ? `${s.text}, muted` : s.text} />;
       },
     },
-    { key: 'name', header: 'Name', keep: true, hideable: false, cell: (a) => a.name },
+    {
+      key: 'name', header: 'Name', keep: true, hideable: false, cell: (a) => a.name,
+      // Muted is a plain word after the name, outside the row's link: no pill beside the mark.
+      after: (a) => isMuted(a.spec, now) && <span className="al-muted" title={`Muted until ${dateTime(a.spec.muted_until!)}`}>Muted</span>,
+    },
     // The rule is one line: the table cuts a long one and keeps all of it in the cell's tooltip.
     { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cut: true, maxWidth: '340px', cell: (a) => sentence(a.spec) },
-    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: scopeCell },
-    { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => valueCell(a, now) },
-    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now, phone) },
+    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (a) => <Scope where={a.spec.where} /> },
+    // A number of a list that is not a list of calls: plain, right-aligned, in the text color. The mark says it fires.
+    { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => <Value a={a} /> },
+    // On a wide screen the chips stay on the row's one line; on a phone they wrap inside the row's second line.
+    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => <Channels names={a.spec.notify ?? []} types={types} wrap={phone} /> },
     {
       key: 'last', header: 'Last change', align: 'right', keep: true, phone: 'end', phoneLabel: false,
       cell: (a) => {
@@ -208,6 +175,7 @@ export function Alerts({ openName }: { openName?: string }) {
       onNext={at >= 0 && at < shown.length - 1 ? () => replaceHash(hrefOf(shown[at + 1].name)) : undefined}
       onClose={() => navigate(hrefOf())}
       onChanged={list.reload}
+      channelTypes={types}
       editing={editing}
       // Edit is a step of the history, as New alert is. Leaving the sheet, by Cancel, Close or Escape, by a save, or
       // for an alert that could not be read, is the router's closeSheet: back to the alert when Edit opened the sheet

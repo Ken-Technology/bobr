@@ -2,29 +2,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What Settings > History opens beside its list. ChangePeek is a change made alone: who made it, when and why,
-// what it changed in sentences, then the fields it changed as they were before and after, and its Revert. SetPeek
+// what it changed in sentences, then the fields it changed as a diff (ChangeDiff.tsx), and its Revert. SetPeek
 // is a change set: the same facts, every object's change in sentences, the set it undoes or that undid it, and
 // its Undo; a set the project does not have is said there. MissingPeek stands for a change the address names and
-// the loaded pages do not hold. The parts a row of the list draws too (the object's name, who made the change)
-// are here as well.
+// the loaded pages do not hold. The parts a row of the list draws too (the kind of change, the object's name, who
+// made the change) are here as well.
 import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { Change, ChangeSet, ChangeSetDetail } from '../../api/types';
 import { howMany, setUndoable, undoable } from '../../lib/changeSets';
 import { namesIn } from '../../lib/describeChange';
 import { ago, count, utcStamp } from '../../lib/format';
-import { specKey } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { ReviewList } from '../../ui/BulkDrawer';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
-import { Button, EmptyState, ErrorState } from '../../ui/kit';
+import type { IconName } from '../../ui/icons';
+import { Button, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
+import { ChangeDiff } from './ChangeDiff';
 
 // kindWords is a kind as a person reads it: "prompt labels".
 export const kindWords = (kind: string) => kind.replace(/_/g, ' ');
@@ -34,6 +35,32 @@ export const linesOf = (c: Change): string[] => {
   const lines = entryWords(c);
   return lines.length ? lines : ['Saved again with no change to its settings.'];
 };
+
+const gone = (v: unknown) => v === null || v === undefined;
+
+// LOGGED are the kinds that only write a change row: a purge, a reset, a release, an import. Such a change has no
+// before and creates nothing.
+const LOGGED = new Set<string>(['cache', 'origin', 'capacity', 'hold', 'bills', 'judge_status']);
+const DELETIONS = new Set<string>(['trace_deletion', 'tenant_deletion']);
+
+type Action = 'Created' | 'Changed' | 'Deleted' | 'Restored' | 'Change set';
+const ACTION_ICON: Record<Action, IconName> = { Created: 'plus', Changed: 'settings', Deleted: 'trash', Restored: 'undo', 'Change set': 'layers' };
+
+function actionOf(c: Change, set?: ChangeSet): Action {
+  if (set) return set.revert_of ? 'Restored' : 'Change set';
+  if (DELETIONS.has(c.kind) || (gone(c.after) && !LOGGED.has(c.kind))) return 'Deleted';
+  if (c.revert_of) return 'Restored';
+  return gone(c.before) && !LOGGED.has(c.kind) ? 'Created' : 'Changed';
+}
+
+// ActionMark is the kind of change a row or a peek is about, as an icon named in a word: created, changed, deleted,
+// restored (a revert, an undo), or a set of changes. Every change in the list was applied, so no row says that; a
+// set an undo undid is the one state there is, and keeps the kit's mark for off.
+export function ActionMark({ c, set }: { c?: Change; set?: ChangeSet }): ReactElement | null {
+  if (set?.undone_by) return <StatusMark tone="off" label="Undone" />;
+  const action = c ? actionOf(c, set) : set?.revert_of ? 'Restored' : 'Change set';
+  return <span className="hs-mark" role="img" aria-label={action} title={action}><Icon name={ACTION_ICON[action]} size={16} /></span>;
+}
 
 // The kinds with a page of their own: a change names its object as a link there.
 const LINKED = new Set<string>(['operation', 'group', 'model', 'vendor', 'prompt', 'budget', 'experiment', 'dataset', 'judge', 'alert', 'family']);
@@ -47,39 +74,42 @@ export function ObjectName({ kind, name, breaks }: { kind: string; name: string;
       <span className="hs-kind">{kindWords(kind)}</span>{' '}
       {LINKED.has(kind)
         ? <EntityLink kind={kind as EntityKind} name={name} preview={false}>{shown}</EntityLink>
-        : <span className="mono">{shown}</span>}
+        : <span>{shown}</span>}
     </span>
   );
 }
 
 // By is who made a change or a set, and on whose behalf: the actor's badge (a person's initials, a key's or
-// bobr's glyph, named by its title), then the name. bobr's catalog links to Settings > Upstream changes.
-export function By({ c }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_behalf_of'> }): ReactElement {
+// bobr's glyph, named by its title), then the name. bobr's catalog links to Settings > Upstream changes. short is a
+// row's: "for TASK-7" there, and "on behalf of TASK-7" in its tooltip.
+export function By({ c, short }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_behalf_of'>; short?: boolean }): ReactElement {
   return (
     <span className="hs-by" title={c.on_behalf_of ? `${c.actor} on behalf of ${c.on_behalf_of}` : undefined}>
       <Avatar c={c} />
-      <span><Actor c={c} />{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
+      <span><Actor c={c} />{c.on_behalf_of && ` ${short ? 'for' : 'on behalf of'} ${c.on_behalf_of}`}</span>
     </span>
   );
 }
 
 interface Moves { position?: string; onPrev?(): void; onNext?(): void; onClose(): void }
 
-// sides are the fields a change changed, as they were before and after: the keys of the object whose values
-// differ. An object the change created has no before, and one it deleted no after.
-function sides(before: unknown, after: unknown): { before: unknown; after: unknown } {
-  const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-  if (!isObject(before) || !isObject(after)) return { before, after };
-  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => specKey(before[k]) !== specKey(after[k]));
-  const pick = (o: Record<string, unknown>) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
-  return { before: pick(before), after: pick(after) };
+// Fields are what the change did to the object's fields: a diff, or all of them for an object it created or deleted.
+function Fields({ c }: { c: Change }): ReactElement {
+  if (!gone(c.before) && !gone(c.after)) return <ChangeDiff before={c.before} after={c.after} />;
+  const value = gone(c.after) ? c.before : c.after;
+  const held = !gone(value) && Object.keys(value as object).length > 0;
+  const logged = LOGGED.has(c.kind) || DELETIONS.has(c.kind);
+  if (logged && !held) return <></>;
+  return (
+    <Section title={logged ? 'Details' : gone(c.after) ? 'What it held' : 'What it started with'}>
+      {!logged && <p className="hs-muted hs-side">{gone(c.after) ? 'It is gone: this change deleted it.' : 'It did not exist: this change created it.'}</p>}
+      {held && <ValueRows value={value} />}
+    </Section>
+  );
 }
-const gone = (v: unknown) => v === null || v === undefined;
-const empty = (v: unknown) => gone(v) || (typeof v === 'object' && Object.keys(v as object).length === 0);
 
 export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): void } & Moves): ReactElement {
   const names = namesIn(c.before, c.after);
-  const side = sides(c.before, c.after);
   const facts: [string, ReactNode][] = [
     ['Object', <ObjectName kind={c.kind} name={c.name} breaks />],
     ['Made by', <By c={c} />],
@@ -88,7 +118,7 @@ export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): 
     ...(c.reason ? [['Note', c.reason] as [string, ReactNode]] : []),
   ];
   return (
-    <Peek {...moves} className="hs-peek" title={<>{kindWords(c.kind)} {c.name}</>} status={<StatusMark tone="ok" label="Applied" />}
+    <Peek {...moves} className="hs-peek" title={<>{kindWords(c.kind)} {c.name}</>} status={<ActionMark c={c} />}
       meta={ago(c.created_at)} link
       menu={onRevert && [{ key: 'revert', label: 'Revert', icon: 'undo', run: onRevert }]}>
       <KeyValues plain rows={facts} aria-label="About this change" />
@@ -97,14 +127,7 @@ export function ChangePeek({ c, onRevert, ...moves }: { c: Change; onRevert?(): 
           {linesOf(c).map((l, i) => <li key={i}><ChangeLine text={l} names={names} breaks /></li>)}
         </ul>
       </Section>
-      <Section title="Before">
-        {gone(c.before) ? <p className="hs-muted">It did not exist: this change created it.</p>
-          : empty(side.before) ? <p className="hs-muted">The changed fields were not set.</p> : <ValueRows value={side.before} />}
-      </Section>
-      <Section title="After">
-        {gone(c.after) ? <p className="hs-muted">It is gone: this change deleted it.</p>
-          : empty(side.after) ? <p className="hs-muted">The changed fields are not set.</p> : <ValueRows value={side.after} />}
-      </Section>
+      <Fields c={c} />
     </Peek>
   );
 }
@@ -131,7 +154,7 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
   ] : [];
   return (
     <Peek {...(missing ? { onClose: moves.onClose } : moves)} className="hs-peek" title={set?.title ?? `Change set ${id}`}
-      status={set && (set.undone_by ? <StatusMark tone="off" label="Undone" /> : <StatusMark tone="ok" label="Applied" />)}
+      status={set && <ActionMark set={set} />}
       meta={set && ago(set.created_at)} link={!missing} aria-busy={!d.data && d.error === undefined ? true : undefined}
       menu={canUndo && set ? [{ key: 'undo', label: 'Undo', icon: 'undo', run: () => onUndo(set) }] : undefined}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}

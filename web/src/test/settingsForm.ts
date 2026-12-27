@@ -8,12 +8,18 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect } from 'vitest';
 import type { UserEvent } from '@testing-library/user-event';
+import { unfold } from './unfold';
 
 export const GENERAL = '#/settings';
 const REVIEW = 'Save the project settings?';
 
-// openForm waits for the page and returns its form.
-export const openForm = (): Promise<HTMLElement> => screen.findByRole('group', { name: 'Project settings' });
+// openForm waits for the page and returns its form, with the groups that start folded open, so a test reaches the
+// fields of all of them.
+export async function openForm(): Promise<HTMLElement> {
+  const form = await screen.findByRole('group', { name: 'Project settings' });
+  unfold(form);
+  return form;
+}
 export const saveChanges = (): HTMLButtonElement => screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
 // formAlert is the problem said over the form, when there is one.
 export const formAlert = (): string | undefined => screen.queryByRole('alert')?.textContent ?? undefined;

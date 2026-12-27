@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen. */
+/* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen, or
+   names a class of the form's own (.sf-in, in a fold another part of an editor draws with FoldSection). */
 .sf{display:flex;flex-direction:column;gap:20px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
 
 /* a block, where the form is drawn without fold: its title, one line of what it is for, then its fields */
@@ -17,6 +18,10 @@
    the first of them after the editor's own section, and the whole width of a closed fold, are the kit's. */
 .sf.sf-folds{gap:0}
 
+/* what a fold holds, at the right of its title while it is closed: open, its hint says it */
+.fsec > .fsec-h > .sf-in{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.fsec:not(.closed) > .fsec-h > .sf-in{display:none}
+
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 
@@ -28,8 +33,10 @@
 .sf .sf-note{font-size:12.5px;line-height:1.4;color:var(--muted)}
 .sf .sf-src{display:flex;align-items:center;gap:4px;min-height:24px;font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
 .sf .sf-src > span{min-width:0}
-.sf .sf-x{width:24px;height:24px;border-radius:6px}
-.sf .sf-x svg{width:13px;height:13px}
+.sf .sf-from{display:flex;align-items:center;gap:6px;min-width:0}
+.sf .sf-x{flex:none;height:24px}
+/* a label with a help mark after it */
+.sf .sf-lh{display:flex;align-items:center;gap:6px;min-width:0}
 
 /* the prompt: the picker, then by label or by a pinned version */
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}

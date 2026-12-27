@@ -12,6 +12,8 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { ChartRest } from '../../ui/charts/frame';
+import type { Rest } from '../../ui/charts/fold';
 import { termOf } from '../../ui/filter';
 import { Button, EmptyState } from '../../ui/kit';
 import { StatTile } from '../../ui/StatTile';
@@ -23,9 +25,9 @@ import { ChartPeek } from './ChartPeek';
 import { DashBar, DashRange } from './DashBar';
 import { DashGrid } from './DashGrid';
 import type { Open } from './peek';
-import { planFor, type Scope, windowOf } from './plan';
-import type { ChartDef, Dashboard } from './presets';
-import { useClock, useDashboard } from './useDashboard';
+import { type Plan, planFor, type Scope, windowOf } from './plan';
+import { cardOf, type ChartDef, type Dashboard, everyKey } from './presets';
+import { type Answer, useClock, useDashboard } from './useDashboard';
 
 // AdHoc is a chart the address describes itself, open large over the dashboard in place of one of its own:
 // the page that names it gives the chart, what it draws over the plot and in the peek's bar, where its compare,
@@ -45,6 +47,27 @@ const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs 
 const WORDS: Record<string, [string, string]> = {
   '24h': ['Last 24 hours', 'Previous 24 hours'], '7d': ['Last 7 days', 'Previous 7 days'], '30d': ['Last 30 days', 'Previous 30 days'],
 };
+
+// useCards sends what a dashboard's cards draw and gives each card its own answer, by the chart's key: its request's,
+// with the keys the card does not name added up where they can be (cardOf). restOf is what each chart then says of
+// its rest, by its title, as ChartRest reads it; two charts of one title whose rests differ say nothing.
+export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
+  answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(title: string): Rest | undefined;
+} {
+  const { answerOf, reload } = useDashboard(waiting ? [] : everyKey(plan.requests));
+  const answers: Record<string, Answer> = {};
+  const rests: Record<string, Rest | undefined> = {};
+  for (const c of charts) {
+    const a = answerOf(plan.of[c.key]);
+    const card = a.data && cardOf(c, a.data);
+    answers[c.key] = card ? { ...a, data: card.data } : a;
+    rests[c.title] = c.title in rests && JSON.stringify(rests[c.title]) !== JSON.stringify(card?.rest) ? undefined : card?.rest;
+  }
+  return {
+    answerOf, reload, restOf: (title) => rests[title],
+    cards: { plan: { ...plan, of: Object.fromEntries(charts.map((c) => [c.key, c.key])) }, answerOf: (key) => answers[key] ?? { loading: true } },
+  };
+}
 
 export function Board({ dashboard: d, address: a, tabs, actions, cardActions, empty, adhoc }: {
   dashboard: Dashboard;
@@ -76,7 +99,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   const plan = planFor(d, scope);
   // The Agents preset waits for the keys, so it asks once and not again with the names.
   const waiting = narrow && keys.loading;
-  const { answerOf, reload } = useDashboard(waiting ? [] : plan.requests);
+  const { answerOf, reload, cards, restOf } = useCards(d.charts, plan, waiting);
   const answers = plan.requests.map((r) => answerOf(r.id));
   // A filter of the address that the server refuses fails every request the same way: it is said once, for the
   // page, with the way to clear it. A request refused with no filter in the address, or beside one that was
@@ -159,9 +182,11 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                   })}
                 </div>
               )}
-              <DashGrid charts={d.charts} scope={scope} plan={plan} answerOf={answerOf} reload={reload} now={clock.now}
-                expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
-                words={words} />
+              <ChartRest.Provider value={restOf}>
+                <DashGrid charts={d.charts} scope={scope} plan={cards.plan} answerOf={cards.answerOf} reload={reload} now={clock.now}
+                  expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
+                  words={words} />
+              </ChartRest.Provider>
               {again && (
                 <p className="dash-again">
                   <span>Calls made through bobr show up here within a minute.</span>

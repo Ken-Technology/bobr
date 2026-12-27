@@ -100,6 +100,17 @@ describe('labels', () => {
     expect(pressed(group('helpful'), 'yes')).toBe(true);
   });
 
+  // Where an answer came from is said with the kit's entity links, as on every page: the operation and the model
+  // open their pages; a variant is an id and stays mono.
+  it('names the operation and the model an answer came from as links to their pages', async () => {
+    await open();
+    const meta = document.querySelector('.lb-meta') as HTMLElement;
+    const op = within(meta).getByRole('link', { name: 'support.reply' });
+    expect([op.getAttribute('href'), op.className]).toEqual(['#/operations/support.reply', 'ent']);
+    expect(within(meta).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect([...meta.querySelectorAll('span.mono')].map((n) => n.textContent)).toEqual(['default']);
+  });
+
   it('refuses to submit an unmarked line', async () => {
     const { user, calls } = await open();
     await user.keyboard('{Enter}');
@@ -440,51 +451,70 @@ describe('labels', () => {
   });
 
   // queueRow is a queue's row in the table, by its rubric's link.
-  const queueRow = async (rubric: string) => (await within(await screen.findByRole('table', { name: 'Label queues' })).findByRole('link', { name: rubric })).closest('tr') as HTMLElement;
+  // A judge of the same name is a link in the row too, so the rubric's is the one in the row's header cell.
+  const queueRow = async (rubric: string) => (await within(await screen.findByRole('table', { name: 'Label queues' })).findByRole('rowheader', { name: rubric })).closest('tr') as HTMLElement;
   const cellOf = (r: HTMLElement, label: string) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === label)!;
 
-  it('lists the queues in a table: a plain name first, what is left and what is done as plain numbers, no status mark', async () => {
+  // The graders found the rows gave no way forward: no status, no progress and no action. A row now leads with
+  // its status mark, says how many of its answers are labelled, and ends with Label.
+  it('lists the queues in a table: the status mark, the rubric, labelled of total, what is left and a Label action', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     const helpful = await queueRow('helpful');
-    const link = within(helpful).getByRole('link', { name: 'helpful' });
+    const link = within(within(helpful).getByRole('rowheader')).getByRole('link', { name: 'helpful' });
     expect(link.getAttribute('href')).toBe('#/labels/helpful');
     // The name is the table's own title link, and the whole row opens the queue with it.
     expect(link.className).toBe('dtbl-link');
-    // The name's cell is the row's first: a queue has no status to draw, so no mark and no icon column.
-    expect(helpful.firstElementChild).toBe(link.closest('th'));
     expect(link.closest('th')!.className).toContain('dtbl-title');
-    expect(within(helpful).queryByRole('img')).toBeNull();
-    expect(helpful.querySelector('.dtbl-ic,[data-tone]')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
+    // The status mark is the first thing in the row: the empty ring while answers wait, named Open.
+    const mark = within(helpful).getByRole('img', { name: 'Open' });
+    expect(mark.getAttribute('data-tone')).toBe('none');
+    expect(helpful.firstElementChild).toBe(mark.closest('td'));
+    expect(mark.closest('td')!.className).toContain('dtbl-ic');
+    // Progress is plain numbers at the right, labelled of total.
+    expect(cellOf(helpful, 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('0 of 34');
+    expect(cellOf(helpful, 'Labelled').classList.contains('r')).toBe(true);
     expect(cellOf(helpful, 'To label').querySelector('.dtbl-v')!.textContent).toBe('34');
     expect(cellOf(helpful, 'To label').classList.contains('r')).toBe(true);
     // On a phone the two counts keep their words before them.
     expect(cellOf(helpful, 'To label').classList.contains('dtbl-named')).toBe(true);
-    expect(cellOf(helpful, 'Done').classList.contains('dtbl-named')).toBe(true);
-    expect(cellOf(helpful, 'Done').querySelector('.dtbl-v')!.textContent).toBe('0');
+    expect(cellOf(helpful, 'Labelled').classList.contains('dtbl-named')).toBe(true);
+    // The row's action starts labelling its queue; it is an outline button, the page's filled one is the header's.
+    const label = within(helpful).getByRole('link', { name: 'Label helpful' });
+    expect([label.textContent, label.getAttribute('href'), label.className]).toEqual(['Label', '#/labels/helpful', 'btn out sm']);
     const tone = await queueRow('tone');
-    expect(within(tone).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/labels/tone');
+    expect(within(within(tone).getByRole('rowheader')).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/labels/tone');
     expect(cellOf(tone, 'To label').querySelector('.dtbl-v')!.textContent).toBe('18');
+    expect(within(tone).getByRole('link', { name: 'Label tone' }).getAttribute('href')).toBe('#/labels/tone');
     expect(screen.getByRole('table', { name: 'Label queues' }).closest('.card')).toBeNull();
-    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 queues');
+    // One name for the thing the page lists: label queues, in the search, the table and the count.
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 label queues');
+    expect(screen.getByRole('textbox', { name: 'Search label queues' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Rubric', 'Labelled', 'To label', 'Judges that need labels', 'Actions']);
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     // The tab says how many queues there are, as every tab over a list does.
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels 2' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('says in each row how many more held-out labels each judge of its rubric needs', async () => {
+  it('says in each row how many more held-out labels each judge of its rubric needs, the judge a link to its page', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
-    expect((await queueRow('tone')).querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
-    expect((await queueRow('helpful')).querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+    const tone = await queueRow('tone');
+    expect(tone.querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
+    const helpful = await queueRow('helpful');
+    expect(helpful.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+    // The judge is the kit's entity link, in the text face: a name, not an id.
+    const judge = within(helpful.querySelector('.lb-needs') as HTMLElement).getByRole('link', { name: 'helpful' });
+    expect([judge.getAttribute('href'), judge.className]).toEqual(['#/judges/helpful', 'ent']);
+    expect(helpful.querySelector('.lb-needs .mono')).toBeNull();
   });
 
-  it('shows a queue with nothing left as a plain 0 to label, with no mark', async () => {
+  it('shows a queue with nothing left as done: the green check, every answer labelled and no Label action', async () => {
     renderWithApp({ routes: [queueList([{ rubric: 'helpful', pending: 4 }, { rubric: 'tone', pending: 2 }, { rubric: 'old', done: 9 }]), ...labelRoutes()], hash: '#/labels' });
     const old = await queueRow('old');
     expect(cellOf(old, 'To label').querySelector('.dtbl-v')!.textContent).toBe('0');
-    expect(cellOf(old, 'Done').querySelector('.dtbl-v')!.textContent).toBe('9');
-    expect(within(old).queryByRole('img')).toBeNull();
+    expect(cellOf(old, 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('9 of 9');
+    expect(within(old).getByRole('img', { name: 'Done' }).getAttribute('data-tone')).toBe('ok');
+    expect(within(old).queryByRole('link', { name: 'Label old' })).toBeNull();
     // No judge needs labels there: the cell is the table's dash.
     expect(cellOf(old, 'Judges that need labels').querySelector('.dtbl-v')!.textContent).toBe('–');
   });
@@ -502,7 +532,7 @@ describe('labels', () => {
     await user.clear(within(bar).getByLabelText('Search label queues'));
     await user.type(within(bar).getByLabelText('Search label queues'), 'pending:>0{Enter}');
     await waitFor(() => expect(names()).toEqual(['helpful', 'tone']));
-    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 of 3 queues');
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('2 of 3 label queues');
     await user.clear(within(bar).getByLabelText('Search label queues'));
     await user.type(within(bar).getByLabelText('Search label queues'), 'nothing-like-it');
     expect(await screen.findByText('No label queues match')).toBeTruthy();
@@ -514,16 +544,23 @@ describe('labels', () => {
     const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     await queueRow('helpful');
     await user.click(screen.getByRole('button', { name: 'Columns' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Done' }));
-    expect(screen.queryByRole('columnheader', { name: 'Done' })).toBeNull();
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Labelled' }));
+    expect(screen.queryByRole('columnheader', { name: 'Labelled' })).toBeNull();
     expect(JSON.parse(localStorage.getItem('bobr-cols:labels') ?? '[]')).toEqual(['done']);
   });
 
-  it('draws New rubric as the one filled button, which opens the rubric editor', async () => {
+  // The page's one filled button is the next thing to do. While a queue has answers that is labelling them, and
+  // New rubric stands before it as an outline button; with nothing to label New rubric is the filled one.
+  it('makes Start labelling the one filled button while a queue has answers, after an outline New rubric', async () => {
     const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
     await queueRow('helpful');
-    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['New rubric']);
-    // In the header it is the small button every list's header has.
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Start labelling']);
+    const acts = [...document.querySelectorAll<HTMLElement>('.acts .btn')];
+    expect(acts.map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['New rubric', false], ['Start labelling', true]]);
+    // It opens the first queue with answers to label, and is the small button every list's header has.
+    const start = screen.getByRole('link', { name: 'Start labelling' });
+    expect(start.getAttribute('href')).toBe('#/labels/helpful');
+    expect(start.classList.contains('sm')).toBe(true);
     expect(screen.getByRole('button', { name: 'New rubric' }).classList.contains('sm')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'New rubric' }));
     expect(await screen.findByRole('dialog', { name: /^New rubric/ })).toBeTruthy();

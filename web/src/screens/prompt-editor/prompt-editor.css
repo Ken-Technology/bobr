@@ -5,7 +5,11 @@
    screens. The editor hosts (.pr-code) and the save dialog (.pr-dialog) are styled by prompts.css. */
 .pe{display:flex;flex:1;min-height:0;flex-direction:column}
 .pe .pe-fs{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:0;border:0}
-.pe .pe-split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+.pe .pe-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px}
+/* the template's card is as tall as the variables' beside it, and a text template's editor takes the rest of it */
+.pe .pe-tpl{display:flex;flex-direction:column}
+.pe .pe-tpl > .pe-body{flex:1}
+.pe .pe-tpl > .pe-body > .pr-code{display:flex;flex:1;flex-direction:column}
 .pe .pe-body{display:flex;flex-direction:column;gap:10px;padding:0 16px 16px}
 .pe .pe-form{display:flex;flex-direction:column;gap:14px;padding:0 16px 16px}
 .pe .pe-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -34,23 +38,10 @@
 .pe .pe-ph{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
 .pe .pe-ph .input{max-width:220px}
 
-/* the variables: the inferred ones are a kit table edge to edge; a declared one is a block of named fields,
-   its name beside Required and Remove, then its default and its description */
+/* the inferred variables are a kit table, edge to edge */
 .pe .pe-vars > .dtbl-wrap{border-top:1px solid var(--line)}
-.pe .pe-vlist{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
-.pe .pe-var{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"n q" "d s";gap:12px;padding:14px 16px;border-top:1px solid var(--line)}
-.pe .pe-var-n{grid-area:n}
-.pe .pe-var-q{grid-area:q;display:flex;align-items:center;justify-content:space-between;gap:8px;align-self:start;margin-top:25px;min-height:32px}
-.pe .pe-var-q .swt-row{align-items:center}
-.pe .pe-var-d{grid-area:d}
-.pe .pe-var-s{grid-area:s}
-/* a variable the template uses but the list lacks: one line, its name, the note and Declare */
-.pe .pe-var.pe-undeclared{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding-top:10px;padding-bottom:10px}
-.pe .pe-undeclared .pe-var-name{min-width:0;font-size:13px;overflow-wrap:anywhere}
-.pe .pe-undeclared .pe-muted{flex:1}
-.pe .pe-undeclared .field-err{flex-basis:100%}
 
-/* the examples table: a field per variable under its name */
+/* the tables of fields: the declared variables, a row each, and the examples, a field per variable under its name */
 .pe .pe-scroll-x{overflow-x:auto;border-top:1px solid var(--line)}
 .pe .pe-table{width:100%;border-collapse:collapse;font-size:13px}
 .pe .pe-table th{height:34px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);text-align:left;white-space:nowrap}
@@ -58,12 +49,34 @@
 .pe .pe-table :is(th,td):last-child{width:46px;padding-right:12px;text-align:right}
 .pe .pe-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
 .pe .pe-table .input{min-width:90px}
+/* The variables: the column headers name the fields, so a field's own label is for a screen reader, and for a phone,
+   which has no headers. The description takes the room the others leave, and its box grows with it. */
+.pe .pe-vtable{table-layout:fixed;border-top:1px solid var(--line)}
+.pe .pe-vtable th:nth-child(1){width:26%}
+.pe .pe-vtable th:nth-child(2){width:19%}
+.pe .pe-vtable th:nth-child(4){width:74px}
+.pe .pe-vtable .input{min-width:0}
+.pe .pe-vtable textarea.input{min-height:32px;padding-top:5px;padding-bottom:5px;line-height:20px;resize:none}
+.pe .pe-vtable td{position:relative}
+.pe .pe-vtable :is(.field > label,.swt-t){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pe .pe-vtable .swt-row{align-items:center;min-height:32px}
+.pe .pe-undeclared td{padding-top:10px;padding-bottom:10px;overflow-wrap:anywhere}
+.pe .pe-undeclared td:last-child{width:auto}
 
-@media (max-width:767px){
+/* a narrow window: the variables' columns keep their room under the template */
+@media (max-width:1099px){
   .pe .pe-split{grid-template-columns:minmax(0,1fr)}
-  /* a declared variable on a phone: one field a line, Required and Remove under the name */
-  .pe .pe-var{grid-template-columns:minmax(0,1fr);grid-template-areas:"n" "q" "d" "s"}
-  .pe .pe-var-q{margin-top:0}
+}
+@media (max-width:767px){
+  /* a declared variable on a phone: its name and Remove, then one field a line, each under its label */
+  .pe .pe-vtable,.pe .pe-vtable tbody{display:block}
+  .pe .pe-vtable thead{display:none}
+  .pe .pe-vtable tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 8px;align-items:end;padding:14px 16px;border-top:1px solid var(--line)}
+  .pe .pe-vtable tr:first-child{border-top:0}
+  .pe .pe-vtable :is(td,td:first-child,td:last-child){grid-column:1 / -1;width:auto;padding:0;border-top:0;text-align:left}
+  .pe .pe-vtable :is(td:first-child){grid-column:1}
+  .pe .pe-vtable td:last-child{grid-column:2;grid-row:1}
+  .pe .pe-vtable :is(.field > label,.swt-t){position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
   /* the examples on a phone: a column per variable does not fit, so each example wraps, its name
      and Remove on the first line, then one line per variable, named on the left (data-name) */
   .pe .pe-etable,.pe .pe-etable thead,.pe .pe-etable tbody{display:block}
