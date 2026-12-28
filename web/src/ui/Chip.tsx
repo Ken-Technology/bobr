@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { HTMLAttributes } from 'react';
-import { count, duration, money, tokens } from '../lib/format';
+import { count, duration, money, tokens, underDecimals } from '../lib/format';
 import { Icon, type IconName } from './Icon';
 import type { StatusTone } from './status';
 import '../styles/chip.css';
@@ -58,9 +58,16 @@ export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in
 // what it measures. It is red when the cost is the row's problem and amber when warn says it only warns (a
 // budget near its limit); red wins over amber. digits is for a column of costs, which share
 // one precision: the decimals every chip of the column has (costDecimals in lib/format.ts, over the column's
-// amounts), "$0.0300" over "$0.0042". Without it the amount is written as money writes one. In a column the chip
-// stands at the right, as a number does: the column says align right. A chip of a column has digits of one
-// width (chip.css's nums), so the decimal points of the column are under one another.
+// amounts: two, or four with an amount under a cent, never more), "$0.0300" over "$0.0042". An amount under the
+// least those decimals say reads as under it, "<$0.0001", and the chip's tooltip holds the amount as money
+// writes it, "$0.000051"; a zero is "$0.0000". Without digits the amount is written as money writes one. In a
+// column the chip stands at the right, as a number does: the column says align right. A chip of a column has
+// digits of one width (chip.css's nums), so the decimal points of the column are under one another.
 export function CostChip({ usd, fail, warn, size, digits }: { usd: number; fail?: boolean; warn?: boolean; size?: Size; digits?: number }) {
-  return <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'}>{money(usd, digits)}</Chip>;
+  const under = digits !== undefined && underDecimals(usd, digits);
+  return (
+    <Chip icon="coin" size={size} tone={fail ? 'fail' : warn ? 'warn' : 'neutral'} className={digits === undefined ? undefined : 'nums'} title={under ? money(usd) : undefined}>
+      {money(usd, digits)}
+    </Chip>
+  );
 }

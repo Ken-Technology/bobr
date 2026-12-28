@@ -545,12 +545,14 @@ describe("an agent's page", () => {
   });
 
   it('writes the costs of its recent calls with one precision, when no trace lists them', async () => {
-    // plain's calls cost $0.0000032 each: every row has the six decimals a column has at most.
+    // plain's calls cost $0.0000032 each: a column has four decimals at most, so each reads as under the least
+    // they say, with the amount in its chip's tooltip.
     await renderSettled({ routes: [...plain(3), ...all()], hash: '#/agents/support-bot' });
     const table = await screen.findByRole('table', { name: 'Recent calls' });
     const at = within(table).getAllByRole('columnheader').findIndex((h) => h.textContent === 'Cost');
     const chips = [...table.querySelectorAll('tbody tr')].map((tr) => tr.children[at].querySelector('.chip')!);
-    expect(chips.map((c) => c.textContent)).toEqual(['$0.000003', '$0.000003', '$0.000003']);
+    expect(chips.map((c) => c.textContent)).toEqual(['<$0.0001', '<$0.0001', '<$0.0001']);
+    expect(chips.map((c) => c.getAttribute('title'))).toEqual(['$0.0000032', '$0.0000032', '$0.0000032']);
     expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums']);
   });
 
