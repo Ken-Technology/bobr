@@ -96,6 +96,29 @@ describe('a note over an editor\'s first section', () => {
 describe('small parts on a line', () => {
   it('draws a key hint in a filled button in the button\'s own text color', async () => {
     expect(await sheet('kit.css')).toContain('.btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}');
+    // The rule is the kit's alone: the label queue's footer, which had it first, repeats nothing.
+    const labels = await sheet('../screens/labels/labels.css');
+    expect(labels).not.toMatch(/\.pri \.kbd/);
+    // Its own spacing of the key stays.
+    expect(labels).toContain('.lb-foot .btn .kbd{margin-left:2px}');
+  });
+
+  it('wraps a switch inside a sheet where its options are wider than the sheet, and keeps one row where they fit', async () => {
+    const css = await sheet('sheet.css');
+    // It may shrink to the sheet's width and wrap; nothing scrolls sideways or runs out of the rim. The corner
+    // is a single row's (half its height, 16px for a 32px row and 18px for a phone's 36px), so one row is the
+    // pill it is everywhere and two rows are a box with that row's corner.
+    expect(css).toContain('.sht .seg{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%;border-radius:16px;overflow:visible}');
+    expect(phoneOf(css)).toContain('.sht .seg{border-radius:18px}');
+    // Elsewhere a switch is one row: it never wraps, and on a phone it scrolls sideways inside itself.
+    const kit = await sheet('kit.css');
+    expect(kit).toMatch(/\.seg\{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;[^}]*flex:none\}/);
+    expect(phoneOf(kit)).toContain('.tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    // A sheet's rule reaches the switch in a toolbar's Filters sheet and in a form's field alike.
+    document.body.innerHTML = '<div class="panel sht tbs"><div class="tbs-row"><div class="tb-p"><div class="seg" id="scope"></div></div></div><div class="field"><div class="seg" id="field"></div></div></div><div class="tb"><div class="tb-p"><div class="seg" id="row"></div></div></div>';
+    expect([...document.querySelectorAll('.sht .seg')].map((el) => el.id)).toEqual(['scope', 'field']);
+    // No screen wraps a sheet's switch for itself any more.
+    expect(await sheet('../screens/inbox/inbox.css')).not.toMatch(/\.seg\b/);
   });
 
   it('ends a boxed header button on a phone where the content under the header ends', async () => {

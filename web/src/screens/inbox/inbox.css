@@ -64,9 +64,6 @@
 .bulk-dr .ib-picks li{margin:2px 0}
 .bulk-dr .ib-skip{margin:0 0 12px;color:var(--muted)}
 
-/* the phone's Filters sheet, drawn outside .ib: the six groups wrap in the switch, so each name is whole */
-.panel.ib-fs .seg{flex-wrap:wrap;border-radius:18px;overflow:visible}
-
 @media (max-width:767px){
   /* The three tabs with their counts are 13px wider than a 390px screen at the kit's 16px between them, and the row
      then scrolled and cut the first or the last. 10px between them and 6px after the last hold all three. */

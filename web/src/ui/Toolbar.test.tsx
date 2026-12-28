@@ -322,6 +322,69 @@ describe('Toolbar', () => {
       expect([...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f', 'range', 'filter']);
     });
 
+    it('folds a row with no search whole when asked (phoneFold "all"): Filters alone, and every part in the sheet, in the toolbar\'s order', async () => {
+      // An inbox's row: a switch of six groups, wider than a phone, and Add filter. Kept in the row, the switch
+      // would scroll sideways; in the sheet it wraps, each group's name whole.
+      function Box({ onClear }: { onClear?(): void }) {
+        const [group, setGroup] = useState('all');
+        const [where, setWhere] = useState('');
+        return (
+          <Toolbar label="Inbox" phoneFold="all" filters={group === 'all' ? 0 : 1} onClear={onClear}>
+            <FilterBuilder fields={FIELDS} value={where} onChange={setWhere} />
+            <Segmented label="Show" value={group} onChange={setGroup}
+              options={[{ value: 'all', label: 'All' }, { value: 'models', label: 'Models' }, { value: 'spend', label: 'Spend' }]} />
+          </Toolbar>
+        );
+      }
+      // A wide screen has the room: the row is whole.
+      const wide = render(<Box />);
+      expect(screen.getByRole('toolbar', { name: 'Inbox' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+      wide.unmount();
+      onPhone();
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      render(<Box onClear={onClear} />);
+      const tb = screen.getByRole('toolbar', { name: 'Inbox' });
+      expect(tb.className).toBe('tb fold');
+      // Filters is first and alone: no part is kept (none is marked tb-k), and the two wait, drawn by nothing.
+      const row = () => [...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
+      expect(row()).toEqual(['btn out tb-f', 'scope', 'filter']);
+      expect(tb.querySelector('.tb-k')).toBeNull();
+      await user.click(within(tb).getByRole('button', { name: 'Filters' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(row()).toEqual(['btn out tb-f']);
+      // The sheet names each part, the scope first, whatever order the page wrote them in.
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Show', 'Filters']);
+      expect(within(sheet).getByRole('button', { name: 'Add filter' })).not.toBeNull();
+      // Each part is applied as it changes, and the button counts what the page says is set.
+      await user.click(within(within(sheet).getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Models' }));
+      expect(tb.querySelector('.tb-f')!.getAttribute('aria-label')).toBe('Filters, 1 set');
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      expect(onClear).toHaveBeenCalledTimes(1);
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('folds a whole row of one part too, and still folds around a search when it has one', () => {
+      onPhone();
+      const one = render(
+        <Toolbar label="Inbox" phoneFold="all">
+          <Segmented label="Show" value="all" onChange={() => undefined} options={[{ value: 'all', label: 'All' }, { value: 'models', label: 'Models' }]} />
+        </Toolbar>,
+      );
+      const slots = (name: string) => [...screen.getByRole('toolbar', { name }).children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
+      expect(slots('Inbox')).toEqual(['btn out tb-f', 'scope']);
+      one.unmount();
+      render(
+        <Toolbar label="Operations" phoneFold="all">
+          <RangeChip value="24h" options={RANGES} onChange={() => undefined} />
+          <SearchField value="" onChange={() => undefined} placeholder="Search operations" />
+        </Toolbar>,
+      );
+      expect(slots('Operations')).toEqual(['search', 'btn out tb-f', 'range']);
+    });
+
     it('has no switch between pages of its own: a switch is a scope, in the Filters sheet on a phone', async () => {
       onPhone();
       render(<List start="status:failed" />);

@@ -342,7 +342,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
               label: <>{s.label}{counts && <>{' '}<span className="n">{count(counts[s.value])}</span></>}</> }))} />
         )} />
       {!bare && (
-        <InboxBar set={(group ? 1 : 0) + (kind ? 1 : 0)} onClear={() => navigate(inboxHref({ state }))}
+        <InboxBar set={(group ? 1 : 0) + (kind ? 1 : 0)} chips={kind ? 1 : 0} onClear={() => navigate(inboxHref({ state }))}
           groups={(
             <Segmented label="Show" value={group ?? 'all'}
               options={[{ value: 'all', ...chip('All') }, ...GROUPS.map((g) => ({ value: g, ...chip(GROUP_LABEL[g], g) }))]}
