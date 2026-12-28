@@ -323,7 +323,7 @@ export function OperationEditor(p: {
     const offered = r.loading ? OPERATION_TEMPLATES
       : offeredTemplates(new Set<string>(r.models.flatMap((m) => specOf<ModelSpec>(m).types ?? [])));
     return (
-      <TemplateStart title="New operation" question="What should it do?"
+      <TemplateStart title="New operation" icon="ops" question="What should it do?"
         lede="A template fills the form: the type, the thinking level, the token limit and the cache. Everything stays editable before you create it."
         templates={offered} onPick={(key) => setStart(offered.find((t) => t.key === key))}
         scratch="Empty operation" onScratch={() => setStart('scratch')} onClose={p.onClose} />

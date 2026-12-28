@@ -14,12 +14,12 @@
 /* why Run or Add column is off, in words beside them */
 .pg .pg-why{min-width:0;font-size:12.5px;color:var(--muted)}
 
-/* The variables' form in one short card beside the messages: a variable's name and description on the left of
-   its box, which is as wide as the rest. On a phone the box is under them, as a field's is. */
+/* The variables' form in one short card beside the messages: a variable's name (with "required" beside it) and
+   description on the left of its box, which is as wide as the rest. On a phone the box is under them, as a field's is. */
 .pg .pr-varform{gap:10px}
 .pg .pr-varform .field{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:16px;row-gap:2px;align-items:center}
-.pg .pr-varform .field > label{overflow-wrap:anywhere}
-.pg .pr-varform .field:not(:has(> .field-hint)) > label{grid-row:1 / span 2}
+.pg .pr-varform .field > :is(label,.field-l){overflow-wrap:anywhere}
+.pg .pr-varform .field:not(:has(> .field-hint)) > :is(label,.field-l){grid-row:1 / span 2}
 .pg .pr-varform .field-hint{grid-area:2 / 1}
 .pg .pr-varform .input{grid-area:1 / 2 / span 2}
 .pg .pr-varform .field-err{grid-area:3 / 2}
@@ -75,9 +75,10 @@
 .pg .pg-out{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px 16px 16px;border-top:1px solid var(--line)}
 .pg .pg-out > .empty{flex:1;padding:20px 8px 28px}
 .pg .pg-out > .empty .kbd{vertical-align:1px}
-/* beside the settings, its heading is on the line of the column's name */
-.pg .pg-cols[data-n="1"] .pg-out{padding-top:20px;border-top:0;border-left:1px solid var(--line)}
-.pg .pg-out-h{margin:0;font-size:13px;font-weight:500;color:var(--text-2)}
+/* beside the settings, its heading is on the line of the column's name, and at that name's size: the two are the
+   headings of the card's two halves */
+.pg .pg-cols[data-n="1"] .pg-out{padding-top:18px;border-top:0;border-left:1px solid var(--line)}
+.pg .pg-out-h{margin:0;font-size:14px;font-weight:600}
 .pg .pg-out-w{min-height:64px}
 .pg .pg-res{display:flex;flex-direction:column;gap:10px}
 .pg .pg-res-t{margin:0;font-size:13.5px;font-weight:600;color:var(--red)}

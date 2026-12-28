@@ -233,8 +233,12 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   );
 }
 
+// fact is one chip of the header's line of facts, as the operation's, the model's and the vendor's pages draw
+// theirs: tinted, what it is in grey, then its value. The ringed chip with an icon is for a link to a record.
+const fact = (label: string, value?: string) => <Chip><span className="faint">{label}</span>{value && ` ${value}`}</Chip>;
+
 // PhaseFact is which phase the page reads, in the header's line of facts, since everything under it is that phase's:
-// a switch when there is more than one, a tag when there is one and nothing to pick; then from when to when it ran,
+// a switch when there is more than one, a fact when there is one and nothing to pick; then from when to when it ran,
 // and when its report was computed, once the report is read.
 function PhaseFact({ d, shown, r, onPick }: { d: Detail; shown: number; r?: Report; onPick(n: string): void }) {
   const p = d.phases.find((x) => x.number === shown);
@@ -245,7 +249,7 @@ function PhaseFact({ d, shown, r, onPick }: { d: Detail; shown: number; r?: Repo
       {many ? (
         <Segmented label="Phase" size="sm" className="exp-phases" value={String(shown)} onChange={onPick}
           options={d.phases.map((x) => ({ value: String(x.number), label: `Phase ${x.number}` }))} />
-      ) : <Chip outline>{[`Phase ${shown}`, ran].filter(Boolean).join(', ')}</Chip>}
+      ) : fact(`Phase ${shown}`, ran)}
       <span className="exp-ran">
         {[many ? ran : undefined, r && `${many ? 'computed' : 'Computed'} ${ago(r.computed_at)}`].filter(Boolean).join(', ')}
       </span>
@@ -253,9 +257,9 @@ function PhaseFact({ d, shown, r, onPick }: { d: Detail; shown: number; r?: Repo
   );
 }
 
-// Facts is the header's line of facts: the operation as a tag, the control, what the split randomizes on, how it
-// ended, and the phase the page reads; the state is beside the name. The end's reason is left out when it only
-// repeats the state: a running experiment's conclude says "concluded".
+// Facts is the header's line of facts: the operation as a tag, then a fact chip each for the control and what the
+// split randomizes on, how it ended, and the phase the page reads; the state is beside the name. The end's reason
+// is left out when it only repeats the state: a running experiment's conclude says "concluded".
 function Facts({ d, phase }: { d: Detail; phase?: ReactNode }) {
   const s = d.spec;
   const state = s.state ?? 'draft';
@@ -263,9 +267,9 @@ function Facts({ d, phase }: { d: Detail; phase?: ReactNode }) {
   return (
     <>
       <EntityLink kind="operation" name={s.operation} variant="tag" />
-      <Chip outline>{`Control ${s.control ?? 'default'}`}</Chip>
-      <Chip outline>{`Split by ${s.unit ?? 'unit'}`}</Chip>
-      {s.shipped && <Chip outline>{`Shipped ${s.shipped}`}</Chip>}
+      {fact('Control', s.control ?? 'default')}
+      {fact('Split by', s.unit ?? 'unit')}
+      {s.shipped && fact('Shipped', s.shipped)}
       {/* The reason a person gave is a sentence of any length: text that wraps, not a chip. */}
       {s.ended_at && <span className="exp-ended">{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
       {phase}
