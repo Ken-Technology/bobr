@@ -43,8 +43,9 @@ const cell = () => null;
 const COLS: Column<Row>[] = ['Name', 'Started', 'Duration', 'Tokens', 'Cost'].map((header) => ({ key: header.toLowerCase(), header, cell }));
 
 // Bar is the row as a list page builds it, every part the real one. The frame clips by default; a panel has to
-// hang out of it. peek draws it as it is beside an open trace: under an ancestor marked data-peek, in the
-// narrowed list's width.
+// hang out of it. peek draws it as it is beside an open trace: the list's side of a layout marked data-peek
+// whose panel is the wide one (drawn here as nothing), in the narrowed list's width. A phone has no list beside
+// a peek, so there the example keeps its side drawn, as a phone's toolbar.
 function Bar({ start = '', error, filters = '', view, dirty, peek }: {
   start?: string; error?: string; filters?: string; view?: string; dirty?: boolean; peek?: boolean;
 }) {
@@ -57,18 +58,23 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
   const [beside, setBeside] = useState(!!peek);
   const cols = useColumns('kit-toolbar', COLS);
   const [density, setDensity] = useDensity('kit-toolbar');
+  const bar = (
+    <Toolbar label="Traces" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+      summary={`${current ? viewWords(current) : 'All traces'} · ${RANGES.find((r) => r.value === range)?.label}`}
+      onSummary={() => setBeside(false)}>
+      <ViewPicker views={VIEWS} me="ana" canChange current={current} dirty={dirty} defaultLabel="All traces" onDefault={() => setCurrent(undefined)}
+        onPick={setCurrent} onSave={async (name) => setCurrent(name)} />
+      <RangeChip value={range} options={RANGES} onChange={setRange} />
+      <Segmented className="pk-hide" label="Scope" value={scope} options={SCOPES} onChange={setScope} />
+      <SearchField value={q} onChange={setQ} placeholder="Search traces" error={error} fields={SEARCH_IN} field={searchIn} onField={setSearchIn} help={TYPED} />
+      <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+    </Toolbar>
+  );
+  if (!peek) return <div className="kit-frame" style={{ overflow: 'visible' }}>{bar}</div>;
   return (
-    <div className="kit-frame" data-peek={beside ? '' : undefined} style={{ overflow: 'visible', width: peek ? 304 : undefined, maxWidth: '100%' }}>
-      <Toolbar label="Traces" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-        summary={`${current ? viewWords(current) : 'All traces'} · ${RANGES.find((r) => r.value === range)?.label}`}
-        onSummary={() => setBeside(false)}>
-        <ViewPicker views={VIEWS} me="ana" canChange current={current} dirty={dirty} defaultLabel="All traces" onDefault={() => setCurrent(undefined)}
-          onPick={setCurrent} onSave={async (name) => setCurrent(name)} />
-        <RangeChip value={range} options={RANGES} onChange={setRange} />
-        <Segmented className="pk-hide" label="Scope" value={scope} options={SCOPES} onChange={setScope} />
-        <SearchField value={q} onChange={setQ} placeholder="Search traces" error={error} fields={SEARCH_IN} field={searchIn} onField={setSearchIn} help={TYPED} />
-        <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
-      </Toolbar>
+    <div className="kit-frame peek-layout" data-peek={beside ? '' : undefined} style={{ overflow: 'visible', width: 304, maxWidth: '100%' }}>
+      <div className="peek-side" style={{ display: 'flex' }}>{bar}</div>
+      {beside && <span className="panel peek wide" style={{ display: 'none' }} />}
     </div>
   );
 }
