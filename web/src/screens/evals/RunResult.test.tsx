@@ -57,8 +57,8 @@ describe('a run: the result', () => {
     expect(b.querySelector('.rr-hl')!.className).toContain('ok');
   });
 
-  // The graders read "a drop of at most 0.020 is allowed" three times in this card: in the headline, in a grey
-  // line under it and in the score's tile. The tile holds the numbers, so it alone says it.
+  // This card said "a drop of at most 0.020 is allowed" three times: in the headline, in a grey line under it
+  // and in the score's tile. The tile holds the numbers, so it alone says it.
   it('says the allowed drop once, in the tile of the score', async () => {
     at('#/evals/runs/run-q2');
     const b = await banner();

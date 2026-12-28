@@ -227,6 +227,18 @@ describe("a page's saved views, written as a dashboard is", () => {
     expect(stored.map((v) => [v.name, v.page])).toEqual([['errs', 'calls'], ['board', 'dashboard'], ['costs', 'analytics']]);
   });
 
+  it('save no changes over a view the page never read: nothing is sent, and the refusal says the view is gone', async () => {
+    // The page's list holds the person's own Errs. Save changes over the project's Errs, which that list does not
+    // hold, has no view that was read to name: it is not written over whatever is stored there.
+    const { read, stored, writes } = open(view('errs', ME, 'calls'));
+    stored.push({ ...view('errs', '', 'calls'), query: { measures: ['calls'], where: 'vendor:fake-a' } });
+    const gone = await saveView({ name: 'errs', shared: true, page: 'calls', query }, 'changes', read).catch((e: unknown) => e);
+    expect(gone).toBeInstanceOf(ViewGone);
+    expect((gone as Error).message).toBe('The view Errs was deleted since this page read it. Save this page as a new view to keep it.');
+    expect(writes()).toEqual([]);
+    expect(stored[1].query.where).toBe('vendor:fake-a');
+  });
+
   it('keep a view that was stored again or deleted since it was read, and say which', async () => {
     const { read, stored } = open(view('errs', ME, 'calls'), view('team', '', 'calls'));
     stored[0] = { ...stored[0], query: { measures: ['calls'], where: 'vendor:fake-a' }, updated_at: '2026-11-24T00:05:00Z' };

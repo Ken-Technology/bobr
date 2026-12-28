@@ -1833,6 +1833,64 @@ describe('trace list', () => {
     expect(views.map((v) => v.name)).toEqual(['cost-by-operation', 'my-errors']);
   });
 
+  // The open view is remembered by its owner and its name (ui/ViewPicker's useOpenView, as on Calls). A list read
+  // again that holds only the other owner's view under the name lets go of the name: no Save changes lands on a
+  // view the person did not open.
+  const PROJECTS: SavedView = { ...sv('my-errors', '', 'traces', { measures: ['traces'], where: 'env:staging' }), updated_at: '2026-11-19T08:00:00Z' };
+  const rereadByDelete = async (user: UserEvent, button: string) => {
+    const menu = await openViews(user, button);
+    await user.click(within(menu).getByRole('button', { name: 'Delete Slow runs' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    return menu;
+  };
+
+  it("never saves changes over the project's view after the person's own view of that name is gone: the page lets go of the name with one line", async () => {
+    const views = [...VIEWS, PROJECTS];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror&order=-cost_usd&view=my-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(bar()).getByRole('button', { name: 'View: My errors, changed' })).toBeTruthy();
+    // The person's own My errors is deleted in another tab. This page reads the list again when a view is deleted here.
+    views.splice(2, 1);
+    const menu = await rereadByDelete(user, 'View: My errors, changed');
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    expect(await toasts().findByText('Your own view my-errors was deleted.')).toBeTruthy();
+    expect(toasts().getAllByText(/view my-errors was/)).toHaveLength(1);
+    // The address lets go of the name in place, and the filter and the order stay.
+    expect(window.location.hash).toBe('#/traces?q=status%3Aerror&order=-cost_usd');
+    expect(within(bar()).getByRole('button', { name: 'View: All traces, changed' })).toBeTruthy();
+    // No view is open: the project's My errors is a row like any other, and nothing offers to save over it.
+    expect(within(menu).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(within(menu).getByRole('button', { name: 'My errors' }).getAttribute('aria-current')).toBeNull();
+    // What is left is a save as a new view, which stores only where no view is.
+    await user.click(within(menu).getByRole('button', { name: 'Save current as a view' }));
+    const form = await screen.findByRole('form', { name: 'Save view' });
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'My errors');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await toasts().findByText('Saved the view my-errors.')).toBeTruthy();
+    const mine = { page: 'traces', query: { measures: ['traces'], where: 'status:error', order: '-cost_usd', window: '24h' } };
+    expect(viewWrites(calls).at(-1)).toEqual(['PUT', '/admin/v1/views/my-errors', '', { ...mine, expected_absent: true }]);
+    // The project's view was never written, and holds what it held.
+    expect(viewWrites(calls).filter((w) => w[0] === 'PUT' && w[2] === 'shared=true')).toEqual([]);
+    expect(views.find((v) => v.name === 'my-errors' && v.owner === '')!.query.where).toBe('env:staging');
+  });
+
+  it("lets go of the project's view too when the person's own of that name was made since: Save changes never lands on the one they did not open", async () => {
+    const views = [VIEWS[0], VIEWS[1], PROJECTS];
+    const { calls, user } = renderWithApp({ routes: [traces(), ...viewFixtures(views)], hash: '#/traces?q=status%3Aerror&order=-cost_usd&view=my-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(bar()).getByRole('button', { name: 'View: My errors, changed' })).toBeTruthy();
+    // The person saves a view of their own named My errors in another tab.
+    views.push({ ...VIEWS[2], updated_at: '2026-11-24T10:00:00Z' });
+    const menu = await rereadByDelete(user, 'View: My errors, changed');
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    expect(await toasts().findByText("Your own view my-errors now opens in place of the project's.")).toBeTruthy();
+    expect(window.location.hash).toBe('#/traces?q=status%3Aerror&order=-cost_usd');
+    expect(within(bar()).getByRole('button', { name: 'View: All traces, changed' })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(viewWrites(calls).filter((w) => w[0] === 'PUT')).toEqual([]);
+    expect(views.find((v) => v.owner === ME)!.query.where).toBe('status:error');
+  });
+
   it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
     // The project's My errors was stored at another time than the person's own, as it is outside a test.
     const views = [...VIEWS, { ...sv('my-errors', '', 'traces', { measures: ['traces'], where: 'env:staging' }), updated_at: '2026-11-19T08:00:00Z' }];
