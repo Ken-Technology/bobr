@@ -337,10 +337,10 @@ const CHANGE_ROWS = 500;
 // says its moment on hover. The call list holds a row an attempt, so the row found may be one of a call that
 // failed over to the next vendor and was answered: the words say an attempt, never a failed call, and the link
 // opens the call, where every attempt of it is listed. An attempt the gateway refused did not answer either,
-// and shows. former are the names a renamed key had: a call keeps the name its key
-// had when it was made, so the attempt is looked for under each. It is asked for with a start, so the server
-// stops at the week and never walks the whole ledger for a caller with no failed attempt. now is the moment the
-// time is counted from, for a list that draws every time from one.
+// and shows. former are the names a renamed key had: a call keeps the name its key had when it was made, so the
+// attempt is looked for under each. It is asked for with a start, so the server stops at the week and never
+// walks the whole ledger for a caller with no failed attempt. now is the moment the time is counted from, for a
+// list that draws every time from one.
 export function LastFailure({ caller, former = [], now }: { caller: string; former?: string[]; now?: Date }) {
   const list = useSharedGet<CallList>('/admin/v1/calls', { q: `${callerTerm(caller, former)} -status:ok`, since: sinceDays(PREVIEW_DAYS).iso, limit: FAILED_ROWS });
   if (list.error !== undefined) return <span className="faint">Could not be read</span>;
@@ -368,11 +368,11 @@ function KeyFailure({ caller }: { caller: string }) {
 
 // AgentCard is an agent's card, by its key's id or name: what a list's row does not say of it. Its quota, where it
 // has one, as what it spent of its limit with the bar, from the project's quotas; and its last failed attempt with
-// its time, from the call list asked for that caller's newest attempts that did not answer. Its client, its role, when it was last used
-// and its week are on its row in every list that has them, and on its page: the card does not repeat them. The key
-// list, an admin's, says which key an id is and whether the key is revoked: for anyone else the card is by the
-// name it was given. It is the card of EntityLink kind "agent"; a screen that draws the card itself (the kit
-// page, in place) draws this one.
+// its time, from the call list asked for that caller's newest attempts that did not answer, under the names the
+// key's change rows say it had. Its client, its role, when it was last used and its week are on its row in every
+// list that has them, and on its page: the card does not repeat them. The key list, an admin's, says which key an
+// id is and whether the key is revoked: for anyone else the card is by the name it was given. It is the card of
+// EntityLink kind "agent"; a screen that draws the card itself (the kit page, in place) draws this one.
 export function AgentCard({ name }: { name: string }) {
   const keys = useSharedGet<APIKey[]>('/admin/v1/keys');
   const quotas = useSharedGet<QuotaList>('/admin/v1/quotas');
