@@ -10,8 +10,9 @@ import type { ApiObject } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { ModelCard, modelDaySpec } from './ModelPreview';
 
-const obj = (name: string, spec: unknown): ApiObject => ({
+const obj = (name: string, spec: unknown, former?: string[]): ApiObject => ({
   project: 'demo', kind: 'model', name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+  ...(former ? { former_names: former } : {}),
 });
 // show draws the card of a model in place, its one request answered by route.
 function show(route: FixtureRoute, name: string): void {
@@ -26,12 +27,25 @@ const models = [
     route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }, { vendor: 'fake-b', vendor_model: 'b' }] }, { vendors: [{ vendor: 'fake-c', vendor_model: 'c' }] }],
   }),
   obj('small-1', { types: ['chat', 'embedding'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] }),
+  // A route with lanes: a live call runs on fake-a alone. fake-b takes the batch jobs, and the second tier is flex only.
+  obj('large-2', {
+    types: ['chat'],
+    route: [
+      { vendors: [{ vendor: 'fake-a', vendor_model: 'a' }, { vendor: 'fake-b', vendor_model: 'b', lane: 'batch' }] },
+      { vendors: [{ vendor: 'fake-c', vendor_model: 'c', lane: 'flex' }] },
+    ],
+  }),
+  // Renamed in the last 24 hours: some of its calls are under the name it had.
+  obj('large-3', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }] }] }, ['large-old']),
 ];
 const day = (calls: ApiRequest[]): FixtureRoute => ({
   method: 'POST', path: '/admin/v1/query',
   reply: (req) => {
     calls.push(req);
-    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [{ keys: ['large-1'], values: [4690, 4100, 862.94] }], totals: { keys: [], values: [4690, 4100, 862.94] } } };
+    const rows = [
+      { keys: ['large-1'], values: [4690, 4100, 862.94] }, { keys: ['large-old'], values: [300, 6200, 40.5] }, { keys: ['large-3'], values: [100, 900, 9.5] },
+    ];
+    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows, totals: { keys: [], values: [5090, 4300, 912.94] } } };
   },
 });
 
@@ -63,6 +77,20 @@ describe('the model card of the registry lists', () => {
     expect((await screen.findByText('No calls, 24 hours')).className).toBe('chip');
     expect(rows()).toEqual({ Types: 'Chat, Embedding', Vendor: 'fake-b' });
     expect(within(document.querySelector('.hc') as HTMLElement).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-b', 'Open model', 'Calls, last 24 hours']);
+  });
+
+  it('names the vendors and counts the fallback tiers of the route a live call runs on, as the row beside it does', async () => {
+    show(day([]), 'large-2');
+    await screen.findByText('No calls, 24 hours');
+    // Not fake-b, which takes batch jobs only, and no fallback tier: the second tier is flex only.
+    expect(rows()).toEqual({ Type: 'Chat', Vendor: 'fake-a' });
+  });
+
+  it('counts the calls made under a name the model had: the rows of its names are one', async () => {
+    show(day([]), 'large-3');
+    // 100 calls under its name and 300 under the former one; the p95 is the highest of the two rows.
+    const chips = await screen.findByText('400 calls, 24 hours');
+    expect([...chips.parentElement!.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['400 calls, 24 hours', '$50.00', '6.2\u00a0s p95']);
   });
 
   it('says the last 24 hours could not be read, and keeps the facts and the links', async () => {
