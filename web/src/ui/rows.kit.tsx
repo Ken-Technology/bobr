@@ -422,10 +422,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <RouteTags tiers={[]} />
             </span>
           </It>
-          <It grow note="a sentence with names (ChangeLine): a name the line is told of is a link in the text face, or the name alone where the line links nothing; an id stays in the code font">
+          <It grow note="a sentence with names (ChangeLine): a name the line is told of is a link in the text face, or the name alone where the line links nothing; an id stays in the code font. A sentence a screen writes itself tells it of none: every part in backticks is then a name">
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '64ch' }}>
               <ChangeLine text="Added `fake-b` to the second tier, as `b-large`." names={new Map([['fake-b', 'vendor' as const]])} />{' '}
-              <ChangeLine links={false} text="Calls go to `fake-a`. If it fails or is at its limit, they go to `fake-b`." names={new Map([['fake-a', 'vendor' as const], ['fake-b', 'vendor' as const]])} />
+              <ChangeLine links={false} text="Calls go to `fake-a`. If it fails or is at its limit, they go to `fake-b`." names={new Map([['fake-a', 'vendor' as const], ['fake-b', 'vendor' as const]])} />{' '}
+              <ChangeLine text="Deleted the model `large-1`." />
             </p>
           </It>
         </div>
