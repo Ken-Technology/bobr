@@ -686,8 +686,11 @@ describe('labels', () => {
     const violet = [...css.matchAll(/([^{}]+)\{[^}]*--violet[^}]*\}/g)].map((m) => m[1].trim());
     expect(violet).toEqual(['.lb-row.lb-current', '.lb-choice.on,.lb-code.on']);
     expect(css).toMatch(/\.lb-bar i\{[^}]*background:var\(--text\)/);
-    // The Enter key on the filled Next is in the button's own ink, which reads on the fill in both themes.
-    expect(css).toMatch(/\.lb-foot \.btn\.pri \.kbd\{[^}]*color:inherit\}/);
+    // The Enter key on the filled Next is in the button's own ink, which reads on the fill in both themes: the
+    // kit's rule for a key hint in any filled button, which this sheet no longer repeats.
+    const kit = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/kit.css`, 'utf8');
+    expect(kit).toMatch(/\.btn\.pri \.kbd\{[^}]*color:inherit\}/);
+    expect(css).not.toMatch(/\.pri \.kbd/);
   });
 
   it('lights Evals in the sidebar', async () => {

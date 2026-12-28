@@ -33,6 +33,17 @@ describe('the kit page\'s controls', () => {
     expect([...document.querySelectorAll('.note')].map((n) => n.className)).toEqual(['note', 'note warn', 'note warn', 'note fail']);
   });
 
+  it('shows a name in a sentence as one piece with its mark, a switch as a sheet holds it, and an add button beside a picker', () => {
+    const names = render(<>{entry('A name in a sentence').render()}</>);
+    expect([...names.container.querySelector('.note')!.querySelectorAll('.whole')].map((w) => w.textContent)).toEqual(['large-1', 'fake-a/nimbus-2,', 'small-1.']);
+    names.unmount();
+    const switches = render(<>{entry('Segmented in a sheet').render()}</>);
+    expect([...switches.container.querySelectorAll('.sht > .seg')].map((s) => s.querySelectorAll('button').length)).toEqual([6, 6]);
+    switches.unmount();
+    const add = render(<>{entry('An add button beside a picker').render()}</>);
+    expect([...add.container.querySelectorAll('.secf > .secf-add')].map((b) => b.textContent)).toEqual(['Store a new one', 'Store a new one']);
+  });
+
   it('shows the danger variant as a link too', () => {
     render(<>{entry('Button as a link').render()}</>);
     const link = screen.getByRole('link', { name: 'Revoke key' });

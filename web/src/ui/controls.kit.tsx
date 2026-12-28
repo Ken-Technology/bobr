@@ -194,17 +194,26 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <p className="note warn"><Icon name="warn" size={14} /><span>Summary not built yet; numbers may still change while the last steps arrive.</span></p>
           <small>a sentence that wraps: the icon stays on its first line</small>
         </div>
-        <div className="kit-it" style={{ width: 240, maxWidth: '100%' }}>
-          <p className="note warn"><Icon name="warn" size={14} /><span><ChangeLine text="Calls for `large-1` now go to `fake-a/nimbus-2`, then to `small-1`." /></span></p>
-          <small>a name in a sentence is one piece with the mark that ends it: it goes to the next line whole, never broken at its hyphen</small>
-        </div>
-        <div className="kit-it" style={{ width: 150, maxWidth: '100%' }}>
-          <p className="note"><Icon name="info" size={14} /><span><ChangeLine text="Moved `tenant-a.support.classify.escalate`." /></span></p>
-          <small>a name longer than the line still wraps inside</small>
-        </div>
         <div className="kit-it grow">
           <p className="note fail" role="alert"><Icon name="x-circle" size={14} /><span><b>Purge failed:</b> the store is down</span></p>
           <small>.note.fail: what did not happen. The red tint, the failing icon and the note&apos;s word in red; the reason stays in the text color</small>
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'A name in a sentence: one piece with the mark that ends it, in a note and in a paragraph',
+    render: () => (
+      <div className="kit-row">
+        {[240, 200, 168].map((width) => (
+          <div key={width} className="kit-it" style={{ width, maxWidth: '100%' }}>
+            <p className="note warn"><Icon name="warn" size={14} /><span><ChangeLine text="Calls for `large-1` now go to `fake-a/nimbus-2`, then to `small-1`." /></span></p>
+            <small>{width}px: a name goes to the next line whole, with its comma or full stop, never broken at its hyphen</small>
+          </div>
+        ))}
+        <div className="kit-it" style={{ width: 150, maxWidth: '100%' }}>
+          <p style={{ margin: 0, fontSize: 13 }}><ChangeLine text="Moved `tenant-a.support.classify.escalate`." /></p>
+          <small>a name longer than the line still wraps inside</small>
         </div>
       </div>
     ),

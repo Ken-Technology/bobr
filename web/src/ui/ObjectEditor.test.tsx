@@ -2046,7 +2046,8 @@ describe('the editor on a sheet', () => {
     await user.click(await screen.findByRole('button', { name: 'Create budget' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     // The review under the toast says "Created the budget.": the toast is the one that names it.
-    expect((await screen.findByText(/^Created the budget \S/)).textContent).toBe('Created the budget team-a.');
+    // Its name and the full stop after it are one piece (ChangeLine), so the toast's own words end before the name.
+    expect((await screen.findByText(/^Created the budget$/)).textContent).toBe('Created the budget team-a.');
   });
 
   it('says in a toast that it saved the settings, named for what they set', async () => {

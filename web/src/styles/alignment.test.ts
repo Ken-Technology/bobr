@@ -189,21 +189,25 @@ describe('an add button under or beside its fields', () => {
 });
 
 describe('a name in running text', () => {
-  const RULE = ':where(p:not(.cc-t > p),.note,.empty-b,.oe-lines,.bulk-lines) .whole';
+  const RULE = ':where(p,.empty-b,.oe-lines,.bulk-lines) .whole';
   it('is one piece with the mark that ends it: it goes to the next line whole, and one longer than the line wraps inside', async () => {
     const css = await sheet('kit.css');
     expect(css).toContain(`${RULE}{display:inline-block;max-width:100%}`);
+    // A note is no paragraph on every page (a div, a section): its sheet says the same for it.
+    const NOTE = '.note .whole';
+    expect(await sheet('kit-more.css')).toContain(`${NOTE}{display:inline-block;max-width:100%}`);
     // Running text is a paragraph, a note, an empty state's words and the kit's lists of change lines. A cell, a
     // header or a chip is a line that is cut: there the piece stays inline, so the line keeps its ellipsis.
     document.body.innerHTML = [
       '<p><span class="whole" id="in-p"></span></p>',
-      '<p class="note"><span><span class="whole" id="in-note"></span></span></p>',
+      '<div class="note"><span><span class="whole" id="in-note"></span></span></div>',
       '<ul class="oe-lines"><li><span class="whole" id="in-lines"></span></li></ul>',
       '<table><tbody><tr><td><span class="whole" id="in-cell"></span></td></tr></tbody></table>',
-      '<div class="cc-t"><p><span class="whole" id="in-chart-title"></span></p></div>',
+      '<div class="empty-b"><span class="whole" id="in-empty"></span></div>',
+      '<span class="chip"><span class="whole" id="in-chip"></span></span>',
       '<h1 class="title"><span class="whole" id="in-title"></span></h1>',
     ].join('');
-    expect([...document.querySelectorAll(RULE)].map((el) => el.id)).toEqual(['in-p', 'in-note', 'in-lines']);
+    expect([...document.querySelectorAll(`${RULE},${NOTE}`)].map((el) => el.id)).toEqual(['in-p', 'in-note', 'in-lines', 'in-empty']);
     // The page title may break anywhere (PageHeader's two lines) and holds no piece: this rule is not its.
     expect(css).toContain('.hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}');
   });
