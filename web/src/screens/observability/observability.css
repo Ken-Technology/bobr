@@ -29,6 +29,21 @@
 @media (min-width:768px){
   .obs .obs-stack:has(.dtbl){min-width:min-content}
 }
+/* The list fits its card. Under 1360px its cells stand 1px closer on each side, under 1280px the exporters' columns that
+   say how one is set up move to a line under the row (Exporters.tsx, Channels.tsx) and the endpoint gives way: a table
+   reads a cell with max-width 0 as needing no room, so it takes what the other columns leave and is cut there, whole
+   in its tooltip. A channel's address gives way the same way in the narrowest windows. */
+@media (min-width:768px) and (max-width:1359px){
+  .obs .dtbl :is(th,td):not(:first-child,:last-child,.dtbl-ic){padding-inline:9px}
+}
+@media (min-width:768px) and (max-width:1279px){
+  .obs .dtbl td:has(> .dtbl-cut){width:100%;min-width:100px;max-width:0}
+  .obs .dtbl td > .dtbl-cut{max-width:none}
+}
+@media (min-width:768px) and (max-width:899px){
+  .obs .dtbl td:has(> .dtbl-held){width:100%;min-width:100px;max-width:0}
+  .obs .dtbl td > .dtbl-held{max-width:none;overflow:hidden;text-overflow:ellipsis}
+}
 /* a value stays on one line, and a channel's long address is cut there */
 .obs .dtbl td .dtbl-v{white-space:nowrap}
 .obs .obs-url{display:block;overflow:hidden;text-overflow:ellipsis}

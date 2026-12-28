@@ -237,8 +237,8 @@ describe('tenants', () => {
     expect(mark('beta').dataset.tone).toBe('fail');
     expect(mark('t2').getAttribute('aria-label')).toBe('1 stale pick');
     expect(mark('t2').dataset.tone).toBe('warn');
-    // The mark has the color. Why it is red or amber is written once, beside the name, in the color of the text:
-    // not muted at the far end of the row, and no chip. A tenant with nothing wrong has no such words.
+    // The mark has the color. Why it is red or amber is written once, beside the name, in small quiet words: no
+    // chip. A tenant with nothing wrong has no such words.
     const reason = (tenant: string) => listRow(tenant).querySelector('th .dtbl-after .tn-why');
     expect([reason('beta')!.textContent, reason('t2')!.textContent, reason('acme')]).toEqual(['1 key failing', '1 stale pick', null]);
     expect(reason('beta')!.closest('a')).toBeNull();
@@ -251,6 +251,30 @@ describe('tenants', () => {
     expect(picks.querySelector('.dtbl-help [role="tooltip"]')!.textContent)
       .toBe('Stored picks: the models chosen for this tenant on an operation or a group, in place of the operation\'s own.');
     expect(within(listTable()).getAllByRole('columnheader').filter((h) => h.querySelector('.dtbl-help'))).toHaveLength(1);
+  });
+
+  it('leaves out the spend by payer, then the counts, in a window with no room for them, and none on a phone', async () => {
+    // The window is width px wide for the queries a list reads: (max-width: Npx) matches up to N.
+    const at = async (width: number) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+      }));
+      renderWithApp({ routes: routes(), hash: '#/tenants' });
+      await waitFor(() => expect(listRow('acme')).toBeTruthy());
+      const heads = listHeaders().filter((h) => h !== 'Select' && h !== 'Status');
+      cleanup();
+      return heads;
+    };
+    const all = ['Tenant', 'Spend, 30 days', 'Spend, operator', 'Spend, tenant keys', 'Quota', 'Keys', 'Picks'];
+    try {
+      expect(await at(1140)).toEqual(all);
+      expect(await at(1139)).toEqual(all.filter((h) => h !== 'Spend, tenant keys'));
+      expect(await at(999)).toEqual(['Tenant', 'Spend, 30 days', 'Quota', 'Keys', 'Picks']);
+      expect(await at(879)).toEqual(['Tenant', 'Spend, 30 days', 'Quota']);
+      expect(await at(767)).toEqual(all);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says everything wrong with a tenant beside its name: the worst first, which the mark shows, then the rest', async () => {
@@ -647,6 +671,33 @@ describe('tenants', () => {
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
   });
 
+  it('moves what a narrow window has no room for in the keys to a line under the key, and nothing on a phone', async () => {
+    const at = async (width: number) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+      }));
+      renderWithApp({ routes: routes({ me: { role: 'read' } }), hash: '#/tenants/acme' });
+      await screen.findByText('fake-k');
+      const heads = within(table('Keys')).getAllByRole('columnheader').map((h) => h.textContent);
+      const under = keyRow('fake-k').nextElementSibling?.querySelector('.tn-under')?.textContent;
+      cleanup();
+      return [heads, under] as const;
+    };
+    const all = ['Status', 'Vendor', 'Verified', 'Mode', 'Claims', 'Created', 'Last OK', 'Last error', 'Calls, 30 days'];
+    try {
+      expect(await at(1236)).toEqual([all, undefined]);
+      const [heads, under] = await at(1235);
+      expect(heads).toEqual(all.filter((h) => h !== 'Claims' && h !== 'Created'));
+      expect(under).toMatch(/^Created .+ by \S+/);
+      const [narrow, more] = await at(899);
+      expect(narrow).toEqual(['Status', 'Vendor', 'Verified', 'Mode', 'Calls, 30 days']);
+      expect(more).toMatch(/^Last OK .+ \u00b7 Created /);
+      expect(await at(767)).toEqual([all, undefined]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('an admin revokes a key with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });
@@ -705,11 +756,15 @@ describe('tenants', () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes, me: { role: 'change' } }), hash: '#/tenants/t2' });
     expect(await screen.findByText('fake-j')).toBeTruthy();
-    const del = await screen.findByRole('button', { name: 'Delete pick operation support.reply' });
+    // The row's one action is in its menu, not a button of its own.
+    const menu = await screen.findByRole('button', { name: 'More for pick operation support.reply' });
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Revoke/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Set key/ })).toBeNull();
 
-    await user.click(del);
+    await user.click(menu);
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Delete']);
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete the pick?' });
     expect(within(dialog).getByText(/This cannot be undone\./).textContent).toContain("sends this tenant's calls to the operation's model");
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
@@ -746,11 +801,11 @@ describe('tenants', () => {
     expect(screen.queryByRole('group', { name: 'Selected tenants' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
 
-    // t2 has picks, so a Delete button would show here.
+    // t2 has picks, so a pick's menu would show here.
     await user.click(screen.getByRole('link', { name: 't2' }));
     expect(await screen.findByText('alt-1')).toBeTruthy();
     expect(screen.getByText('fake-j')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete|More for pick/ })).toBeNull();
   });
 
   it('stale picks', async () => {
@@ -766,6 +821,11 @@ describe('tenants', () => {
     expect(within(table('Stored picks')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Scope', 'Model', 'Set', '']);
     expect(pickRow(/^operation/).textContent).not.toMatch(/stale/i);
     expect(pickRow(/^operation/).querySelector('td.dtbl-ic [role="img"]')!.getAttribute('title')).toBe("The operation no longer allows this model: calls run on the operation's model");
+    // Why it is not used is in the row too, beside the model: the mark alone would say it only to a pointer.
+    expect(pickCell(/^operation/, 'Model')).toBe("alt-1No longer allowed, so calls run on the operation's model");
+    expect(pickRow(/^group/).querySelector('.tn-stale')).toBeNull();
+    // The model is the chip the calls table draws one with.
+    expect(within(pickRow(/^operation/)).getByRole('link', { name: 'alt-1' }).className).toBe('chip ol');
     expect(pickMark(/^group/)).toEqual(['none', 'Not checked']);
     // The picks are the kit's short table too, and a phone row keeps its model and who set it on a second line.
     expect(table('Stored picks').className.split(' ').slice(0, 3)).toEqual(['dtbl', 'brief', 'two']);

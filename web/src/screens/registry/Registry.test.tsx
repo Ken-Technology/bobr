@@ -443,6 +443,26 @@ describe('registry: screens', () => {
     expect(within(drawer).getByRole('textbox', { name: 'Email or domain 1' }).className).toBe('input');
   });
 
+  it('says under the members what each role may do and how a person is added, from the edge of the card', async () => {
+    const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
+    renderWithApp({ routes: routes([], settings), hash: '#/access' });
+    await screen.findByText('ana@example.com');
+    const lines = [...document.querySelectorAll('.rg-foot > p')].map((p) => p.textContent);
+    expect(lines).toEqual([
+      "Read sees every screen except API keys, People and an agent's page, captured text included, and changes nothing.",
+      'Change also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.',
+      'Admin also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.',
+      'To add a person, an admin presses Edit and enters an email, or @ and a domain for everyone there, with a role.',
+      'API keys and connected agents are under Agents > API keys.',
+    ]);
+    // In no card, and with no gutter of a card's own.
+    expect(document.querySelector('.rg-foot')!.closest('.card')).toBeNull();
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    expect(/\.rg \.rg-foot\{[^}]*\}/.exec(fs.readFileSync(`${dir}/access.css`, 'utf8'))![0]).not.toContain('padding');
+  });
+
   it('shows no Edit on Settings > Access below admin', async () => {
     const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
     renderWithApp({ routes: [signedInAs('change'), ...routes([], settings)], hash: '#/access' });

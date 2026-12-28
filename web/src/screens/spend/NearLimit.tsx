@@ -3,18 +3,20 @@
 
 // NearLimit is the card on Spend > Overview under the month's figures: the budgets that block, are spent or are past
 // an alert mark, worst first, at most three. A row reads as a row of the Budgets list does: the state's mark first,
-// the name, what the budget counts, its window with when it starts again (the list's own cell) and its bar with the
-// percent beside it and what it spent under it; then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list makes, and shares it with the count on
-// the Budgets tab (shell/counts.tsx). It draws nothing while that loads, when it fails, or when every budget is
+// the name, what the budget counts, its window with when it starts again, its bar with the percent beside it and,
+// under it, what it spent and why that matters now ("Blocks calls from ..."), and the budget's type in words: the
+// list's own cells. Then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list makes,
+// and shares it with the count on the Budgets tab (shell/counts.tsx). It draws nothing while that loads, when it fails, or when every budget is
 // under its first alert mark.
 import type { ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
 import { href } from '../../shell/route';
+import { nameBreaks } from '../../ui/ChangeLine';
 import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader } from '../../ui/kit';
-import { type BudgetList, shownState, type ShownState, sortBudgets, usedText } from '../budgets/budgets';
-import { BudgetMark, Meter, Scope, Window } from '../budgets/Budgets';
+import { badge, type BudgetList, shownState, type ShownState, sortBudgets } from '../budgets/budgets';
+import { BudgetMark, Scope, TYPE_WORD, Used, Window } from '../budgets/Budgets';
 import '../budgets/budgets.css';
 
 const NEAR: ShownState[] = ['blocking', 'over', 'alert'];
@@ -33,13 +35,11 @@ export function NearLimit(): ReactElement | null {
         {near.map((b) => (
           <div key={b.name} className="sp-near-row">
             <BudgetMark spec={b.spec} state={b.state} />
-            <EntityLink kind="budget" name={b.name} className="sp-near-name" />
+            <EntityLink kind="budget" name={b.name} className="sp-near-name">{nameBreaks(b.name)}</EntityLink>
             <Scope spec={b.spec} />
             <Window b={b} />
-            <span className="sp-near-used">
-              <Meter b={b} />
-              <span className="bud-line"><span className="bud-amt">{usedText(b)}</span></span>
-            </span>
+            <Used b={b} />
+            <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span>
           </div>
         ))}
       </div>

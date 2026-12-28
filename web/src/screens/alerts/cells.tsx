@@ -25,7 +25,7 @@ import { type AlertSpec, type AlertStatus, scopeOf, unitOf, valueText, valueTone
 
 export function Scope({ where }: { where?: string }): ReactElement {
   const s = scopeOf(where);
-  if (!s) return <>Whole project</>;
+  if (!s) return <span className="al-scope">Whole project</span>;
   return (
     <span className="al-scope">
       <span className="al-scope-k">{s.noun}</span>{' '}
@@ -86,7 +86,7 @@ export function useChannelTypes(): ChannelTypes {
 export function Channels({ names, types, wrap }: { names: string[]; types: ChannelTypes; wrap?: boolean }): ReactElement {
   const rest = names.slice(1);
   return (
-    <span className={wrap ? 'chips' : 'chips one al-chans'}>
+    <span className={wrap ? 'chips al-tells' : 'chips one al-chans'}>
       {names.length ? names.map((c) => {
         const type = Object.hasOwn(types, c) ? types[c] : undefined;
         const word = type && Object.hasOwn(TYPE_WORD, type) ? `${TYPE_WORD[type]}. ` : '';

@@ -30,6 +30,22 @@
   .al .al-chans > :nth-child(n+2):not(.al-rest){display:none}
   .al .al-chans > .al-rest{display:inline-flex}
 }
+/* In those widths the rule gives way, so the list never scrolls sideways: a table reads a cell with max-width 0 as
+   needing no room, so the rule takes what the other columns leave and is cut there, whole in its tooltip. The
+   cells stand 1px closer on each side, which is what the longest rule needs to be whole at 1280px. Below 1240px the
+   list leaves out columns too (Alerts.tsx). */
+@media (min-width:768px) and (max-width:1359px){
+  .al .peek-list td:has(> .dtbl-cut){width:100%;min-width:180px;max-width:0}
+  .al .peek-list :is(th,td):not(:first-child,:last-child,.dtbl-ic){padding-inline:9px}
+}
+/* a phone's row: the rule has a line of its own, the value ends the scope's line, and the channels have the next.
+   When the scope leaves no room for it, the value starts the channels' line, so it never stands alone in the
+   middle of a row. The channels ask for more than any scope leaves, so they never join its line. */
+@media (max-width:767px){
+  .al .peek-list td:has(> .dtbl-cut){flex:0 0 100%}
+  .al .peek-list td:has(.al-scope){flex:1 1 auto;min-width:148px}
+  .al .peek-list td:has(.al-tells){flex:1 1 calc(100% - 140px)}
+}
 /* an alert that tells no channel: "Inbox only" as plain words in the secondary tone, on the line of the tags
    beside it in the column. No outline: that is the mark of a link to a record. */
 .al .al-inbox{color:var(--muted);white-space:nowrap}

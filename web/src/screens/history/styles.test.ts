@@ -34,7 +34,7 @@ describe('history stylesheet', () => {
     expect(css).toMatch(/\.hs \.hs-line\{display:-webkit-box;[^}]*-webkit-line-clamp:2;/);
     expect(css).toMatch(/\.hs \.hs-obj\{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
     // The table is laid out by its columns' widths, and the sentence's column is the one with none: it gets the rest.
-    expect(css).toMatch(/@media \(min-width:768px\)\{[\s\S]*\.hs \.peek-layout:not\(\[data-peek\]\) \.dtbl\{table-layout:fixed;min-width:940px\}/);
+    expect(css).toMatch(/@media \(min-width:768px\)\{[\s\S]*\.hs \.peek-layout:not\(\[data-peek\]\) \.dtbl\{table-layout:fixed\}/);
     expect(css.replace(/@media[\s\S]*/, '')).not.toMatch(/\.hs-(line|obj|by)[^{}]*\{[^}]*max-width:\d/);
   });
 

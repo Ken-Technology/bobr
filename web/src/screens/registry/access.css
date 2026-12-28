@@ -1,0 +1,8 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Settings > Members and roles: the lines under the Members card, what each role may do and how a person is added.
+   They are in no card, so they start at the card's edge. */
+.rg .rg-foot{display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.rg .rg-foot p{margin:0}
+.rg .rg-foot b{font-weight:500;color:var(--text-2)}
