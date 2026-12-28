@@ -8,6 +8,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 
 const obj = (kind: string, name: string, spec: unknown, former?: string[]) => ({
   project: 'demo', kind, name, version: 1, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -146,6 +147,26 @@ describe('the models list: who uses a model, and its last 24 hours', () => {
         act(() => state.listeners.forEach((fn) => fn()));
         expect(heads().includes('Route')).toBe(width === 1500);
       }
+    });
+
+    it('leaves the types under 1280px and the output price under 1152px, and keeps who uses the model, its calls, their cost and its state', async () => {
+      const w = windowOf(1279);
+      renderWithApp({ routes: serve([]), hash: '#/models' });
+      await screen.findByRole('link', { name: 'large-1' });
+      expect(heads()).toEqual(['Select', 'Status', 'Model', 'In, per 1M', 'Out, per 1M', 'Used by', 'Calls, 24 hours', 'Cost, 24 hours', 'Upstream']);
+      w.resize(1152);
+      expect(heads()).toEqual(['Select', 'Status', 'Model', 'In, per 1M', 'Out, per 1M', 'Used by', 'Calls, 24 hours', 'Cost, 24 hours', 'Upstream']);
+      w.resize(1024);
+      expect(heads()).toEqual(['Select', 'Status', 'Model', 'In, per 1M', 'Used by', 'Calls, 24 hours', 'Cost, 24 hours', 'Upstream']);
+    });
+
+    it('lists a column the window leaves out in the columns menu, with why its box is off', async () => {
+      windowOf(1280);
+      const { user } = renderWithApp({ routes: serve([]), hash: '#/models' });
+      await screen.findByRole('link', { name: 'large-1' });
+      await user.click(screen.getByRole('button', { name: 'Columns' }));
+      const route = within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: /^Route ?Hidden at this width$/ }) as HTMLInputElement;
+      expect([route.checked, route.disabled]).toEqual([false, true]);
     });
   });
 });

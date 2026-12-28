@@ -53,7 +53,6 @@ import { byName, editRole, modelsRun, opView, priceUsd, type Registry, specOf } 
 import { RenameSaid } from './RenameSaid';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
-import { useMedia } from './useMedia';
 import './models-bulk.css';
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -136,14 +135,17 @@ const byRate = (rate: (p: Price) => (number | undefined)[]) => (a: ApiObject, b:
 // second. The Out column and the route's tags would take a third line, so a phone leaves them to the model's page.
 // A price copied from another model and not confirmed is a warning: an amber pill after the name, on its line.
 // The types and the two prices ask for the width of their longest line and no more, so a 1280px window has the room
-// for the upstream state on one line beside who uses the model and its numbers.
+// for the upstream state on one line beside who uses the model and its numbers. A narrower window leaves out what
+// the model's page says (the kit's Column.from): the types under 1280px, the output price under 1152px, as a phone
+// row leaves it out, and the route under 1500px, the width its tags need beside the other columns and the sidebar.
+// Who uses the model, its calls, their cost and what waits upstream are what the list is read for, so they stay.
 const COLUMNS: Column<ApiObject>[] = [
   {
     key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name),
     after: (o) => priceKeeping(specOf<ModelSpec>(o)) === 'unconfirmed' && <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>,
   },
   {
-    key: 'types', header: 'Types', width: '124px', phone: 'line', phoneLabel: false,
+    key: 'types', header: 'Types', width: '124px', from: 1280, phone: 'line', phoneLabel: false,
     cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).map(typeWord).join(', ')}</span>,
   },
   {
@@ -151,13 +153,13 @@ const COLUMNS: Column<ApiObject>[] = [
     cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} />,
   },
   {
-    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right', phone: 'hide', sort: byRate(OUT),
+    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right', from: 1152, phone: 'hide', sort: byRate(OUT),
     cell: (o) => {
       const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', nowrap: true, phone: 'hide', cell: (o) => <RouteTags tiers={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', nowrap: true, from: 1500, phone: 'hide', cell: (o) => <RouteTags tiers={specOf<ModelSpec>(o).route} /> },
 ];
 
 // The list's sort is in the address, written by the helper the Vendors and the Catalog lists use
@@ -174,9 +176,6 @@ const NO_USE: DayUse = {};
 // KEEP is what the address holds beside the filter: it stays through a change of the filter and through its clear.
 const KEEP = ['order'];
 const BY_NAME: Sort = { key: 'name', dir: 'asc' };
-// The window under which the list has no room for the route beside its other columns (they need 1250px, and the
-// app's sidebar stands beside them).
-const NO_ROUTE = '(max-width: 1499px)';
 
 // ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
 // the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
@@ -269,12 +268,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       },
     },
   ], [states, usedBy, dayOf]);
-  // A window narrower than the columns leaves the route's tags out, as a phone row does and as the Vendors list
-  // leaves out what a vendor's page says: the model's page draws the route. Who uses the model, its calls, their
-  // cost and what waits upstream are what the list is read for, so they stay at every width.
-  const noRoute = useMedia(NO_ROUTE);
-  const fits = useMemo(() => (noRoute ? columns.filter((c) => c.key !== 'route') : columns), [columns, noRoute]);
-  const cols = useColumns('models', fits);
+  const cols = useColumns('models', columns);
   const [density, setDensity] = useDensity('models');
   const types = useMemo(() => [...new Set(r.models.flatMap((o) => typesOf(specOf<ModelSpec>(o))))].sort(byText), [r.models]);
   const vendors = useMemo(

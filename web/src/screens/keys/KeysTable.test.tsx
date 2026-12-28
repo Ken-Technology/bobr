@@ -7,6 +7,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { money, NONE } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { renderSettled } from '../../test/render';
+import { windowOf } from '../../test/window';
 import { errorWords } from '../calls/calls';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
@@ -74,6 +75,35 @@ describe('agents, API keys and people', () => {
     vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
   });
   afterEach(() => vi.useRealTimers());
+
+  it('leaves out the counts the row\'s page says where the window has no room: the error rate under 1280px, the calls under 1152px', async () => {
+    const w = windowOf(1280);
+    try {
+      await renderSettled({ routes: routes(), hash: '#/agents' });
+      const whole = headers();
+      expect(whole.slice(-2)).toEqual(['Calls, 7 days', 'Error rate, 7 days']);
+      w.resize(1279);
+      expect(headers()).toEqual(whole.slice(0, -1));
+      w.resize(1152);
+      expect(headers()).toEqual(whole.slice(0, -1));
+      w.resize(1024);
+      expect(headers()).toEqual(whole.slice(0, -2));
+      // The name, the last use, the spend and the quota stay.
+      for (const name of ['Agent', 'Last used', 'Spend this month', 'Quota']) expect(headers()).toContain(name);
+      // API keys has no Client column, so it keeps both to 1152px and the calls under it; People fits whole.
+      cleanup();
+      w.resize(1152);
+      await renderSettled({ routes: routes(), hash: '#/keys' });
+      expect(headers('API keys').slice(-2)).toEqual(['Calls, 7 days', 'Error rate, 7 days']);
+      w.resize(1024);
+      expect(headers('API keys').slice(-2)).toEqual(['Quota', 'Calls, 7 days']);
+      cleanup();
+      await renderSettled({ routes: routes(), hash: '#/people' });
+      expect(headers('People').slice(-2)).toEqual(['Calls, 7 days', 'Error rate, 7 days']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it('lists every key and person that can spend on its tab, with spend and calls', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });

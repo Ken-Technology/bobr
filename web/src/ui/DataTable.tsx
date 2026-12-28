@@ -23,6 +23,8 @@ import {
   useState,
 } from 'react';
 import { count, NONE } from '../lib/format';
+import { useUnder } from '../lib/useMedia';
+import { usePhone } from '../lib/usePhone';
 import { useOptionalSession } from '../session/session';
 import { navigate } from '../shell/route';
 import { allColumns, useFolds } from './columns';
@@ -94,6 +96,12 @@ export interface Column<R> {
   // sorts and a press on the mark explains. The header stays plain text, so a phone's sort button and a phone
   // row's label are the name alone.
   help?: string;
+  // The window width, in px, from which the column is drawn: in a narrower window the table leaves it out, header
+  // and cells, so a list fits its box and does not scroll sideways. It is for what the row's page or panel says
+  // anyway (an id, a second count). A phone's card is not affected: it has its own layout (phone). The title is
+  // never left out. The rows keep the order of a sort by a column that is left out, and the list's columns menu
+  // says "Hidden at this width" on its row. Unset, the column is drawn at every width.
+  from?: number;
 }
 
 // RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
@@ -351,7 +359,17 @@ export function DataTable<R>(p: {
   groupFold?: string; groups?: RowGroup[];
   rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean; phoneOneLine?: boolean; briefFooter?: ReactNode;
 }): ReactElement {
-  const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
+  const { rows, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
+  // given is every column the caller passed; columns the ones drawn: without those the window is too narrow for
+  // (Column.from). A phone draws them all in its card, and so does a table that names no width.
+  const given = p.columns;
+  const phone = usePhone();
+  const under = useUnder(useMemo(() => given.flatMap((c) => (c.from === undefined ? [] : [c.from])), [given]));
+  const columns = useMemo(() => {
+    if (phone || !under.size) return given;
+    const title = Math.max(0, given.findIndex((c) => !c.icon));
+    return given.filter((c, j) => j === title || c.from === undefined || !under.has(c.from));
+  }, [given, phone, under]);
   const selected = p.selected && onSelect ? p.selected : undefined;
   const [ownSort, setOwnSort] = useState<Sort | undefined>(p.sort);
   const sort = p.sort && p.onSort ? p.sort : ownSort;
@@ -362,8 +380,9 @@ export function DataTable<R>(p: {
   const last = p.range?.anchor ?? anchor;
   const id = useId();
 
-  // The sort's column may be one a person hid in the list's columns menu (ui/columns.ts): the rows keep its order.
-  const sortCol = allColumns(columns).find((c) => c.key === sort?.key && c.sort);
+  // The sort's column may be one a person hid in the list's columns menu (ui/columns.ts), or one the window has no
+  // room for: the rows keep its order.
+  const sortCol = allColumns(given).find((c) => c.key === sort?.key && c.sort);
   // Rows the server ordered are drawn as they came.
   const by = p.serverSort ? undefined : sortCol?.sort;
   const desc = sort?.dir === 'desc';
@@ -567,15 +586,17 @@ export function DataTable<R>(p: {
   // What the table sorts by is said to the toolbar's Filters sheet (ui/listSort.ts): on a phone the list's toolbar
   // offers the sort there, and marks this table data-sort-in, so the bar of sort buttons over the rows is not
   // drawn twice. The columns are the ones the phone's bar holds: those that sort and that a phone row shows. A
-  // brief table has no bar, and says nothing. A toolbar is told only when the columns or the sort change, so the
+  // brief table has no bar, and says nothing. A column the window has no room for is still said, and a press on
+  // it still sorts: only its header is gone. A toolbar is told only when the columns or the sort change, so the
   // sortBy it holds may be one said draws ago: it calls through sortNow, which every draw sets, and so runs the
   // onSort the page gave this draw and never one that closed over an earlier draw's filters.
-  const sorts = p.brief ? [] : columns.filter((c, j) => c.sort && place[j] !== 'hide');
+  const givenPlace = columns === given ? place : places(given, Math.max(0, given.findIndex((c) => !c.icon)));
+  const sorts = p.brief ? [] : given.filter((c, j) => c.sort && givenPlace[j] !== 'hide');
   const sortNow = useRef<(key: string) => void>(() => undefined);
   const sortsSame = `${p.label}\n${sorts.map((c) => `${c.key} ${typeof c.header === 'string' ? c.header : c.label ?? ''}`).join('\n')}\n${sortCol?.key ?? ''} ${desc}`;
   useLayoutEffect(() => {
     sortNow.current = (key) => {
-      const c = columns.find((x) => x.key === key && x.sort);
+      const c = given.find((x) => x.key === key && x.sort);
       if (c) sortBy(c);
     };
     if (!table.current || !sorts.length) return saySort(id, undefined);

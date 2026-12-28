@@ -11,6 +11,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -141,6 +142,24 @@ const REVIEW = 'Review and create';
 const NUMBERS = ['Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours'];
 
 describe('the operations list', () => {
+  it('leaves the vendors to the operation\'s page under 1280px, and keeps every number', async () => {
+    const w = windowOf(1280);
+    try {
+      renderWithApp({ routes: all(), hash: '#/operations' });
+      await screen.findByRole('link', { name: 'support.reply' });
+      const whole = heads();
+      expect(whole).toContain('Vendors');
+      w.resize(1279);
+      expect(heads()).toEqual(whole.filter((h) => h !== 'Vendors'));
+      w.resize(1024);
+      expect(heads()).toEqual(whole.filter((h) => h !== 'Vendors'));
+      w.resize(1280);
+      expect(heads()).toEqual(whole);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('has one toolbar over one table: the types, the search, Add filter, Group by, the columns menu and the row height', async () => {
     renderWithApp({ routes: all(), hash: '#/operations?group=support&q=reply' });
     await screen.findByRole('link', { name: 'support.reply' });

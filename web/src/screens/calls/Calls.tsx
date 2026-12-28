@@ -276,7 +276,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const roomy = useSyncExternalStore(watchRoomy, isRoomy);
   // Every cost of the column has the same digits after the point, so the chips end at one edge.
   const digits = digitsOf(groups);
-  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true, costDigits: digits, phone, beside: roomy }));
+  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle, nowrap: true, costDigits: digits, phone, beside: roomy, fit: true }));
 
   // typing is the place a search being typed started from, and the address typing left. Each pause replaces the
   // address; the commit puts the first one back in its entry and adds the settled search after it.

@@ -5,7 +5,9 @@
 // the column is shown. A fixed column is listed, ticked, and cannot change. A long list gets a search field, and a
 // table with no columns says so. The caller keeps which columns are hidden (ui/columns.ts does, per list). "Reset
 // columns" is offered while a column is hidden, or, when the caller says so with changed, while the choice differs
-// from how the list starts: a list may start with columns off, and those are no choice to undo.
+// from how the list starts: a list may start with columns off, and those are no choice to undo. A column the table
+// leaves out because the window is too narrow for it (DataTable's Column.from, given here as from) is listed with
+// "Hidden at this width" and a box that is off and cannot change: the tick a person gave it is back with the room.
 // LayoutMenu is the button after it, the last of the toolbar: the list's row height, comfortable or compact, which
 // ui/columns.ts's useDensity keeps per list and DataTable's density prop draws.
 // Neither is drawn in a phone's toolbar row: every row is the phone row there, with no columns to pick, and the
@@ -13,6 +15,7 @@
 // Filters sheet, as a switch under its name (ui/Toolbar.tsx, InFilters).
 import { type ReactElement, useContext, useRef, useState } from 'react';
 import { count } from '../lib/format';
+import { useUnder } from '../lib/useMedia';
 import { usePhone } from '../lib/usePhone';
 import type { Density } from './columns';
 import { ICONS } from './icons';
@@ -21,7 +24,7 @@ import { Popover } from './Popover';
 import { InFilters } from './Toolbar';
 
 export interface ColumnsMenuProps {
-  columns: { key: string; label: string; fixed?: boolean }[];
+  columns: { key: string; label: string; fixed?: boolean; from?: number }[]; // from: the window width the table draws the column from
   hidden: ReadonlySet<string>;
   changed?: boolean; // the choice differs from how the list starts; unset, a hidden column is a change
   onToggle(key: string): void;
@@ -39,6 +42,9 @@ function List({ columns, hidden, changed, onToggle, onReset, off }: ColumnsMenuP
   const box = useRef<HTMLDivElement>(null);
   const want = q.trim().toLowerCase();
   const shown = columns.filter((c) => c.label.toLowerCase().includes(want));
+  // The columns the window is too narrow for: the table leaves them out whatever their box says.
+  const under = useUnder(columns.flatMap((c) => (c.from === undefined ? [] : [c.from])));
+  const narrow = (c: { from?: number }) => c.from !== undefined && under.has(c.from);
   return (
     <div className="cols" ref={box}>
       {columns.length >= SEARCH_FROM && (
@@ -48,14 +54,22 @@ function List({ columns, hidden, changed, onToggle, onReset, off }: ColumnsMenuP
         </label>
       )}
       <ul className="cols-list">
-        {shown.map((c) => (
+        {shown.map((c) => (narrow(c) ? (
+          <li key={c.key}>
+            <label className="cols-row fixed">
+              <span>{c.label}</span>
+              <span className="cols-why">Hidden at this width</span>
+              <input type="checkbox" className="pop-row" checked={false} disabled />
+            </label>
+          </li>
+        ) : (
           <li key={c.key}>
             <label className={c.fixed ? 'cols-row fixed' : 'cols-row'}>
               <span>{c.label}</span>
               <input type="checkbox" className="pop-row" checked={c.fixed || !hidden.has(c.key)} disabled={c.fixed} onChange={() => onToggle(c.key)} />
             </label>
           </li>
-        ))}
+        )))}
       </ul>
       {!shown.length && <p className="cols-none">{columns.length ? 'No column matches.' : 'No columns.'}</p>}
       <div className="cols-foot">

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { RANGE } from '../registry/opsUse';
 import { promptFixtures } from './fixtures';
@@ -457,6 +458,26 @@ describe('prompts list', () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'support/reply-system' });
     expect(labelsOf('support/reply-system')).toEqual(['production v1', 'staging v2']);
+  });
+
+  it('leaves Used by to the prompt\'s page under 1152px, and draws it on a phone card', async () => {
+    const named = () => within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('columnheader').map((h) => h.textContent);
+    const w = windowOf(1152);
+    try {
+      renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+      await screen.findByRole('link', { name: 'support/reply-system' });
+      const whole = named();
+      expect(whole).toContain('Used by');
+      w.resize(1151);
+      expect(named()).toEqual(whole.filter((h) => h !== 'Used by'));
+      w.resize(1024);
+      expect(named()).toEqual(whole.filter((h) => h !== 'Used by'));
+      // A phone's card has a layout of its own: the line is there.
+      w.resize(390);
+      expect(named()).toContain('Used by');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('draws one label and the count where the window has no room for two, and every label on a phone card', async () => {

@@ -8,6 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { windowOf } from '../../test/window';
 import { statusOf } from '../../ui/status';
 import type { SavedView } from '../analytics/analytics';
 import { viewFixtures } from '../analytics/fixtures';
@@ -144,6 +145,24 @@ describe('trace list', () => {
     expect(bar().closest('.peek-tb')?.parentElement?.classList.contains('peek-side')).toBe(true);
     expect(table().closest('.peek-list')?.parentElement?.classList.contains('peek-side')).toBe(true);
     expect(table().classList.contains('sticky')).toBe(true); // the header stays while the list scrolls
+  });
+
+  it('leaves out what the trace\'s panel says where the window has no room: the user and the session under 1280px, the two counts under 1152px', async () => {
+    const named = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    const w = windowOf(1280);
+    try {
+      renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+      await screen.findByText('invoke_agent support-bot');
+      expect(named()).toEqual(['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Errors', 'Steps', 'User', 'Session']);
+      w.resize(1279);
+      expect(named()).toEqual(['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Errors', 'Steps']);
+      w.resize(1152);
+      expect(named()).toEqual(['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Errors', 'Steps']);
+      w.resize(1024);
+      expect(named()).toEqual(['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('lists traces with a status icon, a plain name and chips', async () => {

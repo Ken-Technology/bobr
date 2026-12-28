@@ -248,11 +248,14 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
         return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
       },
     },
+    // What a narrow window leaves out, so the list does not scroll sideways beside the sidebar (the kit's
+    // Column.from): the kind under 1280px and the operation under 1152px, the two a phone row leaves out too.
+    // The run's page says both under its name.
     {
-      key: 'operation', header: 'Operation', phone: 'hide',
+      key: 'operation', header: 'Operation', from: 1152, phone: 'hide',
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
-    { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
+    { key: 'kind', header: 'Kind', from: 1280, phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
     { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, phoneInline: true, cell: (r) => resultCell(r, progress.get(r.id), phone) },
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past

@@ -70,7 +70,9 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
     return {
       columns: shown,
       menu: {
-        columns: wide.map((c) => ({ key: c.key, label: textOf(c.label) ?? textOf(c.header) ?? c.key, fixed: fixed.has(c.key) })),
+        // from is the width a column is drawn from (DataTable's Column.from): under it the menu's row says so. The
+        // title has none: the table draws it at every width.
+        columns: wide.map((c, i) => ({ key: c.key, label: textOf(c.label) ?? textOf(c.header) ?? c.key, fixed: fixed.has(c.key), ...(i !== title && c.from !== undefined ? { from: c.from } : {}) })),
         hidden,
         // A choice is a stored key that changes one of this table's columns from how it starts.
         changed: wide.some((c) => !fixed.has(c.key) && chosen.includes(off.has(c.key) ? ON + c.key : c.key)),
