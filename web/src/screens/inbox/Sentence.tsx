@@ -61,7 +61,7 @@ export function namesOf(item: InboxItem): Map<string, string> {
   return names;
 }
 
-// A link or an id is one piece with the mark that ends it (the kit's whole): a hyphen is a place a line may break,
+// A link or an id is one piece with the mark that ends it (the kit's nm-whole): a hyphen is a place a line may break,
 // and a phone read "large-" over "1". The piece goes to the next line whole, and the words after it give the mark up.
 export function Sentence({ text, item }: { text: string; item: InboxItem }): ReactElement {
   const names = namesOf(item);

@@ -23,11 +23,11 @@ export function nameBreaks(name: string): ReactNode {
 const ENDS = /^[:;,.!?)\]]+/;
 
 // whole is a name with the mark that ends it (end, the start of the words after it), as one piece: in running
-// text it goes to the next line whole (styles/kit.css, the class whole), so a line breaks neither at the name's
+// text it goes to the next line whole (styles/kit.css, the class nm-whole), so a line breaks neither at the name's
 // hyphen nor before its full stop. One longer than the line still wraps inside. A sentence a screen draws itself
 // from its own text (the inbox's) uses it too.
 export function whole(name: ReactNode, end: string, key?: string | number): ReactElement {
-  return <span key={key} className="whole">{name}{end}</span>;
+  return <span key={key} className="nm-whole">{name}{end}</span>;
 }
 
 // endOf is the marks a name's piece takes from the words after it.

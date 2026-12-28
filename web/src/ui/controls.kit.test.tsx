@@ -35,7 +35,7 @@ describe('the kit page\'s controls', () => {
 
   it('shows a name in a sentence as one piece with its mark, a switch as a sheet holds it, and an add button beside a picker', () => {
     const names = render(<>{entry('A name in a sentence').render()}</>);
-    expect([...names.container.querySelector('.note')!.querySelectorAll('.whole')].map((w) => w.textContent)).toEqual(['large-1', 'fake-a/nimbus-2,', 'small-1.']);
+    expect([...names.container.querySelector('.note')!.querySelectorAll('.nm-whole')].map((w) => w.textContent)).toEqual(['large-1', 'fake-a/nimbus-2,', 'small-1.']);
     names.unmount();
     const switches = render(<>{entry('Segmented in a sheet').render()}</>);
     expect([...switches.container.querySelectorAll('.sht > .seg')].map((s) => s.querySelectorAll('button').length)).toEqual([6, 6]);

@@ -77,15 +77,15 @@ describe('inbox sentence', () => {
   });
 
   it('keeps a name and the mark that ends it in one piece, so a phone never breaks "small-1" at its hyphen', () => {
-    // The piece (the kit's class whole) goes to the next line as one; a line never starts with the mark either.
+    // The piece (the kit's class nm-whole) goes to the next line as one; a line never starts with the mark either.
     const version = byId(VERSION);
     const el = draw(version, 'fake-b lists small-1-1214, a newer small-1. Move to it (small-1)');
     expect(el.textContent).toBe('fake-b lists small-1-1214, a newer small-1. Move to it (small-1)');
-    expect([...el.querySelectorAll('.whole')].map((w) => [w.tagName, w.textContent, w.firstElementChild!.className])).toEqual([
+    expect([...el.querySelectorAll('.nm-whole')].map((w) => [w.tagName, w.textContent, w.firstElementChild!.className])).toEqual([
       ['SPAN', 'fake-b', 'ent'], ['SPAN', 'small-1-1214,', 'mono'], ['SPAN', 'small-1.', 'ent'], ['SPAN', 'small-1)', 'ent'],
     ]);
     // A date and a plain word are no names: they stay words of the sentence.
     const dated = draw(version, 'small-1 retires on 2027-01-16.');
-    expect([...dated.querySelectorAll('.whole')].map((w) => w.textContent)).toEqual(['small-1']);
+    expect([...dated.querySelectorAll('.nm-whole')].map((w) => w.textContent)).toEqual(['small-1']);
   });
 });

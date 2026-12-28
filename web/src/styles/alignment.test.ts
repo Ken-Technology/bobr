@@ -189,23 +189,23 @@ describe('an add button under or beside its fields', () => {
 });
 
 describe('a name in running text', () => {
-  const RULE = ':where(p,.empty-b,.oe-lines,.bulk-lines) .whole';
+  const RULE = ':where(p,.empty-b,.oe-lines,.bulk-lines) .nm-whole';
   it('is one piece with the mark that ends it: it goes to the next line whole, and one longer than the line wraps inside', async () => {
     const css = await sheet('kit.css');
     expect(css).toContain(`${RULE}{display:inline-block;max-width:100%}`);
     // A note is no paragraph on every page (a div, a section): its sheet says the same for it.
-    const NOTE = '.note .whole';
+    const NOTE = '.note .nm-whole';
     expect(await sheet('kit-more.css')).toContain(`${NOTE}{display:inline-block;max-width:100%}`);
     // Running text is a paragraph, a note, an empty state's words and the kit's lists of change lines. A cell, a
     // header or a chip is a line that is cut: there the piece stays inline, so the line keeps its ellipsis.
     document.body.innerHTML = [
-      '<p><span class="whole" id="in-p"></span></p>',
-      '<div class="note"><span><span class="whole" id="in-note"></span></span></div>',
-      '<ul class="oe-lines"><li><span class="whole" id="in-lines"></span></li></ul>',
-      '<table><tbody><tr><td><span class="whole" id="in-cell"></span></td></tr></tbody></table>',
-      '<div class="empty-b"><span class="whole" id="in-empty"></span></div>',
-      '<span class="chip"><span class="whole" id="in-chip"></span></span>',
-      '<h1 class="title"><span class="whole" id="in-title"></span></h1>',
+      '<p><span class="nm-whole" id="in-p"></span></p>',
+      '<div class="note"><span><span class="nm-whole" id="in-note"></span></span></div>',
+      '<ul class="oe-lines"><li><span class="nm-whole" id="in-lines"></span></li></ul>',
+      '<table><tbody><tr><td><span class="nm-whole" id="in-cell"></span></td></tr></tbody></table>',
+      '<div class="empty-b"><span class="nm-whole" id="in-empty"></span></div>',
+      '<span class="chip"><span class="nm-whole" id="in-chip"></span></span>',
+      '<h1 class="title"><span class="nm-whole" id="in-title"></span></h1>',
     ].join('');
     expect([...document.querySelectorAll(`${RULE},${NOTE}`)].map((el) => el.id)).toEqual(['in-p', 'in-note', 'in-lines', 'in-empty']);
     // The page title may break anywhere (PageHeader's two lines) and holds no piece: this rule is not its.
@@ -213,6 +213,6 @@ describe('a name in running text', () => {
   });
 
   it('is one piece in the inbox\'s own sentences, which are no paragraphs', async () => {
-    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .whole{display:inline-block;max-width:100%}');
+    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .nm-whole{display:inline-block;max-width:100%}');
   });
 });
