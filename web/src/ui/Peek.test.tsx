@@ -196,7 +196,7 @@ describe('Peek', () => {
     expect(screen.getByRole('complementary', { name: 'support.reply' }).classList.contains('wide')).toBe(true);
   });
 
-  it('lays its bar out as previous and next, position, status, title, id chip and meta, then Copy link, the full page and close', async () => {
+  it('lays its bar out as status, title, id chip and meta, then position, previous and next, the actions, Copy link, the full page and close', async () => {
     const onCopyLink = vi.fn();
     const user = userEvent.setup();
     render(
@@ -207,16 +207,16 @@ describe('Peek', () => {
       </Peek>,
     );
     const bar = document.querySelector('.peek .ph')!;
-    // The first line is a box of its own, with the facts after it: they are the bar's second line when they do
-    // not fit beside it.
-    expect([...bar.querySelector('.ph-t')!.children].map((c) => c.className)).toEqual(['pk-head', 'pk-go pk-meta', 'pk-brk']);
-    expect([...bar.querySelector('.pk-head')!.children].map((c) => c.className)).toEqual(['pk-nav', 'pk-go pk-pos', 'pk-st', 'pk-t', 'pk-id']);
+    // The status and the title lead the bar, in a box of their own with the id; the facts come after it, and the
+    // position and the moves end the title's place.
+    expect([...bar.querySelector('.ph-t')!.children].map((c) => c.className)).toEqual(['pk-head', 'pk-go pk-meta', 'pk-go pk-pos', 'pk-nav', 'pk-brk']);
+    expect([...bar.querySelector('.pk-head')!.children].map((c) => c.className)).toEqual(['pk-st', 'pk-t', 'pk-id']);
     // Every control and every fact of the bar, in the order a person reads them and Tab walks them.
     const parts = [...bar.querySelectorAll('button, a, kbd, .pk-pos, .pk-st, .pk-t, .pk-meta')].map((el) =>
       el.getAttribute('aria-label') ?? (el.matches('.pk-st') ? `status ${el.querySelector('[role="img"]')!.getAttribute('aria-label')}` : el.textContent));
     expect(parts).toEqual([
-      'Previous', 'K', 'Next', 'J', '1 of 14', 'status Recovered', 'invoke_agent support-bot', 'Copy the id tr_8f3a61c2', 'Dec 27, 00:40',
-      'Add to dataset', 'Copy link', 'Open full page', 'Close',
+      'status Recovered', 'invoke_agent support-bot', 'Copy the id tr_8f3a61c2', 'Dec 27, 00:40',
+      '1 of 14', 'Previous', 'K', 'Next', 'J', 'Add to dataset', 'Copy link', 'Open full page', 'Close',
     ]);
     // The peek's name is its title alone: the status, the id and the meta are not part of it.
     expect(screen.getByRole('complementary', { name: 'invoke_agent support-bot' })).toBeTruthy();
@@ -278,17 +278,22 @@ describe('Peek', () => {
 
   it('keeps the id chip whole and puts it and the facts on a second line where one has no room; what gives way on the first is the keys, then action labels, then the title', async () => {
     const css = await sheet('peek.css');
-    // The title's place is a size container: what goes follows the peek's own width, not the window's. It wraps:
-    // its first line is the moves, the status, the title and the id, and the facts are its second when they do
-    // not stand after those.
+    // The title's place is a size container: what goes follows the peek's own width, not the window's. With room
+    // it is one line: the status, the title, the id and the facts, and the moves at its end.
     expect(css).toMatch(/\.peek \.ph-t\{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;flex:1 1 0;min-width:min\(240px,50%\);height:auto;min-height:30px;[^}]*container-type:inline-size/);
-    expect(css).toContain('.pk-head{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;max-width:100%;height:30px}');
+    // The box of the status, the title and the id is as wide as its words and no wider than what the facts and
+    // the moves leave it: it starts from nothing, so a long title is cut and never pushes the moves off the line.
+    expect(css).toContain('.pk-head{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:0;max-width:max-content;height:30px}');
+    // The moves end the first line at every width: the first of them (the position, or Previous with none) takes
+    // the room left before it, and the last key stands 12px before what follows the title's place.
+    expect(css).toContain('.peek .pk-pos,.peek :not(.pk-pos) + .pk-nav > .pk-prev{margin-left:auto}');
+    expect(css).toContain('.peek .pk-nav > .pk-keys:last-child{margin-right:6px}');
     // The bar is as tall as its lines, 44px with one, and its buttons stay on the first.
     expect(css).toContain('.peek .ph{align-items:flex-start;height:auto;min-height:44px;gap:2px;padding:7px 8px 6px 10px;min-width:0}');
     // Under 720px of room the bar always has two lines, whatever the title's length, so it keeps one height as J
-    // and K move through a list: the first line's box is no box, the title takes the rest of that line, and a
-    // break after it starts the line of the id chip, whole, and the facts. No width hides the id or a fact. The
-    // position goes only under 280px.
+    // and K move through a list: the first line's box is no box, the title takes the rest of that line before
+    // the moves, and a break after them starts the line of the id chip, whole, and the facts. No width hides the
+    // id or a fact. The position goes only under 280px.
     const wide = css.slice(css.indexOf('@media (min-width:768px){\n  @container'));
     expect(wide.slice(0, wide.indexOf('\n}\n') + 2)).toBe([
       '@media (min-width:768px){',
@@ -323,12 +328,13 @@ describe('Peek', () => {
     expect(css).toContain('.pk-meta{flex:0 1 auto;max-width:100%;height:auto;min-height:22px;margin-left:-2px;overflow:visible;line-height:22px}');
     expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
     expect(css).toContain('.pk-meta > span > *{flex:none;max-width:calc(100% - 8px);margin-left:8px;overflow:hidden;text-overflow:ellipsis}');
-    // The parts of the first line stand 8px apart: the status after the position, the id after the title. The
-    // line's own 2px gap is part of each.
+    // The parts of the first line stand 8px apart: the status after the back chevron, the id after the title.
+    // The line's own 2px gap is part of each.
     expect(css).toContain('.pk-st{display:inline-flex;align-items:center;flex:none;margin:0 -2px 0 6px}');
-    // The title stands 6px after its status mark, as a mark's word does, and the position 4px after Next.
+    // The title stands 6px after its status mark, as a mark's word does. The position stands 8px after the
+    // title and 5px before Previous.
     expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
-    expect(css).toContain('.pk-pos > span{margin-left:4px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}');
+    expect(css).toContain('.pk-pos > span{margin:0 3px 0 8px;font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}');
     // The position is never cut: it is whole until the rule above takes it.
     expect(css).toContain('.pk-pos{flex:none}');
     // A text button among the actions shrinks with an ellipsis, and keeps 36px.
@@ -343,7 +349,8 @@ describe('Peek', () => {
     expect(phone).toContain('.peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;');
     expect(phone).toContain('.pk-keys,.pk-pos,.pk-link{display:none}');
     expect(phone).toContain('.pk-brk{display:block;flex-basis:100%;height:0}');
-    // The first line's box is no box on a phone: its parts and the facts are the title's place's own.
+    // The first line's box is no box on a phone: its parts and the facts are the title's place's own. Previous
+    // and Next follow the title there too, and the id and the facts under them keep the place's whole width.
     expect(phone).toContain('.pk-head{display:contents}');
     // A text action stays on the title's line, with the icons: an opened alert had Edit alone on a line of its own
     // under the title. It is whole there, never a stub, and the title beside it is what is cut.
@@ -765,7 +772,10 @@ describe('Peek and the focus', () => {
 
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(titleOf('support.reply'));
-    // The title comes after previous and next, so Tab from it goes on to close.
+    // The title comes before previous and next, so Tab from it goes to Next (Previous is off on the first row),
+    // then on to close.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     await user.keyboard('{Enter}');
@@ -985,7 +995,7 @@ describe('PeekLayout', () => {
     expect(screen.queryByRole('button', { name: 'Back to the list' })).toBeNull();
     rerender(<PeekLayout peek={<Peek title="support.reply" onClose={onClose} onNext={nothing}>x</Peek>}><table aria-label="Traces" /></PeekLayout>);
     const back = screen.getByRole('button', { name: 'Back to the list' });
-    // It is first in the bar, before previous and next.
+    // It is first in the bar, before the title and the moves.
     expect(document.querySelector('.peek .ph')!.querySelector('button')).toBe(back);
     await user.click(back);
     expect(onClose).toHaveBeenCalledTimes(1);

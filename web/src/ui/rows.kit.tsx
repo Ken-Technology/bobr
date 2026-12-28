@@ -44,7 +44,7 @@ const STATUSES: [string, string[]][] = [
 // Two cards a screen writes itself: it has the facts, the card only draws them.
 const TRACE_CARD = (
   <HoverCard title="invoke_agent support-bot" icon="trace" label="Trace invoke_agent support-bot" aside={<IdChip value="tr_8f3a61c2" label="trace id" />}
-    chips={<><Chip icon="clock">3.7 s</Chip><Chip icon="tokens">5.7k tokens</Chip><Chip>$0.03</Chip><Chip>6 steps</Chip></>}
+    chips={<><DurationChip ms={3700} /><CostChip usd={0.03} /><Chip size="sm">6 steps</Chip></>}
     note="Recovered: refund_order timed out once and was retried. Started Dec 27, 00:40."
     links={[{ label: 'Open trace', href: '#/kit/rows' }]} />
 );
@@ -262,6 +262,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </span>
         </It>
         <It note="maxWidth on an id that fits: whole"><span className="chips"><IdChip value="tr_8f3a61c2" maxWidth={168} /></span></It>
+        <It note="short: the screen's short form of a long id; a press copies the whole id, and the tooltip says it">
+          <span className="chips"><IdChip value="batch_0194a3c05e1d7a008000000000000042" label="job id" short="batch_…0042" /></span>
+        </It>
       </div>
     ),
   },
@@ -520,19 +523,19 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </It>
         <It note="an operation">
           <HoverCard title="support.reply" icon="ops"
-            chips={<><Chip>6,766 calls, 7 d</Chip><Chip>$1,554.63</Chip><Chip>2.9% errors</Chip><Chip icon="clock">4.2 s p95</Chip></>}
+            chips={<><Chip>6,766 calls, 7 d</Chip><CostChip usd={1554.63} /><Chip>2.9% errors</Chip><Chip icon="clock">4.2 s p95</Chip></>}
             note="Runs on large-1 at fake-a, falls back to small-1. Served by its fallback since 00:39."
             links={[{ label: 'Open operation', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
         <It note="a model">
           <HoverCard title="large-1" icon="model"
-            chips={<><Chip>11,159 calls, 7 d</Chip><Chip>$2,200.38</Chip><Chip>1.9% errors</Chip></>}
+            chips={<><Chip>11,159 calls, 7 d</Chip><CostChip usd={2200.38} /><Chip>1.9% errors</Chip></>}
             note="Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens."
             links={[{ label: 'Open model', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
         <It note="a vendor">
           <HoverCard title="fake-a" icon="vendor"
-            chips={<><Chip>12,480 calls, 7 d</Chip><Chip>$2,320.50</Chip><Chip tone="fail">36% errors, 5 min</Chip></>}
+            chips={<><Chip>12,480 calls, 7 d</Chip><CostChip usd={2320.5} /><Chip tone="fail">36% errors, 5 min</Chip></>}
             note="Serves 5 models. Failing since 00:39: its calls fall back to fake-b."
             links={[{ label: 'Open vendor', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
