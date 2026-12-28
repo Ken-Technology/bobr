@@ -169,8 +169,9 @@ const BUDGETS: Column<BudgetStatus>[] = [
 ];
 
 // all is a brief table's last line (the kit's briefFooter): how many the whole list holds, as a link to that list.
-// The table shows the five that spent most; "All 8 agents" says there are more and where. While the number is not
-// read it is the words alone.
+// The table shows the five that spent most; "All 8 operations" says there are more and where. While the number is not
+// read it is the words alone. So it is for the agents: the Agents list also holds the keys with a role that were made
+// for no client, which are no rows of Home's table.
 function all(n: number | undefined, [one, many]: [string, string], to: string): ReactElement {
   return <a className="link" href={to}>{n === undefined ? `All ${many}` : n === 1 ? `1 ${one}` : `All ${count(n)} ${many}`}</a>;
 }
@@ -248,7 +249,7 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
           {part([keys, callers], rows.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
             <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
-              onRowClick={(a) => navigate(agentHref(a))} briefFooter={all(rows.length, ['agent', 'agents'], href('agents'))} />)}
+              onRowClick={(a) => navigate(agentHref(a))} briefFooter={all(undefined, ['agent', 'agents'], href('agents'))} />)}
         </Block>
       )}
       <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ href: href('operations') }}>

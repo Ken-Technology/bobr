@@ -34,7 +34,7 @@ const project = (has: { vendors?: unknown[]; models?: unknown[]; calls?: unknown
 ];
 const VENDOR = { kind: 'vendor', name: 'fake-a', version: 1, spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', key_ref: 'fake-a-key' } };
 const MODEL = { kind: 'model', name: 'large-1', version: 1, spec: { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'large-1' }] }] } };
-const CALL = { call_id: 'c1', started_at: new Date().toISOString() };
+const CALL = { call_id: 'c1', status: 'ok', vendor: 'fake-a', started_at: new Date().toISOString() };
 // A whole budget row, as the API sends it: the Budgets table draws it.
 const QUOTA = { name: 'quota.caller.support-bot', spec: { limit: 5, hard: true, match: { caller: ['support-bot'] } }, state: 'ok', spent: 1, limit: 5, used: 0.2, bucket_counts: {} };
 const EVERYTHING = {
@@ -103,6 +103,37 @@ describe('Home', () => {
     expect(within(started()!).getByText('0 of 6 done')).toBeTruthy();
     expect([cards()[3].className, cards()[3].getAttribute('href')]).toEqual(['stepc', '#/agents?connect=']);
     expect(cards()[3].textContent).not.toContain('1 agent');
+  });
+
+  it('leaves Send your first call open while no call went through, and reads the last one that did when the newest failed', async () => {
+    const refused = { call_id: 'c2', status: 'refused', started_at: new Date().toISOString() };
+    const ledger = (passed: unknown[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => ({ body: { calls: req.query.get('status') === 'ok' ? passed : [refused], next_cursor: '' } }) });
+    const asks = (calls: { path: string; query: URLSearchParams }[]) => calls.filter((c) => c.path === '/admin/v1/calls').map((c) => [c.query.get('status'), c.query.get('limit')]);
+    const keyless = { ...VENDOR, spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' } };
+
+    const none = await renderSettled({ hash: '#/home', routes: [NO_INBOX, ledger([]), ...project({ vendors: [keyless], models: [MODEL] })] });
+    await waitFor(() => expect(cards().map((c) => c.className).slice(0, 3)).toEqual(['stepc next', 'stepc done', 'stepc']));
+    expect(cards()[2].getAttribute('href')).toBe('#/quickstart');
+    expect(started()!.className).toBe('cl');
+    expect(asks(none.calls)).toEqual([[null, '1'], ['ok', '1']]);
+    // The ledger holds a call, so the day's tiles do not say the project never had one.
+    expect(within(screen.getByRole('region', { name: 'Last 24 hours' })).getByText('No calls')).toBeTruthy();
+    cleanup();
+
+    // One went through before it: the step is done, and so is the vendor that took it with no key.
+    await renderSettled({ hash: '#/home', routes: [NO_INBOX, ledger([CALL]), ...project({ vendors: [keyless], models: [MODEL] })] });
+    await waitFor(() => expect(cards().map((c) => c.className).slice(0, 4)).toEqual(['stepc done', 'stepc done', 'stepc done', 'stepc next']));
+    expect(started()!.className).toBe('cl fold');
+  });
+
+  it("lists no agent for the project's own admin key: the table offers Connect an agent, as the step does", async () => {
+    const own = { id: 'k0', project: 'demo', name: 'admin', role: 'admin', prefix: 'bobr_x', created_at: '2026-03-01T00:00:00Z', last_used_at: new Date().toISOString() };
+    await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ keys: [own], budgets: [QUOTA] })] });
+    const agents = screen.getByRole('region', { name: 'Agents' });
+    expect(within(agents).queryByRole('table')).toBeNull();
+    expect(within(agents).getByText('No agents yet')).toBeTruthy();
+    expect(within(agents).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
   });
 
   describe('the way to the sheet that sends a call', () => {

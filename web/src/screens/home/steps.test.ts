@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import type { APIKey, ApiObject } from '../../api/types';
-import { agentKeys, kindOf } from '../keys/spenders';
+import { agentKeys } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
-import { type StartReads, stepsOf } from './steps';
+import { connectedAgents, type StartReads, stepsOf } from './steps';
 import { agentRows } from './summary';
 
 const NOW = new Date('2026-03-10T12:00:00Z');
@@ -48,6 +48,28 @@ describe('the get-started steps', () => {
     expect([one.done, one.fact]).toEqual([true, '1 vendor']);
   });
 
+  it('count a vendor with no key once a call went through at it', () => {
+    const vendors = [obj('fake-a', { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' })];
+    const calls = (row: object) => ({ calls: [{ call_id: 'c1', ...row }], next_cursor: '' }) as unknown as StartReads['calls'];
+    expect(step(reads({ vendors, calls: calls({ status: 'ok', vendor: 'fake-a' }) }), 'vendor').done).toBe(true);
+    // Not a call that failed there, nor one that went through at a vendor the project has no more.
+    expect(step(reads({ vendors, calls: calls({ status: 'error', vendor: 'fake-a' }) }), 'vendor').done).toBe(false);
+    expect(step(reads({ vendors, calls: calls({ status: 'ok', vendor: 'fake-b' }) }), 'vendor').done).toBe(false);
+    // The newest call failed, and one before it went through.
+    expect(step(reads({ vendors, calls: calls({ status: 'refused' }), passed: calls({ status: 'ok', vendor: 'fake-a' }) }), 'vendor').done).toBe(true);
+  });
+
+  it('count the first call only once one went through', () => {
+    const calls = (row: object) => ({ calls: [{ call_id: 'c1', ...row }], next_cursor: '' }) as unknown as StartReads['calls'];
+    for (const status of ['refused', 'error']) {
+      const failed = step(reads({ calls: calls({ status, started_at: '2026-03-10T11:57:00Z' }) }), 'call');
+      expect([failed.done, failed.href], status).toEqual([false, '#/quickstart']);
+    }
+    // One went through before the newest, which failed: done, and the fact is still when the last call was.
+    const both = step(reads({ calls: calls({ status: 'error', started_at: '2026-03-10T11:57:00Z' }), passed: calls({ status: 'ok', started_at: '2026-03-10T11:00:00Z' }) }), 'call');
+    expect([both.done, both.fact, both.href]).toEqual([true, 'Last call 3\u00a0min\u00a0ago', '#/calls']);
+  });
+
   it('count a model once a tier of its route names a vendor', () => {
     expect(step(reads({ models: [obj('large-1', { route: [] })] }), 'model').done).toBe(false);
     const two = step(reads({ models: [obj('large-1', { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'large-1' }] }] }), obj('small-1', { route: [] })] }), 'model');
@@ -55,13 +77,13 @@ describe('the get-started steps', () => {
   });
 
   it('say when the last call and the last eval run were, and lead to their lists', () => {
-    const call = step(reads({ calls: { calls: [{ call_id: 'c1', started_at: '2026-03-10T11:57:00Z' }], next_cursor: '' } as unknown as StartReads['calls'] }), 'call');
+    const call = step(reads({ calls: { calls: [{ call_id: 'c1', status: 'ok', started_at: '2026-03-10T11:57:00Z' }], next_cursor: '' } as unknown as StartReads['calls'] }), 'call');
     expect([call.done, call.fact, call.href]).toEqual([true, 'Last call 3\u00a0min\u00a0ago', '#/calls']);
     const run = step(reads({ runs: { runs: [{ id: 'r1', created_at: '2026-03-10T10:00:00Z' }] } as unknown as StartReads['runs'] }), 'eval');
     expect([run.done, run.fact]).toEqual([true, 'Last run 2\u00a0h\u00a0ago']);
   });
 
-  it('count an agent once a live key made for a client has called, and say how many agents the Agents tab lists', () => {
+  it('count an agent once a live key made for a client has called, and say how many were connected', () => {
     const quiet = [key('ci-deploy', { role: 'change', client: 'codex' }), key('checkout-web', { last_used_at: '2026-03-10T11:00:00Z' }),
       key('triage-agent', { client: 'cursor', last_used_at: '2026-03-01T00:00:00Z', revoked_at: '2026-03-02T00:00:00Z' })];
     expect(step(reads({ keys: quiet }), 'agent').done).toBe(false);
@@ -78,18 +100,19 @@ describe('the get-started steps', () => {
     expect(more.done).toBe(false);
   });
 
-  it('say the number of agents the Agents tab counts, a key with a role and no client included', () => {
-    // The tab lists every live key made for a client or with a role above call (keys/spenders kindOf): the admin
-    // key and a script's key are rows of it. So the fact is 3 here, never "1 agent" over a tab that counts 3.
-    const keys = [key('admin', { role: 'admin' }), key('ops-script', { role: 'change' }), key('checkout-web'),
-      key('support-bot', { client: 'claude-code', last_used_at: '2026-03-10T11:00:00Z' }),
+  it('say the number of agents the Agents table lists: the live keys made for a client, of those the Agents tab holds', () => {
+    // The tab also lists a key with a role above call and no client (keys/spenders kindOf): the project's admin key
+    // and a script's. Nobody connected those, so Home names neither an agent, in the step or in the table.
+    const keys = [key('admin', { role: 'admin', last_used_at: '2026-03-10T11:59:00Z' }), key('ops-script', { role: 'change' }), key('checkout-web'),
+      key('support-bot', { client: 'claude-code', last_used_at: '2026-03-10T11:00:00Z' }), key('ci-deploy', { client: 'codex' }),
       key('triage-agent', { client: 'cursor', revoked_at: '2026-03-02T00:00:00Z' })];
-    const tab = keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent');
-    expect(tab.map((k) => k.name)).toEqual(['admin', 'ops-script', 'support-bot']);
-    expect(agentKeys(keys)).toEqual(tab);
-    expect(agentRows(keys, undefined, undefined, NOW).map((a) => a.name).sort()).toEqual(tab.map((k) => k.name).sort());
+    const connected = connectedAgents(keys).map((k) => k.name);
+    expect(connected).toEqual(['support-bot', 'ci-deploy']);
+    expect(agentKeys(keys).map((k) => k.name)).toEqual(['admin', 'ops-script', ...connected]);
+    expect(agentRows(keys, undefined, undefined, NOW).map((a) => a.name).sort()).toEqual([...connected].sort());
     const s = step(reads({ keys }), 'agent');
-    expect([s.done, s.fact]).toEqual([true, '3 agents']);
+    expect([s.done, s.fact]).toEqual([true, '2 agents']);
+    expect(connectedAgents(undefined)).toEqual([]);
   });
 
   it("count any budget row, an agent's quota included", () => {
