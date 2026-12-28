@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Invented rubrics and label items for `pnpm demo` and the tests. labelRoutes holds its own queue, plus what enqueue added,
-// so each call starts fresh: next answers a rubric's items in order, then no item, and 404 for a
+// so each call starts fresh, with the answers people labelled before (the ones the judges were calibrated on) done: next answers a rubric's items in order, then no item, and 404 for a
 // rubric that does not exist, as the server does; a submit moves one item from pending to done and
 // answers the judge's choice; a skip moves one to skipped.
 import type { ApiObject } from '../../api/types';
@@ -90,6 +90,12 @@ const queueJudges = (rubric: string): Queue['judges'] =>
     .filter((o) => o.what.rubric === rubric && o.what.kind === 'classify' && !o.what.runner && o.trust.to_go > 0)
     .map((o) => ({ judge: o.judge, to_go: o.trust.to_go }));
 
+// labelled is how many of a rubric's answers people have labelled: the labels_now of its judges' overviews, which
+// the judge's page counts ("On the 34 answers people labelled"). The queue holds them as done, so the Labels screen
+// and the judge's page agree on that number too.
+const labelled = (rubric: string): number =>
+  Math.max(0, ...(Object.values(overviews) as JudgeOverview[]).filter((o) => o.what.rubric === rubric).map((o) => o.trust.labels_now));
+
 // queued is what POST /admin/v1/eval/labels/enqueue added to each rubric's queue since the demo started, and inQueue each
 // rubric's trace or answer already queued. Every labelRoutes counts them in its queues' pending.
 const queued = new Map<string, number>();
@@ -106,8 +112,8 @@ export function enqueue(rubric: string, keys: string[]): { added: number; duplic
 
 export function labelRoutes(): FixtureRoute[] {
   const queues: Queue[] = [
-    { rubric: 'helpful', pending: 34, done: 0, skipped: 0, locked: 0, judges: queueJudges('helpful') },
-    { rubric: 'tone', pending: 18, done: 0, skipped: 0, locked: 0, judges: queueJudges('tone') },
+    { rubric: 'helpful', pending: 34, done: labelled('helpful'), skipped: 0, locked: 0, judges: queueJudges('helpful') },
+    { rubric: 'tone', pending: 18, done: labelled('tone'), skipped: 0, locked: 0, judges: queueJudges('tone') },
   ];
   const left: Record<string, Item[]> = Object.fromEntries(Object.entries(labelItems).map(([k, v]) => [k, [...v]]));
   const taken = new Map<string, Item>();

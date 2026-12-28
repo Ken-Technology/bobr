@@ -4,6 +4,8 @@
 /* A judge's recent verdicts (JudgeVerdicts.tsx), under .jg, the judges screen's root. */
 .jg .jgv{overflow:hidden}
 .jg .jgv-p{margin:0;padding:12px 16px;font-size:13.5px}
+/* right under the card's title a line follows it closely, as the lede of the card above does */
+.jg .jgv .card-h + .jgv-p{padding-top:0}
 .jg .jgv-p + .dtbl-wrap{border-top:1px solid var(--line)}
 .jg .jgv .dtbl-wrap + .jgv-p{border-top:1px solid var(--line)}
 .jg .jgv .dtbl tbody th,.jg .jgv .dtbl tbody td{vertical-align:top;line-height:1.45;padding-top:11px;padding-bottom:11px}

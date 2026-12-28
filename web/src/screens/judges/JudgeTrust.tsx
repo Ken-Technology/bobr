@@ -5,8 +5,9 @@
 // its held-out labels are from the bar, when it was last calibrated, and the next step: label answers in
 // its rubric's queue, or calibrate it. A runner judge and a pairwise one are never calibrated here, so their
 // card says why and offers neither. JudgeSteps is the next step's two buttons alone: the judge's page draws
-// them in its header, after Edit judge and with the filled one last, as every record page's header has its
-// actions, and the card then keeps the sentence, the bar and the line about a calibration run.
+// them in its header, after Edit and with the filled one last, as every record page's header has its
+// actions, and the card then keeps the sentence, the bar and the line about a calibration run. The run that
+// calibrated it is the kit's tag of a linked record.
 import { Fragment, type ReactElement } from 'react';
 import { count, dateShort } from '../../lib/format';
 import { href } from '../../shell/route';
@@ -42,7 +43,7 @@ function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
         <span>{kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}</span>
         <span>
           {t.calibrated_at
-            ? <>{`Calibrated ${dateShort(t.calibrated_at)}`}{t.run && <> in run <EntityLink kind="run" name={t.run} /></>}</>
+            ? <>{`Calibrated ${dateShort(t.calibrated_at)}`}{t.run && <> in run <EntityLink kind="run" name={t.run} variant="tag" /></>}</>
             : 'Never calibrated'}
         </span>
       </div>

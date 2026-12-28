@@ -17,15 +17,18 @@
 
 /* the list: the kit's toolbar, list body, table and docked bulk bar are children of .jg and bring their own
    looks; these lay out what a cell holds */
-/* what follows a judge's name on its line: its version, and the server's reason in plain words; a block so a long
-   reason ends in an ellipsis */
+/* what follows a judge's name on its line: its version */
 .jg .jg-v{font-size:12.5px;font-weight:400;flex:none}
-.jg .jg-why{display:inline-block;flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:20px;font-weight:400}
+/* the server's reason in plain words, after the bar it explains; a block so a long reason ends in an ellipsis */
+.jg .jg-why{display:inline-block;flex:0 1 auto;min-width:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:20px;font-weight:400}
 /* the status in words on a phone row's second line */
 .jg .jg-word{color:var(--text-2)}
 .jg .jg-runs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
-/* the distance to the bar is one line of the row; it wraps where the window is too narrow for the table's columns */
-.jg .jg-dist{display:inline-flex;flex-wrap:wrap;gap:0 10px;font-size:12.5px}
+/* the distance to the bar is one line of the row: the bar of the judge's own page at the width of a cell, the number
+   in the text's tone, then the reason; it wraps where the window is too narrow for the table's columns */
+.jg .jg-dist{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 10px;min-width:0;font-size:12.5px}
+.jg .jg-dist .jg-lb{flex:none;width:72px}
+.jg .jg-n{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media (min-width:1280px){.jg .jg-dist{flex-wrap:nowrap;white-space:nowrap}}
 /* the line under the toolbar when a status filter cannot see every judge */
 .jg .jg-fnote{flex:none;margin:0;padding:0 20px 10px;color:var(--muted);font-size:12.5px}

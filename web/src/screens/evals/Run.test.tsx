@@ -91,6 +91,8 @@ describe('a run: the order of its sections', () => {
     expect(before(cases, numbers)).toBe(true);
     expect(before(numbers, candidates)).toBe(true);
     expect(before(candidates, diff)).toBe(true);
+    // One heading stands over cards, the group's: every section's own title is in its card's header.
+    expect([...document.querySelectorAll('.ev-h2')].map((h) => h.textContent)).toEqual(['The numbers']);
   });
 
   // A run's detail from a server that leaves out its verdicts, and a checks answer with no check: the

@@ -55,12 +55,19 @@ function sentenceParts(text: string, names: string[]): { text: string; mono: boo
 }
 
 // Sentence draws a line with each name in mono, and the judge named, when given, as a link to its page.
-function Sentence({ text, names, judge }: { text: string; names: string[]; judge?: string }) {
+function Sentence({ text, names, judge, judgeVersion }: { text: string; names: string[]; judge?: string; judgeVersion?: number }) {
+  // The judge's tag writes its version, so the " v2" the sentence has after the name is left out of the words.
+  const version = judge && judgeVersion ? ` v${judgeVersion}` : undefined;
+  const parts = sentenceParts(text, names);
   return (
     <>
-      {sentenceParts(text, names).map((p, i) => {
-        if (!p.mono) return <Fragment key={i}>{p.text}</Fragment>;
-        if (judge && p.text === judge) return <EntityLink key={i} kind="judge" name={judge} preview={false} />;
+      {parts.map((p, i) => {
+        const before = parts[i - 1];
+        if (!p.mono) return <Fragment key={i}>{version && before?.mono && before.text === judge && p.text.startsWith(version) ? p.text.slice(version.length) : p.text}</Fragment>;
+        if (judge && p.text === judge) {
+          const versioned = version !== undefined && parts[i + 1]?.text.startsWith(version);
+          return <EntityLink key={i} kind="judge" name={judge} variant="tag" className="sm" version={versioned ? judgeVersion : undefined} preview={false} />;
+        }
         return <span key={i} className="mono">{p.text}</span>;
       })}
     </>
@@ -79,7 +86,7 @@ function Progress({ done, total }: { done: number; total: number }) {
 
 // Line draws one reason in words. While the run is running or paused, "no numbers yet" says how many cases have a
 // result so far, with a bar of them under it when total, the cases the run reads, is known. A judge whose scores
-// do not count is named as a link to its page, then, once it has been calibrated, a link on its own line to where
+// do not count is named by its tag, a link to its page, then, once it has been calibrated, a link on its own line to where
 // it disagreed with people on its page.
 function Line({ r, names, going, cases, total }: { r: VerdictReason; names: string[]; going: boolean; cases?: number; total?: number }) {
   if (r.code === 'no_summary' && going && cases !== undefined) {
@@ -88,7 +95,7 @@ function Line({ r, names, going, cases, total }: { r: VerdictReason; names: stri
   if (r.code !== 'judge_not_counted' || !r.judge) return <Sentence text={reasonWords(r)} names={names} />;
   return (
     <>
-      <Sentence text={reasonWords(r)} names={names} judge={r.judge} />
+      <Sentence text={reasonWords(r)} names={names} judge={r.judge} judgeVersion={r.judge_version} />
       {r.judge_status !== 'uncalibrated' && (
         <>{' '}<a className="link rr-see" href={`${href('judges', r.judge)}?show=disagreements`}>See where it disagreed with people</a></>
       )}
@@ -147,12 +154,14 @@ function tiles(v: RunVerdict, drop: boolean): Tile[] {
   const what = v.measure === 'code_score' ? 'Code checks score' : 'Score';
   const vsBase = v.against === 'baseline';
   if (vsBase && v.baseline_score !== undefined) {
-    // The difference and its interval as a value and its range in words, "0.000, between 0.000 and 0.000".
+    // The difference with its interval as a range, then the drop allowed, each a sentence of its own:
+    // "Difference 0.000 (range 0.000 to 0.000). The bar allows a drop of 0.020."
     const ends = v.diff_low !== undefined && v.diff_high !== undefined;
-    const allowed = !drop ? '' : v.max_drop === 0 ? ', no drop allowed' : `, a drop of at most ${fmtScore(v.max_drop)} allowed`;
+    const range = ends ? ` (range ${fmtScore(v.diff_low)} to ${fmtScore(v.diff_high)})` : '';
+    const allowed = !drop ? '' : v.max_drop === 0 ? ' The bar allows no drop.' : ` The bar allows a drop of ${fmtScore(v.max_drop)}.`;
     out.push({
       label: `${what}, against the baseline`, value: fmtScore(v.score), versus: fmtScore(v.baseline_score),
-      sub: v.diff === undefined ? undefined : `${fmtDiff(v.diff)}${ends ? `, ${fmtBetween(v.diff_low, v.diff_high)}` : ''}${allowed}`,
+      sub: v.diff === undefined ? undefined : `Difference ${fmtDiff(v.diff)}${range}.${allowed}`,
       tip: v.diff === undefined || !ends ? undefined : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}`,
     });
   } else {

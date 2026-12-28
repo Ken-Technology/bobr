@@ -6,7 +6,7 @@
 // (thinking, temperature, the longest reply, a reason per choice) and its prompt template. Every change goes
 // through patch, so a field the form does not show is written back as it was. The form never writes a
 // runner: a runner judge keeps its runner until the person picks a model instead. Thinking offers the levels
-// of the model it runs on; a panel, the levels every model of the panel has. New judge and Edit judge open
+// of the model it runs on; a panel, the levels every model of the panel has. New judge and a judge's Edit open
 // it in place.
 import { type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiObject, ThinkingLevels } from '../../api/types';
@@ -312,7 +312,8 @@ export function NewJudgeButton({ header }: { header?: boolean } = {}): ReactElem
   );
 }
 
-// EditJudgeButton opens the drawer on a stored judge, read by name, for a role that may write judges. onSaved
+// EditJudgeButton opens the drawer on a stored judge, read by name, for a role that may write judges. Its word is
+// "Edit", as on every record's page: the page it stands on says what is edited. onSaved
 // gets the new version, so the page reads itself again; a delete goes back to the list. The drawer is drawn
 // in the page header's actions (Panel has no portal), so .jf-host gives it back the page's alignment and
 // text size.
@@ -323,7 +324,7 @@ export function EditJudgeButton({ name, onSaved }: { name: string; onSaved?(o: A
   const close = () => setOpen(false);
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}>Edit judge</Button>
+      <Button size="sm" onClick={() => setOpen(true)}>Edit</Button>
       {open && (
         <div className="jf-host">
           <JudgeEditor name={name} onClose={close}

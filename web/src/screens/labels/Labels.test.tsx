@@ -6,6 +6,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled, renderWithApp } from '../../test/render';
+import { overviews } from '../judges/fixtures.overview';
 import { labelItems, labelRoutes, rubricObjects } from './fixtures';
 import type { Item, NextAnswer, Queue } from './labels';
 
@@ -59,7 +60,7 @@ describe('labels', () => {
     };
     const { calls } = await open('helpful', [leaky, ...routes]);
 
-    expect(await screen.findByText('1 of 34')).toBeTruthy();
+    expect(await screen.findByText('35 of 68')).toBeTruthy();
     expect(screen.getByText('34 left')).toBeTruthy();
     expect(screen.getByText('Where is my order 4417? I placed it last Monday.')).toBeTruthy();
     expect(screen.getByText(FIRST)).toBeTruthy();
@@ -121,20 +122,20 @@ describe('labels', () => {
 
   it('keeps the answered item\'s number until Next', async () => {
     const { user, calls } = await open();
-    expect(screen.getByText('1 of 34')).toBeTruthy();
+    expect(screen.getByText('35 of 68')).toBeTruthy();
     await user.keyboard('1');
     await user.keyboard('{Enter}');
     await screen.findByText('Judge: yes');
     // The counts read again after the submit count the item done: the bar moves, the number stays.
     expect(await screen.findByText('33 left')).toBeTruthy();
     expect(calls.filter((c) => c.method === 'GET' && c.path === LIST).length).toBeGreaterThan(1);
-    expect(screen.getByText('1 of 34')).toBeTruthy();
-    expect(screen.queryByText('2 of 34')).toBeNull();
-    expect(screen.getByRole('progressbar', { name: 'Labelled' }).getAttribute('aria-valuenow')).toBe('1');
+    expect(screen.getByText('35 of 68')).toBeTruthy();
+    expect(screen.queryByText('36 of 68')).toBeNull();
+    expect(screen.getByRole('progressbar', { name: 'Labelled' }).getAttribute('aria-valuenow')).toBe('35');
 
     await user.keyboard('{Enter}');
     expect(await screen.findByText(SECOND)).toBeTruthy();
-    expect(await screen.findByText('2 of 34')).toBeTruthy();
+    expect(await screen.findByText('36 of 68')).toBeTruthy();
   });
 
   it('says when the rubric does not exist', async () => {
@@ -164,7 +165,7 @@ describe('labels', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByText(SECOND)).toBeTruthy();
     expect(posts(calls, NEXT)).toHaveLength(2);
-    expect(await screen.findByText('2 of 34')).toBeTruthy();
+    expect(await screen.findByText('36 of 68')).toBeTruthy();
     expect(screen.getByText('33 left')).toBeTruthy();
     expect(screen.getByText("The judge's panel split")).toBeTruthy();
     expect(screen.queryByText(/Judge:/)).toBeNull();
@@ -195,7 +196,7 @@ describe('labels', () => {
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')).toHaveLength(1);
     expect(posts(calls, '/admin/v1/eval/labels/li-1/skip')[0].body).toBeUndefined();
     expect(submits(calls)).toHaveLength(0);
-    expect(await screen.findByText('1 of 33')).toBeTruthy();
+    expect(await screen.findByText('35 of 67')).toBeTruthy();
 
     // Capital S skips too; the Skip button does the same.
     await user.keyboard('S');
@@ -471,7 +472,7 @@ describe('labels', () => {
     expect(helpful.firstElementChild).toBe(mark.closest('td'));
     expect(mark.closest('td')!.className).toContain('dtbl-ic');
     // Progress is plain numbers at the right, labelled of total.
-    expect(cellOf(helpful, 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('0 of 34');
+    expect(cellOf(helpful, 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('34 of 68');
     expect(cellOf(helpful, 'Labelled').classList.contains('r')).toBe(true);
     expect(cellOf(helpful, 'To label').querySelector('.dtbl-v')!.textContent).toBe('34');
     expect(cellOf(helpful, 'To label').classList.contains('r')).toBe(true);
@@ -494,6 +495,17 @@ describe('labels', () => {
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     // The tab says how many queues there are, as every tab over a list does.
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Label queues 2' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it("counts as labelled in a demo queue the answers its judge's page says people labelled", async () => {
+    // The judge's page says "On the 34 answers people labelled" from its overview's labels_now: the queue of its
+    // rubric holds the same answers as done, so the two pages never contradict each other.
+    const list = labelRoutes().find((r) => r.method === 'GET' && r.path === LIST)!;
+    const { queues } = (await list.reply({} as ApiRequest, null)).body as { queues: Queue[] };
+    expect(queues.map((q) => [q.rubric, q.done])).toEqual([['helpful', overviews.helpful.trust.labels_now], ['tone', overviews.tone.trust.labels_now]]);
+    renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    expect(cellOf(await queueRow('helpful'), 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('34 of 68');
+    expect(cellOf(await queueRow('tone'), 'Labelled').querySelector('.dtbl-v')!.textContent).toBe('22 of 40');
   });
 
   it('says in each row how many more held-out labels each judge of its rubric needs, the judge a link to its page', async () => {

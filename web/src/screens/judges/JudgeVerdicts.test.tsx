@@ -29,10 +29,11 @@ const overviewRoute = (name: string, body: unknown): FixtureRoute => ({
 });
 const verdictsRoute = (name: string, reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: PATH(name), reply });
 
-// section is what the section draws under its heading: the card, which holds the table or the empty state.
+// section is the section's card: its heading is the card's header, over the table or the empty state.
 async function section(): Promise<HTMLElement> {
   const h = await screen.findByRole('heading', { name: 'Recent verdicts' });
-  return h.nextElementSibling as HTMLElement;
+  expect(h.parentElement!.className).toBe('card-h');
+  return h.closest('.card') as HTMLElement;
 }
 
 const rows = (card: HTMLElement) => [...card.querySelectorAll('tbody tr')] as HTMLElement[];
@@ -50,6 +51,8 @@ describe("a judge's recent verdicts", () => {
     for (const text of ['4\u00a0h\u00a0ago', v.answer!, 'yes', v.reason!]) expect(all[0].textContent).toContain(text);
     expect(within(all[0]).getByText('yes').className).toBe('pill ol');
     expect(within(all[0]).getByRole('link', { name: 'c12' }).getAttribute('href')).toBe('#/evals/runs/run-q2?case=c12');
+    // The case is the kit's tag of a linked record.
+    expect(within(all[0]).getByRole('link', { name: 'c12' }).className).toBe('chip ol');
     expect(within(all[0]).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
     // The UTC time is the relative time's title.
     expect(within(all[0]).getByText('4 h ago').getAttribute('title')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2} UTC$/);

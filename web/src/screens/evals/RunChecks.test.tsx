@@ -41,7 +41,9 @@ describe('a run: results by check', () => {
   it('shows each check with each side, under its heading', async () => {
     at('#/evals/runs/run-q2');
     const t = await table();
-    expect(screen.getByRole('heading', { level: 2, name: 'Results by check' })).toBeTruthy();
+    const heading = screen.getByRole('heading', { level: 2, name: 'Results by check' });
+    expect(heading.parentElement!.className).toBe('card-h');
+    expect(heading.closest('.card')).toBe(t.closest('.card'));
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
     expect(roles(t)).toEqual([['Baseline', 1], ['Candidate', 1]]);
     expect([...t.querySelectorAll('thead .mono')].map((e) => e.textContent)).toEqual([D, C]);
@@ -149,7 +151,8 @@ describe('a run: results by check', () => {
     const { calls, user } = at('#/evals/runs/run-q2', [
       checksAnswer('run-q2', () => ({ status: 500, body: { error: { code: 'internal', message: 'The store did not answer.' } } })),
     ]);
-    await screen.findByRole('heading', { level: 2, name: 'Results by check' });
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Results by check' });
+    expect(within(heading.closest('.card') as HTMLElement).getByRole('button', { name: 'Try again' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/checks')).toHaveLength(2));
   });

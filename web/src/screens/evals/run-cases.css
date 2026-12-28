@@ -4,8 +4,10 @@
 /* A run's cases (RunCases.tsx) and one case opened in place (CaseDetail.tsx). The table is the kit's DataTable
    (styles/datatable.css); these rules lay out its columns and what its cells hold, the opened case and the
    pinned one. */
-.ev-page .cs-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px}
-.ev-page .cs-head .ev-h2{margin:0}
+/* The card's header (the kit's card-h): the title, the note on what pass and fail read right after it, and the
+   filter at the right edge. It wraps where the three do not fit one line. */
+.ev-page .cs-head{flex-wrap:wrap;gap:8px 16px;padding-bottom:10px}
+.ev-page .cs-head > .sp{display:none}
 .ev-page .cs-head .cs-measure{font-size:13px}
 .ev-page .cs-head .seg{margin-left:auto}
 /* The card clips what it holds to its corners (an open case's tint, a ticked row) without being a scroll box, so

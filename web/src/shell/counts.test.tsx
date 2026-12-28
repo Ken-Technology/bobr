@@ -21,7 +21,8 @@ const demo = (): FixtureRoute[] => [
 ];
 
 // RULE is the rule, a section a line: the tabs whose page is a list of things people set up, which say how many
-// there are. Every other tab is over a stream (calls, traces, runs, a dashboard, an overview) and says none.
+// there are, and Runs, which counts the runs its list has loaded. Every other tab is over a stream (calls, traces,
+// a dashboard, an overview) and says none.
 const RULE: [string, string[]][] = [
   ['Home', []],
   ['Inbox', []],
@@ -30,7 +31,7 @@ const RULE: [string, string[]][] = [
   ['Models', ['Models', 'Vendors', 'Catalog', 'Families', 'Review']],
   ['Calls', []],
   ['Monitoring', ['Alerts']],
-  ['Evals', ['Suites', 'Judges', 'Label queues', 'Datasets']],
+  ['Evals', ['Runs', 'Suites', 'Judges', 'Label queues', 'Datasets']],
   // Tenants lists things too, and has no number: see "has no number on Tenants" below.
   ['Spend', ['Budgets']],
 ];
@@ -127,10 +128,8 @@ describe('the count on a tab', () => {
   // Open list, GET /admin/v1/catalog/review?status=open, which the server bounds (it lists at most 500 items), so
   // it is one request on the other tabs of Models, through the cache the screens share. On Review itself the page
   // tells the number its Show switch has, and the shell reads nothing. The inbox's read, which the shell makes
-  // anyway, would not do: it leaves out the ids no route sends and counts a held source's items as one.
   // Evals > Runs stays without a number: its list is a stream of runs, not things a person set up.
   it("counts the review queue's open items on every tab of Models, and says what the page's own switch says", async () => {
-    expect(TAB_COUNTS.evals).toBe(STREAM);
     const reads = (calls: { path: string; query: URLSearchParams }[]) => calls.filter((c) => c.path === '/admin/v1/catalog/review');
     const on = () => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { pressed: true }).textContent ?? '';
     const models = renderWithApp({ routes: demo(), hash: '#/models' });

@@ -4,8 +4,8 @@
 // The review queue: what bobr would not decide alone, open items first, each drawn as the inbox draws an item: its
 // status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. An admin
 // accepts an item, an editor rejects one or reopens a rejected unmatched id; each asks for a reason in a form under
-// the row. A row's two buttons say what each does to that item ("Run without guards", "Keep the current price"), and
-// where accepting would move a price more than ten times, the one that keeps the guard is the outlined one. One form
+// the row. A row's two buttons say what each does to that item ("Keep the current price", "Run without guards"), and
+// the outlined one is the one that puts nothing at risk: on a guard item, the one that keeps the guard. One form
 // is open at a time: it takes the keyboard when it opens, and Escape closes it. Every value of an item comes from
 // outside bobr, so it is shown as text and cut; a name its details hold links to its page when it has one, and an id
 // is in the code font. The whole queue arrives in one request, so the browser searches and filters it.
@@ -435,13 +435,18 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           const reject = i.status === 'open' && editor;
           const reopen = reopens(i) && editor;
           if (!accept && !reject && !reopen) return null;
-          // The same action has the same place and style in every row: the one that takes what came from upstream
-          // first, outlined, and the one that keeps what is there second, quiet. A price that would move more than
-          // ten times does not swap them: the form that skips its guard warns before the button.
+          // Every row has the same two shapes in the same places: an outlined button first, a quiet text button
+          // after it. The outlined one is the action that puts nothing at risk. Accepting a guard item skips a
+          // guard (it runs the source without them, or writes the price a guard held), so there the outlined button
+          // is the one that keeps what is stored and accepting is the quiet one, whatever the price would move by;
+          // the form that skips the guard warns before its button. On every other row accepting is the outlined one:
+          // it maps an id or keeps what is there.
+          const risky = i.kind === 'guard';
+          const acceptButton = accept && press(i, 'accept', labelOf(i, 'accept'), risky);
+          const rejectButton = reject && press(i, 'reject', labelOf(i, 'reject'), !risky);
           return (
             <div className="rv-acts">
-              {accept && press(i, 'accept', labelOf(i, 'accept'))}
-              {reject && press(i, 'reject', labelOf(i, 'reject'), true)}
+              {risky ? <>{rejectButton}{acceptButton}</> : <>{acceptButton}{rejectButton}</>}
               {reopen && press(i, 'reopen', labelOf(i, 'reopen'))}
             </div>
           );

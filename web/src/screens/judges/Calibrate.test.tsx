@@ -24,7 +24,7 @@ const posts = (calls: ApiRequest[], name: string) => calls.filter((c) => c.metho
 
 // trust is the card the page leads with: the line about a calibration run is drawn in it.
 const trust = () => screen.findByRole('region', { name: 'Whether its scores count' });
-// steps are the header's actions: Calibrate and the link to the label queue sit there, after Edit judge.
+// steps are the header's actions: Calibrate and the link to the label queue sit there, after Edit.
 const steps = () => document.querySelector('header.hdr .acts') as HTMLElement;
 
 // start opens the confirm from the header's Calibrate and confirms it.
@@ -367,7 +367,7 @@ describe('calibrate: the edges', () => {
     renderWithApp({ routes: [overviewRoute('helpful', runner), ...fixtures], hash: '#/judges/helpful' });
     await trust();
     const none = (await screen.findByText('Not run')).closest('.empty') as HTMLElement;
-    expect(within(none).getByRole('button', { name: 'Edit judge' })).toBeTruthy();
+    expect(within(none).getByRole('button', { name: 'Edit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
     expect(screen.queryByText(/calibrate it with Calibrate/)).toBeNull();
   });
