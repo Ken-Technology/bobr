@@ -48,8 +48,11 @@ export interface Column<R> {
   // column that asks). 'line' is the second line, drawn as on a wide screen, in column order. 'hide' leaves it off.
   // Unset, a column is 'line'; in a table that places a column with phone, one past the sixth is 'hide' unless its
   // header is empty (a row's actions): the icon column is not one of the six. A table with no phone on any column
-  // predates it and keeps every column.
-  phone?: 'title' | 'end' | 'line' | 'hide';
+  // predates it and keeps every column. 'first' rides on the first line too, after the name and before the end
+  // cell, for a short value that belongs beside the name (who called): it takes what the name leaves, so it is
+  // the part of the line that is cut, with an ellipsis, before the name is. It shows no label, and more than one
+  // column may ask.
+  phone?: 'title' | 'end' | 'line' | 'hide' | 'first';
   // On a phone its header shows before the value ("Steps 6"). Unset, a second-line cell of a column with a header
   // shows it and the end cell does not. false is for a cell that says what it is by itself (a duration, tokens or
   // cost chip, a status mark, an entity's tag): then only a screen reader gets the header.
@@ -118,7 +121,7 @@ const DRAWN = new WeakMap<object, Map<string, ReadonlySet<string>>>();
 // PHONE_COLUMNS is how many columns a phone row holds before the rest are left off.
 const PHONE_COLUMNS = 6;
 
-type Place = 'title' | 'icon' | 'end' | 'line' | 'hide';
+type Place = 'title' | 'icon' | 'end' | 'line' | 'hide' | 'first';
 
 // places is where each column's cell goes in a phone row. The six-column limit is for a table that places its
 // columns with phone: the older lists (hidePhone and phoneAside only) say which columns a phone drops themselves.
@@ -133,6 +136,7 @@ function places<R>(columns: Column<R>[], titleAt: number): Place[] {
     const asked = c.phone ?? (c.hidePhone ? 'hide' : c.phoneAside ? 'end' : undefined);
     if (asked === 'hide') return 'hide';
     if (c.icon) return 'icon';
+    if (asked === 'first') return 'first';
     if (asked === 'end' && !end) {
       end = true;
       return 'end';
@@ -307,7 +311,10 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // for a brief table whose rows have no page of their own (a tenant's keys): its phone row keeps the second line
 // every other table's has, each cell with its label, so nothing a row says is lost on a phone. In any table twoLine
 // also draws the title column's under as the row's second line beside an open peek on a wide screen, where the
-// columns that are not kept are gone. When activeKey changes, its
+// columns that are not kept are gone. phoneOneLine keeps a phone card's second line on one row, for a list whose
+// card is two lines whatever a row holds (a call: what answered and what it took): no cell there shows its label,
+// each takes the room it needs and no more, a right-aligned column's cell (a number: a duration, a cost) is
+// always whole, and the others are cut inside their own cells where the line is short. When activeKey changes, its
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
@@ -340,7 +347,7 @@ export function DataTable<R>(p: {
   rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
   groupFold?: string; groups?: RowGroup[];
-  rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean;
+  rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean; phoneOneLine?: boolean;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
@@ -430,7 +437,7 @@ export function DataTable<R>(p: {
   const keptGroup = (g: { columns: Column<R>[] }) => (groupRow && keptRun(g) ? '' : undefined);
   // inline is a column whose cell rides in a phone card's line of chips with its header before it (phoneInline):
   // a second-line cell that shows its header. Any other cell has no labelled line to give up.
-  const inline = (c: Column<R>, j: number) => !!c.phoneInline && place[j] === 'line' && (c.phoneLabel ?? headed(c.header));
+  const inline = (c: Column<R>, j: number) => !p.phoneOneLine && !!c.phoneInline && place[j] === 'line' && (c.phoneLabel ?? headed(c.header));
   const hasInline = columns.some(inline);
   // hrefOf is the row's address; an empty one is none.
   const hrefOf = (row: R) => rowHref?.(row) || undefined;
@@ -615,7 +622,7 @@ export function DataTable<R>(p: {
             </td>
           )}
           {columns.map((c, j) => {
-            const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.nowrap && 'dtbl-nw', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
+            const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.nowrap && 'dtbl-nw', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside', place[j] === 'first' && 'dtbl-first');
             const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
             const shownCell = cellOrNone(cell);
             const nil = shownCell !== cell;
@@ -658,8 +665,9 @@ export function DataTable<R>(p: {
               );
             }
             if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
-            // A phone shows the header before a second-line value unless the column says no.
-            const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
+            // A phone shows the header before a second-line value unless the column says no. A cell on the first
+            // line after the name shows none, and neither does any cell of a second line held to one row.
+            const named = place[j] !== 'first' && !p.phoneOneLine && (c.phoneLabel ?? (place[j] === 'line' && headed(c.header)));
             return (
               <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', named && inline(c, j) && 'dtbl-inl', nil && 'dtbl-nil') || undefined} style={cut}>
                 <span className="dtbl-lbl">
@@ -737,7 +745,7 @@ export function DataTable<R>(p: {
 
   return (
     <div className={cx('dtbl-wrap', !sticky && 'x')}>
-      <table ref={table} className={cx('dtbl', p.brief && 'brief', p.brief && p.twoLine && 'two', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd', hasInline && 'has-inl')} aria-label={p.label}>
+      <table ref={table} className={cx('dtbl', p.brief && 'brief', p.brief && p.twoLine && 'two', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd', hasInline && 'has-inl', p.phoneOneLine && 'one-line')} aria-label={p.label}>
         {selectable && (
           <colgroup>
             <col className="dtbl-ckcol" data-keep={whole} />

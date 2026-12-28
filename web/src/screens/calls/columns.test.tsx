@@ -197,18 +197,19 @@ describe("a call's card on a phone", () => {
     const table = screen.getByRole('table', { name: 'Calls' });
     const name = table.querySelector('.dtbl-title .calls-name')!;
     expect([...name.children].map((c) => (c.classList.contains('flag') ? c.querySelector('.flag-w')!.textContent : c.textContent)))
-      .toEqual(['support.reply', 'Not stored', 'Timeout', '2nd attempt', 'ci-bot']);
+      .toEqual(['support.reply', 'Not stored', 'Timeout', '2nd attempt']);
     expect(within(name as HTMLElement).getByRole('button', { name: '2nd attempt: show attempts' })).toBeTruthy();
-    // The caller is the link it is in its own column, in the part of the line that is cut first.
-    const by = within(name as HTMLElement).getByRole('link', { name: 'ci-bot' });
-    expect(by.closest('.calls-by')).toBe(name.lastElementChild);
+    // The caller is the link it is in its own column, whose cell rides on the first line after the name (the
+    // kit's phone 'first'): the part of the line that is cut first.
+    const by = within(table).getByRole('link', { name: 'ci-bot' });
+    expect(by.closest('td')!.className).toBe('dtbl-first');
+    expect(by.closest('td')!.previousElementSibling).toBe(name.closest('th'));
     // The lock is its icon alone on the card (the kit's compact flag), so the line has the room.
     expect(name.querySelector('.flag')!.classList.contains('flag-c')).toBe(true);
     const vendor = within(table).getByRole('link', { name: 'fake-a' }).closest('.calls-cell')!;
     expect([...vendor.children].map((c) => c.textContent)).toEqual(['fake-a']);
-    // The column's own cell is off the card: the caller is said once.
-    expect(within(table).getAllByRole('link', { name: 'ci-bot' })).toHaveLength(2);
-    expect(table.querySelector('td.hide-phone .calls-who')).toBeTruthy();
+    // The caller is said once: the column's cell is the one on the card.
+    expect(within(table).getAllByRole('link', { name: 'ci-bot' })).toHaveLength(1);
   });
 
   it('keeps a wide screen as it was: the chips beside the vendor, no caller in the name, the vendor with its label', () => {
@@ -216,19 +217,22 @@ describe("a call's card on a phone", () => {
     expect(columns.find((c) => c.key === 'caller')!.phone).toBe('hide');
     expect(columns.find((c) => c.key === 'vendor')!.phoneLabel).toBeUndefined();
     render(<DataTable label="Calls" rows={groupCalls([row({ caller: 'ci-bot' })])} columns={columns} rowKey={callId} />);
-    expect(screen.getByRole('table', { name: 'Calls' }).querySelector('.calls-by')).toBeNull();
+    expect(screen.getByRole('table', { name: 'Calls' }).querySelector('.dtbl-first')).toBeNull();
+    expect(screen.getByRole('link', { name: 'ci-bot' }).closest('td')!.className).toBe('hide-phone');
   });
 
-  it('never wraps the second line, and cuts the caller before the name on the first', async () => {
+  it('leaves both lines of the card to the kit: the caller on the first, a second line that never wraps', async () => {
+    const columns = callColumns({ now: NOW, href: () => '', phone: true });
+    expect(columns.find((c) => c.key === 'caller')!.phone).toBe('first');
+    // A duration and a cost are right-aligned columns, the cells the kit's one line never cuts.
+    expect(columns.filter((c) => c.phone === 'line' && c.align === 'right').map((c) => c.key)).toEqual(['duration', 'cost']);
     const css = await sheet();
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    const calls = '.calls-page .dtbl[aria-label="Calls"]';
-    expect(phone).toContain(`${calls} .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}`);
-    // A duration and a cost, the cells that are a chip alone, are never cut.
-    expect(phone).toContain(`${calls} .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside):not(:has(> .dtbl-v > .calls-cell)){flex:none}`);
-    // The caller starts with no width and takes what the line has left: a caller that shrank beside the name
-    // took a fraction of a pixel off the name too, which cut it with an ellipsis.
-    expect(phone).toContain('.dtbl .calls-by{flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+    // No rule of this sheet lays the card's lines out any more (ui/DataTable.tsx phoneOneLine, styles/datatable.css).
+    expect(phone).not.toContain('.dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside)');
+    expect(css).not.toContain('calls-by');
+    // A long caller is cut at the line's end, not at its column's 200px.
+    expect(phone).toContain('.dtbl .dtbl-first .calls-who{max-width:100%}');
     // The kit's chip is named by no rule of this sheet (styles/classClash.test.ts).
     expect(css).not.toMatch(/\.chip[^-\w]/);
   });
