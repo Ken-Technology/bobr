@@ -6,8 +6,8 @@
 // it, or, as a tag beside a row or a step, as one outlined chip with the kind's icon. For the kinds people
 // often need a fact or two about (an operation's group and model, a tenant's spend), a hover or a keyboard
 // focus opens a small card with those facts, the last 7 days of calls and spend (a model's, the last 24 hours), and
-// a link to those calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx): the down
-// arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
+// a link to those calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
+// the down arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
 // the call list for a set of filters, the link a number takes to the calls behind it.
 //
 // The kinds, and what name is for each:

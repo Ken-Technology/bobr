@@ -65,10 +65,10 @@ export function RouteNames({ route }: { route: Tier[] | undefined }) {
 }
 
 // RouteTags is a route on a list, as tags: each vendor the kit's tag, which opens its page, tier by tier, with the
-// kit's arrow, on the tags' middle line, before each tier after the first. The Models list's Route column and the Operations list's Vendors column
-// are this one drawing. The arrow belongs to the tier after it, so a long route breaks before an arrow and never
-// after one. tiers is a route's tiers, or any list of them: a vendor named twice in a tier is drawn once, a tier
-// with no vendor is left out, and a route with none says "No route".
+// kit's arrow, on the tags' middle line, before each tier after the first. The Models list's Route column and the
+// Operations list's Vendors column are this one drawing. The arrow belongs to the tier after it, so a long route
+// breaks before an arrow and never after one. tiers is a route's tiers, or any list of them: a vendor named twice in
+// a tier is drawn once, a tier with no vendor is left out, and a route with none says "No route".
 export function RouteTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }[] | undefined }) {
   const names = (tiers ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
   if (!names.length) return <span className="faint">No route</span>;

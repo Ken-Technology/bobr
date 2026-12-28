@@ -357,8 +357,9 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
 
 // ButtonTabs are underline tabs that switch a view in place (kit's Tabs are links that change the
 // address). The arrow keys, Home and End move between them. Tabs wider than their row scroll sideways
-// inside it, never the page: the picked one is kept in view, and an edge with more past it fades. controls names the panels: tab v is
-// `${controls}-${v}-tab` and controls the element `${controls}-${v}`, which the caller draws as
+// inside it, never the page: the picked one is kept in view, and an edge with more past it fades.
+// controls names the panels: tab v is `${controls}-${v}-tab` and controls the element `${controls}-${v}`,
+// which the caller draws as
 // <div role="tabpanel" id={`${controls}-${v}`} aria-labelledby={`${controls}-${v}-tab`}>.
 // A tab's count (how many things its view holds) is drawn after its label as a page tab's is: faint, in the
 // tab's color on the picked tab, and no number for a zero or for a tab that gives none.
