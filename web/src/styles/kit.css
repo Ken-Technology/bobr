@@ -131,14 +131,15 @@
 .btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
 .ibtn:hover,.ibtn[aria-haspopup][aria-expanded="true"]{background:var(--hover);color:var(--text)}
-/* a link in a sentence: the color and the weight of the text, with a thin underline under the pointer and on keyboard
-   focus only, as a linked name has. Violet is for selection, focus and the active tab only. */
-.link{color:var(--text);font-size:13px;text-decoration-thickness:1px;text-underline-offset:3px}
-.link:hover,.link:focus-visible{text-decoration:underline}
+/* a link in a sentence: the color and the weight of the text, with a thin underline at rest in the strong line color,
+   so a person can tell it from the words around it. Under the pointer and on keyboard focus the line takes the color
+   of the text. Violet is for selection, focus and the active tab only. */
+.link{color:var(--text);font-size:13px;text-decoration-line:underline;text-decoration-thickness:1px;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.link:hover,.link:focus-visible{text-decoration-color:var(--text)}
 /* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
-   keeps the color and face of the text around it and is plain at rest; a thin underline shows on hover, on keyboard
-   focus and while its preview card is open. a.ent outranks a screen's own two-class rule. A text link in a sentence
-   is .link. */
+   keeps the color and face of the text around it and is plain at rest: it sits in a column or a header, where its
+   place says it is a link. A thin underline shows on hover, on keyboard focus and while its preview card is open.
+   a.ent outranks a screen's own two-class rule. A text link in a sentence is .link, underlined at rest. */
 .ent{color:inherit}
 /* A prompt's version after its linked name, grey: "support/reply-system v3". */
 .ent-ver{color:var(--muted)}

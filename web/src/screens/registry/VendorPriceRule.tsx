@@ -108,7 +108,7 @@ function PriceRuleDialog({ vendor, project, reload, onClose }: { vendor: ApiObje
   };
   return (
     <Dialog
-      title={<>Price changes at <span className="mono">{vendor.name}</span></>}
+      title={`Price changes at ${vendor.name}`}
       onClose={onClose}
       size="sm"
       aria-busy={busy || undefined}

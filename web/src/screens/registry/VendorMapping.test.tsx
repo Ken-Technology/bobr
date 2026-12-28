@@ -90,6 +90,8 @@ async function open(answer?: unknown, put?: FixtureRoute['reply'], vendors = VEN
   await app.user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
   await app.user.click(await screen.findByRole('menuitem', { name: 'Mapping' }));
   const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
+  // The vendor's name in the title is a name: the text face.
+  expect(within(drawer).getByText('Mapping of fake-j').querySelector('.mono, code')).toBeNull();
   const types = await within(drawer).findByRole('region', { name: 'Call types' });
   const pane = () => within(drawer).getByRole('region', { name: 'Test' });
   const group = (name: string) => within(types).getByRole('group', { name });

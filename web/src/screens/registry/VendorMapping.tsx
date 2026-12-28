@@ -374,7 +374,7 @@ export function MappingEditor(p: MappingEditorProps): ReactElement {
   const deleted = p.onDeleted;
   return (
     <ObjectEditor<VendorSpec> kind="vendor" noun="vendor" object={object} wide initial={NEW_MAPPED}
-      title={<>Mapping of <span className="mono">{object.name}</span></>}
+      title={`Mapping of ${object.name}`}
       problem={(d) => {
         const all = mappingProblems(d);
         return all.length ? all : undefined;

@@ -17,7 +17,7 @@
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCheck, ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
-import { asReview, describeChange } from '../../lib/describeChange';
+import { asReview, describeChange, namesIn } from '../../lib/describeChange';
 import { dateShort } from '../../lib/format';
 import { editRole, headerProblem, isNoChange, rebase, specKey, writeObject } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -72,7 +72,8 @@ interface Note { tone: 'err' | 'muted'; text: string; more?: string[] }
 // shown: the part draws the line under itself, so the field is not marked with it again.
 interface FieldError { field: string; message: string; shown?: boolean }
 // A review is the dry run's answer for one draft: what a save of it changes, in sentences.
-interface Review { draft: SettingsSpec; lines: string[]; warnings: ApiCheck[] }
+// names are the vendors and models the save names: only those parts of a line are names, in the text face.
+interface Review { draft: SettingsSpec; lines: string[]; names: ReturnType<typeof namesIn>; warnings: ApiCheck[] }
 
 const messageOf = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong. Nothing changed.');
 // readError is why a read failed, as a sentence: the server's message with its period.
@@ -299,7 +300,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
       }
       const after = res.change ? res.change.after : res.object.spec;
       setSaveError(undefined);
-      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), warnings: res.warnings ?? [] });
+      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), names: attempt(() => namesIn(stored ?? null, after), new Map()), warnings: res.warnings ?? [] });
     } catch (err) {
       if (isConflict(err)) {
         setNote({ tone: 'err', text: CONFLICT });
@@ -438,7 +439,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
           below={behalf.field} onConfirm={(reason) => void save(reason)} onClose={closeReview}>
           <p className="stg-dry">bobr checked this with a dry run. Nothing is saved yet.</p>
           <ul className="stg-lines" aria-label="What changes">
-            {(review.lines.length ? review.lines : ['Nothing in the settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
+            {(review.lines.length ? review.lines : ['Nothing in the settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} names={review.names} links={false} /></li>)}
           </ul>
           {review.warnings.length > 0 && (
             <div className="stg-warn" role="status">

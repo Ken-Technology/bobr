@@ -380,10 +380,12 @@ describe('ViewPicker', () => {
     expect(within(panel).queryByText('Replace Errors by vendor?')).toBeNull();
     expect(save.textContent).toBe('Save');
     expect(within(panel).getByRole('alert').textContent).toBe(since);
-    // Pressed, it asks, as for any name the list holds, and sends nothing. The sentence stays beside the question.
+    // Pressed, it asks, as for any name the list holds, and sends nothing. The sentence stays beside the question,
+    // whose Replace is another button than the one pressed.
     await user.click(save);
     expect(within(panel).getByText('Replace Errors by vendor?')).toBeTruthy();
-    expect(save.textContent).toBe('Replace');
+    expect(save.isConnected).toBe(false);
+    expect(within(panel).getByRole('button', { name: 'Replace' })).toBeTruthy();
     expect(within(panel).getByRole('alert').textContent).toBe(since);
     expect(onSave).toHaveBeenCalledTimes(2);
     // Cancel takes the question back and keeps the form.
@@ -396,6 +398,42 @@ describe('ViewPicker', () => {
     await user.click(within(panel).getByRole('button', { name: 'Replace' }));
     expect(onSave.mock.calls.at(-1)).toEqual(['errors-by-vendor', false, 'replace']);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('never replaces a view on two fast presses: the question is a confirm of its own, with Cancel where Save was', async () => {
+    const user = userEvent.setup();
+    // The save stays unanswered, as a request on its way does.
+    const onSave = vi.fn<(name: string, shared: boolean, how?: SaveHow) => Promise<void>>(() => new Promise(() => undefined));
+    render(<ViewPicker views={VIEWS} me="ana" canChange onPick={pick} onSave={onSave} />);
+    const panel = await open(user);
+    await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
+    const name = within(panel).getByRole('textbox', { name: 'Name' });
+    // Enter twice in the name field, on a name of the person's own: the first asks, the second is not a yes.
+    await user.type(name, 'my-costs{Enter}{Enter}');
+    expect(onSave).not.toHaveBeenCalled();
+    // A double-click on Save: the second press lands where the first one was.
+    await user.clear(name);
+    await user.type(name, 'my-costs');
+    const save = within(panel).getByRole('button', { name: 'Save' });
+    await user.dblClick(save);
+    expect(onSave).not.toHaveBeenCalled();
+    // One press asks. The question has its own two buttons: Replace is not the button that was pressed, the last
+    // one, where Save was, is Cancel, and the focus is on it.
+    if (!within(panel).queryByText('Replace My costs?')) await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    const question = within(panel).getByRole('group', { name: 'Replace My costs?' });
+    expect(question.textContent).toBe('Replace My costs?ReplaceCancel');
+    expect(within(question).getAllByRole('button').map((b) => b.textContent)).toEqual(['Replace', 'Cancel']);
+    expect(within(panel).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(save.isConnected).toBe(false);
+    expect(document.activeElement).toBe(within(question).getByRole('button', { name: 'Cancel' }));
+    // Enter in the name field is the form's Save, which only asks: with the question open it sends nothing.
+    name.focus();
+    await user.keyboard('{Enter}');
+    expect(within(panel).getByText('Replace My costs?')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+    // Only a press on Replace replaces, and a second press while the save runs sends no second one.
+    await user.dblClick(within(question).getByRole('button', { name: 'Replace' }));
+    expect(onSave.mock.calls).toEqual([['my-costs', false, 'replace']]);
   });
 
   it('shows a refusal the page words itself as it is: a view changed or deleted since the page read it', async () => {
@@ -456,14 +494,20 @@ describe('ViewPicker', () => {
     await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Save current as a view' }));
-    // A name of the person's own asks on the same button, which keeps the focus.
+    // A name of the person's own asks, with the focus on the question's Cancel, which gives it back to Save.
     await user.click(within(panel).getByRole('button', { name: 'Save current as a view' }));
     await user.type(within(panel).getByRole('textbox', { name: 'Name' }), 'my-costs');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Replace' }));
-    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Cancel' }));
+    await user.keyboard('{Enter}');
     expect(within(panel).queryByText('Replace My costs?')).toBeNull();
-    expect(within(panel).getByRole('button', { name: 'Save' })).toBeTruthy();
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Save' }));
+    // Typing in the name closes the question too, and keeps the focus in the name.
+    await user.keyboard('{Enter}');
+    expect(within(panel).getByText('Replace My costs?')).toBeTruthy();
+    await user.type(within(panel).getByRole('textbox', { name: 'Name' }), ' 2');
+    expect(within(panel).queryByText('Replace My costs?')).toBeNull();
+    expect(document.activeElement).toBe(within(panel).getByRole('textbox', { name: 'Name' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     // A deleted row is gone: the open view's row takes the focus, and Escape still closes the popover.
     await user.click(within(panel).getByRole('button', { name: 'Delete My costs' }));

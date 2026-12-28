@@ -4,7 +4,7 @@
 // The prompt editor: a draft of a prompt's newest version, with the variables it uses, what it does
 // wrong, the prefix a vendor prompt cache can keep, its examples, and a Save that writes it as the
 // next version. With no name it starts a new prompt, in a sheet over the list of prompts.
-import { type FormEvent, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { paths } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
@@ -14,7 +14,7 @@ import { findScreen } from '../../shell/screens';
 import { Chip } from '../../ui/Chip';
 import { MultiSelect } from '../../ui/Combobox';
 import { ConfirmDialog, Section, TextArea } from '../../ui/form';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, PageHeader, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Segmented } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { List } from '../prompts/List';
@@ -60,15 +60,9 @@ export function Editor({ name }: { name?: string }) {
 // line goes on through that prompt's page and ends in Edit, so it does not write the name twice. The list of
 // recently viewed pages still hears the whole title: "Edit" alone would not say of what.
 function Header({ title, of, status, actions }: { title: string; of?: string; status?: ReactNode; actions?: ReactNode }) {
-  const shell = useContext(HeaderRoot);
-  const hear = shell?.viewed;
-  const viewed = useCallback((v: { href: string; label: string }) => hear?.({ ...v, label: title }), [hear, title]);
-  const root = useMemo(() => ({ ...shell, viewed }), [shell, viewed]);
   return (
-    <HeaderRoot.Provider value={root}>
-      <PageHeader icon="prompt" title={title} label={of ? 'Edit' : undefined} status={status} actions={actions}
-        crumbs={[{ label: 'Prompts', href: href('prompts') }, ...(of ? [{ label: of, href: href('prompts', of) }] : [])]} />
-    </HeaderRoot.Provider>
+    <PageHeader icon="prompt" title={title} label={of ? 'Edit' : undefined} viewedAs={title} status={status} actions={actions}
+      crumbs={[{ label: 'Prompts', href: href('prompts') }, ...(of ? [{ label: of, href: href('prompts', of) }] : [])]} />
   );
 }
 

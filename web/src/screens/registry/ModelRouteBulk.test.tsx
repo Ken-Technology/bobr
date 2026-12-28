@@ -73,7 +73,9 @@ async function review(user: UserEvent, dialog: HTMLElement) {
 // Its vendor is a name, drawn in mono.
 async function banner(start: RegExp) {
   const status = (await screen.findByText(start)).closest('[role="status"]') as HTMLElement;
-  expect(status.querySelector('.mono')?.textContent).toMatch(/^fake-[abc]$/);
+  // The vendor is a name: the text face.
+  expect(status.querySelector('.nm')?.textContent).toMatch(/^fake-[abc]$/);
+  expect(status.querySelector('.mono')).toBeNull();
   return status;
 }
 const choices = (select: HTMLElement) => [...(select as HTMLSelectElement).options].filter((o) => o.value).map((o) => o.value);

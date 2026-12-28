@@ -62,8 +62,8 @@ export function RenameManyDrawer({ kind, names, onClose, onRenamed }: {
         <tbody>
           {rows.map((r) => (
             <tr key={r.from} className={r.problem ? 'bad' : undefined}>
-              <td className="mono">{r.from}</td>
-              <td className="mono">{r.to}</td>
+              <td>{r.from}</td>
+              <td>{r.to}</td>
               <td>{r.problem && <ChangeLine text={r.problem} />}</td>
             </tr>
           ))}

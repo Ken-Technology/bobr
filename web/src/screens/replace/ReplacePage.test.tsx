@@ -183,12 +183,14 @@ describe('Replace page', () => {
     ]);
   });
 
-  it("writes a family's follow note with its names in mono", async () => {
+  it("writes a family's follow note with the family's name in the text face and the catalog identity it follows in the code font", async () => {
     await open('#/replace?from=large-1&to=small-2', [REPLY], { notes: ['family swift follows acme/swift: the catalog may move its current model again'] });
     await screen.findByRole('button', { name: 'Apply 1 change' });
     const [li] = within(screen.getByRole('heading', { name: 'bobr warns' }).parentElement!).getAllByRole('listitem');
     expect(li.textContent).toBe('Family swift follows acme/swift: the catalog may move its current model again');
-    expect([...li.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['swift', 'acme/swift']);
+    // The family is a name; what it follows is an id of the price catalog.
+    expect([...li.querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['swift']);
+    expect([...li.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['acme/swift']);
   });
 
   it('starts over on another new model, and writes the pick in the address in place', async () => {
@@ -345,8 +347,8 @@ describe('Replace page', () => {
     const { sent, user } = await open('#/replace?from=small-1,large-1', []);
     expect(await screen.findByRole('heading', { name: 'Used by small-1' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Used by large-1' })).toBeTruthy();
-    // Each heading names its model in mono, as every object name on screen is.
-    expect([...document.querySelectorAll('.rp-mh .mono')].map((m) => m.textContent)).toEqual(['small-1', 'large-1']);
+    // Each heading names its model in the text face, as every name on screen is: the code font is for an id.
+    expect([...document.querySelectorAll('.rp-mh')].map((m) => [m.textContent, m.querySelector('.mono, code')])).toEqual([['Used by small-1', null], ['Used by large-1', null]]);
     expect(sent).toHaveLength(0);
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /small-2/ }));

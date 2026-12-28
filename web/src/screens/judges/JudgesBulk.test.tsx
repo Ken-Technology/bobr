@@ -101,7 +101,7 @@ describe('judges bulk edits', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const status = await toastWith('Set the model to large-1 on 1 judge.');
     expect(status.textContent).toContain('Set the model to large-1 on 1 judge.');
-    expect(within(status).getByText('large-1').className).toContain('mono');
+    expect(within(status).getByText('large-1').className).toBe('nm');
     expect(judge('tone')!.spec.model).toBe('large-1');
     expect(judge('jury')!.spec).not.toHaveProperty('model');
   });

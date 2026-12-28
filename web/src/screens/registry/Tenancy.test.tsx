@@ -353,7 +353,10 @@ describe('tenancy: the operation card', () => {
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
     expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
-    expect(within(unmet).getByText('eu-tenant').classList.contains('mono')).toBe(true);
+    // An override's and a vendor's name are names: the text face.
+    expect(within(unmet).getByText('eu-tenant').className).toBe('nm');
+    expect([...unmet.querySelectorAll('li .nm')].length).toBeGreaterThan(0);
+    expect(unmet.querySelector('.mono')).toBeNull();
     expect(within(unmet).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['fake-z is in eu-west-1, outside ap.', 'fake-a has not declared zero data retention.']);
     expect(unmet.querySelector('.i')).toBeTruthy();

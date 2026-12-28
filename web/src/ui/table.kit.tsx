@@ -414,28 +414,35 @@ export const kit: { title: string; render(): ReactNode }[] = [
   },
   {
     title: 'DataTable: brief, a short table in a card',
+    // Each card has a row to itself: side by side at 1280 a card is narrower than the table's columns.
     render: () => (
-      <div className="kit-row">
-        <div className="kit-it grow">
-          <div className="card">
-            <DataTable brief rows={AGENTS.slice(0, 4)} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents by spend" sort={{ key: 'usd', dir: 'desc' }}
-              rowHref={(a) => `#/kit/table?agent=${a.name}`} />
+      <>
+        <div className="kit-row">
+          <div className="kit-it grow">
+            <div className="card">
+              <DataTable brief rows={AGENTS.slice(0, 4)} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents by spend" sort={{ key: 'usd', dir: 'desc' }}
+                rowHref={(a) => `#/kit/table?agent=${a.name}`} />
+            </div>
+            <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a footer. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
           </div>
-          <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a footer. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
         </div>
-        <div className="kit-it grow">
-          <div className="card">
-            <DataTable brief twoLine rows={AGENTS.slice(0, 4)} columns={TWO_LINE_COLUMNS} rowKey={(a) => a.name} label="Agents, two lines on a phone" />
+        <div className="kit-row">
+          <div className="kit-it grow">
+            <div className="card">
+              <DataTable brief twoLine rows={AGENTS.slice(0, 4)} columns={TWO_LINE_COLUMNS} rowKey={(a) => a.name} label="Agents, two lines on a phone" />
+            </div>
+            <small>brief with twoLine: rows that have no page of their own. The same table on a wide screen; on a phone each row keeps its second line, as a full list&apos;s row does: the name and the end cell, then the other cells with their labels (Client, Calls), also in a row with a pill after its name.</small>
           </div>
-          <small>brief with twoLine: rows that have no page of their own. The same table on a wide screen; on a phone each row keeps its second line, as a full list&apos;s row does: the name and the end cell, then the other cells with their labels (Client, Calls), also in a row with a pill after its name.</small>
         </div>
-        <div className="kit-it grow">
-          <div className="card">
-            <DataTable brief rows={OVERRIDES} columns={OVERRIDE_COLUMNS} rowKey={(o) => o.name} label="Overrides that apply" />
+        <div className="kit-row">
+          <div className="kit-it grow">
+            <div className="card">
+              <DataTable brief rows={OVERRIDES} columns={OVERRIDE_COLUMNS} rowKey={(o) => o.name} label="Overrides that apply" />
+            </div>
+            <small>brief with no end cell: on a phone the scope starts the next line, under the name, where it has no room beside it (the first row); a row that fits stays one line of 44px (the second).</small>
           </div>
-          <small>brief with no end cell: on a phone the scope starts the next line, under the name, where it has no room beside it (the first row); a row that fits stays one line of 44px (the second).</small>
         </div>
-      </div>
+      </>
     ),
   },
   {

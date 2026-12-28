@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError, setTransport } from '../api/client';
 import type { Change } from '../api/types';
@@ -268,14 +268,15 @@ describe('BulkDrawer', () => {
 
 describe('BulkDrawer and the focus after Apply', () => {
   // A list page with a bulk bar: the bar and its button leave the page when the apply clears the selection.
-  function Page({ rows = true }: { rows?: boolean }) {
+  // held: the button that opened the drawer stays in the page after the apply, turned off, so it takes no focus back.
+  function Page({ rows = true, held = false }: { rows?: boolean; held?: boolean }) {
     const [picked, setPicked] = useState(true);
     const [open, setOpen] = useState(false);
     return (
       <main>
         <h1>Operations</h1>
         <table><tbody>{rows && <><tr tabIndex={0}><td>support.reply</td></tr><tr tabIndex={0}><td>agents.plan</td></tr></>}</tbody></table>
-        {picked && <button type="button" onClick={() => setOpen(true)}>Move to group</button>}
+        {(picked || held) && <button type="button" disabled={!picked} onClick={() => setOpen(true)}>Move to group</button>}
         {open && (
           <BulkDrawer title="Move to group" noun="2 operations" send={async (o) => (o.dryRun ? DRY : APPLIED)} onClose={() => setOpen(false)}
             onApplied={() => {
@@ -307,6 +308,26 @@ describe('BulkDrawer and the focus after Apply', () => {
     render(<Page rows={false} />);
     await apply(user);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' })));
+  });
+
+  it('lands the focus as the drawer leaves, in an effect and on no timer: a turned-off button that opened it takes none, so the first row does', async () => {
+    const user = userEvent.setup();
+    render(<Page held />);
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const applies = await screen.findByRole('button', { name: 'Apply 2 changes' });
+    // No timer runs from here: a landing that waited on one could run after React drew something else, or never.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        fireEvent.click(applies);
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Move to group' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(document.activeElement).toBe(screen.getAllByRole('row')[0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves the focus on what opened the drawer when that is still there, and after Cancel', async () => {
@@ -344,6 +365,27 @@ describe('ReviewList', () => {
     expect(within(list).queryByText('op-50')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
     expect(within(list).getByText('op-52')).toBeTruthy();
+  });
+
+  it('sets every name in the text face (the object, a former name, a model a line names, one left as it is) and an id or a value in the code font', () => {
+    const result: BulkResult = {
+      changes: [
+        change('support.answer', { model: 'small-1' }, { model: 'large-1' }, { renamed_from: 'support.reply' } as Partial<Change>),
+        change('ci-bot', { role: 'change' }, { role: 'read' }, { kind: 'key' } as Partial<Change>),
+      ],
+      unchanged: ['operation search.embed'],
+    };
+    const { container } = render(<ReviewList result={result} describe={(c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined)} />);
+    const items = within(screen.getByRole('list', { name: 'What changes' })).getAllByRole('listitem').filter((li) => li.parentElement!.className === 'bulk-items');
+    expect(items[0].textContent).toBe('support.answeroperationRenames it from support.reply.Changes the model to large-1 (was small-1).');
+    expect([...items[0].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['support.answer', 'support.reply', 'large-1', 'small-1']);
+    // A review is a step of a drawer: a name in it is no link, which would leave the drawer.
+    expect(container.querySelector('a')).toBeNull();
+    // A screen's own words for a key's role are values: the code font.
+    expect([...items[1].querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['ci-bot']);
+    expect([...items[1].querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['change', 'read']);
+    expect([...container.querySelectorAll('.bulk-same .nm')].map((e) => e.textContent)).toEqual(['search.embed']);
+    expect([...container.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['change', 'read']);
   });
 });
 
