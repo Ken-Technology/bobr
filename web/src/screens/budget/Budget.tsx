@@ -308,16 +308,23 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
   const line = forecastLine(focus.status, now);
   const caption = focus.why === 'closest' ? 'the next bucket forecast to run out' : focus.why === 'most' ? 'the most used bucket' : '';
   const m = st.spec.metric ?? 'usd';
-  // Where the budget alerts is said in words here: the chart draws the limit alone.
+  // Where the budget alerts is said in words here: the chart draws the limit alone. It is a line of the card, which
+  // wraps on a phone, and not the end of the subtitle, which the kit keeps to one line and cuts.
   const alerts = alertBand(ticks(st.spec), focus.status.limit)?.label;
   return (
     <ChartCard className="bdt-burn" title={BURN_TITLE[m] ?? BURN_TITLE.usd}
-      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}${alerts ? `. ${alerts} of the limit.` : ''}`}
+      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}`}
       total={amountOf(st.spec.metric, focus.status.spent)} expandHref={expandHref(st, focus.bucket, now)}>
-      {caption && (
+      {(caption || alerts) && (
         <p className="bdt-caption">
-          Showing <BucketName bucket={focus.bucket} link />, {caption}.
-          {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
+          {caption && (
+            <span>
+              Showing <BucketName bucket={focus.bucket} link />, {caption}.
+              {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
+            </span>
+          )}
+          {caption && alerts && ' '}
+          {alerts && <span className="bdt-alerts-at">{alerts} of the limit.</span>}
         </p>
       )}
       <BurnChart

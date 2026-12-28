@@ -294,7 +294,7 @@ export function BudgetBar({ used, at, label, tone, titled, pct, limit }: {
       <span className="bud-bar">
         <KitMeter value={used} label={label} text={words} ticks={marks} mark={tone ? plain : undefined} markTone={tone || undefined} />
         {titled && marks.filter((m) => m.at <= 1).map((m) => <i key={m.at} className="bud-at" aria-hidden="true" title={m.title} style={{ left: left(m.at) }} />)}
-        {used > 1 && <i className="bud-limit" aria-hidden="true" title={limit ? `The limit, ${limit}` : 'The limit'} style={{ left: left(1 / scale) }} />}
+        {used > 1 && <i className="bud-cap" aria-hidden="true" title={limit ? `The limit, ${limit}` : 'The limit'} style={{ left: left(1 / scale) }} />}
       </span>
       {pct && <span className="bud-pct">{percent(used)}</span>}
     </span>

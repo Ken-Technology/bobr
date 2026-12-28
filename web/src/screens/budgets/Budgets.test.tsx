@@ -173,7 +173,7 @@ describe('budgets screen', () => {
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
     await screen.findByRole('link', { name: 'metered-op' });
     const pct = (name: string) => rowOf(name).querySelector('.bud-meter > .bud-pct')!.textContent;
-    const limit = (name: string) => bar(name).querySelector<HTMLElement>('.bud-limit');
+    const limit = (name: string) => bar(name).querySelector<HTMLElement>('.bud-cap');
     // Every row writes its percent beside its bar, so 120% and 129% do not read alike.
     expect(['fake-a-monthly', 'metered-op', 'watch', 'fc', 'new-one'].map(pct)).toEqual(['120%', '129%', '100%', '60%', '12%']);
     // Past the limit the bar stands for what was used: the limit is a mark of its own, as far in as the budget is
@@ -183,6 +183,9 @@ describe('budgets screen', () => {
     expect([...bar('metered-op').querySelectorAll<HTMLElement>('.mtr-tick')].map((t) => Math.round(parseFloat(t.style.left)))).toEqual([39, 62]);
     // A budget at its limit or under it has no such mark: the end of its bar is the limit.
     expect([limit('watch'), limit('fc'), limit('new-one')]).toEqual([null, null, null]);
+    // The mark's class is its own: bud-limit is the Limit field of the budget's form (budget-form.css), which a
+    // rule for the mark would draw as a 2px line down the sheet.
+    expect(await cssOf('budgets.css')).not.toMatch(/\.bud-limit/);
     // A screen reader hears the share as before.
     expect(screen.getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuetext')).toBe('129% used');
   });

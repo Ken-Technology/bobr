@@ -21,10 +21,14 @@
 
 /* a tenant's page: the kit's column (.content), its tiles, then the sections that fold, which bring their own
    lines and space. The quota is the fifth tile, twice as wide as a figure's: room for its one line ("$17.88 of
-   $2,000.00 a month · Resets Jan 1") and no more. Its bar is as wide as the tile, and its line sits 2px under the
-   label's, where a figure starts */
+   $2,000.00 a month · Resets Jan 1") and no more. The quota's bar is as wide as the tile, and its line sits 2px
+   under the label's, where a figure starts. A tenant with no quota has a fifth tile as wide as the others: it holds
+   one word */
 .tn .tn-page{display:flex;flex-direction:column;gap:16px}
-.tn .tn-tiles{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr)}
+.tn .tn-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (min-width:1100px){
+  .tn .tn-tiles:has(> .tn-quota){grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr)}
+}
 .tn .tn-q{gap:6px;margin-top:6px}
 .tn .tn-q .qt-bar{max-width:none}
 .tn .tn-q-when::before{content:"\00b7";margin:0 6px}

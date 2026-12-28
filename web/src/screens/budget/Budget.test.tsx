@@ -249,7 +249,9 @@ describe('budget detail screen', () => {
     // No band is drawn from the first alert mark up to the limit: it had no entry in the legend and read as data.
     // The card's line of words says where the budget alerts.
     expect(chart.querySelector('.ch-band, .ch-band-t')).toBeNull();
-    expect(cc.querySelector('.cc-t p')!.textContent).toMatch(/^Running total since \w+ \d+\. Alerts from 80% of the limit\.$/);
+    // It is a line of its own, which wraps on a phone: the subtitle is one line and would be cut there.
+    expect(cc.querySelector('.cc-t p')!.textContent).toMatch(/^Running total since \w+ \d+$/);
+    expect(cc.querySelector('.bdt-caption .bdt-alerts-at')!.textContent).toBe('Alerts from 80% of the limit.');
     expect([...within(cc).getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Spent', 'Forecast']);
     expect(document.querySelector('.bdt-legend, .bdt-tip, .bdt-chart')).toBeNull();
     // A screen reader gets the values as a table, from the kit: the window's start, now, and the limit when it runs out.
@@ -437,7 +439,7 @@ describe('budget detail screen', () => {
     const bar = screen.getByRole('meter', { name: 'metered-op used' }).closest('.bud-bar') as HTMLElement;
     expect([...bar.querySelectorAll('.bud-at')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 50% of the limit', 'Alerts at 80% of the limit']);
     // 9 of 7 calls: the bar stands for all nine, and the limit is marked where it was passed.
-    expect([Math.round(parseFloat(bar.querySelector<HTMLElement>('.bud-limit')!.style.left)), bar.querySelector('.bud-limit')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
+    expect([Math.round(parseFloat(bar.querySelector<HTMLElement>('.bud-cap')!.style.left)), bar.querySelector('.bud-cap')!.getAttribute('title')]).toEqual([78, 'The limit, 7 calls']);
     // The line under the bar writes the percent, so the bar has none beside it.
     expect(document.querySelector('.bdt-sum-used .bud-pct')).toBeNull();
     expect(document.querySelector('.bdt-sum-used .dl')!.textContent).toBe('129% of 7 calls used');
@@ -571,7 +573,8 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('heading', { name: 'Spend in this window' })).toBeNull();
     expect(limitTone(calls)).toBe('amber');
     const status = budgetDetails(now).get('metered-op')!.status;
-    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1. Alerts at 50% and 80% of the limit.`);
+    expect(calls.querySelector('.cc-t p')!.textContent).toBe(`Running total since ${MONTHS[new Date(status.window_start).getUTCMonth()]} 1`);
+    expect(calls.querySelector('.bdt-caption')!.textContent).toBe('Alerts at 50% and 80% of the limit.');
     // Expand opens the same count large: calls, of the operation it counts, over the window so far.
     const expand = within(calls).getByRole('link', { name: 'Expand Calls in this window' });
     const to = new URLSearchParams(expand.getAttribute('href')!.split('?')[1]);
