@@ -397,6 +397,7 @@ describe('models list: built as every list is', () => {
     const cells = [...row.querySelectorAll('td:not(.dtbl-ck):not(.dtbl-ic)')];
     expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-aside'), c.classList.contains('dtbl-named'), c.classList.contains('hide-phone')])).toEqual([
       ['Types', false, false, false], ['In, per 1M', false, false, false], ['Out, per 1M', false, false, true], ['Route', false, false, true],
+      ['Used by', false, false, true], ['Calls, 24 hours', false, false, true], ['Cost, 24 hours', false, false, true],
       ['Upstream', true, false, false],
     ]);
     // The In cell holds the wide screen's figure and, for a phone alone, both prices in words.

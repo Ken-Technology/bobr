@@ -86,12 +86,12 @@ describe('vendor list: Your models and Last change', () => {
     // Each is the newest vendor item the demo's inbox holds: fake-a's new model, fake-b's new version of small-1.
     // A change that waits says so once, as the row's state after its name: Last change is the change and its time.
     // fake-a's reason after its name is another, a tenant key with no money, so its change says here that it waits.
-    expect(cell('fake-a', 'Last change')).toBe('New model, 2\u00a0h\u00a0agoNeeds you');
+    expect(cell('fake-a', 'Last change')).toBe('Needs youNew model, 2\u00a0h\u00a0ago');
     expect(cell('fake-b', 'Last change')).toBe('New version, 42\u00a0min\u00a0ago');
     expect(cell('fake-c', 'Last change')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
     expect(a.getByTitle('fake-a lists fake-a/nimbus-2, a model this project does not use yet.').textContent)
-      .toBe('New model, 2\u00a0h\u00a0agoNeeds you');
+      .toBe('Needs youNew model, 2\u00a0h\u00a0ago');
   });
 
   it("sits edge to edge with an admin's row menu: the change, its time and what became of it are one line", async () => {
@@ -113,7 +113,7 @@ describe('vendor list: Your models and Last change', () => {
     // A phone row is two lines, so it leaves off what the vendor's page holds: the key, the privacy claims, the
     // price rule and the count of models.
     expect([...table.querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent))
-      .toEqual(['Key and headers', 'Privacy', 'Price changes', 'Your models']);
+      .toEqual(['Key and headers', 'Privacy', 'On a price change', 'Your models']);
     const heads = [...table.querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent);
     const row = screen.getByRole('link', { name: 'fake-a' }).closest('tr')!;
     expect(row.children[heads.indexOf('Last change')].classList.contains('hide-phone')).toBe(false);
@@ -144,6 +144,6 @@ describe('vendor list: Your models and Last change', () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(cell('fake-a', 'Last change')).toBe(NONE);
     expect(cell('fake-a', 'Your models')).toBe('5');
-    expect(cell('fake-a', 'Price changes')).toBeTruthy();
+    expect(cell('fake-a', 'On a price change')).toBeTruthy();
   });
 });

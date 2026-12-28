@@ -32,6 +32,7 @@ import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
+import { MoreChip } from '../../ui/MoreChip';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, readListText, toAddress } from '../../ui/listTools';
 import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
@@ -154,8 +155,8 @@ function WeekFold({ week }: { week: Week }) {
 // in the row, its word the mark's name; two statuses share the amber mark, so a row that is not Available also
 // says which in a chip after its identity, outside the row's link. The identity is the row's link, in the code
 // font, cut by the table when it is long. A phone row is the mark, the identity and the release date, then the
-// family and the context window. The family is a link in the code font to the catalog filtered by it, as the
-// Families list draws a catalog family; the release date is written as the app writes a date, the stored day in
+// family and the context window. The family is the chip a model's own page draws for it (its icon, the name in the
+// code font), a link to the catalog filtered by it; the release date is written as the app writes a date, the stored day in
 // its hover.
 const COLUMNS: Column<CatalogModel>[] = [
   // The icon column is as narrow as its icon, so its header is for a screen reader (the kit's sr) and the columns menu.
@@ -165,7 +166,9 @@ const COLUMNS: Column<CatalogModel>[] = [
     // ct-word: the status is a word, so it leaves the column's code font.
     after: (m) => (m.status && m.status !== 'ga' ? <Chip size="sm" className="ct-word">{statusOf(m.status).word}</Chip> : null) },
   { key: 'family', header: 'Family', phone: 'line', phoneLabel: false,
-    cell: (m) => (m.family ? <a className="ent mono" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : null) },
+    cell: (m) => (m.family
+      ? <Chip outline mono size="sm" icon="book" href={filterHref('catalog', { family: m.family })} aria-label={`Catalog family ${m.family}`}>{m.family}</Chip>
+      : null) },
   { key: 'released', header: 'Released', phone: 'end',
     cell: (m) => (m.release_date ? <span className="ct-day" title={m.release_date}>{dayText(m.release_date)}</span> : null) },
   { key: 'context', header: 'Context', align: 'right', phone: 'line', phoneLabel: true,
@@ -214,16 +217,15 @@ const OUT = (p: Price) => [p.output];
 // has. The identity's page has every offer and every model.
 const NAMED = 2;
 
-// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the count.
+// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the kit's count of
+// the rest.
 function tags(kind: 'vendor' | 'model', names: string[]) {
   if (!names.length) return null;
   const rest = names.slice(NAMED);
   return (
     <span className="ct-tags">
       {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind={kind} name={n} variant="tag" />)}
-      {rest.length > 0 && (
-        <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${kind}${rest.length === 1 ? '' : 's'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
-      )}
+      <MoreChip hidden={rest} noun={[kind, `${kind}s`]} />
     </span>
   );
 }

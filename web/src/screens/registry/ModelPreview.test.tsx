@@ -58,10 +58,16 @@ describe('the model card of the registry lists', () => {
   it("says a model's type, vendors, fallback tiers and price, and its last 24 hours as chips: calls, cost and the p95 with the clock", async () => {
     const sent: ApiRequest[] = [];
     show(day(sent), 'large-1');
-    const chips = await screen.findByText('4,690 calls, 24 hours');
+    const chips = await screen.findByText('4,690 calls');
     expect(chips.className).toBe('chip');
     const line = chips.parentElement!;
-    expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls, 24 hours', '$862.94', '4.1\u00a0s p95']);
+    // Three short chips, so the line holds them and none wraps alone: the range they are of is said once, beside
+    // the model's name, and in each chip's tooltip.
+    expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls', '$862.94', '4.1\u00a0s p95']);
+    expect(document.querySelector('.hc .hc-as')?.textContent).toBe('Last 24 hours');
+    expect([...line.querySelectorAll('.chip')].map((c) => c.getAttribute('title'))).toEqual([
+      'Calls in the last 24 hours', 'What they cost in the last 24 hours', "The p95 of a call's time in the last 24 hours",
+    ]);
     expect(line.querySelectorAll('.chip')[2].querySelector('svg')).toBeTruthy();
     expect(line.querySelector('.chip.fail, .chip.warn')).toBeNull();
     expect(rows()).toEqual({ Type: 'Chat', Vendors: 'fake-a, fake-b', 'Fallback tiers': '1', 'Per 1M tokens': '$3.00 in, $15.00 out' });
@@ -74,14 +80,15 @@ describe('the model card of the registry lists', () => {
 
   it('says a model with no call in the 24 hours has none, and leaves the price row out of a model with no price', async () => {
     show(day([]), 'small-1');
-    expect((await screen.findByText('No calls, 24 hours')).className).toBe('chip');
+    expect((await screen.findByText('No calls')).className).toBe('chip');
+    expect(document.querySelector('.hc .hc-as')?.textContent).toBe('Last 24 hours');
     expect(rows()).toEqual({ Types: 'Chat, Embedding', Vendor: 'fake-b' });
     expect(within(document.querySelector('.hc') as HTMLElement).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-b', 'Open model', 'Calls, last 24 hours']);
   });
 
   it('names the vendors and counts the fallback tiers of the route a live call runs on, as the row beside it does', async () => {
     show(day([]), 'large-2');
-    await screen.findByText('No calls, 24 hours');
+    await screen.findByText('No calls');
     // Not fake-b, which takes batch jobs only, and no fallback tier: the second tier is flex only.
     expect(rows()).toEqual({ Type: 'Chat', Vendor: 'fake-a' });
   });
@@ -89,8 +96,8 @@ describe('the model card of the registry lists', () => {
   it('counts the calls made under a name the model had: the rows of its names are one', async () => {
     show(day([]), 'large-3');
     // 100 calls under its name and 300 under the former one; the p95 is the highest of the two rows.
-    const chips = await screen.findByText('400 calls, 24 hours');
-    expect([...chips.parentElement!.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['400 calls, 24 hours', '$50.00', '6.2\u00a0s p95']);
+    const chips = await screen.findByText('400 calls');
+    expect([...chips.parentElement!.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['400 calls', '$50.00', '6.2\u00a0s p95']);
   });
 
   it('says the last 24 hours could not be read, and keeps the facts and the links', async () => {
@@ -98,6 +105,8 @@ describe('the model card of the registry lists', () => {
     show(broken, 'large-1');
     await screen.findByText('Could not be read');
     expect(rows()['Last 24 hours']).toBe('Could not be read');
+    // The row says the range: the name's line does not say it a second time.
+    expect(document.querySelector('.hc .hc-as')).toBeNull();
     expect(screen.getByRole('link', { name: 'Open model' })).toBeTruthy();
   });
 });

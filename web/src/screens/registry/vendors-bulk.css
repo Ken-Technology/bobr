@@ -8,8 +8,9 @@
    holds all of it. Privacy is the column that gives way: it takes the room the other columns leave (Vendors.tsx
    gives it width 100%, and max-width 0 lets it be narrower than its pills), so a long claim is cut and the list
    does not scroll sideways for it. Under 1440px a row has no room for the host beside the adapter's tag, and
-   the column's header says Adapter alone, and the list leaves whole columns out (Vendors.tsx: Key and headers,
-   then Price changes under 1280px), so from 1024px up the row fits beside the sidebar. */
+   the column's header says Adapter alone and the count's Models alone, and the list leaves whole columns out
+   (Vendors.tsx: Key and headers under 1600px, then On a price change under 1280px), so from 1024px up the row fits
+   beside the sidebar, and from 1280px up the first privacy claim is read whole in its short form. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-one{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
 .rg .vb-one > *{flex:none}
@@ -36,7 +37,9 @@
   .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}
 }
 @media (min-width:768px) and (max-width:1439px){
-  .rg .vb-list .vb-ad > :is(.vb-host,.vb-where),.rg .vb-list .vb-hosth{display:none}
+  .rg .vb-list .vb-ad > :is(.vb-host,.vb-where),.rg .vb-list .vb-hosth,.rg .vb-list .vb-your{display:none}
+  .rg .vb-list .vb-m{display:inline-block}
+  .rg .vb-list .vb-m::first-letter{text-transform:uppercase}
 }
 /* A phone row is two lines: the name, then the adapter and the last change. The host and where the adapter runs
    are on the vendor's page. */

@@ -116,9 +116,10 @@ describe('tenancy: vendor badges', () => {
     // A row of the list is one line: the first claim is a pill, the rest a count whose tooltip and name say
     // them. The vendor's page shows every claim.
     expect(within(z).getByText('+2').getAttribute('title')).toBe('No training, Region eu-west-1');
-    expect(within(z).getByText('+2').getAttribute('aria-label')).toBe('and No training, Region eu-west-1');
+    expect(within(z).getByText('+2').getAttribute('aria-label')).toBe('2 more privacy claims: No training, Region eu-west-1');
     const r = rowOf('fake-r');
-    expect(within(r).getByText('Zero retention on request')).toBeTruthy();
+    // A row names the claim alone; that it is asked for on request is in the pill's tooltip and on the vendor's page.
+    expect(within(r).getByText('Zero retention').getAttribute('title')).toBe('Zero retention on request. zdr: request. Asked for on each call that needs it');
     expect(within(r).getByText('+2').getAttribute('title')).toBe('No training on request, Region us');
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
@@ -222,9 +223,9 @@ describe('tenancy: vendor privacy form', () => {
 
   it('a read user sees badges and no edit control', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
-    expect(await screen.findByText('Zero retention')).toBeTruthy();
+    expect((await screen.findAllByText('Zero retention')).length).toBeGreaterThan(0);
     // The list names the claims after the first in its count.
-    expect(screen.getByLabelText('and No training on request, Region us')).toBeTruthy();
+    expect(screen.getByLabelText('2 more privacy claims: No training on request, Region us')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
 
     window.location.hash = '#/operations/support.private';
