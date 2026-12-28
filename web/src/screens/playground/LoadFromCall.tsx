@@ -55,8 +55,8 @@ function capturedCalls(rows: CallRow[]): CallRow[] {
 // A call is its time, its model and vendor, and its whole id: two calls made a minute apart differ only at its end.
 const COLUMNS: Column<CallRow>[] = [
   { key: 'when', header: 'When', cell: (c) => (c.started_at ? ago(c.started_at) : null) },
-  { key: 'model', header: 'Model', mono: true, phoneLabel: true, cell: (c) => c.model || null },
-  { key: 'vendor', header: 'Vendor', mono: true, phoneLabel: true, cell: (c) => c.vendor || null },
+  { key: 'model', header: 'Model', phoneLabel: true, cell: (c) => c.model || null },
+  { key: 'vendor', header: 'Vendor', phoneLabel: true, cell: (c) => c.vendor || null },
   { key: 'id', header: 'Call', mono: true, phoneLabel: false, cell: idOf },
 ];
 
