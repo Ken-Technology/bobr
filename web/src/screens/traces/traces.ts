@@ -129,6 +129,37 @@ export function buildTree(detail: Pick<TraceDetail, 'spans' | 'calls'>, open: Se
   return out;
 }
 
+// PROVIDER_KEYS are the attributes a span names its vendor in, bobr's own first, then the ones the app's
+// instrumentation writes, in the order the server reads them (internal/otlp).
+const PROVIDER_KEYS = ['bobr.vendor', 'gen_ai.provider.name', 'gen_ai.system', 'llm.provider', 'llm.system', 'llm.vendor', 'ai.model.provider'];
+
+// providerOf is the vendor a span names, as its instrumentation wrote it ("fakesdk", "cloud.fake"), or undefined
+// when it names none. Only a model step has one.
+export function providerOf(span: Pick<TraceSpan, 'attributes'>): string | undefined {
+  for (const k of PROVIDER_KEYS) {
+    const v = span.attributes?.[k]?.trim();
+    if (v) return v;
+  }
+  return undefined;
+}
+
+// vendorNamed is the registry's vendor for a provider a span names, as the server finds it for the ledger row of
+// that span (internal/otlp/resolve.go): the vendor with that name, or the one whose spans carry it (its
+// otel_provider, else its adapter), by the whole name or by its part before the first dot, in any case. One
+// match is the vendor. With several, the one named as the provider is; with none, or with several and none so
+// named, the answer is the provider as written: the ledger may still name it, and its card says the registry
+// does not.
+export function vendorNamed(provider: string, vendors: readonly { name: string; spec?: unknown }[] | undefined): string {
+  const names = [provider, provider.split('.')[0]].filter(Boolean).map((n) => n.toLowerCase());
+  const is = (v?: unknown) => typeof v === 'string' && names.includes(v.toLowerCase());
+  const found = (vendors ?? []).filter((v) => {
+    const spec = (v.spec ?? {}) as { otel_provider?: string; adapter?: string };
+    return is(v.name) || is(spec.otel_provider || spec.adapter);
+  });
+  if (found.length === 1) return found[0].name;
+  return found.find((v) => v.name.toLowerCase() === names[0])?.name ?? provider;
+}
+
 // splitPrompt reads a call node's prompt, name@version, splitting at the last @.
 export function splitPrompt(prompt?: string): { name: string; version: string } | undefined {
   const at = prompt ? prompt.lastIndexOf('@') : -1;

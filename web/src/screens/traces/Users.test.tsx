@@ -61,8 +61,12 @@ describe('users', () => {
     // error, as the server counts it.
     expect((await within(rows[0]).findByRole('img', { name: '3 errors' })).getAttribute('data-tone')).toBe('fail');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' }).getAttribute('data-tone')).toBe('ok');
-    // The totals are plain numbers at the right of their columns, the cost and the errors too: no chip.
-    expect(table.querySelector('td .chip')).toBeNull();
+    // The counts are plain numbers at the right of their columns, the errors too. The cost is a measure, so it is
+    // the kit's chip, as on the sessions and the trace lists, at the right of its column and neutral.
+    const chips = [...table.querySelectorAll('td .chip')];
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.05', '$1.25']);
+    for (const c of chips) expect(c.closest('td')!.classList.contains('r')).toBe(true);
+    expect(table.querySelector('td .chip.fail, td .chip.warn')).toBeNull();
     for (const row of rows) expect(within(row).getAllByRole('cell').slice(1, 5).map((c) => c.classList.contains('r'))).toEqual([true, true, true, true]);
     expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
@@ -193,18 +197,17 @@ describe('users', () => {
     expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
   });
 
-  it('on a phone the switch between traces, sessions and users stays on the page, over the search', async () => {
+  it('on a phone the toolbar is the search and Filters, and the switch between traces, sessions and users is in the Filters sheet', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
       const { user } = renderWithApp({ routes, hash: '#/traces/users' });
       await screen.findByRole('table', { name: 'Users' });
       const bar = screen.getByRole('toolbar', { name: 'Users' });
-      await waitFor(() => expect([...bar.children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
-      const scope = within(bar).getByRole('group', { name: 'Scope' });
-      await user.click(within(bar).getByRole('button', { name: 'Filters' }));
-      expect(within(screen.getByRole('dialog', { name: 'Filters' })).queryByRole('group', { name: 'Scope' })).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Done' }));
-      await user.click(within(scope).getByRole('button', { name: 'All' }));
+      await waitFor(() => expect([...bar.children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
+      await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'All' }));
       expect(location.hash).toBe('#/traces');
     } finally {
       vi.unstubAllGlobals();

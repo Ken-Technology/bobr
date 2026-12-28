@@ -456,11 +456,11 @@ The app's Evals section has the tabs Runs, Suites, Judges, Label queues and Data
 
 ### The runs list
 
-Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, when it started and its status. Load more adds the next 50. Add filter, in the toolbar above the list, narrows it by Suite, Operation, Kind and Status (a kind is picked as the Kind column says it, such as Trace backfill, and Eval or Pairwise keeps the evals of every suite, pairwise or not, since both are kind `run`) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
+Evals > Runs (`#/evals`) lists the runs of every kind, newest first, 50 at a time: each run's id, suite, operation, kind, result, cost, how long it took, when it started and its status. The result is Passed or Failed, with how many of its cases failed where the run counts them, or Undecided. Load more adds the next 50. Add filter, in the toolbar above the list, narrows it by Suite, Operation, Kind and Status (a kind is picked as the Kind column says it, such as Trace backfill, and Eval or Pairwise keeps the evals of every suite, pairwise or not, since both are kind `run`) and keeps what it picked in the address, such as `#/evals?suite=support-quality&status=done`, so a link opens the same list. A run's id opens its page. Start a run and Verdict drift are in the tab's header.
 
 ### A run's page
 
-A run's page (`#/evals/runs/<id>`) has the run's status and its actions in its header, and reads from the answer down:
+A run's page (`#/evals/runs/<id>`) is titled by the run's suite and when it started (support-quality, Dec 27, 17:26 UTC), or by its kind when it has no suite. Its header has the run's id, its status and its actions, and the page reads from the answer down:
 
 1. The result for every candidate, with no heading of its own: passed, failed or undecided. The lead candidate's result is one sentence, with what else kept it from passing and its numbers beside the baseline's; every other candidate gets a line ([The result](#the-result)). A judge whose scores do not count links to its page, and to where it disagreed with people there.
 2. **What was tested**: the operation, the dataset and its cases, who started the run and what it cost, what each side ran, the checks on every case and the bar to pass ([What was tested](#what-was-tested)).

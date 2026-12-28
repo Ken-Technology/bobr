@@ -165,14 +165,23 @@ function Plot({ spec, hours, open, lines, additive, links }: {
 // still runs it is left out for a measure that adds up: it holds only part of its sum. It reads every series the
 // rule watches, not only the ones the chart draws, and applies the rule's minimum of calls as the server does: an
 // hour with fewer decides nothing, and the line under "Would not have fired" names the minimum.
-function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): ReactElement | null {
+// firedIn is the times the rule would have fired in those hours, the threshold they were read against and the
+// minimum of calls an hour needed; undefined while there is nothing to read against.
+function firedIn(spec: AlertSpec, answer: ChartAnswer): { runs: ReturnType<typeof firedRuns>; threshold: number; min: number } | undefined {
   const lines = answer.lines ?? [];
   const threshold = thresholdOf(spec, answer.additive ?? false);
-  if (answer.error || !lines.length || threshold === undefined) return null;
+  if (answer.error || !lines.length || threshold === undefined) return undefined;
   const { hours } = answer;
   const min = spec.min_calls ?? MIN_CALLS;
-  const runs = firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length, min);
-  const enough = min > 0 && lines.some((l) => l.calls) ? ` with at least ${count(min)} ${min === 1 ? 'call' : 'calls'}` : '';
+  return { threshold, min, runs: firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length, min) };
+}
+
+function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): ReactElement | null {
+  const read = firedIn(spec, answer);
+  if (!read) return null;
+  const { runs, threshold, min } = read;
+  const { hours } = answer;
+  const enough = min > 0 && (answer.lines ?? []).some((l) => l.calls) ? ` with at least ${count(min)} ${min === 1 ? 'call' : 'calls'}` : '';
   const than = `${OVER[spec.condition.op] ?? spec.condition.op} ${valueText(threshold, spec)}`;
   // The last time is the run that ended last; of two that ended together, the one that started first.
   const last = runs.reduce<(typeof runs)[number] | undefined>((l, r) => (!l || r.to > l.to || (r.to === l.to && r.from < l.from) ? r : l), undefined);
@@ -202,12 +211,16 @@ function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): Reac
 // Preview is the sheet's preview while an alert is written: the draft's chart of the last 24 hours in a chart
 // card, and under it how often the rule would have fired (Fired). where is the filter the chart asks with: it
 // follows the draft once the typing stops. The heading and the line under it are styled by the sheet, as the first
-// things in its preview.
-export function Preview({ spec, where }: { spec: AlertSpec; where?: string }): ReactElement {
+// things in its preview. onFired is told Fired's heading ("Would have fired twice") each time it changes, and
+// undefined while there is none: the form says it under the rule on a phone, where the preview is far below.
+export function Preview({ spec, where, onFired }: { spec: AlertSpec; where?: string; onFired?(words: string | undefined): void }): ReactElement {
   const full: AlertSpec = { ...spec, where, condition: spec.condition ?? ({ op: '>' } as AlertSpec['condition']) };
   const answer = useChart('', full);
   // The rule reads against the chart only once it has a number to compare with.
   const whole = Number.isFinite(full.condition.value);
+  const read = spec.measure && answer && whole ? firedIn(full, answer) : undefined;
+  const words = read ? firedWords(read.runs.length) : undefined;
+  useEffect(() => onFired?.(words), [words, onFired]);
   return (
     <>
       <h3>Preview</h3>

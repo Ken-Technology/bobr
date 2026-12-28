@@ -10,6 +10,7 @@ import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -25,7 +26,7 @@ import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { SUBJECTS } from '../evals/suite';
-import { type Dataset, datasetActions } from './DatasetsBulk';
+import { type Dataset, datasetActions, KIND_WORDS, kindWord } from './DatasetsBulk';
 import { NewDataset } from './NewDataset';
 
 type DatasetList = components['schemas']['DatasetList'];
@@ -43,17 +44,21 @@ function belongsTo(d: Dataset) {
   return words ? <span className="muted">{words}</span> : '';
 }
 
-// On a phone a row is the name with its cases at the right, then the kind, what it belongs to and the two sides.
+// On a phone a row is the name, then its values in one order, each after its label: the kind, what it belongs to, its
+// cases and the two sides.
 const COLUMNS: Column<Dataset>[] = [
   { key: 'name', header: 'Name', cell: (d) => d.name },
   // A kind is plain text in the secondary tone, as every list's Kind is.
-  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: false, cell: (d) => <span className="muted">{d.kind}</span> },
+  { key: 'kind', header: 'Kind', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => <span className="muted">{kindWord(d.kind)}</span> },
   // The column holds an operation or, for a labels dataset, a rubric, and its head says both.
-  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: false, cell: belongsTo },
-  { key: 'cases', header: 'Cases', align: 'right', phone: 'end', phoneLabel: true, cell: (d) => count(d.cases) },
-  { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.dev) },
-  { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, cell: (d) => count(d.holdout) },
+  { key: 'operation', header: 'Operation or rubric', label: 'Operation or rubric', phone: 'line', phoneLabel: true, phoneInline: true, cell: belongsTo },
+  { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.cases) },
+  { key: 'dev', header: 'Dev', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.dev) },
+  { key: 'holdout', header: 'Held out', align: 'right', phone: 'line', phoneLabel: true, phoneInline: true, cell: (d) => count(d.holdout) },
 ];
+
+// On a phone the column's header is the label of its value, one of six in a card: short, so every card breaks after it.
+const PHONE_COLUMNS = COLUMNS.map((c) => (c.key === 'operation' ? { ...c, header: 'Belongs to' } : c));
 
 export function Datasets() {
   const { data, error, loading, reload } = useApi<DatasetList>('/admin/v1/eval/datasets');
@@ -65,7 +70,7 @@ export function Datasets() {
     // With no operation to pick, the filter takes one as text: a list of none would draw an empty select.
     const operations = [...new Set((list ?? []).flatMap((d) => (d.operation ? [d.operation] : [])))].sort();
     return [
-      { key: 'kind', label: 'Kind', values: ['cases', 'labels'], get: (d) => d.kind },
+      { key: 'kind', label: 'Kind', values: ['cases', 'labels'], words: KIND_WORDS, get: (d) => d.kind },
       { key: 'operation', label: 'Operation', values: operations.length ? operations : undefined, get: (d) => d.operation },
     ];
   }, [list]);
@@ -73,7 +78,7 @@ export function Datasets() {
   const sel = useSelection(tools.scope, tools.rows.map((d) => d.name));
   const picked = tools.rows.filter((d) => sel.selected.has(d.name));
   const bulk = useBulk({ noun: 'datasets', actions: datasetActions({ admin: can(session, 'admin') }), picked, onClear: sel.clear, reload, dock: 'foot' });
-  const cols = useColumns('datasets', COLUMNS);
+  const cols = useColumns('datasets', usePhone() ? PHONE_COLUMNS : COLUMNS);
   const [density, setDensity] = useDensity('datasets');
   // One filled button on the page: the header's while the list has rows, the empty state's when it has none.
   const none = list?.length === 0;

@@ -1,10 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { api, ApiError, setTransport } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { utcStamp } from '../../lib/format';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
@@ -14,6 +15,7 @@ import { runVerdicts } from './fixtures.verdicts';
 import { runHref } from './RunState';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
+afterEach(() => vi.unstubAllGlobals());
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
 
 describe('a run: the code diff', () => {
@@ -33,7 +35,7 @@ describe('a run: the code diff', () => {
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
     expect(within(lead).getByText('variant:concise vs variant:default')).toBeTruthy();
     expect(within(lead).getByText('\u22120.100')).toBeTruthy();
-    expect(within(lead).getByText('[\u22120.200, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('between \u22120.200 and 0.000').getAttribute('title')).toBe('[\u22120.200, 0.000]');
     const card = lead.closest('.card') as HTMLElement;
     const flips = within(card).getByText('Flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -53,7 +55,7 @@ describe('a run: the code diff', () => {
       reply: () => ({ body: { ...runs['run-q2'], tested: runTested['run-q2'], verdicts: runVerdicts['run-q2'].map((v) => ({ ...v, measure: 'score' as const })) } }),
     };
     at('#/evals/runs/run-q2', [onScore, diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
-    const line = await screen.findByText('Code score \u22120.100 [\u22120.200, 0.000] on 33 cases');
+    const line = await screen.findByText('Code score \u22120.100, between \u22120.200 and 0.000, on 33 cases');
     const card = line.closest('.card') as HTMLElement;
     const codeFlips = within(card).getByText('Code flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
@@ -165,15 +167,16 @@ describe('a run: what the split keeps', () => {
   };
   const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
 
-  // The title and the end of the crumb line name the same thing, the run; the suite it ran is the crumb before it,
-  // a link to the suite's runs. The shell's list of viewed pages names the run too.
-  // The title and the end of the crumb line name the same thing, the run: the title says what kind of run it is
-  // and the chip beside it holds its id, which the crumb line ends with. The suite it ran is the crumb before
-  // it, a link to the suite's runs, and no longer the page's title. The shell's list of viewed pages names the run.
+  // The title and the end of the crumb line name the same thing, the run: the title is the run's own name, the
+  // suite it ran and when it started, and the chip beside it holds its id, which the crumb line ends with. The
+  // suite is the crumb before it too, a link to the suite's runs. The shell's list of viewed pages names the run.
+  const named = (id: string, what: string) => `${what}, ${utcStamp(runs[id].created_at)} UTC`;
+
   it("names the run in the title and at the end of the crumb line, with its suite as the crumb before it", async () => {
     at('#/evals/runs/run-q3');
     const title = await screen.findByRole('heading', { level: 1 });
-    await waitFor(() => expect(title.textContent).toBe('Eval run'));
+    await waitFor(() => expect(title.textContent).toBe(named('run-q3', 'support-quality')));
+    expect(title.textContent).not.toMatch(/Eval run/);
     const header = title.closest('header') as HTMLElement;
     expect(within(header).getByRole('button', { name: 'Copy the id run-q3' })).toBeTruthy();
     const line = header.querySelector('.hdr-crumbs') as HTMLElement;
@@ -183,15 +186,37 @@ describe('a run: what the split keeps', () => {
     expect(read).toMatch(/(^| )Evals \/ support-quality \/ run-q3$/);
   });
 
-  it('titles a run by its kind, and heads a run of no suite under Evals alone', async () => {
+  it('leaves the time out of the title on a phone, whose bar has no room for it, and says it first under the bar', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const heads = async (hash: string, name: string) => {
+      at(hash);
+      const title = await screen.findByRole('heading', { level: 1, name });
+      const when = title.closest('header')!.querySelector('.ev-when');
+      const read = [when?.textContent, when?.nextElementSibling?.textContent];
+      cleanup();
+      return read;
+    };
+    const time = (id: string) => `${utcStamp(runs[id].created_at)} UTC`;
+    expect(await heads('#/evals/runs/run-q2', 'support-quality')).toEqual([time('run-q2'), undefined]);
+    expect(await heads('#/evals/runs/run-pair-1', 'support-pairwise')).toEqual([time('run-pair-1'), 'Pairwise']);
+    expect(await heads('#/evals/runs/run-imp-1', 'Imported run')).toEqual([time('run-imp-1'), undefined]);
+  });
+
+  it("says a suite run's kind under the bar when it is no plain eval, titles a run of no suite by what it is, and heads it under Evals alone", async () => {
+    const kindOf = (title: HTMLElement) => title.closest('header')!.querySelector('.ev-kind')?.textContent;
     at('#/evals/runs/run-pair-1');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Pairwise run' })).toBeTruthy();
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-pair-1', 'support-pairwise') }))).toBe('Pairwise');
     cleanup();
     at('#/evals/runs/run-q0');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Rescore run' })).toBeTruthy();
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-q0', 'support-quality') }))).toBe('Rescore');
+    cleanup();
+    // A plain eval run is what a suite's run is: nothing under the bar says so.
+    at('#/evals/runs/run-q2');
+    expect(kindOf(await screen.findByRole('heading', { level: 1, name: named('run-q2', 'support-quality') }))).toBeUndefined();
     cleanup();
     at('#/evals/runs/run-cal-h3');
-    const title = await screen.findByRole('heading', { level: 1, name: 'Calibration run' });
+    const title = await screen.findByRole('heading', { level: 1, name: named('run-cal-h3', 'Calibration run') });
+    expect(kindOf(title)).toBeUndefined();
     const line = title.closest('header')!.querySelector('.hdr-crumbs') as HTMLElement;
     const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
     expect(read).toMatch(/(^| )Evals \/ run-cal-h3$/);
@@ -211,9 +236,9 @@ describe('a run: what the split keeps', () => {
     expect(why.getAttribute('title')).toBeNull();
   });
 
-  it('heads a run with what it is, its id as a chip that copies, and its status mark', async () => {
+  it('heads a run with its own name, its id as a chip that copies, and its status mark', async () => {
     at('#/evals/runs/run-q2');
-    const title = await screen.findByRole('heading', { level: 1, name: 'Eval run' });
+    const title = await screen.findByRole('heading', { level: 1, name: named('run-q2', 'support-quality') });
     expect(title.querySelector('.mono')).toBeNull();
     const header = title.closest('header') as HTMLElement;
     expect(within(header).getByRole('button', { name: 'Copy the id run-q2' })).toBeTruthy();
@@ -226,7 +251,7 @@ describe('a run: what the split keeps', () => {
 
   it('titles an imported run and a run still being read', async () => {
     at('#/evals/runs/run-imp-1');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Imported run' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: named('run-imp-1', 'Imported run') })).toBeTruthy();
     cleanup();
     at('#/evals/runs/missing');
     expect(await screen.findByRole('heading', { level: 1, name: 'Run' })).toBeTruthy();

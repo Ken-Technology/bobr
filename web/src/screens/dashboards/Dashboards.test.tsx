@@ -111,20 +111,39 @@ describe('dashboards', () => {
 
   it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the chart opened large', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens' });
-    expect(cards()).toEqual(['Cost', 'Cost per call', 'Input tokens', 'Output tokens', 'Reasoning tokens', 'Wasted cost']);
-    expect(queries(calls).map((q) => [q.grain, q.by, q.order, q.compare])).toEqual([['calls', ['operation'], '-cost_usd', undefined], [undefined, ['operation'], '-cost_usd', undefined]]);
+    expect(cards()).toEqual(['Cost', 'Cost by model', 'Tokens', 'Cost per call', 'Reasoning tokens', 'Wasted cost']);
+    // One question per shape of answer: the keys of the grouping over time, the models over the range, and every
+    // call over time on each grain.
+    expect(queries(calls).map((q) => [q.grain, q.by, q.interval, q.order, q.compare])).toEqual([
+      [undefined, ['operation'], 'day', '-cost_usd', undefined], [undefined, ['model'], undefined, '-cost_usd', undefined],
+      [undefined, undefined, 'day', '-cost_usd', undefined], ['calls', undefined, 'day', '-cost_usd', undefined],
+    ]);
     expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
-    // Every card names the top 4 and counts the rest, whatever its measure: the legends are equally long, and a key
-    // that is zero over the whole range is in the count.
-    expect(names('Cost')).toEqual([...names('Input tokens').slice(0, 4), expect.stringMatching(/^\d+ others$/)]);
-    expect(names('Cost per call')).toEqual(names('Cost'));
-    expect(names('Cost')).toHaveLength(5);
-    const wasted = names('Wasted cost');
-    expect(wasted.length).toBeLessThanOrEqual(5);
-    expect(wasted.length - 1 + parseInt(wasted.at(-1)!, 10)).toBe(4 + parseInt(names('Cost').at(-1)!, 10));
-    // The others of a cost are one line, their sum; those of a cost per call are a line each.
-    expect(box('Cost').querySelectorAll('path.ch-other[data-series]')).toHaveLength(1);
-    expect(box('Cost per call').querySelectorAll('path.ch-other[data-series]')).toHaveLength(parseInt(names('Cost').at(-1)!, 10));
+    // The parts of a sum are stacked bars: each day's bar is the day's spend, a part per key. Every such card names
+    // the top 4 and counts the rest, whatever its measure: the legends are equally long, and a key that is zero
+    // over the whole range is in the count.
+    expect(box('Cost').querySelector('.ch-b')).toBeTruthy();
+    expect(box('Reasoning tokens').querySelector('.ch-b')).toBeTruthy();
+    expect(names('Cost')).toEqual([expect.any(String), expect.any(String), expect.any(String), expect.any(String), expect.stringMatching(/^\d+ others$/)]);
+    const reasoning = names('Reasoning tokens');
+    expect(reasoning.length).toBeLessThanOrEqual(5);
+    expect(reasoning.length - 1 + parseInt(reasoning.at(-1)!, 10)).toBe(4 + parseInt(names('Cost').at(-1)!, 10));
+    // The others of a cost are one part, their sum.
+    expect(box('Cost').querySelectorAll('.ch-other[data-series]')).toHaveLength(1);
+    // The top spenders are a bar list: a row per model with its cost over the range, whatever the page groups by.
+    expect(card('Cost by model').getByText('By model, in this range')).toBeTruthy();
+    expect(box('Cost by model').querySelector('.ch')).toBeNull();
+    expect(card('Cost by model').getAllByRole('link', { name: /large-1|small-1/ }).length).toBeGreaterThan(0);
+    // The two measures of Tokens are the parts of their sum, each named with its total.
+    expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
+    expect(names('Tokens')).toEqual(['Input tokens', 'Output tokens']);
+    // A trend is one line for every call, with no legend: split by operation, all but one line would lie on zero.
+    for (const title of ['Cost per call', 'Wasted cost']) {
+      expect(box(title).querySelector('.ch-b'), title).toBeNull();
+      expect(box(title).querySelectorAll('path[data-series]'), title).toHaveLength(1);
+      expect(card(title).queryByRole('list', { name: 'Legend' }), title).toBeNull();
+      expect(card(title).getByText('Per day'), title).toBeTruthy();
+    }
     // A split chart has no comparison line, and its legend names carry no value.
     expect(box('Cost').querySelector('path[data-series="_before"]')).toBeNull();
     // The total is the card's header value, a link to the calls behind the chart.
@@ -136,6 +155,8 @@ describe('dashboards', () => {
     expect(total('Wasted cost').querySelector('.dash-opens')!.getAttribute('title')).toBe('Opens the calls with a failed attempt');
     expect(total('Cost').querySelector('.dash-opens')).toBeNull();
     // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
+    // A legend of bars has no key of a dashed step: every entry is a link.
+    expect(legend('Cost')).toHaveLength(5);
     const links = legend('Cost').map((li) => within(li).getByRole('link'));
     expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
     expect(links[0].getAttribute('href')).toContain(`until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
@@ -169,7 +190,9 @@ describe('dashboards', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'Vendor' }));
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');
     expect(await screen.findByRole('button', { name: 'Group by: Vendor' })).toBeTruthy();
-    expect(queries(calls).slice(-2).map((q) => q.by)).toEqual([['vendor'], ['vendor']]);
+    // The charts that are the parts of a sum follow the grouping; the models' list and the trends stay as they are.
+    expect(queries(calls).slice(-4).map((q) => q.by)).toEqual([['vendor'], ['model'], undefined, undefined]);
+    expect(card('Cost by model').getByText('By model, in this range')).toBeTruthy();
     expect(card('Cost').getByText('By vendor, per day')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Group by: Vendor' }));
     await user.click(screen.getByRole('menuitemradio', { name: 'Nothing' }));
@@ -327,7 +350,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others', 'Today so far']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,pr-reviewer'));
   });
@@ -340,7 +363,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Caller' })).toBeTruthy();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
       // Every caller, an agent or not: the card names the four that spent most and counts the rest.
-      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others', 'Today so far']);
   });
 
   it('calls a caller an agent only where the callers are the agents: the menu\'s row, and a card split by caller', async () => {

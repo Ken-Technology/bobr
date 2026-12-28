@@ -39,7 +39,7 @@ export function History({ name }: { name: string }) {
     body = detail.error ? <ErrorState error={detail.error} onRetry={detail.reload} /> : null;
   } else if (!started) {
     body = (
-      <EmptyState icon="flask" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
+      <EmptyState icon="experiment" title="Not started yet" action={<Button href={href('experiments', name)}>Open the experiment</Button>}>
         Its results show here hour by hour once it starts.
       </EmptyState>
     );
@@ -168,10 +168,13 @@ function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][
   const columns: Column<HourRow>[] = [
     { key: 'hour', header: 'Hour', cell: (r) => `${dateShort(r.hour)} ${hourText(r.hour)}` },
     { key: 'arm', header: 'Arm', phone: 'line', phoneLabel: false, cell: (r) => <span className="exh-armc">{r.arm}</span> },
-    { key: 'change', header: 'Change', align: 'right', mono: true, phone: 'end', cell: (r) => (finite(r.c?.change) ? change(metric, dp, r.c.change) : null) },
+    { key: 'change', header: 'Change', align: 'right', phone: 'end', cell: (r) => (finite(r.c?.change) ? change(metric, dp, r.c.change) : null) },
     {
-      key: 'interval', header: 'Interval', align: 'right', mono: true, phone: 'line', phoneLabel: true,
-      cell: (r) => (hasInterval(r.c) ? `[${change(metric, dp, r.c.low)}, ${change(metric, dp, r.c.high)}]` : 'no interval'),
+      key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,
+      // The interval as its two ends in words, as the experiment's page says one.
+      cell: (r) => (hasInterval(r.c)
+        ? <span title={`[${change(metric, dp, r.c.low)}, ${change(metric, dp, r.c.high)}]`}>{`${change(metric, dp, r.c.low)} to ${change(metric, dp, r.c.high)}`}</span>
+        : 'no interval'),
     },
   ];
   return <DataTable label={`${metric} by hour, phase ${phase}`} rows={rows} columns={columns} rowKey={(r) => `${r.hour} ${r.arm}`} />;

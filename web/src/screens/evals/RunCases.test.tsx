@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { NONE } from '../../lib/format';
+import { duration, money, NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { candidatesOf, type RunCasePage } from './evals';
 import { calibrationRoute, explains, fixtures, runs } from './fixtures';
@@ -280,7 +280,16 @@ describe('a run: cases', () => {
     expect(within(format).getByRole('img', { name: 'Passed' }).getAttribute('data-tone')).toBe('ok');
     expect(within(format).getByText('Code').className).toBe('chip sm');
     // run-q1 has no baseline, so no gate to say the judge is left out of.
-    expect(within(d).getByText('scored by helpful')).toBeTruthy();
+    // Who scored it is the judge's own tag, a link to the judge, after the plain words "scored by".
+    const by = d.querySelector('.ev-by') as HTMLElement;
+    expect(by.textContent).toBe('scored by helpful');
+    const judge = within(by).getByRole('link', { name: 'helpful' });
+    expect(judge.getAttribute('href')).toBe('#/judges/helpful');
+    expect(judge.className).toBe('chip ol sm');
+    // What the answer cost and how long it took are the kit's measure chips, neutral: the case's state is not about them.
+    expect([...d.querySelectorAll('.ev-ms > .chip')].map((c) => [c.textContent, c.className])).toEqual([
+      [money(0.0021), 'chip sm'], [duration(820), 'chip sm'],
+    ]);
     // The side's verdict is its row's, at the head of its column: no second mark says the call succeeded.
     expect(within(d).queryByText('Success')).toBeNull();
     expect(within(d).queryByText('Scored')).toBeNull();
@@ -291,8 +300,9 @@ describe('a run: cases', () => {
     const why = within(d).getByRole('heading', { name: 'Why the judge scored it this way', level: 4 }).parentElement as HTMLElement;
     expect(text.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(helpful.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(why).getByText('helpful v2')).toBeTruthy();
-    expect(within(why).queryByText('helpful')).toBeNull();
+    // The judge is named once, as its tag with the version that scored: a link to the judge.
+    const tags = within(why).getAllByRole('link');
+    expect(tags.map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['helpful v2', '#/judges/helpful', 'chip ol sm']]);
     expect(within(why).getByText('model v1')).toBeTruthy();
     expect(within(why).getByText('The reply does not answer the question.')).toBeTruthy();
 
@@ -472,13 +482,17 @@ describe('a run: one case opened', () => {
   it('says a judge the gate leaves out scored the case, not that it decided it', async () => {
     at('#/evals/runs/run-q2?case=c12');
     const d = await detail('c12');
-    expect(await within(d).findAllByText('scored by helpful (advisory, not in the gate)')).toHaveLength(2);
+    await waitFor(() => expect([...d.querySelectorAll('.ev-by')].map((e) => e.textContent)).toEqual(Array(2).fill('scored by helpful (advisory, not in the gate)')));
+    expect(within(d).getAllByRole('link', { name: 'helpful' }).map((a) => a.getAttribute('href'))).toContain('#/judges/helpful');
     expect(within(d).queryByText(/decided by/)).toBeNull();
   });
 
   it('says a code scorer decided the case', async () => {
     at('#/evals/runs/run-smoke-1?case=c01');
-    expect(await within(await detail('c01')).findByText('decided by format')).toBeTruthy();
+    // A code check has no page of its own: its name is plain text.
+    const by = await within(await detail('c01')).findByText('decided by format');
+    expect(by.className).toBe('ev-by');
+    expect(by.querySelector('a')).toBeNull();
   });
 
   it('shows a grader error as a grader error, never as a pass or a fail', async () => {

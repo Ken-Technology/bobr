@@ -110,18 +110,19 @@ describe('judges list', () => {
     const helpful = await row('helpful');
     expect(rowNames()).toEqual(['helpful', 'helpful-pair', 'tone']);
     expect(within(helpful).getByText('v2')).toBeTruthy();
-    expect(within(helpful).getByText('classify')).toBeTruthy();
+    expect(within(helpful).getByText('Classify')).toBeTruthy();
     expect(within(helpful).getByRole('link', { name: 'small-2' })).toBeTruthy();
     expect(await mark(helpful, /^Not trusted yet/)).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
-    expect(within(helpful).getByText('Agreement 1.00, lowest likely 1.00, needs 0.60')).toBeTruthy();
+    // One line against the bar: the number the bar checks, with the whole reading on hover.
+    expect(within(helpful).getByText('Agreement at least 1.00, needs 0.60').getAttribute('title')).toBe('Agreement 1.00, lowest likely 1.00, needs 0.60');
     const tone = await row('tone');
     expect(await mark(tone, /^Not trusted yet/)).toBeTruthy();
     expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
-    expect(within(tone).getByText('Agreement 0.71, lowest likely 0.42, needs 0.60')).toBeTruthy();
+    expect(within(tone).getByText('Agreement at least 0.42, needs 0.60').getAttribute('title')).toBe('Agreement 0.71, lowest likely 0.42, needs 0.60');
     const pair = await row('helpful-pair');
-    expect(within(pair).getByText('pairwise')).toBeTruthy();
+    expect(within(pair).getByText('Pairwise')).toBeTruthy();
     expect((await mark(pair, /^Not calibrated/)).getAttribute('data-tone')).toBe('none');
     expect(within(pair).queryByText(/held-out labels/)).toBeNull();
   });
@@ -397,7 +398,7 @@ describe('judges list on the toolbar', () => {
     expect(cellOf('Runs on').className).not.toContain('hide-phone');
     expect(cellOf('Against the bar').className).not.toContain('hide-phone');
     // A wide screen has no column for the status in words: the mark and the reason chip say it.
-    expect(cellOf('Status in words')).toBeUndefined();
+    expect(document.querySelector('.jg-word')).toBeNull();
   });
 
   describe('on a phone', () => {
@@ -408,7 +409,7 @@ describe('judges list on the toolbar', () => {
     it("says the status in words on the row's second line, with the server's reason, since a phone has no tooltip", async () => {
       vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
       renderWithApp({ routes: fixtures, hash: '#/judges' });
-      const word = (r: HTMLElement) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Status in words')!;
+      const word = (r: HTMLElement) => r.querySelector('.jg-word')!.closest('td') as HTMLElement;
       const helpful = await row('helpful');
       await waitFor(() => expect(word(helpful).querySelector('.dtbl-v')!.textContent).toBe('Not trusted yet: too few held-out labels'));
       // It is the first cell after the name, and a phone keeps it.

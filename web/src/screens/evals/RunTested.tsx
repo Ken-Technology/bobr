@@ -10,7 +10,8 @@ import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
 import { barOf } from '../judges/judges';
-import { type EvalRunDetail, importOf, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
+import { type EvalRunDetail, importOf, recorded, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
+import { RunCost } from './RunState';
 import {
   calibrationPassWords, casesWords, checkWords, NOT_RECORDED, passWords, ROLE_WORDS, type SideCell, type SideNote, sideNote, sideRows,
 } from './tested';
@@ -62,7 +63,8 @@ function Breakable({ name }: { name: string }) {
 // Sides is "What each side ran": one column per side, headed by its role (when there are two or more) and its
 // name; one row per fact a side set, marked with a grey "differs" pill when the sides that show facts disagree. A
 // side that shows a note has one cell spanning the rows. Each cell carries its side's name (data-side), which a
-// phone, where the table becomes blocks, draws on the cell's left.
+// phone, where the table becomes blocks, draws on the cell's left. With no row of facts there is no column of
+// row labels either: the sides start at the card's left edge, under the heading.
 function Sides({ sides }: { sides: RunSide[] }) {
   if (!sides.length) return <p className="rt-none">No candidates.</p>;
   const rows = sideRows(sides);
@@ -71,14 +73,13 @@ function Sides({ sides }: { sides: RunSide[] }) {
     <table className="rt-cmp" aria-label="What each side ran">
       <thead>
         <tr>
-          <td />
+          {rows.length > 0 && <td />}
           {sides.map((s) => <th key={s.candidate} scope="col">{sides.length > 1 && ROLE_WORDS[s.role]}<b className="mono"><Breakable name={s.candidate} /></b></th>)}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td />
             {sides.map((s, j) => {
               const n = notes[j];
               return <td key={s.candidate} data-side={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
@@ -134,7 +135,8 @@ function Checks({ checks, status }: { checks: RunCheck[]; status: boolean }) {
 
 // TestedCard is what a run tested, or what a run about to start will test: the facts (the operation and the
 // dataset as their tags, the shape each has in a list's cell, what one case is when it is not one call, the
-// dataset's cases, then facts from the caller), what each side ran,
+// dataset's cases, then facts from the caller, a group of their own that moves to a second line whole where the
+// strip has no room for both: no fact breaks in the middle of its sentence), what each side ran,
 // the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended,
 // of total, the cases it reads, when that is known. pass replaces the gate's words, for a calibration run, and
 // judgeStatus says whether each judge's scores count.
@@ -143,14 +145,16 @@ export function TestedCard({ tested: t, facts, running = false, total, pass, jud
 }): ReactElement {
   return (
     <section className="card rt-card" aria-label="What was tested">
-      <dl className="rt-props">
-        {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} variant="tag" className="sm" /></Fact>}
-        {t.subject && t.subject !== 'call' && <Fact label="Each case">{t.subject === 'trace' ? 'A whole trace' : 'A whole session'}</Fact>}
-        <Fact label={t.dataset ? 'Dataset' : 'Cases'} className="rt-grow">
-          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} variant="tag" className="sm" />{' '}<small>{casesWords(t, running, total)}</small></> : casesWords(t, running, total)}
-        </Fact>
-        {facts}
-      </dl>
+      <div className="rt-props">
+        <dl>
+          {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} variant="tag" className="sm" /></Fact>}
+          {t.subject && t.subject !== 'call' && <Fact label="Each case">{t.subject === 'trace' ? 'A whole trace' : 'A whole session'}</Fact>}
+          <Fact label={t.dataset ? 'Dataset' : 'Cases'} className="rt-grow">
+            {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} variant="tag" className="sm" />{' '}<small>{casesWords(t, running, total)}</small></> : casesWords(t, running, total)}
+          </Fact>
+        </dl>
+        {facts && <dl>{facts}</dl>}
+      </div>
       <div className="rt-two">
         <div>
           <h3 className="rt-sub">What each side ran</h3>
@@ -188,7 +192,7 @@ export function RunTested({ run, total }: { run: EvalRunDetail; total?: number }
         facts={(
           <>
             <Fact label="Started">{`by ${by}, ${ago(run.created_at)}`}</Fact>
-            <Fact label="Cost">{run.cap_usd > 0 ? `${money(run.spent_usd)} of ${money(run.cap_usd)}` : money(run.spent_usd)}</Fact>
+            {recorded(run.spent_usd, run.kind === 'import') && <Fact label="Cost"><RunCost run={run} size="sm" />{run.cap_usd > 0 && ` of ${money(run.cap_usd)}`}</Fact>}
           </>
         )}
       />

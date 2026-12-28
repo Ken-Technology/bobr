@@ -18,8 +18,12 @@ const answer = (targets: Target[]): FixtureRoute => ({ method: 'GET', path: TARG
 const row = async (name: string) => (await within(await screen.findByRole('table', { name: 'Targets' })).findByText(name)).closest('tr')!;
 // cell is the text of the column headed head in tr. A cell also holds its header as a phone row's label, so
 // the value is read from the table's value box; the title cell has none.
-// A header with an explanation holds it beside its word (the kit's Term), so the word is read by itself.
-const word = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+// A header with an explanation holds it in the kit's help mark after its word, so the word is read by itself.
+const word = (h: Element) => {
+  const own = h.cloneNode(true) as Element;
+  own.querySelectorAll('.dtbl-help').forEach((m) => m.remove());
+  return own.textContent;
+};
 const cell = (tr: HTMLElement, head: string) => {
   const heads = screen.getAllByRole('columnheader').map(word);
   const i = heads.indexOf(head);
@@ -69,10 +73,19 @@ describe('batch targets', () => {
       .toEqual(['Target', 'Model', 'Vendor model', 'Lane', 'p50', 'p95', 'Cancel', 'Row failures', 'In flight', 'Samples', 'Source']);
     expect(screen.getByText(/A target plans with its priors until it has 10 samples/)).toBeTruthy();
     expect(screen.getByText('4 targets')).toBeTruthy();
-    // A header's explanation is the kit's Term: it opens on focus too, not under a pointer only.
-    const p50 = within(screen.getByRole('columnheader', { name: 'p50' })).getByText('p50');
-    expect(p50.className).toBe('term');
+    // A header's explanation is the kit's help mark after its name (the column's help), as on Calls and Batch
+    // jobs: it opens on focus and on a press too, not under a pointer only.
+    const p50 = screen.getAllByRole('columnheader').find((h) => word(h) === 'p50')!.querySelector<HTMLElement>('.dtbl-help .term')!;
     expect(document.getElementById(p50.getAttribute('aria-describedby')!)!.textContent).toBe('Turnaround p50. Batch: from submit to end. Sync and flex: call latency.');
+    // A time is the kit's measure chip, the clock and the time, at the right of its column; a rate and a count are plain.
+    const a1 = await row('fake-a@batch');
+    const heads = screen.getAllByRole('columnheader').map(word);
+    for (const head of ['p50', 'p95', 'Cancel']) {
+      const td = a1.children[heads.indexOf(head)];
+      expect(td.classList.contains('r'), head).toBe(true);
+      expect(td.querySelector('.chip svg'), head).toBeTruthy();
+    }
+    for (const head of ['Row failures', 'Samples']) expect(a1.children[heads.indexOf(head)].querySelector('.chip'), head).toBeNull();
     expect(screen.getByRole('table', { name: 'Targets' }).querySelector('thead [title]')).toBeNull();
     const bar = within(screen.getByRole('toolbar', { name: 'Batch targets' }));
     expect(bar.getByRole('button', { name: 'Columns' })).toBeTruthy();
@@ -247,7 +260,8 @@ describe('batch targets', () => {
     expect(cell(s, 'p50')).toBe('1.1 s');
     expect(cell(s, 'p95')).toBe('4.2 s');
     const f = await row('fake-a@flex');
-    expect(cell(f, 'Row failures')).toBe('1.0%busy 6.0%');
+    // How often the vendor was busy follows the rate on its line: a row is one line.
+    expect(cell(f, 'Row failures')).toBe('1.0% · busy 6.0%');
     expect(cell(f, 'Cancel')).toBe(NONE);
     expect(cell(f, 'In flight')).toBe(NONE);
     const c = await row('fake-c@sync');
@@ -262,7 +276,7 @@ describe('batch targets', () => {
     const measured = target('small-1', 'fake-a', 'flex', { samples: 40, row_fail_rate: 0, flex_busy_rate: 0 });
     renderWithApp({ routes: [answer([fresh, measured])], hash: HASH });
     expect(cell(await row('fake-b@flex'), 'Row failures')).toBe(NONE);
-    expect(cell(await row('fake-a@flex'), 'Row failures')).toBe('0%busy 0%'); // measured: a real 0%
+    expect(cell(await row('fake-a@flex'), 'Row failures')).toBe('0% · busy 0%'); // measured: a real 0%
   });
 
   it('keeps the Row failures column on a new server, where no target has a sample yet', async () => {

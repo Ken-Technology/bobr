@@ -6,11 +6,12 @@
 // (span) and the step's tab; the peek only says what was pressed. Its header keeps what the list's row
 // said about the trace (its id to copy, when it started, its user and session), moves through the list's
 // rows, copies a link to the trace and links to its full page. Its status is the trace's one status, the
-// root step's (traceStatus). The session, the user and when it started are three facts of the bar, in that
-// order: a full bar drops the last first, so the time goes before the user and the session. The row beside the
-// peek says the time; nothing else on screen names the session. The user and the session are links with their
-// cards (scopeLinks.tsx), and also rows of the bar's More menu, so one the bar dropped is a press away. A phone
-// draws the facts on lines of their own, all of them, and its More menu is the kit's.
+// root step's (traceStatus). The user, the session and when it started are three facts of the bar, in that
+// order, the one the trace's own page has them in: a full bar drops the last first, so the time goes before the
+// session and the user. The row beside the peek says the time; nothing else on screen names the session. The
+// user and the session are said as the page says them, a word and the link ("User user-7", "Session sess-42"):
+// links with their cards (scopeLinks.tsx), and also rows of the bar's More menu, so one the bar dropped is a
+// press away. A phone draws the facts on lines of their own, all of them, and its More menu is the kit's.
 // After the steps' title the peek says, as the trace's page does in its line of totals, when the trace is cut at
 // the most steps the project keeps or its summary is not built yet (TraceNotes, as chips): the row that opened
 // it said neither, and neither takes a line from the steps.
@@ -143,8 +144,8 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
       idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
       meta={t && (
         <>
-          {t.session_id && <SessionLink id={t.session_id} className="trp-fact" onBlur={firstLine} />}
-          {t.user_id && <UserLink id={t.user_id} className="trp-fact" onBlur={firstLine} />}
+          {t.user_id && <span className="trp-fact trp-k">User <UserLink id={t.user_id} onBlur={firstLine} /></span>}
+          {t.session_id && <span className="trp-fact trp-k">Session <SessionLink id={t.session_id} onBlur={firstLine} /></span>}
           <span className="trp-fact" title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
         </>
       )}

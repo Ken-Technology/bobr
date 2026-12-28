@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
@@ -84,6 +84,8 @@ describe('trace peek', () => {
     // over the step (traces.css shows one of the two).
     const notes = p.querySelector<HTMLElement>('.trb-head .trb-notes')!;
     expect([...notes.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['Summary pending', 'First 6 steps']);
+    // A summary on its way is work in progress, so its chip is plain; a trace that was cut is a warning.
+    expect([...notes.querySelectorAll('.chip')].map((c) => c.classList.contains('warn'))).toEqual([false, true]);
     expect([...notes.querySelectorAll('[role="tooltip"]')].map((c) => c.textContent))
       .toEqual(['Summary not built yet; numbers may still change', 'Only the first 6 steps are kept']);
     expect(p.querySelector('.trb-notes.top')!.textContent).toBe(notes.textContent);
@@ -102,6 +104,61 @@ describe('trace peek', () => {
     renderWithApp({ routes: [detailRoute(only), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     await steps();
     expect([...document.querySelectorAll('.trb-head .trb-notes .chip')].map((c) => c.textContent)).toEqual(['First 6 steps']);
+  });
+
+  it('why the trace failed is the first line of the body, in a sentence after a red mark, before the chips and the steps', async () => {
+    const cut = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: true, truncated: true } };
+    renderWithApp({ routes: [detailRoute(cut), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await peek();
+    await steps();
+    const body = p.querySelector<HTMLElement>('.trb')!;
+    // On a wide screen it is the steps column's first line, over the title with its chips.
+    const column = body.querySelector<HTMLElement>('.trb-steps')!;
+    expect([...column.children].slice(0, 2).map((c) => c.className)).toEqual(['trb-why', 'trb-head']);
+    const why = column.firstElementChild!;
+    expect(why.textContent).toBe('execute_tool refund failed: refund not allowed for order 1234.');
+    // The mark is the kit's failing one, and is drawn for the eye only: the sentence says that it failed.
+    expect([why.querySelector('.si')!.getAttribute('data-tone'), why.querySelector('.si')!.getAttribute('aria-hidden')]).toEqual(['fail', 'true']);
+    // On a phone the steps are a menu, so the same line is the body's first, before the chips and the step picker.
+    expect([...body.children].slice(0, 3).map((c) => c.className)).toEqual(['trb-why top', 'trb-notes top', 'trb-pick']);
+    expect(body.firstElementChild!.textContent).toBe(why.textContent);
+    cleanup();
+    // A trace with no failed step says nothing there.
+    const passed = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, status: 'ok' as const }, spans: AGENT_SPANS.filter((s) => s !== S5), failing: [] };
+    renderWithApp({ routes: [detailRoute(passed), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    expect(document.querySelector('.trb-why')).toBeNull();
+  });
+
+  it('on a phone a trace with a failed step opens on that step, and one with none on its first', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+      const list = await steps();
+      const body = list.closest<HTMLElement>('.trb')!;
+      const picker = body.querySelector<HTMLElement>('.trb-pick')!;
+      // The step that failed is the one on screen, in the picker and in the detail; the address names no step.
+      expect(within(picker).getByRole('button', { name: /Step 5 of 6/ }).textContent).toContain('execute_tool refund');
+      expect(await within(body).findByRole('heading', { name: 'execute_tool refund', level: 2 })).toBeTruthy();
+      expect(stepRow(list, 4).getAttribute('aria-pressed')).toBe('true');
+      expect(hashQuery().has('span')).toBe(false);
+      // The picker moves on from there, and a picked step is in the address as ever.
+      await user.click(within(picker).getByRole('button', { name: 'Previous step' }));
+      await waitFor(() => expect(hashQuery().get('span')).toBe(AGENT_SPANS[3].span_id));
+      expect(within(picker).getByRole('button', { name: /Step 4 of 6/ }).textContent).toContain('retrieval');
+      cleanup();
+      // A step the address names is the one shown, failed step or not.
+      renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=${S2.span_id}` });
+      expect(within((await steps()).closest<HTMLElement>('.trb')!.querySelector<HTMLElement>('.trb-pick')!).getByRole('button', { name: /Step 2 of 6/ })).toBeTruthy();
+      cleanup();
+      // With no failed step the trace opens on its first.
+      const passed = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, status: 'ok' as const }, spans: AGENT_SPANS.filter((s) => s !== S5), failing: [] };
+      renderWithApp({ routes: [detailRoute(passed), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+      const first = (await steps()).closest<HTMLElement>('.trb')!.querySelector<HTMLElement>('.trb-pick')!;
+      expect(within(first).getByRole('button', { name: /Step 1 of 5/ }).textContent).toContain('invoke_agent support-bot');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a trace has one status: the bar says what its root step says', async () => {
@@ -127,7 +184,7 @@ describe('trace peek', () => {
     expect(mark().getAttribute('aria-label')).toBe('Success');
   });
 
-  it("the bar's facts are the session, the user and the time, and More holds the session and the user the bar may have no room for", async () => {
+  it("the bar's facts are the user, the session and the time, each said as the trace's page says it, and More holds the two the bar may have no room for", async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await peek();
     await steps();
@@ -135,9 +192,13 @@ describe('trace peek', () => {
     const t = AGENT_DETAIL.trace;
     // Each fact is its own part of the bar, in the order they stay: a full bar drops the last first (traces.css).
     // The time goes before the session: the row beside the peek says the time, and nothing else says the session.
+    // The user and the session are a word and the record's link, in the order the trace's page has them.
     const facts = [...bar.querySelector('.pk-meta > span')!.children];
-    expect(facts.map((f) => f.className)).toEqual(['ent mono trp-fact', 'ent mono trp-fact', 'trp-fact']);
-    expect(facts.slice(0, 2).map((f) => f.textContent)).toEqual([t.session_id, t.user_id]);
+    expect(facts.map((f) => f.className)).toEqual(['trp-fact trp-k', 'trp-fact trp-k', 'trp-fact']);
+    expect(facts.slice(0, 2).map((f) => f.textContent)).toEqual([`User ${t.user_id}`, `Session ${t.session_id}`]);
+    expect(facts.slice(0, 2).map((f) => [...f.querySelectorAll('a')].map((a) => [a.textContent, a.className, a.getAttribute('href')]))).toEqual([
+      [[t.user_id, 'ent mono', `#/traces/users/${t.user_id}`]], [[t.session_id, 'ent mono', `#/traces/sessions/${t.session_id}`]],
+    ]);
     expect(facts[2].getAttribute('title')).toBe('Started, UTC');
     await user.click(within(bar).getByRole('button', { name: 'More' }));
     const menu = within(bar).getByRole('menu', { name: 'More' });
@@ -229,9 +290,9 @@ describe('trace peek', () => {
     expect(within(step.querySelector<HTMLElement>('.sd-meta')!).getByText('800 ms')).toBeTruthy();
     expect(within(stepRow(list, 1)).getByText('800 ms')).toBeTruthy();
     expect(within(step).getByRole('button', { name: `Copy the span id ${S2.span_id}` })).toBeTruthy();
-    // The operation is a tag beside the name's line, with the agent and the model; a call of bobr's opens from here.
+    // The operation is a tag beside the name's line, with the agent, the model and the vendor the step's span names; a call of bobr's opens from here.
     const tags = step.querySelector<HTMLElement>('.sd-tags')!;
-    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1']);
+    await waitFor(() => expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1', 'fake-a']));
     expect(within(step).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
     const input = pane(step, 'input');
     expect((await within(input).findByText('Where is order 1234?')).closest('article')!.getAttribute('aria-label')).toBe('User message');
@@ -357,7 +418,8 @@ describe('trace peek', () => {
     expect(within(step).queryByRole('heading', { name: 'support.reply', level: 2 })).toBeNull();
     const tags = step.querySelector<HTMLElement>('.sd-tags')!;
     expect(within(tags).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
-    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
+    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-a', 'fake-b']);
+    expect(within(tags).getByRole('group', { name: 'Fell back from fake-a to fake-b' })).toBeTruthy();
     expect(within(step).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${AGENT_CALL.call_id}`);
     // Its time is the row's, not a second measure of the same step.
     const row = stepRow(await steps(), 5);

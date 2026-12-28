@@ -53,6 +53,8 @@ export interface StepRow {
   failed: boolean;
   reason?: string; // why it failed, in a word or two
   again?: string; // "fell back" or "retried": it ended well on a later attempt
+  fellFrom?: string; // a call that fell back: the vendor that was tried first
+  fellTo?: string; // and the vendor that answered, when it is another one
 }
 
 // rowOf reads a row. A call's own numbers when the row has one, else the span's sums over its subtree; the
@@ -67,7 +69,12 @@ export function rowOf(item: StepItem): StepRow {
   const lastKind = node?.attempts.filter((a) => a.error_kind).at(-1)?.error_kind;
   // A call's error kind in the calls screen's words, lower case as a chip is; a span's error type as it is.
   const reason = !failed ? undefined : node?.status === 'error' && lastKind ? errorWords(lastKind).replace(/^[A-Z]/, (c) => c.toLowerCase()) : span?.error_type || undefined;
+  // A call that fell back names the vendor tried first and the one that answered, when they differ: a later
+  // tier of the same vendor is a fallback with one vendor, and names none.
+  const [tried, answered] = [node?.attempts[0]?.vendor, node?.attempts.at(-1)?.vendor];
+  const fell = !failed && !!node?.fell_back && !!tried && !!answered && tried !== answered;
   return {
+    ...(fell && { fellFrom: tried, fellTo: answered }),
     span, node, id: node ? node.call_id : span!.span_id, type: span ? span.type : 'call', name, model: model && !name.includes(model) ? model : undefined,
     ms: span ? span.latency_ms : node!.latency_ms, tokens: tokensOf(m), costUsd: m.cost_usd, priced: node ? hasCost(node.cost_usd, node.status) : m.cost_usd > 0,
     status: failed ? 'error' : node ? node.status : span!.status, ended: node ? true : !!span!.ended_at, failed, reason,
@@ -88,10 +95,16 @@ export function stepStatus(row: StepRow, below = 0): { value: string; ended: boo
   return { value: 'recovered', ended: row.ended, label: `Recovered: ${countText(below, below, 'steps')} under it failed` };
 }
 
+// fellWords says a fallback in a sentence, "Fell back from fake-a to fake-b": the chip's tooltip, and the name of
+// the two vendor tags in the step's header. Nothing for a step that did not fall back to another vendor.
+export const fellWords = (row: Pick<StepRow, 'fellFrom' | 'fellTo'>): string | undefined =>
+  (row.fellFrom && row.fellTo ? `Fell back from ${row.fellFrom} to ${row.fellTo}` : undefined);
+
 // StepChips is a step's measures, in the order a narrow row keeps them: the time, why it failed or that a later
 // attempt answered, the tokens and the cost. A call with no cost recorded shows a dash for it, a span with none
-// nothing. The step's mark alone says that it failed: its time and its reason are plain chips, not the same red
-// two more times. What bobr did on the way follows:
+// nothing. Why a step failed is a red chip, as the trace list's chip of the failed step is; its time stays
+// plain: the step's state is not about how long it took. "fell back" says from which vendor to which when it is
+// hovered, and the step's header draws the two as tags (StepDetail.tsx). What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
 // the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
 // measures keep their line. size sm is the tree row's 20px chip.
@@ -102,8 +115,8 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
   return (
     <>
       <DurationChip ms={row.ms} size={size} />
-      {row.reason && <Chip size={size} className="tv-why" title={row.reason}>{row.reason}</Chip>}
-      {row.again && <Chip tone="warn" size={size}>{row.again}</Chip>}
+      {row.reason && <Chip size={size} tone="fail" className="tv-why" title={row.reason}>{row.reason}</Chip>}
+      {row.again && <Chip tone="warn" size={size} title={fellWords(row)}>{row.again}</Chip>}
       {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
       {(row.priced || node) && <CallCost usd={row.costUsd} status={node?.status} size={size} />}
       {budget && <Chip tone="warn" size={size} className={extra} title={typeof node!.budget_name === 'string' ? node!.budget_name : undefined}>{`budget ${budget}`}</Chip>}

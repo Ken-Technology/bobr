@@ -8,7 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { pageFixtures } from './fixtures.page';
 import type { Replay } from './Page';
-import { resultTone, sentShares, shareWords, withNames } from './Result';
+import { headline, resultTone, sentShares, shareWords, withNames } from './Result';
 
 type S = components['schemas'];
 type ReportBody = Omit<S['Report'], 'replay'> & { replay?: Replay };
@@ -43,8 +43,9 @@ describe('experiment result', () => {
     await screen.findByRole('heading', { name: 'Split check' });
     // The server's sentence, its negative numbers with the minus sign the numbers under it have, not a hyphen;
     // a name's hyphen stays.
-    expect(res.querySelector('h2')!.textContent).toBe(REPLY.replace('is -2.7%', 'is \u22122.7%').replace('interval -8.1%', 'interval \u22128.1%'));
-    expect(res.querySelector('h2')!.textContent).toContain('low-thinking');
+    // The interval and the units to decide are the numbers under it, so the line does not say them again.
+    expect(res.querySelector('h2')!.textContent).toBe('Undecided: low-thinking against control default on latency_ms is \u22122.7%.');
+    expect(res.querySelector('.xr-rest')).toBeNull();
     const cards = [...document.querySelectorAll('.exp-page .content .card')];
     expect(cards[0]).toBe(res);
     expect(within(cards[1] as HTMLElement).getByRole('heading', { level: 2 }).textContent).toBe('What each variant ran');
@@ -52,16 +53,16 @@ describe('experiment result', () => {
     expect(cards.indexOf(split)).toBe(2);
   });
 
-  it('writes the names in the sentence in mono', async () => {
+  it('writes the sentence in one face: no name in it is in the code font', async () => {
     open('#/experiments/reply-thinking');
     const h = (await result()).querySelector('h2')!;
-    expect([...h.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['low-thinking', 'default', 'latency_ms']);
+    expect(h.children).toHaveLength(0);
   });
 
   it('shows the numbers the sentence reads', async () => {
     open('#/experiments/reply-thinking');
     const res = await result();
-    for (const t of ['\u221260 ms', 'interval \u2212180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
+    for (const t of ['\u221260 ms', '95% interval \u2212180 ms to +60 ms', '\u22122.7%', '95% interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();
@@ -170,7 +171,8 @@ describe('experiment result', () => {
     const winner = within(res).getByText('Winner').closest('.xr-num')!;
     expect(winner.querySelector('dd.mono')!.textContent).toBe('low-thinking');
     expect(within(res).queryByText('To decide')).toBeNull();
-    expect((await screen.findByText(/^Phase 1, /)).textContent).not.toContain('winner');
+    expect(res.querySelector('h2')!.textContent).toBe('low-thinking is as good as control default on latency_ms and cheaper per call: \u22122.7% (95% interval \u22128.1% to +2.7%).');
+    expect(screen.queryByText(/winner low-thinking/)).toBeNull();
   });
 
   it('reads an equivalent result with no winner as neither good nor bad, with no numbers', async () => {
@@ -185,7 +187,8 @@ describe('experiment result', () => {
     const res = await result();
     expect(res.querySelector('.xr-ic')!.className).toContain('none');
     expect(res.querySelector('.xr-nums')).toBeNull();
-    expect([...res.querySelectorAll('h2 .mono')].map((e) => e.textContent)).toEqual(['default', 'low-thinking', 'latency_ms']);
+    expect(res.querySelector('h2')!.textContent).toBe('No arm beats control default.');
+    expect(res.querySelector('.xr-rest')!.textContent).toBe('low-thinking is equivalent on latency_ms but not shown to be cheaper per call.');
   });
 
   it('draws no variants card for a report with no arms', async () => {
@@ -198,7 +201,10 @@ describe('experiment result', () => {
   it('keeps the state lines that warn, with a result on screen', async () => {
     open('#/experiments/reply-thinking', [patchedReport('reply-thinking', (r) => ({ ...r, stale: true, not_in_force: true }))]);
     await result();
-    expect(screen.getByText(/^Phase 1, /).textContent).toMatch(/ to now\.$/);
+    // They open the page, over the result they put in doubt.
+    const lines = document.querySelector('.exp-lines') as HTMLElement;
+    expect([...lines.children].map((p) => p.className)).toEqual(['exp-warn-t', 'exp-warn-t']);
+    expect(lines.nextElementSibling).toBe(screen.getByRole('region', { name: 'Result' }));
     expect(screen.getByText('This report is stale: the last two runs did not finish.')).toBeTruthy();
     expect(screen.getByText('Not in force: another experiment runs on this operation.')).toBeTruthy();
   });
@@ -206,12 +212,13 @@ describe('experiment result', () => {
   it('replaces the guardrail banner and the verdict words with the result', async () => {
     open('#/experiments/draft-concise?phase=3');
     const res = await result();
-    expect(res.querySelector('h2')!.textContent).toBe(GUARD);
+    expect(res.querySelector('h2')!.textContent).toBe('Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows.');
+    expect(res.querySelector('.xr-rest')!.textContent).toBe('Its limit is +2.0%.');
     expect(res.querySelector('.xr-ic')!.className).toContain('fail');
     expect(within(res).getByText('+25.0%')).toBeTruthy();
     expect(within(res).getByText('interval +13.0% to +37.0%')).toBeTruthy();
     expect(document.querySelector('.exp-banner')).toBeNull();
-    expect((await screen.findByText(/^Phase 3, /)).textContent).not.toContain('Verdict');
+    expect(document.querySelector('.exp-lines')).toBeNull();
     expect(rows('concise').map((c) => c[0])).toEqual(['mid-1', 'small-1']);
     expect(rows('concise').map((c) => c[3])).toEqual(['75% of calls 1,027 calls', '25% of calls 344 calls']);
   });
@@ -224,7 +231,7 @@ describe('experiment result', () => {
     // The banner stands where the result would: before what each variant ran.
     const sent = screen.getByRole('heading', { name: 'What each variant ran' });
     expect(b.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/^Phase 2, /).textContent).toContain('Verdict: untrustworthy');
+    expect(document.querySelector('.exp-lines')!.textContent).toBe('Verdict: untrustworthy.');
     // Why nothing is recorded is text a person reads, on a phone too, not a tooltip.
     const why = 'Not recorded. This report was stored before what each call sent was recorded.';
     for (const name of ['default', 'concise']) {
@@ -250,6 +257,43 @@ describe('shareWords', () => {
     expect(shareWords(82, 2780)).toBe('82% of calls');
     expect(shareWords(0, 1)).toBe('Under 1% of calls');
     expect(shareWords(0, 0)).toBe('0% of calls');
+  });
+});
+
+describe('headline', () => {
+  it('keeps the result as one line and gives what follows it a line of its own', () => {
+    expect(headline(REPLY)).toEqual({
+      line: 'Undecided: low-thinking against control default on latency_ms is -2.7% (95% interval -8.1% to +2.7%).',
+      rest: 'It needs about 3,100 units per arm to settle.',
+    });
+    expect(headline(GUARD)).toEqual({
+      line: 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows.',
+      rest: 'Change +25.0%, limit +2.0%.',
+    });
+    expect(headline('a is better than control b on m: +4.1% (95% interval +1.0% to +7.2%). Other arms: c worse, d undecided.', { interval: true })).toEqual({
+      line: 'a is better than control b on m: +4.1%.', rest: 'Other arms: c worse, d undecided.',
+    });
+    expect(headline('Untrustworthy: 1,204 units reached an arm of weight 0, so no number on this report counts until the callers are checked.')).toEqual({
+      line: 'Untrustworthy: 1,204 units reached an arm of weight 0.', rest: 'No number on this report counts until the callers are checked.',
+    });
+  });
+
+  it('leaves out what the numbers under it say, and only that', () => {
+    const shown = { change: true, interval: true, units: true };
+    expect(headline(REPLY, shown)).toEqual({ line: 'Undecided: low-thinking against control default on latency_ms is -2.7%.' });
+    expect(headline(GUARD, shown).rest).toBe('Its limit is +2.0%.');
+    const over = 'Undecided: a against control b on m is +1.0% (interval -1.0% to +3.0%); it needs more than 10 times the units it has to settle. Other arms: c worse.';
+    expect(headline(over, shown)).toEqual({
+      line: 'Undecided: a against control b on m is +1.0%.',
+      rest: 'It needs more than 10 times the units it has to settle. Other arms: c worse.',
+    });
+  });
+
+  it('keeps a sentence it does not know whole', () => {
+    for (const s of [
+      'Undecided: the report has no metric yet.', 'No result yet: control default has had no units in this phase.',
+      'No result: control default has weight 0 in this phase, so no arm is compared with it.', 'A newer server says: something else, with no limit.',
+    ]) expect(headline(s, { change: true, interval: true, units: true })).toEqual({ line: s });
   });
 });
 

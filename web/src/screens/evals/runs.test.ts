@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parseFilter } from '../../ui/filter';
 import { importOf } from './evals';
 import { runs } from './fixtures';
-import { kindWords, orderOf, RUN_FACETS, RUN_RANGES, runText, sinceOf, sortOf } from './runs';
+import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, runMs, runText, sinceOf, sortOf, spendStopped } from './runs';
 
 describe('kindWords', () => {
   it('says each kind in words', () => {
@@ -91,5 +91,52 @@ describe('runText', () => {
     // An imported run is found by what it came from: the tool, and the file the import named.
     expect(runText(runs['run-imp-1'])).toEqual(expect.arrayContaining(['Imported from promptfoo', importOf(runs['run-imp-1'])!.source]));
     expect(importOf(runs['run-imp-1'])!.source).not.toBe('');
+  });
+});
+
+describe('failedCases', () => {
+  const side = runs['run-q1'].summary!.candidates[0];
+  const run = (scored: number, passed: number, measure: 'score' | 'code_score' = 'score') => ({
+    baseline: undefined, summary: { candidates: [{ ...side, scored, passed }] }, verdict: { measure } as never,
+  });
+
+  it("counts the cases of the result's side that were scored and did not pass", () => {
+    expect(failedCases(run(33, 31))).toBe(2);
+    expect(failedCases(run(5, 4))).toBe(1);
+  });
+
+  it('answers nothing when none failed, and for a run with no summary yet', () => {
+    expect(failedCases(run(34, 34))).toBeUndefined();
+    expect(failedCases({ baseline: undefined, summary: null, verdict: undefined })).toBeUndefined();
+  });
+
+  it('answers nothing when the verdict read the code checks alone: the summary counts passes on the full score', () => {
+    expect(failedCases(run(33, 31, 'code_score'))).toBeUndefined();
+  });
+
+  it('reads the candidate, not the baseline, of a run with both', () => {
+    const two = { baseline: 'a', summary: { candidates: [{ ...side, candidate: 'a', scored: 10, passed: 4 }, { ...side, candidate: 'b', scored: 10, passed: 9 }] }, verdict: undefined };
+    expect(failedCases(two)).toBe(1);
+  });
+});
+
+describe('runMs', () => {
+  it('is the time from a run\'s start to its end', () => {
+    expect(runMs({ kind: 'run', created_at: '2026-11-01T10:00:00Z', finished_at: '2026-11-01T10:06:30Z' })).toBe(390_000);
+  });
+
+  it('is nothing for a run that has not ended, and for an imported one', () => {
+    expect(runMs({ kind: 'run', created_at: '2026-11-01T10:00:00Z', finished_at: null })).toBeUndefined();
+    expect(runMs({ kind: 'import', created_at: '2026-11-01T10:00:00Z', finished_at: '2026-11-01T10:00:00Z' })).toBeUndefined();
+  });
+});
+
+describe('spendStopped', () => {
+  it('says a run that is not done stopped on its spend', () => {
+    expect(spendStopped({ status: 'failed', stop_reason: 'budget' })).toBe(true);
+    expect(spendStopped({ status: 'paused', stop_reason: 'daily_cap' })).toBe(true);
+    expect(spendStopped({ status: 'stopped', stop_reason: 'requested' })).toBe(false);
+    expect(spendStopped({ status: 'done', stop_reason: 'budget' })).toBe(false);
+    expect(spendStopped({ status: 'running' })).toBe(false);
   });
 });

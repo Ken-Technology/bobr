@@ -45,8 +45,21 @@ describe('palette.css', () => {
   it('hangs the palette near the top of the dialog scrim, and drops the key hints on a phone', async () => {
     const css = await sheet('palette.css');
     expect(css).toContain('.dlg-scrim.cmdk-scrim{align-items:flex-start;padding:14vh 16px 16px}');
-    expect(css).toContain('.cmdk-row.on{background:var(--hover);color:var(--text)}');
     expect(phone(css)).toContain('.cmdk-f{display:none}');
+  });
+
+  it('marks the lit row as a list marks its open row: the same violet tint and the same 2px violet bar at its left', async () => {
+    const css = await sheet('palette.css');
+    const table = await sheet('datatable.css');
+    // What a table's open row is drawn with today: the tint on the row, the bar on its first cell.
+    const tint = /\.dtbl \.dtbl-row\.on,\.dtbl \.dtbl-row\.on\.click:hover\{background:([^;}]+)\}/.exec(table)![1];
+    const bar = /\.dtbl \.dtbl-row\.on > :first-child\{box-shadow:([^;}]+)\}/.exec(table)![1];
+    expect([tint, bar]).toEqual(['var(--violet-row)', 'inset 2px 0 0 var(--violet)']);
+    // The palette's lit row has both, from the same tokens. Its left corners are the bar's own 2px, so the bar is
+    // straight; the right ones keep the row's 8px.
+    expect(css).toContain(`.cmdk-row.on{border-radius:2px 8px 8px 2px;background:${tint};box-shadow:${bar};color:var(--text)}`);
+    // The gray of a pointer's hover is not the mark of the row Enter opens.
+    expect(css).not.toMatch(/\.cmdk-row[^{]*\{[^}]*var\(--hover\)/);
   });
 
   it('keeps half of a row for its name and cuts a long hint with an ellipsis', async () => {

@@ -384,11 +384,17 @@ describe('Sheet', () => {
     expect(css).toMatch(/\.sht-t\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
     expect(phone).not.toMatch(/\n\s*\.sht-t\{[^}]*white-space:normal/);
     expect(phone).not.toContain('max-height:2.5em');
-    // The bar's measures are the design's at 390px: the title keeps its 16px, the buttons are 36px tall with
-    // 12px inside, 8px apart (the bar's own gap) and 10px from the edge.
+    // The bar's measures at 390px: the title keeps its 16px, the buttons are 36px tall with 12px inside and 8px
+    // apart (the bar's own gap). The bar has the form's inset, 16px at both ends: the Close button's box and the
+    // last button's end where the fields' boxes do, and a chevron's drawing (16px in its 30px button) where the
+    // fields' text column starts.
     expect(phone).not.toMatch(/\.sht-t\{[^}]*font-size/);
     expect(css).toMatch(/\.sht-t\{[^}]*font-size:16px/);
-    expect(phone).toContain('.sht > .ph-acts{margin:0 10px 0 8px}');
+    expect(phone).toContain('.sht > .ph-acts{margin:0 16px 0 8px}');
+    expect(phone).toContain('.sht > .ph-x{margin-left:9px}');
+    expect(phone).toMatch(/\.sht:not\(\[data-done\]\) > \.ph-x:not\(\[aria-hidden\]\)\{[^}]*margin-left:16px[;}]/);
+    expect(phone).toContain('.sht-scroll,.panel.sht.split .sht-scroll{flex:none;min-height:0;padding:0 16px 24px}');
+    expect(phone).toContain('.sht-foot{padding:12px 16px}');
     expect(phone).toContain('.sht > .ph-acts > .btn{height:36px;padding:0 12px}');
     expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}');
     expect(phone).toContain('.sht-sub{display:none}');
@@ -445,7 +451,7 @@ describe('Sheet', () => {
       const at = css.indexOf('@media (max-width:767px)');
       expect(css.slice(0, at)).toContain('.ph-xw{display:none}');
       const phone = css.slice(at);
-      expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]){width:auto;height:36px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500}');
+      expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]){width:auto;height:36px;margin-left:16px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500}');
       expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden])::before{display:none}');
       expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]) > .ph-xw{display:inline}');
       expect(dialog.hasAttribute('data-done')).toBe(false);

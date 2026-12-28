@@ -9,7 +9,7 @@
 // (ExperimentForm.tsx), start a draft (Start.tsx) and replay a phase on an eval suite (Replay.tsx), each on a sheet,
 // and ramp, stop or conclude it in a small dialog, each time with a reason. Each write ends in a toast.
 import './page.css';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { ago, count, dateShort, delta, NONE } from '../../lib/format';
@@ -137,9 +137,10 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const at = (t: string) => (t === 'history' ? href('experiments', name, 'history') : href('experiments', name));
   // A running experiment's mark is the spinner: the words say since when, so it does not read as "loading".
   const since = state === 'running' && d?.spec.started_at ? `Running since ${dateShort(d.spec.started_at)}` : undefined;
+  const shown = asked ?? (d?.phases ?? []).reduce((n, p) => Math.max(n, p.number), 0);
   const header = (
     <PageHeader
-      icon="flask"
+      icon="experiment"
       crumbs={[{ label: 'Experiments', href: href('experiments') }]}
       title={name}
       status={d && <StatusMark value={state} word label={since} />}
@@ -151,14 +152,16 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
         ]} />
       ) : undefined}
       actions={actions}
-      facts={d && <Facts d={d} />}
+      facts={d && (
+        <Facts d={d} phase={draft ? undefined : (
+          <PhaseFact d={d} shown={shown} r={report.data} onPick={(n) => navigate(`${at(tab)}?phase=${n}`)} />
+        )} />
+      )}
     />
   );
   if (exp.error) return <div className="exp-page">{header}<ErrorState own error={exp.error} onRetry={exp.reload} /></div>;
   if (!d) return <div className="exp-page">{header}</div>;
 
-  const newest = d.phases.reduce((n, p) => Math.max(n, p.number), 0);
-  const shown = asked ?? newest;
   const r = report.data;
   return (
     <div className="exp-page">
@@ -166,7 +169,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
       <div className="scroll">
         <div className="content">
           {draft ? (
-            <EmptyState icon="flask" title="Not started yet"
+            <EmptyState icon="experiment" title="Not started yet"
               action={changer ? <Button variant="primary" onClick={() => setStarting(true)}>Start</Button> : undefined}>
               {changer ? (
                 <>Start sends <EntityLink kind="operation" name={d.spec.operation} />'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
@@ -179,19 +182,10 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
             </EmptyState>
           ) : (
             <>
+              {r && <StateLines r={r} />}
               {r && <ExperimentResultCard r={r} />}
               {r && !r.result && <Banner r={r} />}
               {r && <ArmsSentCard r={r} />}
-              {r && <StateLines r={r} />}
-              <div className="exp-nav">
-                <Segmented
-                  label="Phase"
-                  className="exp-phases"
-                  value={String(shown)}
-                  options={d.phases.map((p) => ({ value: String(p.number), label: `Phase ${p.number}` }))}
-                  onChange={(n) => navigate(`${at(tab)}?phase=${n}`)}
-                />
-              </div>
               {tab === 'history' ? (
                 <History name={name} />
               ) : report.error ? (
@@ -239,10 +233,30 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   );
 }
 
-// Facts is the header's line of facts: the operation as a tag, the control, what the split randomizes on, and how it
-// ended; the state is beside the name. The end's reason is left out when it only repeats the state: a running
-// experiment's conclude says "concluded".
-function Facts({ d }: { d: Detail }) {
+// PhaseFact is which phase the page reads, in the header's line of facts, since everything under it is that phase's:
+// a switch when there is more than one, a tag when there is one and nothing to pick; then from when to when it ran,
+// and when its report was computed, once the report is read.
+function PhaseFact({ d, shown, r, onPick }: { d: Detail; shown: number; r?: Report; onPick(n: string): void }) {
+  const p = d.phases.find((x) => x.number === shown);
+  const ran = p && `${dateShort(p.start)} to ${p.end ? dateShort(p.end) : 'now'}`;
+  const many = d.phases.length > 1;
+  return (
+    <span className="exp-phase">
+      {many ? (
+        <Segmented label="Phase" size="sm" className="exp-phases" value={String(shown)} onChange={onPick}
+          options={d.phases.map((x) => ({ value: String(x.number), label: `Phase ${x.number}` }))} />
+      ) : <Chip outline>{[`Phase ${shown}`, ran].filter(Boolean).join(', ')}</Chip>}
+      <span className="exp-ran">
+        {[many ? ran : undefined, r && `${many ? 'computed' : 'Computed'} ${ago(r.computed_at)}`].filter(Boolean).join(', ')}
+      </span>
+    </span>
+  );
+}
+
+// Facts is the header's line of facts: the operation as a tag, the control, what the split randomizes on, how it
+// ended, and the phase the page reads; the state is beside the name. The end's reason is left out when it only
+// repeats the state: a running experiment's conclude says "concluded".
+function Facts({ d, phase }: { d: Detail; phase?: ReactNode }) {
   const s = d.spec;
   const state = s.state ?? 'draft';
   const why = s.end_reason && s.end_reason !== state ? `, ${s.end_reason}` : '';
@@ -254,6 +268,7 @@ function Facts({ d }: { d: Detail }) {
       {s.shipped && <Chip outline>{`Shipped ${s.shipped}`}</Chip>}
       {/* The reason a person gave is a sentence of any length: text that wraps, not a chip. */}
       {s.ended_at && <span className="exp-ended">{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
+      {phase}
     </>
   );
 }
@@ -273,28 +288,32 @@ function Banner({ r }: { r: Report }) {
     const n = (v?: number) => guardNum(g, v);
     return (
       <div className="exp-banner exp-warn" role="status">
-        {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)} [${n(g.low)}, ${n(g.high)}], limit ${n(g.max_worse)}.`}
+        {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)}, between ${n(g.low)} and ${n(g.high)}, limit ${n(g.max_worse)}.`}
       </div>
     );
   }
   return null;
 }
 
-// StateLines say which phase the report reads, when it was computed, and what may make it wrong. An older
-// server's report, with no result sentence, keeps its verdict here. A control with a weight and no units yet, as
-// right after a start, means no result yet, not a fault; only a control of weight 0 is warned of.
+// StateLines open the page with what may make the report wrong, and draw nothing when nothing does. An older
+// server's report, with no result sentence, says its verdict here. A control with a weight and no units yet, as
+// right after a start, means no result yet, not a fault; only a control of weight 0 is warned of. Which phase the
+// report reads and when it was computed is in the header (PhaseFact).
 function StateLines({ r }: { r: Report }) {
   const weighted = r.arms.some((a) => a.control && a.weight > 0);
   let verdict = '';
-  if (!r.result && r.verdict.status === 'no_control') verdict = weighted ? ' No result yet: the control has had no units.' : '';
-  else if (!r.result) verdict = ` Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
+  if (!r.result && r.verdict.status === 'no_control') verdict = weighted ? 'No result yet: the control has had no units.' : '';
+  else if (!r.result) verdict = `Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
+  const warns = [
+    r.stale && 'This report is stale: the last two runs did not finish.',
+    r.no_control && !weighted && 'No control: the control has weight 0 in this phase, so no arm is compared with it.',
+    r.not_in_force && 'Not in force: another experiment runs on this operation.',
+  ].filter((w): w is string => !!w);
+  if (!verdict && !warns.length) return null;
   return (
     <div className="exp-lines">
-      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}.${verdict}`}</p>
-      <p>{`Computed ${ago(r.computed_at)}`}</p>
-      {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
-      {r.no_control && !weighted && <p className="exp-warn-t">No control: the control has weight 0 in this phase, so no arm is compared with it.</p>}
-      {r.not_in_force && <p className="exp-warn-t">Not in force: another experiment runs on this operation.</p>}
+      {verdict && <p>{verdict}</p>}
+      {warns.map((w) => <p key={w} className="exp-warn-t">{w}</p>)}
     </div>
   );
 }
@@ -462,7 +481,7 @@ const GUARD_COLUMNS: Column<Guard>[] = [
       return (
         <span className="exp-gchg">
           <span>{n(g.change)}</span>{' '}
-          {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
+          {interval ? <span className="muted" title={`${n(g.change)} [${n(g.low)}, ${n(g.high)}]`}>{`${n(g.low)} to ${n(g.high)}`}</span> : <span className="exp-none">no interval</span>}
         </span>
       );
     },
@@ -497,7 +516,7 @@ const DIFF_COLUMNS: Column<Diff>[] = [
   { key: 'diff', header: 'Paired diff', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.diff) ? diffNum(x.diff) : null) },
   {
     key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,
-    cell: (x) => (fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : <span className="exp-none">no interval</span>),
+    cell: (x) => (fin(x.low) && fin(x.high) ? <span title={`[${diffNum(x.low)}, ${diffNum(x.high)}]`}>{`${diffNum(x.low)} to ${diffNum(x.high)}`}</span> : <span className="exp-none">no interval</span>),
   },
   { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.n) ? count(x.n) : null) },
 ];

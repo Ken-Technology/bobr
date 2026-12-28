@@ -3,9 +3,9 @@
 
 // The sessions page, #/traces/sessions: the sessions of a time range, a table row each (two lines on a
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
-// Toolbar (the switch between the pages, the saved views, the range, the search, Add filter, then columns and row
-// height) sits above the ListBody, which holds the DataTable. The range or the dates and the filter text, q, live
-// in the address.
+// Toolbar (the scope, the saved views, the range, the search, Add filter, then columns and row height, each in
+// the kit's slot for it; on a phone the search and Filters, with the rest in the Filters sheet) sits above the
+// ListBody, which holds the DataTable. The range or the dates and the filter text, q, live in the address.
 // The header and the toolbar are the trace list's: the header's "Send a call", and the saved views as the
 // toolbar's first control (TraceViews). A saved view is a view of the trace list, so picking one opens that
 // list; this scope saves none of its own. The footer counts as the trace list's does.
@@ -19,11 +19,12 @@
 // both too.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError, type Query } from '../../api/client';
-import { ago, count, money, utcStamp } from '../../lib/format';
+import { ago, count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -42,7 +43,7 @@ import { SESSION_FIELDS } from './filterKeys';
 import { ALL_TIME, at, counted, listHref, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged, viewParams } from './list';
 import { UserLink } from './scopeLinks';
 import { ErrorsMark, type Failing, useFailing } from './scopeStatus';
-import { ScopeSwitch, useNow } from './TraceList';
+import { SCOPED, ScopeSwitch, useNow } from './TraceList';
 
 // ErrorsMark is a session's or a user's status mark (scopeStatus.tsx).
 export { ErrorsMark };
@@ -239,6 +240,9 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
       onChange: (r: string) => { if (r !== 'dates') go({ range: r, since: undefined, until: undefined }); },
     },
     search,
+    // What the toolbar hands the kit for a phone's Filters sheet: this scope is one off the default, every trace,
+    // so the button counts it, and Clear filters takes it away with the filter: every trace, in this range.
+    scope: { filters: SCOPED, onClear: () => navigate(listHref({ range: range.dated || place.range === '24h' ? undefined : place.range, since: place.since, until: place.until })) },
     // The terms are the builder's chips; the plain words stay in the search field.
     builder: { fields: o.fields, value: terms, onChange: (next: string) => go({ q: [next.trim(), read.search].filter(Boolean).join(' ') || undefined }) },
     body: {
@@ -275,11 +279,12 @@ export function sessionColumns(now: Date, failing?: (s: SessionSummary) => Retur
     { key: 'user', header: 'User', phone: 'hide', cell: (s) => (s.user_id ? <UserLink id={s.user_id} /> : null) },
     { key: 'first', header: 'First (UTC)', label: 'First', phone: 'hide', cell: (s) => utcStamp(s.first_at) },
     { key: 'last', header: 'Last', phone: 'end', cell: (s) => <span className="tl-muted" title={at(s.last_at)}>{ago(s.last_at, now)}</span> },
-    // Totals over the session: plain right-aligned numbers, the cost and the errors too (a measure is a chip
-    // only in a list of calls and of traces), each named on a phone ("Traces 2").
+    // Counts over the session are plain right-aligned numbers, the errors too. Its cost is a measure: the kit's
+    // chip, as a call's and a trace's cost are in their lists, at the right of its column and neutral, since no
+    // session's state is about what it cost. Each is named on a phone ("Traces 2").
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.traces) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.calls) },
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => money(s.cost_usd) },
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => <CostChip usd={s.cost_usd} /> },
     { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => errorsCell(s.errors) },
   ];
 }
@@ -304,10 +309,10 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
   return (
     <div className="tl">
       <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
-      <Toolbar label="Sessions" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Sessions" {...l.scope} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <ScopeSwitch value="sessions" />
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
-        <ScopeSwitch value="sessions" />
         <SearchField {...l.search} placeholder="Search sessions" help={SCOPE_HELP} />
         <FilterBuilder label="Add filter" {...l.builder} />
       </Toolbar>

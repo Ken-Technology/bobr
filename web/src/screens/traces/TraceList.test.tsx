@@ -598,17 +598,19 @@ describe('trace list', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
-  it('beside an open trace the toolbar folds to the search and one line that closes the trace', async () => {
+  it('beside an open trace the toolbar folds to the search, Filters and one line that closes the trace', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
     await screen.findByText('invoke_agent support-bot');
     // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }).closest('.tb-r')!]) {
-      expect(hidden.classList.contains('pk-hide')).toBe(true);
-    }
+    expect(within(bar()).getByRole('group', { name: 'Scope' }).classList.contains('pk-hide')).toBe(true);
+    // The columns and the row height are the full list's: the folded row does not draw them.
+    expect(within(bar()).queryByRole('button', { name: 'Columns, 3 hidden' })).toBeNull();
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
+    // And Filters, so a filter can be added with the trace still open.
+    expect(within(bar()).getByRole('button', { name: /^Filters/ })).toBeTruthy();
     await user.click(line);
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
   });
@@ -1037,21 +1039,18 @@ describe('trace list', () => {
     expect(names()).toEqual(['invoke_agent shop-search', 'invoke_agent support-bot']); // as answered
   });
 
-  it('on a phone the switch to sessions and users stays on the page, over the search, and is not in the Filters sheet', async () => {
+  it('on a phone the toolbar is the search and Filters, and the switch to sessions and users is in the Filters sheet, as on Calls', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
     try {
       const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?q=status%3Aerror' });
       await screen.findByText('invoke_agent support-bot');
-      // The switch is navigation: the toolbar's first part, then the search and Filters.
-      await waitFor(() => expect([...bar().children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
-      const scope = within(bar()).getByRole('group', { name: 'Scope' });
-      // Which page is open is not a filter: the count is the one chip's.
+      // The row is the search and Filters: the switch takes no line of the page.
+      await waitFor(() => expect([...bar().children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
+      // Every trace is the scope a list starts on, so it is no filter: the count is the one chip's.
       await user.click(within(bar()).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Filters']);
-      expect(within(sheet).queryByRole('group', { name: 'Scope' })).toBeNull();
-      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-      await user.click(within(scope).getByRole('button', { name: 'Sessions' }));
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['Show', 'View', 'Time range', 'Filters']);
+      await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Sessions' }));
       expect(location.hash).toBe('#/traces/sessions');
     } finally {
       vi.unstubAllGlobals();

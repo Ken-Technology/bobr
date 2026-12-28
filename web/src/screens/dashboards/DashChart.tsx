@@ -78,14 +78,17 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   const format = (v: number | null) => formatValue(v, shape.unit);
   if (c.type === 'line') {
     const measures = c.query.measures ?? [];
-    // The measures of one chart that add up are the parts of its total: stacked bars, each part with its sum.
-    const stacked = measures.length > 1 && shape.additive;
+    // The measures of one chart that add up are the parts of its total: stacked bars, each part with its sum. So
+    // are the keys of a chart that asks for bars (stacked), each key a part of the bucket's bar.
+    const parts = measures.length > 1 && shape.additive;
     // One line with the window before beside it: named by its time, on a faint area, the dashed line after it.
     const compared = shape.before !== undefined && shape.lines.length === 1;
+    // With nothing to split by, or one key against the window before, there are no parts to stack: it stays a line.
+    const stacked = parts || (c.stacked === true && shape.additive && shape.by !== undefined && !compared);
     const series = shape.lines.map((l): LineSeries => ({
       ...l,
       ...(compared ? { label: words?.[0] ?? 'This window', fill: true } : {}),
-      ...(stacked ? { value: format(l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
+      ...(parts ? { value: format(l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
       // The name in the legend leads to the series' calls over the range, its row in the tooltip to its calls in that bucket.
       link: drillFor(c, shape, scope, { key: l.key }),
       linkTitle: opensFailed(c, measures.length > 1 ? l.key : undefined),

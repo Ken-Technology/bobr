@@ -160,7 +160,7 @@ describe('trace view: header and tree', () => {
     // next. The Tab key reaches each chip, and its sentence is its description, drawn while it has the focus.
     expect(meta.nextElementSibling!.classList.contains('trb')).toBe(true);
     for (const [chip, tone, sentence] of [
-      ['Summary pending', 'warn', 'Summary not built yet; numbers may still change'],
+      ['Summary pending', '', 'Summary not built yet; numbers may still change'], // work in progress, not a warning
       ['First 6 steps', 'warn', 'Only the first 6 steps are kept'],
       ['Sensitive', '', 'Sensitive trace: no dataset or label keeps its text'],
     ]) {
@@ -225,18 +225,21 @@ describe('trace view: header and tree', () => {
     expect(within(rows[1]).getByText('small-1').closest('.tv-name')).toBeTruthy();
     expect(within(rows[2]).queryByText('$0.00')).toBeNull(); // no cost on a subtree that cost nothing
 
-    // The failed step: its mark is red, once. Its time and its reason are plain chips beside it.
+    // The failed step: its mark is red, and so is the chip that says why, as the trace list's chip of the failed
+    // step is. Its time is a plain chip beside it.
     const s5 = rows[4];
     expect(within(s5).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
-    expect(within(s5).getByText('100 ms')).toBeTruthy();
-    expect(s5.querySelector('.chip.fail')).toBeNull();
+    expect(within(s5).getByText('100 ms').closest('.chip')!.classList.contains('fail')).toBe(false);
     const why = within(s5).getByText('PermissionDenied');
     expect(why.closest('.tv-chips')).toBeTruthy();
+    expect(why.classList.contains('fail')).toBe(true);
+    expect(s5.querySelectorAll('.chip.fail')).toHaveLength(1);
 
     const s6 = rows[5];
     expect(s6.querySelector('.tv-name')!.textContent).toBe('chat large-1');
     expect(within(s6).getByText('through bobr').closest('.tv-chips')).toBeTruthy();
     expect(within(s6).getByText('fell back').classList.contains('warn')).toBe(true);
+    expect(within(s6).getByText('fell back').getAttribute('title')).toBe('Fell back from fake-a to fake-b'); // from where to where
     expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
     // The row's time is the step's own, the bar the timeline draws for it.
     expect(within(s6).getByText('2.2 s')).toBeTruthy();
@@ -314,7 +317,8 @@ describe('trace view: header and tree', () => {
     expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(within(first).getByText('fake-a/large-1')).toBeTruthy();
     expect(within(first).getByText('180 ms')).toBeTruthy();
-    expect(first.querySelector('.chip.fail')).toBeNull(); // the word beside the mark says it failed, once
+    // Why the attempt failed is a red chip, as a step's reason is; its time is plain.
+    expect([...first.querySelectorAll('.chip.fail')].map((c) => c.textContent)).toEqual(['Rate limit']);
     expect(within(first).getByText('Rate limit').getAttribute('title')).toBe('rate_limit');
     const second = within(ledger).getByText('Attempt 2, tier 0').nextElementSibling as HTMLElement; // fake-b is the other vendor of tier 0
     expect(within(second).getByText('Success').getAttribute('data-tone')).toBe('ok');

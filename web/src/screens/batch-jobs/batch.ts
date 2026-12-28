@@ -32,6 +32,11 @@ export function when(iso: string, now: Date): string {
   return today ? utcTime(iso, false) : utcStamp(iso);
 }
 
+// deadline is a job's deadline, written one way wherever it shows (the list's column, the job's page, an event's
+// detail): the day and the time to the minute, in UTC, today's too, "Nov 23, 14:03". So a column of deadlines
+// reads down as one, and a deadline never changes its shape at midnight. What shows it says the zone, as for when.
+export const deadline = (iso: string): string => utcStamp(iso);
+
 // rowsOf is a row count with its word, "1 row", "1,200 rows".
 export const rowsOf = (n: number) => countText(n, n, ['row', 'rows']);
 
@@ -192,7 +197,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
   ['rows', (v) => (num(v) ? plural(v, 'row') : undefined)],
   ['chunks', (v) => (Array.isArray(v) ? plural(v.length, 'chunk') : num(v) ? plural(v, 'chunk') : undefined)],
   ['chunk', (v) => (str(v) ? `Chunk ${shortId(v)}` : undefined)],
-  ['deadline_at', (v, now) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${when(v, now)} UTC` : undefined)],
+  ['deadline_at', (v) => (str(v) && !Number.isNaN(Date.parse(v)) ? `Deadline ${deadline(v)} UTC` : undefined)],
   ['est_usd', (v) => (num(v) ? `Estimate ${money(v)}` : undefined)],
   ['usd', (v) => (num(v) ? `Cost ${money(v)}` : undefined)],
   ['vendor_batch_id', (v) => (str(v) ? `Vendor batch ${v}` : undefined)],
@@ -204,7 +209,7 @@ const WORDS = new Map<string, (v: unknown, now: Date) => string | undefined>([
   ['lanes', (v) => (Array.isArray(v) && v.every(str) ? `Lanes ${v.join(', ')}` : undefined)],
 ]);
 
-// eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline 17:13 UTC",
+// eventWords is an event's detail in words joined by " · ": a known key as a phrase ("Deadline Nov 23, 17:13 UTC",
 // "Estimate $0.84", "Vendor batch batch_0001"), any other as "key: value", whole numbers with count,
 // money (a key ending in _usd) with money, and a nested value in words (valueLine), cut at 200 characters. Rows
 // and a chunk the event's own columns show already are left out.

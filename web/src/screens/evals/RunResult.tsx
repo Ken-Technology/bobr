@@ -15,23 +15,20 @@ import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
 import { EntityLink } from '../../ui/EntityLink';
 import { Icon, type IconName } from '../../ui/kit';
-import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
-import { type EvalRunDetail, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
+import { type EvalRunDetail, fmtBetween, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
 import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
 import { headlineVerdict, reasonWords, RESULT_WORDS, resultTone, sentenceReason, soFarWords } from './verdicts';
 import './run-result.css';
 
 const ICON: Record<RunVerdict['result'], IconName> = { passed: 'check', failed: 'x', undecided: 'info' };
 
-// ResultMark is a verdict's result as the kit's status mark, with the kit's word for it (Passed, Failed,
-// Undecided); with word the word follows the mark. Passed is the green check and Failed the red cross. Undecided
-// is the empty ring: the kit reads it as a warning, and amber is kept for a warning or something stale, which a
-// result its interval leaves open is not.
+// ResultMark is a verdict's result as a status mark, with the kit's word for it (Passed, Failed, Undecided);
+// with word the word follows the mark. Passed is the kit's green check and Failed its red cross. Undecided is the
+// kit's neutral mark, as an experiment's undecided comparison is: on its own the word reads as a warning, and amber
+// is kept for a warning or something stale, which a result its interval leaves open is not.
 export function ResultMark({ result, word }: { result: RunVerdict['result']; word?: boolean }): ReactElement {
-  if (result !== 'undecided') return <StatusMark value={result} word={word} />;
-  const said = statusOf(result).word;
-  return word ? <StatusMark tone="none" word={said} /> : <StatusMark tone="none" label={said} />;
+  return <StatusMark value={result} of={result === 'undecided' ? 'comparison' : undefined} word={word} />;
 }
 
 // ResultPill is a verdict's result as its mark and its word, and the faint dash of an empty cell with no verdict.
@@ -102,7 +99,8 @@ function Line({ r, names, going, cases, total }: { r: VerdictReason; names: stri
 // said is a verdict's sentence, or its result in words from a server that writes none.
 const said = (v: RunVerdict) => v.sentence || `${v.candidate}: ${RESULT_WORDS[v.result].toLowerCase()}.`;
 
-interface Tile { label: string; value: string; versus?: string; sub?: string }
+// sub is the line under a tile's value; tip is the same in a report's own notation ("0.000 [0.000, 0.000]"), on hover.
+interface Tile { label: string; value: string; versus?: string; sub?: string; tip?: string }
 
 // DROP is how a sentence says the drop a gate allows, as the server words it (evalgate.Sentence).
 const DROP = /a drop of at most \S+ is allowed|this suite's gate allows no drop/;
@@ -149,15 +147,19 @@ function tiles(v: RunVerdict, drop: boolean): Tile[] {
   const what = v.measure === 'code_score' ? 'Code checks score' : 'Score';
   const vsBase = v.against === 'baseline';
   if (vsBase && v.baseline_score !== undefined) {
+    // The difference and its interval as a value and its range in words, "0.000, between 0.000 and 0.000".
+    const ends = v.diff_low !== undefined && v.diff_high !== undefined;
+    const allowed = !drop ? '' : v.max_drop === 0 ? ', no drop allowed' : `, a drop of at most ${fmtScore(v.max_drop)} allowed`;
     out.push({
       label: `${what}, against the baseline`, value: fmtScore(v.score), versus: fmtScore(v.baseline_score),
-      sub: v.diff === undefined ? undefined
-        : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}${!drop ? '' : v.max_drop === 0 ? ', no drop allowed' : `, a drop of at most ${fmtScore(v.max_drop)} allowed`}`,
+      sub: v.diff === undefined ? undefined : `${fmtDiff(v.diff)}${ends ? `, ${fmtBetween(v.diff_low, v.diff_high)}` : ''}${allowed}`,
+      tip: v.diff === undefined || !ends ? undefined : `${fmtDiff(v.diff)} ${fmtInterval(v.diff_low, v.diff_high)}`,
     });
-  } else if (v.against === 'min' && v.min !== undefined) {
-    out.push({ label: `${what}, against the suite's minimum`, value: fmtScore(v.score), versus: fmtScore(v.min), sub: fmtInterval(v.low, v.high) });
   } else {
-    out.push({ label: what, value: fmtScore(v.score), sub: fmtInterval(v.low, v.high) });
+    const ends = v.low !== null && v.high !== null;
+    const tile = { value: fmtScore(v.score), sub: ends ? fmtBetween(v.low, v.high) : undefined, tip: ends ? fmtInterval(v.low, v.high) : undefined };
+    if (v.against === 'min' && v.min !== undefined) out.push({ ...tile, label: `${what}, against the suite's minimum`, versus: fmtScore(v.min) });
+    else out.push({ ...tile, label: what });
   }
   if (v.n > 0) out.push({ label: 'Cases scored', value: count(v.n), sub: vsBase ? 'on both sides' : undefined });
   if (v.cost_per_item_usd !== undefined) {
@@ -217,7 +219,7 @@ export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }
                 {t.value}
                 {t.versus !== undefined && <>{' '}<span className="rr-vs">vs</span>{' '}{t.versus}</>}
               </span>
-              {t.sub && <span className="s"><Sentence text={t.sub} names={names} /></span>}
+              {t.sub && <span className="s" title={t.tip}><Sentence text={t.sub} names={names} /></span>}
             </div>
           ))}
         </div>

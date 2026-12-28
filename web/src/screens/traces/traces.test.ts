@@ -9,7 +9,7 @@ import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, FEEDBACK_TRACE,
 import { TRACES } from './fixtures_list';
 import { failedIn, summaryStatus } from './list';
 import { traceStatus } from './TraceBody';
-import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
+import { buildTree, type CallNode, FOLD, providerOf, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows, vendorNamed } from './traces';
 
 describe('treeRows', () => {
   it('puts the root at depth 0 and its children at 1', () => {
@@ -137,6 +137,47 @@ describe('buildTree', () => {
     const parent = { ...S1, parent_span_id: 'ffffffffffffffff' };
     const child = { ...S2, started_at: at(-1000) };
     expect(tree([parent, child], [])).toEqual([`${S1.span_id} at 0`, `${S2.span_id} at 1`]);
+  });
+
+  it('providerOf is the vendor a span names: bobr\'s own attribute first, then the instrumentation\'s', () => {
+    const span = (attributes?: Record<string, string>) => ({ attributes });
+    expect(providerOf(span())).toBeUndefined();
+    expect(providerOf(span({ 'gen_ai.operation.name': 'chat' }))).toBeUndefined();
+    expect(providerOf(span({ 'gen_ai.system': 'fakesdk' }))).toBe('fakesdk');
+    expect(providerOf(span({ 'gen_ai.system': 'fakesdk', 'gen_ai.provider.name': 'cloud.fake' }))).toBe('cloud.fake');
+    expect(providerOf(span({ 'gen_ai.provider.name': 'fake-a', 'bobr.vendor': 'fake-b' }))).toBe('fake-b');
+    expect(providerOf(span({ 'gen_ai.provider.name': '  ', 'llm.provider': 'fake-a' }))).toBe('fake-a'); // an empty name is none
+  });
+
+  it('vendorNamed is the registry\'s vendor for that name, as the server finds it for the ledger row', () => {
+    const vendors = [
+      { name: 'fake-a', spec: { adapter: 'fake' } }, { name: 'fake-b', spec: { adapter: 'fake' } },
+      { name: 'cloud-east', spec: { adapter: 'other', otel_provider: 'cloud.fake' } }, { name: 'plain', spec: { adapter: 'plainsdk' } },
+    ];
+    expect(vendorNamed('fake-a', vendors)).toBe('fake-a'); // by its name
+    expect(vendorNamed('Fake-B', vendors)).toBe('fake-b'); // in any case
+    expect(vendorNamed('cloud.fake', vendors)).toBe('cloud-east'); // by the name its spans carry
+    expect(vendorNamed('plainsdk.chat', vendors)).toBe('plain'); // by its adapter, the part before the dot
+    expect(vendorNamed('other', vendors)).toBe('other'); // cloud-east names another provider, so its adapter is not read
+    expect(vendorNamed('fake', vendors)).toBe('fake'); // two vendors carry it and neither is named so: as written
+    expect(vendorNamed('nobody', vendors)).toBe('nobody');
+    expect(vendorNamed('fake-a', undefined)).toBe('fake-a'); // the registry could not be read
+  });
+
+  it("the demo's model steps name a vendor: the vendor of the step's ledger row, or the call node's last attempt", async () => {
+    for (const t of TRACES) {
+      const { body: d } = await get<TraceDetail>(fixtures, `/admin/v1/traces/${t.trace_id}`);
+      const models = d.spans.filter((s) => s.type === 'generation');
+      expect(models.length, t.trace_id).toBeGreaterThan(0);
+      for (const s of models) {
+        if (s.via_gateway) expect(d.calls.find((n) => n.parent_span_id === s.span_id)!.attempts.at(-1)!.vendor, s.name).toBeTruthy();
+        else {
+          const call = await get<{ attempts: CallRow[] }>(callFixtures, `/admin/v1/calls/${s.call_id}`);
+          expect(call.status, `${t.trace_id} ${s.name}`).toBe(200);
+          expect(providerOf(s), `${t.trace_id} ${s.name}`).toBe(call.body.attempts.at(-1)!.vendor);
+        }
+      }
+    }
   });
 
   it('splitPrompt splits at the last @', () => {

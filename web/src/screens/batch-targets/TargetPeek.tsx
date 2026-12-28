@@ -6,6 +6,7 @@
 // they are all here. The list holds the target already, so the peek asks the server nothing.
 import type { ReactNode } from 'react';
 import { count, percent } from '../../lib/format';
+import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
@@ -31,6 +32,12 @@ export function InFlight({ t }: { t: Target }) {
 }
 
 // Source is where a target's numbers come from, a word in the secondary tone: it is no status, a target has none.
+// SpanChip is a turnaround, a latency or a cancel time as the kit's measure chip, the clock and the time, in the
+// list's cell and in the target's peek. The time may run to hours, so its words are span's, not the chip's own.
+export function SpanChip({ ms }: { ms: number }) {
+  return <Chip icon="clock">{span(ms)}</Chip>;
+}
+
 export function Source({ t }: { t: Target }) {
   return <span className="muted">{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</span>;
 }
@@ -54,9 +61,9 @@ function lines(t: Target): [string, ReactNode][] {
     ['Tier', count(t.tier)],
     ['Source', <Source t={t} />],
     ['Samples', samples === undefined ? undefined : count(samples)],
-    [`${timed} p50`, p50 === undefined ? undefined : span(p50)],
-    [`${timed} p95`, p95 === undefined ? undefined : span(p95)],
-    ['Cancel', cancel === undefined ? undefined : span(cancel)],
+    [`${timed} p50`, p50 === undefined ? undefined : <SpanChip ms={p50} />],
+    [`${timed} p95`, p95 === undefined ? undefined : <SpanChip ms={p95} />],
+    ['Cancel', cancel === undefined ? undefined : <SpanChip ms={cancel} />],
     ['Row failures', fail === undefined ? undefined : percent(fail)],
     ['Vendor busy', busy === undefined ? undefined : percent(busy)],
     ['In flight', inFlight(t) ? <InFlight t={t} /> : undefined],

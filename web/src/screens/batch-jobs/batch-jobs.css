@@ -15,6 +15,11 @@
 /* the rows done: the kit's Progress (ui/Progress.tsx), which takes the room the count leaves, then the count */
 .bj .bj-done{display:flex;align-items:center;gap:8px;min-width:130px}
 .bj .bj-done-t{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+/* in the list every bar has one length, whatever the count beside it says ("38 of 100", "50 of 50"): the bars
+   end and the counts start at one edge down the column */
+.bj .dtbl .bj-done > .bj-prog{flex:0 0 88px;min-width:0}
+/* a job's cost stands in a column of costs at the right of its cell: its figures are as wide as each other */
+.bj .dtbl .bj-cost{font-variant-numeric:tabular-nums}
 /* a phone row's second line says "Done 38 of 100": the count is enough there */
 @media (max-width:767px){
   .bj .dtbl .bj-done{min-width:0}

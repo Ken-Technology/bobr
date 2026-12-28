@@ -156,6 +156,41 @@ describe('graph layout', () => {
     expect(Math.min(...elbows.flatMap((e) => e.points!.map((q) => q.x)))).toBeGreaterThanOrEqual(0);
   });
 
+  it('a failing elbow says which end of it is its own: the rail it shares with passing edges is not', () => {
+    // root calls a, b, c and d in turn, so each is a layer and root's edges to b, c and d go down one rail.
+    const ids = ['root', 'a', 'b', 'c', 'd'];
+    const tree = (failing: string[]) => layoutGraph(graph(ids.map((id) => gnode(id)), [
+      ...ids.slice(1).map((id) => gedge('root', id, 'calls', { failing: failing.includes(id) })),
+      ...ids.slice(2).map((id, i) => gedge(ids[i + 1], id, 'next')),
+    ]));
+    const edge = (l: Layout, to: string) => l.edges.find((e) => e.from === 'root' && e.to === to)!;
+    const rail = (l: Layout) => Math.min(...edge(l, 'd').points!.map((q) => q.x));
+    const midOf = (l: Layout, id: string) => placed(l, id).y + NODE_H / 2;
+
+    // c failed, and the edge to d goes on down the rail past it: c's own part is the run from the rail to its box.
+    let l = tree(['c']);
+    expect(edge(l, 'b').own).toBeUndefined(); // a passing edge has no part to say
+    expect(edge(l, 'd').own).toBeUndefined();
+    const [x, y] = start(edge(l, 'c').own!);
+    expect(y).toBe(midOf(l, 'c'));
+    expect(x).toBeGreaterThan(rail(l)); // off the rail, after the round of its corner
+    expect(x).toBeLessThan(placed(l, 'c').x);
+    expect(edge(l, 'c').own).not.toBe(edge(l, 'c').path); // the path is still the whole edge
+
+    // d failed, the last on the rail: its own part starts on the rail, where the edge to c left it.
+    l = tree(['d']);
+    expect(start(edge(l, 'd').own!)).toEqual([rail(l), midOf(l, 'c')]);
+
+    // Every edge of the rail failed: none is shared with a passing one, so each is red whole.
+    l = tree(['b', 'c', 'd']);
+    expect(['b', 'c', 'd'].map((id) => edge(l, id).own)).toEqual([undefined, undefined, undefined]);
+
+    // A failing edge that goes down one layer is a curve: all of it is its own.
+    l = tree(['a']);
+    expect(edge(l, 'a').points).toBeUndefined();
+    expect(edge(l, 'a').own).toBeUndefined();
+  });
+
   it('an elbow to or from a box that is not the first of its layer turns in the gap between layers', () => {
     // top calls left and right, which share a layer; right calls deep, two layers under it, and top calls far,
     // which shares deep's layer. Neither elbow may run through left, mid or the other's target.

@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
-  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, windowLine,
-  windowTitle, windowWords, zoneMidnight,
+  afterLimitText, amount, badge, barScale, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, usedWord, windowLine,
+  windowLines, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
 import * as days from '../../lib/days';
 import { budgetList } from './fixtures';
@@ -27,6 +27,41 @@ describe('scopeParts and windowLine', () => {
     expect(windowLine({ limit: 1, window: 'day', timezone: 'Europe/Berlin' })).toBe('Each day, Europe/Berlin');
     expect(windowLine({ limit: 1, window: 'total' })).toBe('Total');
     expect(windowLine({ limit: 1, window: 'total', starts_at: '2026-11-01T00:00:00Z', timezone: 'UTC' })).toBe('Total since Nov 1');
+  });
+});
+
+describe('windowLines', () => {
+  const of = (spec: Partial<BudgetSpec>, resets_at?: string) => windowLines({ spec: { limit: 1, ...spec }, resets_at });
+  it('says how often a budget starts again, and under it when it does next, on the budget\'s own clock', () => {
+    expect(of({}, '2027-01-01T00:00:00Z')).toEqual({ words: 'Each month', zone: '', when: 'Resets Jan 1', title: 'Each month. Resets Jan 1.' });
+    // 23:00 UTC on Dec 27 is midnight of Dec 28 in Berlin: the day reads there, and the zone is the tooltip's.
+    expect(of({ window: 'day', timezone: 'Europe/Berlin' }, '2026-12-27T23:00:00Z'))
+      .toEqual({ words: 'Each day', zone: 'Europe/Berlin', when: 'Resets Dec 28', title: 'Each day, Europe/Berlin. Resets Dec 28.' });
+  });
+  it('says since when a total counts, which never starts again', () => {
+    expect(of({ window: 'total', starts_at: '2026-11-01T00:00:00Z' })).toEqual({ words: 'Total', zone: '', when: 'Since Nov 1', title: 'Total since Nov 1' });
+    expect(of({ window: 'total', starts_at: '2026-11-01T00:00:00Z', timezone: 'Europe/Berlin' }))
+      .toEqual({ words: 'Total', zone: 'Europe/Berlin', when: 'Since Nov 1', title: 'Total since Nov 1, Europe/Berlin' });
+    expect(of({ window: 'total' })).toEqual({ words: 'Total', zone: '', when: '', title: 'Total' });
+  });
+  it('has no second line while the server has not said when the window ends', () => {
+    expect(of({ window: 'week' })).toEqual({ words: 'Each week', zone: '', when: '', title: 'Each week' });
+  });
+});
+
+describe('barScale and usedWord', () => {
+  it('draws a bar to the limit until it is passed, then to what was used, so the limit moves in from the end', () => {
+    expect(barScale(0)).toBe(1);
+    expect(barScale(0.82)).toBe(1);
+    expect(barScale(1)).toBe(1);
+    expect(barScale(1.03)).toBe(1.03);
+    expect(barScale(1.3)).toBe(1.3);
+    // Far past the limit the bar stops growing, so the limit and the alert marks stay apart; the percent says the rest.
+    expect(barScale(12)).toBe(4);
+    expect(barScale(Number.NaN)).toBe(1);
+  });
+  it('calls what a budget in dollars took spent, and what one in calls or tokens took used', () => {
+    expect([usedWord(undefined), usedWord('usd'), usedWord('calls'), usedWord('tokens')]).toEqual(['Spent', 'Spent', 'Used', 'Used']);
   });
 });
 

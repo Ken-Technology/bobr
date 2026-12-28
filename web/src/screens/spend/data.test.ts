@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
-  axisFormat, callerLink, callsLink, dailyCost, deltaText, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
+  axisFormat, callerLink, callsLink, changeText, dailyCost, deltaText, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, shareText, totalsByKey,
 } from './data';
 
 const now = new Date('2026-11-23T12:00:00Z');
@@ -197,5 +197,31 @@ describe('deltaText', () => {
     expect(deltaText(-0.026)).toBe('\u22122.6%');
     expect(deltaText(0.084)).toBe('+8.4%');
     expect(deltaText(0)).toBe('0.0%');
+  });
+});
+
+describe('changeText and shareText', () => {
+  it('writes a change as its signed percent, and nothing against a month with no spend', () => {
+    expect(changeText(300, 150)).toEqual({ text: '+100.0%' });
+    expect(changeText(100, 200)).toEqual({ text: '\u221250.0%' });
+    expect(changeText(1000, 100)).toEqual({ text: '+900.0%' });
+    expect(changeText(5, 0)).toEqual({ text: '' });
+  });
+  it('writes a change over 1,000% in words, with the number in its tooltip', () => {
+    // 123.26 against 0.4442 is +27,648%: a number that long says less than "over 1,000%" beside "+11.1%".
+    expect(changeText(277.464, 1)).toEqual({ text: 'over 1,000%', exact: '+27,646%' });
+    expect(changeText(1200, 100)).toEqual({ text: 'over 1,000%', exact: '+1,100%' });
+    // Ten times and one more is exactly +1,000%: that is not over it, and it is written with its separator.
+    expect(changeText(1100, 100)).toEqual({ text: '+1,000%' });
+  });
+  it('writes a share under 0.1% of a key that spent something as "<0.1%", never "0.0%"', () => {
+    expect(shareText(0.19, 3237)).toBe('<0.1%');
+    expect(shareText(3.12, 3237)).toBe('<0.1%'); // 0.096%: "0.1%" would round it up to the line it is under
+    expect(shareText(3.5, 3237)).toBe('0.1%');
+    expect(shareText(123.26, 3237)).toBe('3.8%');
+    expect(shareText(3085, 3237)).toBe('95%');
+    // A key that spent nothing has no share, and neither has any key of a month that spent nothing.
+    expect(shareText(0, 3237)).toBe('0%');
+    expect(shareText(0, 0)).toBe('0%');
   });
 });

@@ -7,12 +7,13 @@
 // preview holds the draft's chart of the last 24 hours. Every change goes through patch, so the fields the peek
 // sets (muted_until, mute_reason, disabled) and any the form does not show are kept. The measures and the values a
 // measure splits by are the app's own lists, the ones the dashboards offer; the channels come from the settings.
-import { type HTMLAttributes, type ReactElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type CSSProperties, type HTMLAttributes, type ReactElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { asReview, code, describeChange } from '../../lib/describeChange';
 import { count } from '../../lib/format';
 import { patch, useObjects } from '../../lib/objects';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { NumberField, Section, Select } from '../../ui/form';
@@ -180,14 +181,22 @@ export function alertProblem(d: AlertSpec, channels?: string[], measures?: strin
 const whole = (s: AlertSpec) => Boolean(s.measure) && s.condition !== undefined && s.condition.op in OVER && hasValue(s.condition) && seconds(s.window) !== undefined;
 
 // ReadBack is the rule as the form has it, in one line: the sentence in bold, how long it must hold, which calls
-// count, what it splits by, and how often it is checked. While the rule is not whole it says what is missing.
-function ReadBack({ s }: { s: AlertSpec }) {
+// count (the box always names the scope: one operation, a filter's calls, or the whole project), what it splits by,
+// and how often it is checked. While the rule is not whole it says what is missing. fired is how often the rule
+// would have fired, as the preview's heading says it: a phone draws the preview under the whole form, so there the
+// box says it too, on a line of its own, and a person sees it while they set the number.
+function ReadBack({ s, fired }: { s: AlertSpec; fired?: string }) {
   if (!whole(s)) return <p className="al-live">Pick a metric, a comparison, a number and a window to read the rule here.</p>;
   const hold = s.for && seconds(s.for) ? `, for at least ${durationWords(s.for)}` : '';
   const operation = oneOperation(s.where);
-  const scope = operation ? `, for the operation ${operation}` : s.where ? `, for the calls that match ${s.where}` : '';
+  const scope = operation ? `, for the operation ${operation}` : s.where ? `, for the calls that match ${s.where}` : ', across the whole project';
   const each = s.by ? `, for each ${s.by.replace(/_/g, ' ')}` : '';
-  return <p className="al-live"><b>{sentence(s)}</b>{hold}{scope}{each}. Checked every minute.</p>;
+  return (
+    <p className="al-live">
+      <b>{sentence(s)}</b>{hold}{scope}{each}. Checked every minute.
+      {fired && <span className="al-live-f">{fired} in the last 24 hours.</span>}
+    </p>
+  );
 }
 
 // AlertEditor is the alert's sheet: an ObjectEditor of kind alert with the form at the left and the draft's chart
@@ -209,11 +218,14 @@ export function AlertEditor({ object, name, template, onClose, onSaved, onDelete
   // The filter the preview's chart asks with. The form sets it once the typing stops, or at once on Enter and on
   // leaving the field, so the chart asks once per filter.
   const [chartWhere, setChartWhere] = useState<string | undefined>(() => (object ? (object.spec as unknown as AlertSpec).where : initial.where));
+  // How often the draft would have fired, as the preview read it from its chart: the form says it under the rule
+  // on a phone, where the preview is under the whole form.
+  const [fired, setFired] = useState<string>();
   // The preview is a component, as the editor calls preview while it draws and a hook may not run there.
   return (
     <ObjectEditor<AlertSpec> kind="alert" noun="alert" object={object} name={name} wide initial={initial} suggestedName={template?.name}
       sub={template && `From the template ${template.title}`} nameHint={NAME_HINT} problem={problem} ready={whole} describe={reviewLines}
-      preview={(draft) => <Preview spec={draft} where={chartWhere} />}
+      preview={(draft) => <Preview spec={draft} where={chartWhere} onFired={setFired} />}
       onClose={onClose}
       onSaved={(saved) => {
         onSaved(saved);
@@ -223,20 +235,22 @@ export function AlertEditor({ object, name, template, onClose, onSaved, onDelete
         onDeleted();
         onClose();
       })}>
-      {(draft, set, ctx) => <AlertForm draft={draft} set={set} ctx={ctx} channels={channels} chartWhere={chartWhere} onChartWhere={setChartWhere} />}
+      {(draft, set, ctx) => <AlertForm draft={draft} set={set} ctx={ctx} channels={channels} chartWhere={chartWhere} onChartWhere={setChartWhere} fired={fired} />}
     </ObjectEditor>
   );
 }
 
-function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
+function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere, fired }: {
   draft: AlertSpec;
   set(next: AlertSpec): void;
   ctx: FormContext<AlertSpec>;
   channels?: string[];
   chartWhere?: string;
   onChartWhere(where: string | undefined): void;
+  fired?: string;
 }): ReactElement {
   const { stored, errorFor } = ctx;
+  const phone = usePhone();
   const picked = MEASURE_NAMES.includes(draft.measure ?? '');
   const compare = compareOf(draft);
   const bys = useMemo(() => (picked ? byOptions(draft.measure) : []), [picked, draft.measure]);
@@ -272,7 +286,7 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
 
       <Section title="Rule" hint="The alert fires when this sentence is true, and clears when it stops being true.">
         <RuleSentence draft={draft} set={set} compare={compare} errorFor={errorFor} />
-        <ReadBack s={draft} />
+        <ReadBack s={draft} fired={phone ? fired : undefined} />
         {/* One line: the three choices are too long for a switch beside the preview. */}
         <Field label="Compare" data-field="compare" hint="The value itself, or how much it changed.">
           <Select<Compare> value={compare} options={COMPARE_OPTIONS}
@@ -371,7 +385,9 @@ function WhereInput({ value, onChange, onApply, ...rest }: {
 // hours, and is written as <n>m or <n>h.
 // Each control's wrapper carries its path (condition.op, condition.value, window), so a problem focuses the control
 // it is about; the condition's message and the window's each sit in their own wrapper, on a line under the sentence.
-// The words before a field stay on its line when the sentence wraps.
+// The sentence is one line beside the preview where its words allow: a select is as wide as the choice it shows
+// (asWide), the value's field as wide as its unit needs (data-unit), and the window's number and unit are one
+// joined field. The words before a field stay on its line when a longer sentence wraps.
 function RuleSentence({ draft, set, compare, errorFor }: {
   draft: AlertSpec;
   set(next: AlertSpec): void;
@@ -397,11 +413,12 @@ function RuleSentence({ draft, set, compare, errorFor }: {
             <span className="al-sent-w">{lead}</span>
             <span className="al-op" data-field="condition.op">
               <Select<Condition['op']> aria-label="Comparison" value={condition?.op ?? ''} options={OP_OPTIONS} placeholder="Pick one"
+                style={asWide(condition?.op ? OVER[condition.op] ?? condition.op : 'Pick one')}
                 aria-describedby={opError ? `${id}-c` : undefined} aria-invalid={opError ? true : undefined}
                 onChange={(op) => set(patch(draft, { condition: { ...(condition ?? {}), op } as Condition }))} />
             </span>
           </span>
-          <div className="al-val" data-field="condition.value">
+          <div className="al-val" data-field="condition.value" data-unit={compare !== 'value' ? 'change' : unit}>
             <NumberField aria-label="Value" prefix={compare === 'value' && unit === 'usd' ? '$' : undefined}
               unit={compare === 'value' ? UNIT_TEXT[unit] : '% change'}
               value={hasValue(condition) ? (ratio ? fix(condition.value * 100) : condition.value) : null}
@@ -423,6 +440,11 @@ function RuleSentence({ draft, set, compare, errorFor }: {
   );
 }
 
+// asWide tells a select in the sentence how many letters its choice has, and the sheet makes it that wide with
+// the chevron's room (alert-form.css): a short choice ("over") leaves the line to the rest. A native select is
+// otherwise as wide as its longest option, which it stays on a phone, where the sentence wraps anyway.
+const asWide = (words: string) => ({ '--al-w': words.length }) as CSSProperties;
+
 // WindowField is the rule's window as a number and its unit, minutes or hours. It shows the window in the unit it
 // is written in (spanOf) and writes <n>m or <n>h, and '' for an empty number. The unit picked stays while the
 // number is empty.
@@ -434,12 +456,14 @@ function WindowField({ value, onChange, describedBy, invalid }: { value?: string
     setMine(next);
     onChange(spanText(next));
   };
+  // One field in two parts: the number, and its unit joined to it.
   return (
-    <>
+    <span className="al-span">
       <NumberField aria-label="Over the last" min={0} value={shown.n} aria-describedby={describedBy} aria-invalid={invalid ? true : undefined}
         onChange={(n) => put({ n, u: shown.u })} />
-      <Select<WinUnit> aria-label="Over the last, unit" value={shown.u} options={WIN_OPTIONS} onChange={(u) => put({ n: shown.n, u })} />
-    </>
+      <Select<WinUnit> aria-label="Over the last, unit" value={shown.u} options={WIN_OPTIONS} style={asWide(shown.u === 'h' ? 'hours' : 'minutes')}
+        onChange={(u) => put({ n: shown.n, u })} />
+    </span>
   );
 }
 

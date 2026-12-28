@@ -244,13 +244,15 @@ export function alertText(a: AlertStatus): (string | undefined)[] {
 }
 
 // stateTally counts the states a person looks for, for the footer, as the rows' marks show them: "2 firing, 1 of
-// them muted, 1 off". Firing is every alert whose mark is the firing one, muted or not, so the count is the count
-// of those marks; "of them muted" says how many of these tell nobody ("1 firing and muted" when all do). An alert
+// them muted, 1 pending, 1 off". Firing is every alert whose mark is the firing one, muted or not, so the count is
+// the count of those marks; "of them muted" says how many of these tell nobody ("1 firing and muted" when all do).
+// Pending is the amber mark's word: the alerts whose rule holds and has not held for as long as it must. An alert
 // that is muted and not firing is counted after them ("1 muted", or "1 more muted" after muted firing ones), and
 // one that is off last. A state no alert is in is left out; with none it is ''.
 export function stateTally(alerts: AlertStatus[], now: Date): string {
   let firing = 0;
   let firingMuted = 0;
+  let pending = 0;
   let muted = 0;
   let off = 0;
   for (const a of alerts) {
@@ -260,13 +262,47 @@ export function stateTally(alerts: AlertStatus[], now: Date): string {
       firing += 1;
       if (s.muted) firingMuted += 1;
     } else if (s.muted) muted += 1;
+    else if (s.status === 'pending') pending += 1;
   }
   const parts: string[] = [];
   if (firing && firingMuted === firing) parts.push(`${count(firing)} firing and muted`);
   else if (firing) parts.push(`${count(firing)} firing`, ...(firingMuted ? [`${count(firingMuted)} of them muted`] : []));
+  if (pending) parts.push(`${count(pending)} pending`);
   if (muted) parts.push(`${count(muted)} ${firingMuted ? 'more muted' : 'muted'}`);
   if (off) parts.push(`${count(off)} off`);
   return parts.join(', ');
+}
+
+// StatusFilter is the toolbar's switch, as the Budgets list has one: every alert, or the alerts whose mark is one of
+// the four a person looks for. It reads the mark and not the filter's State: a muted alert that fires keeps its
+// red mark, and is under Firing. An alert with no data, a bad filter or past the limit is under All alone, and the
+// State filter finds it.
+export type StatusFilter = 'all' | 'firing' | 'pending' | 'ok' | 'off';
+export const STATUS_FILTERS: StatusFilter[] = ['all', 'firing', 'pending', 'ok', 'off'];
+// What each option of the switch means, as its tooltip. Pending is the amber mark.
+export const STATUS_SENTENCE: Record<Exclude<StatusFilter, 'all'>, string> = {
+  firing: 'Firing: the rule holds now.',
+  pending: 'Pending: the rule holds, and has not held for as long as it must to fire.',
+  ok: 'OK: the rule does not hold.',
+  off: 'Off: the alert is disabled and checks nothing.',
+};
+
+// statusFilter is the switch as the address asks for it (status=firing); anything else is every alert.
+export function statusFilter(param: string | null): StatusFilter {
+  return STATUS_FILTERS.find((f) => f === param) ?? 'all';
+}
+
+// inStatus is whether an alert is under an option of the switch: its mark is that state's.
+export function inStatus(a: AlertStatus, f: StatusFilter, now: Date): boolean {
+  return f === 'all' || stateOf(a, now).status === f;
+}
+
+// The tone of a value's chip: red while its series fires, amber while it is pending, plain otherwise. An alert
+// that is off judges nothing, so its last value is plain.
+export function valueTone(a: AlertStatus): 'fail' | 'warn' | 'neutral' {
+  if (a.spec.disabled) return 'neutral';
+  const worst = worstState(a.states ?? []);
+  return worst === 'firing' ? 'fail' : worst === 'pending' ? 'warn' : 'neutral';
 }
 
 // The dimensions of a filter that are a record with a page of its own.
@@ -293,8 +329,9 @@ export type Scope =
   | { noun: string; pattern: string }
   | { noun: string; filter: string };
 
+// The kind before a name is lower case, as every screen writes it: "operation support.reply".
 const SCOPE_NOUNS: Record<ScopeKind, [one: string, many: string]> = {
-  operation: ['Operation', 'Operations'], model: ['Model', 'Models'], vendor: ['Vendor', 'Vendors'],
+  operation: ['operation', 'operations'], model: ['model', 'models'], vendor: ['vendor', 'vendors'],
 };
 
 // scopeOf reads a filter as a scope: undefined for none (the whole project), the one record scopeOne finds
@@ -309,7 +346,7 @@ export function scopeOf(where: string | undefined): Scope | undefined {
   const f = terms.length === 1 ? parseTerm(terms[0]) : undefined;
   const kind = f && !f.negate && f.op === 'prefix' && f.values.length === 1 ? SCOPE_KINDS.find((k) => k === f.key) : undefined;
   if (f && kind) return { noun: SCOPE_NOUNS[kind][1], pattern: `${f.values[0]}*` };
-  return { noun: 'Filter', filter: text };
+  return { noun: 'filter', filter: text };
 }
 
 // iso is a time in RFC 3339 UTC without milliseconds: "2026-11-24T11:00:00Z".

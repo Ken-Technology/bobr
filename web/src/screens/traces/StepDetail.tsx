@@ -4,7 +4,9 @@
 // One step of a trace in the step frame (calls/CallParts.tsx): a span's own detail, or the call's for a
 // step that went through bobr. Its header is its tree row's: the same name, status and measures, then the
 // records it ran for as linked tags (agent, operation, model, vendor) and "Open call" when a call of
-// bobr's is behind it. A span shows its error first when it failed, then four tabs that show one panel at a
+// bobr's is behind it. A model step names its vendor: the one that answered a call of bobr's, after the one it
+// fell back from when there is one, and for a step the app made itself the vendor its span names (SpanVendor).
+// A span shows its error first when it failed, then four tabs that show one panel at a
 // time, as an open call's do (the frame and its parts are the call panel's): its input and its output in the
 // format the server answers, its facts, media, attributes and events as rows, and its scores and comments. No
 // panel has a title of its tab's name. The picked tab is its caller's (the address), so it stays from step to
@@ -14,6 +16,7 @@
 import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { count, duration, utcStamp, utcTime } from '../../lib/format';
+import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -32,8 +35,8 @@ import { StepFrame, type StepHeld, StepHolder, StepSection, type StepTab, TextSe
 import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { ALL_TIME, listHref } from './list';
-import { type CallNode, fetchMedia, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan } from './traces';
-import { kindIcon, kindWords, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
+import { type CallNode, fetchMedia, providerOf, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan, vendorNamed } from './traces';
+import { fellWords, kindIcon, kindWords, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
 
 type Obj = Record<string, unknown>;
@@ -182,7 +185,19 @@ function agentTag(agent: string): ReactElement {
   );
 }
 
-type Ran = { agent?: string; operation?: string; model?: string; vendor?: string };
+// SpanVendor is the vendor a model step of the app's own names, as a tag. The span holds the name its
+// instrumentation wrote ("fakesdk", "cloud.fake"); the tag is the registry's vendor for it, found as the server
+// finds it for the step's ledger row (vendorNamed), so it opens the vendor the Calls list names. It waits for the
+// registry's vendors, which every vendor card on the page shares; when they cannot be read it is the name as
+// written.
+function SpanVendor({ provider }: { provider: string }): ReactElement | null {
+  const vendors = useObjects('vendor');
+  if (vendors.data === undefined && vendors.error === undefined) return null;
+  return <EntityLink kind="vendor" name={vendorNamed(provider, vendors.data)} variant="tag" />;
+}
+
+// provider is the vendor a span names itself, for a step that has no call of bobr's behind it.
+type Ran = { agent?: string; operation?: string; model?: string; vendor?: string; provider?: string };
 
 // headOf is the two lines under a step's name. meta: its status in a word, then its row's measures, which go to
 // the next line together when they do not fit beside a long status, so no chip is left alone on it. tags: the
@@ -191,9 +206,11 @@ type Ran = { agent?: string; operation?: string; model?: string; vendor?: string
 // column a chip that does not fit beside the tags starts the next line, whole, and none is cut at the column's
 // edge. A step that ran for no record has no tags line: its kind follows its measures.
 // An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not have says
-// so there.
+// so there. A call that fell back to another vendor draws both: the one tried first, an arrow, the one that
+// answered, as one group named by the sentence ("Fell back from fake-a to fake-b").
 function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?: ReactNode } {
-  const tagged = !!(o.agent || o.operation || o.model || o.vendor);
+  const tagged = !!(o.agent || o.operation || o.model || o.vendor || o.provider);
+  const fell = fellWords(row);
   return {
     meta: (
       <>
@@ -209,7 +226,13 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
         {o.agent && agentTag(o.agent)}
         {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
         {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
-        {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
+        {fell ? (
+          <span className="tv-fell" role="group" aria-label={fell}>
+            <EntityLink kind="vendor" name={row.fellFrom!} variant="tag" />
+            <Icon name="arrow" size={12} />
+            <EntityLink kind="vendor" name={row.fellTo!} variant="tag" />
+          </span>
+        ) : o.vendor ? <EntityLink kind="vendor" name={o.vendor} variant="tag" /> : o.provider && <SpanVendor provider={o.provider} />}
         <StepKind row={row} />
       </>
     ),
@@ -262,7 +285,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, item
   return (
     <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab}
       actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
-      {...headOf(row, { agent, operation: span.operation, model: span.model }, below)}
+      {...headOf(row, { agent, operation: span.operation, model: span.model, provider: providerOf(span) }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
         {s?.status === 'error' && (s.error_type || err) && (
@@ -298,9 +321,9 @@ function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
       {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
       <span className="mono muted">{a.vendor_model}</span>
       <span className="chips">
-        {/* The attempt's mark says that it failed: its time and its reason are plain. */}
+        {/* Why the attempt failed is red, as the step's own reason is; its time is plain. */}
         <DurationChip ms={a.latency_ms} />
-        {a.error_kind && <Chip title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
+        {a.error_kind && <Chip tone="fail" title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
         {a.cost_usd > 0 && <CostChip usd={a.cost_usd} />}
       </span>
     </span>,

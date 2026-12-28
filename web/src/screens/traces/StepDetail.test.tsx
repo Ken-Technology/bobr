@@ -54,7 +54,12 @@ describe('step detail: a span', () => {
     expect(s2.textContent).not.toContain('unset');
     // Each tab says how much its panel holds: the messages, the facts and attributes; nothing for no score.
     const tabs = within(strip(s2)).getAllByRole('tab');
-    await waitFor(() => expect(tabs.map((t) => t.textContent)).toEqual(['Input 2', 'Output 1', 'Attributes 8', 'Feedback']));
+    await waitFor(() => expect(tabs.map((t) => t.textContent)).toEqual(['Input 2', 'Output 1', 'Attributes 9', 'Feedback']));
+    // A model step names its vendor: the one its span names, as the registry's vendor tag, after its model.
+    const records = s2.querySelector<HTMLElement>('.sd-tags')!;
+    await waitFor(() => expect([...records.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1', 'fake-a']));
+    expect(within(records).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(records).getByRole('link', { name: 'fake-a' }).className).toBe('chip ol');
     expect(shown(s2)).toEqual(['input']);
     expect(within(pane(s2, 'input')).getByText('2 messages')).toBeTruthy();
     expect(within(pane(s2, 'output')).getByText('1 message')).toBeTruthy();
@@ -201,10 +206,10 @@ describe('step detail: a span', () => {
     expect(err.compareDocumentPosition(strip(s5)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const meta = s5.querySelector<HTMLElement>('.sd-meta')!;
     expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
-    // The mark and its word say it once: the time and the reason are plain chips, as in the step's row.
-    expect(within(meta).getByText('100 ms').closest('.chip')).toBeTruthy();
-    expect(within(meta).getByText('PermissionDenied').classList.contains('chip')).toBe(true);
-    expect(meta.querySelector('.chip.fail')).toBeNull();
+    // Why it failed is a red chip, as in the step's row and the trace list; its time is a plain one.
+    expect(within(meta).getByText('100 ms').closest('.chip')!.classList.contains('fail')).toBe(false);
+    expect(within(meta).getByText('PermissionDenied').className).toContain('chip fail');
+    expect(meta.querySelectorAll('.chip.fail')).toHaveLength(1);
   });
 
   it('keeps the scores and comments on the page when the detail cannot be read, and says so once', async () => {
@@ -266,8 +271,16 @@ describe('step detail: a step that went through bobr', () => {
     expect(within(meta).getByText('Success')).toBeTruthy();
     expect(within(meta).getByText('2.2 s')).toBeTruthy();
     expect(within(meta).getByText('fell back').classList.contains('warn')).toBe(true);
+    // "fell back" says from which vendor to which: in its tooltip, and as the two vendors' tags in the tags' line,
+    // the one tried first, an arrow, the one that answered.
+    expect(within(meta).getByText('fell back').getAttribute('title')).toBe('Fell back from fake-a to fake-b');
     const tags = panel.querySelector<HTMLElement>('.sd-tags')!;
-    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
+    expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-a', 'fake-b']);
+    const fell = within(tags).getByRole('group', { name: 'Fell back from fake-a to fake-b' });
+    expect([...fell.children].map((c) => c.tagName.toLowerCase())).toEqual(['a', 'svg', 'a']);
+    expect([...fell.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'],
+    ]);
     // The first line is the status and the measures alone, which go to the next line together when they do not
     // fit beside it. That it went through bobr, and what kind of step it is, follow the linked tags on the line
     // under it, as plain chips of that line.

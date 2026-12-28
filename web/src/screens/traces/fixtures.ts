@@ -5,7 +5,9 @@
 // support-bot that called a model, looked up an order, searched the knowledge base, failed a
 // refund, and called a model through the gateway, which fell back from fake-a to fake-b: call 23 of
 // the calls fixtures, whose trace this is, so the step, its call panel and the panel's trace link
-// agree. Each span's text answers GET .../spans/<span_id>. Every other trace of the list opens as
+// agree. The model call the run made itself names its vendor as an app's instrumentation does
+// (gen_ai.provider.name), the vendor of its ledger row. Each span's text answers GET
+// .../spans/<span_id>. Every other trace of the list opens as
 // these spans fitted to its row (runOf), every other trace id of a call opens as bobr builds a trace
 // from its ledger rows (callTrace), and every trace answers its agent graph (graphOf). Only fixtures
 // mode and tests load this file.
@@ -50,7 +52,8 @@ export const AGENT_SPANS: TraceSpan[] = [
     cost_usd: 0.026967, input_tokens: 2739, cache_read_tokens: 1920, reasoning_tokens: 743, output_tokens: 271, calls: 2,
   }),
   span(2, '00f067aa0ba90201', 'chat', 'generation', 100, 900,
-    { kind: 'client', operation: 'support-bot.chat', model: 'small-1', call_id: '019b7680-0064-7000-8000-000000000002', has_text: true, ...S2_COST }),
+    { kind: 'client', operation: 'support-bot.chat', model: 'small-1', call_id: '019b7680-0064-7000-8000-000000000002', has_text: true,
+      attributes: { 'gen_ai.provider.name': 'fake-a' }, ...S2_COST }),
   span(3, '00f067aa0ba90202', 'execute_tool lookup_order', 'tool', 950, 1100, { tool: 'lookup_order', has_text: true }),
   span(4, '00f067aa0ba90203', 'retrieval', 'retriever', 1100, 1300, { has_text: true }),
   span(5, '00f067aa0ba90204', 'execute_tool refund', 'tool', 1300, 1400, {
@@ -107,7 +110,8 @@ export const AGENT_DETAIL: TraceDetail = {
 
 // runOf is a list row's trace: the agent run's spans under the row's id, root span and agent, moved to
 // its start and stretched to its duration. Its two model-call steps are the run's two rows of the ledger
-// (runCallsOf), which bobr ingested from these spans: each names its row and has the row's cost and tokens. A
+// (runCallsOf), which bobr ingested from these spans: each names its row, has the row's cost and tokens, and names
+// the row's vendor as its instrumentation wrote it. A
 // failed row keeps the failed refund; any other leaves the refund out. The run called no model through the
 // gateway, so it has no call node.
 // The root span is named by its agent. A row named otherwise is a trace its app named, and the root says
@@ -124,6 +128,7 @@ function runOf(t: TraceSummary): TraceDetail {
   const [first, second] = runCallsOf(t.trace_id).map((r) => ({
     call_id: r.id, operation: r.operation, cost_usd: r.cost_usd ?? 0, input_tokens: r.usage?.input_tokens ?? 0,
     cache_read_tokens: r.usage?.cache_read_tokens ?? 0, output_tokens: r.usage?.output_tokens ?? 0,
+    ...(r.vendor && { attributes: { 'gen_ai.provider.name': r.vendor } }),
   }));
   const [s1, s2, s3, s4, s5, s6] = AGENT_SPANS;
   const spans = [
