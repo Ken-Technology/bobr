@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import { inboxRoutes } from '../inbox/fixtures';
+import { inboxItems, inboxRoutes } from '../inbox/fixtures';
 import { sentenceText } from '../inbox/Sentence';
 import type { InboxItem, InboxList } from '../inbox/types';
 import { navigate } from '../../shell/route';
@@ -149,7 +149,7 @@ describe('Home', () => {
 
     it('stays once the row is hidden, and says "Send a call" when the day has none', async () => {
       const day = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [0] } };
-      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project()] });
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
       expect(started()).toBeNull();
       expect([send()!.textContent, send()!.getAttribute('href')]).toEqual(['Send a call', '#/quickstart']);
       // With the row hidden the ledger is not read, so the heading says only what the day's query says: no calls.
@@ -158,12 +158,21 @@ describe('Home', () => {
       expect(sub()).toBe('No calls');
       cleanup();
       vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: () => undefined, removeEventListener: () => undefined })));
-      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project()] });
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project({ budgets: [QUOTA] })] });
       expect([send()!.textContent, sub()]).toEqual(['Send a call', 'No calls']);
       vi.unstubAllGlobals();
       cleanup();
-      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(CALLS), ...project()] });
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(CALLS), ...project({ budgets: [QUOTA] })] });
       expect(send()!.textContent).toBe('Send another call');
+    });
+
+    it('is left out where the row is hidden and nothing is listed: the block below holds the page\'s one way to the sheet, filled', async () => {
+      const day = { columns: [{ name: 'calls', kind: 'measure' }], rows: [], totals: { keys: [], values: [0] } };
+      await renderSettled({ hash: '#/home', routes: [hiddenRow, NO_INBOX, answering(day), ...project()] });
+      expect(send()).toBeNull();
+      const ways = [...document.querySelectorAll<HTMLAnchorElement>(`main a[href="${QUICKSTART}"]`)];
+      expect(ways.map((a) => [a.textContent, a.className])).toEqual([['Send your first call', 'btn pri sm']]);
+      expect(screen.getByRole('region', { name: 'Last 24 hours' }).querySelector('.blk-h .blk-sub')?.textContent).toBe('No calls');
     });
   });
 
@@ -382,15 +391,18 @@ describe('Home', () => {
     const rows = () => within(block()).getAllByRole('listitem');
     const said = (li: HTMLElement) => li.querySelector('.hm-it-s')!.textContent;
 
-    it('lists the first three open items the Inbox has, above Get started, with the count and a link to the rest', async () => {
-      await renderSettled({ hash: '#/home', routes: [...inboxRoutes(), ...project()] });
-      const first = await api.get<InboxList>('/admin/v1/inbox', { limit: 3 });
-      expect(first.items).toHaveLength(3);
-      // What fails now comes first: the firing alert, the Inbox's second item, leads the two suggestions, which
-      // keep the Inbox's order, newest first.
-      expect(first.items.map((it) => it.kind)).toEqual(['new_version', 'alert', 'new_model']);
-      expect(rows().map(said)).toEqual([first.items[1], first.items[0], first.items[2]].map((it) => sentenceText(it.title)));
-      expect(rows().map((li) => li.querySelector('.hm-it-i [role="img"]')!.getAttribute('data-tone'))).toEqual(['fail', 'warn', 'warn']);
+    it('lists the three most urgent open items the Inbox has, above Get started, with the count and a link to the rest', async () => {
+      const { calls } = await renderSettled({ hash: '#/home', routes: [...inboxRoutes(), ...project()] });
+      // Read before anything else asks the inbox: the sidebar's three newest, and the newest of the one kind that
+      // fails now and has an item they do not hold.
+      expect(calls.filter((c) => c.path === '/admin/v1/inbox').map((c) => [c.query.get('kind'), c.query.get('limit')]))
+        .toEqual([[null, '3'], ['vendor_key', '3']]);
+      const first = await api.get<InboxList>('/admin/v1/inbox', { limit: 4 });
+      // What fails now comes first, newest first: the firing alert, the Inbox's second item, then the refused vendor
+      // key, its fourth. The newest of the rest follows them.
+      expect(first.items.map((it) => it.kind)).toEqual(['new_version', 'alert', 'new_model', 'vendor_key']);
+      expect(rows().map(said)).toEqual([first.items[1], first.items[3], first.items[0]].map((it) => sentenceText(it.title)));
+      expect(rows().map((li) => li.querySelector('.hm-it-i [role="img"]')!.getAttribute('data-tone'))).toEqual(['fail', 'fail', 'warn']);
       expect(within(block()).getByText(`3 of ${first.counts.open}`)).toBeTruthy();
       // The link says "See all", as every block's does: the count stands beside the heading.
       const all = within(block()).getByRole('link', { name: 'See all' });
@@ -400,6 +412,52 @@ describe('Home', () => {
       // The sidebar's count is the same number.
       const nav = screen.getByRole('navigation', { name: 'Sections' });
       expect(within(nav).getByRole('link', { name: /Inbox/ }).querySelector('.count')?.textContent).toBe(String(first.counts.open));
+    });
+
+    // behind is a project whose newest open items are all suggestions, with n firing alerts older than every one.
+    const behind = (n: number) => {
+      const demo = inboxItems(new Date());
+      const at = (it: InboxItem, id: string, hoursAgo: number): InboxItem => {
+        const t = new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+        return { ...it, id, created_at: t, updated_at: t };
+      };
+      const suggestion = demo.find((it) => it.kind === 'new_model' && it.state === 'open')!;
+      const alert = demo.find((it) => it.kind === 'alert')!;
+      return [
+        ...[1, 2, 3, 4].map((h) => at({ ...suggestion, title: `fake-a lists nimbus-${h}.` }, `new_model:fake-a/nimbus-${h}`, h)),
+        ...Array.from({ length: n }, (_, i) => at({ ...alert, title: `The alert old-${i + 1} is firing.` }, `alert:old-${i + 1}`, 100 + i)),
+      ];
+    };
+    const kindsAsked = (calls: { path: string; query: URLSearchParams }[]) =>
+      calls.filter((c) => c.path === '/admin/v1/inbox').map((c) => c.query.get('kind'));
+
+    it('shows a firing alert however many newer suggestions stand before it in the Inbox', async () => {
+      const { calls } = await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(1)), ...project()] });
+      expect(rows().map(said)).toEqual(['The alert old-1 is firing.', 'fake-a lists nimbus-1.', 'fake-a lists nimbus-2.']);
+      expect(within(block()).getByText('3 of 5')).toBeTruthy();
+      expect(kindsAsked(calls)).toEqual([null, 'alert']);
+    });
+
+    it('never lists more than three, and lists the newest of many firing alerts', async () => {
+      await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(5)), ...project()] });
+      expect(rows().map(said)).toEqual(['The alert old-1 is firing.', 'The alert old-2 is firing.', 'The alert old-3 is firing.']);
+    });
+
+    it('takes a dismissed alert out and brings the next one in, and stops asking once none is left behind', async () => {
+      const { user, calls } = await renderSettled({ hash: '#/home', routes: [...inboxRoutes(behind(1)), ...project()] });
+      await user.click(within(rows()[0]).getByRole('button', { name: 'Dismiss' }));
+      await waitFor(() => expect(rows().map(said)).toEqual(['fake-a lists nimbus-1.', 'fake-a lists nimbus-2.', 'fake-a lists nimbus-3.']));
+      expect(within(block()).getByText('3 of 4')).toBeTruthy();
+      expect(kindsAsked(calls)).toEqual([null, 'alert', null]);
+    });
+
+    it('lists the newest three when the read of what fails now is refused', async () => {
+      const list = inboxRoutes(behind(1)).find((r) => r.method === 'GET' && r.path === '/admin/v1/inbox')!;
+      const refuse: FixtureRoute = {
+        ...list, reply: (req, m) => (req.query.has('kind') ? { status: 500, body: { error: { code: 'internal', message: 'no' } } } : list.reply(req, m)),
+      };
+      await renderSettled({ hash: '#/home', routes: [refuse, ...project()] });
+      expect(rows().map(said)).toEqual(['fake-a lists nimbus-1.', 'fake-a lists nimbus-2.', 'fake-a lists nimbus-3.']);
     });
 
     it('gives each item a status and its own actions, and a toast with Undo after Dismiss', async () => {

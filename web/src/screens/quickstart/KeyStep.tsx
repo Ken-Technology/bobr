@@ -129,7 +129,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
       <div className="qs-key">
         <div className="qs-made" ref={card}>
           <StatusIcon tone="ok" label="Created" />
-          <span className="qs-made-t"><b className="mono">{made.name}</b><small>Created just now</small></span>
+          <span className="qs-made-t"><b>{made.name}</b><small>Created just now</small></span>
           <Button size="sm" icon="copy" onClick={() => void copyKey(made.secret)}>Copy key</Button>
         </div>
         <ShownOnce value={made.secret} button={false} />

@@ -8,7 +8,7 @@ import { useSharedGet } from '../../lib/objects';
 import type { InboxList } from './types';
 
 export const INBOX = '/admin/v1/inbox';
-// FIRST is the sidebar's read: the counts, and the three newest open items Home lists under "Needs you".
+// FIRST is the sidebar's read: the counts, and the three newest open items, which Home's "Needs you" starts from.
 const FIRST = { limit: 3 };
 const EVERY_MS = 60_000;
 

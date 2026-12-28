@@ -10,15 +10,17 @@
 //
 // A new editor adds its row here: everyEditorCoverage.test.ts fails when a screen folder draws an
 // ObjectEditor or a modal Panel and no row names it.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { FixtureRoute } from '../fixtures/transport';
+import { PHONE } from '../lib/usePhone';
 import { expectFormFirst } from './formFirst';
 import { renderSettled } from './render';
 
-// Path is one create or edit path. open presses what a person presses and returns what opened.
-type Path = { screen: string; name: string; route: string; open: (user: UserEvent) => Promise<HTMLElement> };
+// Path is one create or edit path. open presses what a person presses and returns what opened. phone draws the app at
+// a phone's width, for a sheet only a phone has.
+type Path = { screen: string; name: string; route: string; phone?: true; open: (user: UserEvent) => Promise<HTMLElement> };
 
 // The demo's fixtures, in the order `pnpm demo` loads them (src/fixtures/install.ts).
 const DEMO: FixtureRoute[] = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../screens/*/fixtures.ts', { eager: true }))
@@ -234,6 +236,9 @@ const PATHS: Path[] = [
   { screen: 'experiments', name: 'start a draft', route: '#/experiments/classify-small', open: (u) => pressThen(u, 'Start', /^Start classify-small/) },
   { screen: 'experiments', name: 'replay a phase', route: '#/experiments/reply-thinking', open: (u) => pressThen(u, 'Replay', /^Replay phase \d+ of reply-thinking/) },
 
+  // The Inbox: web/src/screens/inbox (InboxBar). Its one bare Sheet is a phone's Filters.
+  { screen: 'inbox', name: 'the filters, on a phone', route: '#/inbox', phone: true, open: (u) => pressThen(u, /^Filters/, 'Filters') },
+
   // Settings > History: web/src/screens/history (RevertChangeDialog), once its dry run has drawn the review.
   { screen: 'history', name: 'revert a change made alone', route: '#/history',
     open: async (u) => {
@@ -260,11 +265,14 @@ const PATHS: Path[] = [
 ];
 
 describe('every create and edit path opens on a form', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('keeps every path in the table', () => {
     expect(PATHS.length).toBeGreaterThanOrEqual(37);
   });
 
   it.each(PATHS.map((p) => [`${p.screen}: ${p.name}`, p] as const))('%s', async (_label, p) => {
+    if (p.phone) vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
     const { user } = await renderSettled({ routes: DEMO, hash: p.route });
     const opened = await p.open(user);
     expect(opened.isConnected).toBe(true);

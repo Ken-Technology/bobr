@@ -97,6 +97,8 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
 // FAILING is the word of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
 // alert can watch cost or latency too, so its word says it is firing, not that calls fail.
 const FAILING: Partial<Record<string, string>> = { vendor_key: 'Calls failing', alert: 'Firing' };
+// FAILING_KINDS are the kinds whose open items fail now: the red ones, which Home lists before any other.
+export const FAILING_KINDS: string[] = Object.keys(FAILING);
 
 // failingWord is what fails now, for an open item whose mark is red: a plain word on the row's last line. The mark
 // says the state once, so the word is no chip and has no color of its own. An item that is no longer open has none.

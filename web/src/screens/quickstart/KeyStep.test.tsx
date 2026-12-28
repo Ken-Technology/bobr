@@ -100,7 +100,7 @@ describe('KeyStep', () => {
     // The card reads in order: the mark, the name the server answered over when it was made, then the button.
     expect([...card.children].map((c) => c.textContent)).toEqual(['', 'ci-runnerCreated just now', 'Copy key']);
     const name = within(card).getByText('ci-runner');
-    expect([name.tagName, name.classList.contains('mono')]).toEqual(['B', true]);
+    expect([name.tagName, name.className]).toEqual(['B', '']); // a name, so in the text face: the key itself is the code
     expect(within(card).getByText('Created just now').tagName).toBe('SMALL');
     // One button copies, and its name is the words on it: the kit's small outline button with the copy icon.
     const copies = screen.getAllByRole('button', { name: 'Copy key' });
