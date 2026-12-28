@@ -6,7 +6,7 @@
 // model directly never moves by itself, so this is where its owners see what is coming. The whole map arrives in
 // one request, so the browser searches, filters and sorts it; the window and the order are kept in the address.
 import { type ReactNode, useMemo } from 'react';
-import { costDecimals, count, dateShort, money } from '../../lib/format';
+import { count, dateShort, money, totalDecimals } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -104,7 +104,7 @@ function DaysLeft({ r }: { r: RetiringRow }) {
 }
 
 // columnsOf are the map's columns. A cell with nothing to say answers null and the table draws its dash. digits is
-// the decimals the spend of the rows shown shares (costDecimals over them), so the column has one precision and
+// the decimals the spend of the rows shown shares (totalDecimals over them), so the column has one precision and
 // its digits line up at its right edge: "$0.0000" over "$0.0012". The spend is a total over 30 days, so it is a
 // plain number and no chip.
 const columnsOf = (digits: number): Column<RetiringRow>[] => [
@@ -137,7 +137,7 @@ export function Retiring({ query, lead, go }: { query: URLSearchParams; lead: Re
   const sorted = useMemo(() => (list.data ? sortRetiring(list.data.models ?? []) : undefined), [list.data]);
   const tools = useListTools({ path: 'review', rows: sorted, fields: RETIRING_FIELDS, text: retiringText, noun: NOUN, keep: KEEP });
   // The columns change only with the precision, so the columns menu keeps its place between draws.
-  const digits = useMemo(() => costDecimals(tools.rows.map((r) => r.spend_usd)), [tools.rows]);
+  const digits = useMemo(() => totalDecimals(tools.rows.map((r) => r.spend_usd)), [tools.rows]);
   const cols = useColumns('retiring', useMemo(() => columnsOf(digits), [digits]));
   const [density, setDensity] = useDensity('retiring');
   const order = useOrder('review', SORTS, OWN);

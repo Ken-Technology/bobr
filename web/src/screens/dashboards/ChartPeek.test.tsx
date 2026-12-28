@@ -132,6 +132,8 @@ describe('a chart opened large', () => {
     const table = peek().getByRole('table', { name: 'Calls behind this chart' });
     // The cells are styled under the table itself (screens/calls/calls.css), so the peek wraps it in its own box only.
     expect(table.querySelector('.calls-name')).toBeTruthy();
+    // Its costs are one column, with one precision, as in the call list.
+    expect([...table.querySelectorAll('.chip.nums')].map((c) => c.textContent).filter((t) => t!.startsWith('$'))).toEqual(['$0.0100', '$0.0200']);
     expect(table.closest('.dash-pk-calls')).toBeTruthy();
     expect(document.querySelector('.calls-page')).toBeNull();
   });

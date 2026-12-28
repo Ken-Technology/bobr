@@ -9,7 +9,7 @@
 // filter are read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
 // traces, as the trace list marks them (scopeStatus.tsx).
 import type { ReactElement } from 'react';
-import { ago, costDecimals, count, money } from '../../lib/format';
+import { ago, count, money, totalDecimals } from '../../lib/format';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
@@ -42,8 +42,9 @@ const userText = (u: UserSummary) => [u.user_id];
 export function Users({ query }: { query: URLSearchParams }): ReactElement {
   const l = useScopeList<UserSummary>('users', query, { path: '/admin/v1/users', fields: USER_FIELDS, local: USER_FIELDS, text: userText, id: (u) => u.user_id });
   const [density, setDensity] = useDensity('traces-users');
-  // Every cost of the column has one precision: the kit's costDecimals over the users shown.
-  const costDigits = costDecimals(l.rows.map((u) => u.cost_usd));
+  // What a user cost is a total over the range. Every one of the column has one precision: the kit's totalDecimals
+  // over the users shown.
+  const costDigits = totalDecimals(l.rows.map((u) => u.cost_usd));
   const columns: Column<UserSummary>[] = [
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (u) => <ErrorsMark errors={u.errors} {...l.failing(u)} /> },
@@ -61,9 +62,9 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
     <div className="tl">
       <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
       <Toolbar label="Users" {...l.scope} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <ScopeSwitch value="users" />
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
+        <ScopeSwitch value="users" />
         <SearchField {...l.search} placeholder="Search users" help={SCOPE_HELP} />
         <FilterBuilder label="Add filter" {...l.builder} />
       </Toolbar>

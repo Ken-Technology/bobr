@@ -119,7 +119,7 @@ describe("one call's measures, in a column", () => {
     expect(columns.filter((c) => c.align === 'right').map((c) => c.key)).toEqual(['duration', 'tokens', 'cost', 'tier', 'attempt', 'ttft']);
     render(<DataTable label="Calls" rows={groupCalls([row({})])} columns={columns} rowKey={callId} />);
     const cells = [...screen.getByRole('table', { name: 'Calls' }).querySelectorAll('tbody td.r')];
-    expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5\u00a0s', '2.5k tokens', '$0.01']);
+    expect(cells.slice(0, 3).map((td) => td.querySelector('.chip')?.textContent)).toEqual(['1.5\u00a0s', '2.5k tokens', '$0.0123']);
   });
 
   it("writes every cost of the column with the decimals the list hands it, each the kit's cost chip", () => {

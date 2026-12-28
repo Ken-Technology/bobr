@@ -112,8 +112,8 @@ function Action({ label, icon, children }: { label: string; icon: IconName; chil
 
 // SENSITIVE is why a sensitive trace or session has no eval action, in a sentence.
 const SENSITIVE: Record<Subject, string> = {
-  trace: 'Sensitive trace: no dataset or label keeps its text',
-  session: 'Sensitive session: no dataset or label keeps its text',
+  trace: 'This trace is sensitive, so no dataset or label keeps its text.',
+  session: 'This session is sensitive, so no dataset or label keeps its text.',
 };
 
 // EvalReason is why the two actions are missing: a chip with a lock that says its sentence on hover, on focus and

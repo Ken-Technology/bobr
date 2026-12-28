@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, NONE, tokens } from '../../lib/format';
+import { NONE, oneCost, tokens } from '../../lib/format';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
@@ -151,21 +151,27 @@ describe('trace view: header and tree', () => {
 
     const meta = screen.getByRole('group', { name: 'Trace totals' });
     expect([...meta.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(
-      ['3.7\u00a0s', `${tokens(2739 + 1920 + 743 + 271)} tokens`, money(0.026967), '6 steps', 'beta', 'Summary pending', 'First 6 steps', 'Sensitive']);
-    expect(within(meta).getByText('beta').classList.contains('ol')).toBe(true); // a tag is an outlined chip, as in the list
+      ['3.7\u00a0s', `${tokens(2739 + 1920 + 743 + 271)} tokens`, '$0.0270', '6 steps', 'user-7', 'sess-42', 'beta', 'First 6 steps', 'Sensitive']);
+    expect(within(meta).getByText('beta').className).toBe('chip sm ol'); // a tag is an outlined chip, as in the list
     expect(within(meta).getByText(at(t.started_at)).tagName).toBe('TIME');
-    expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
-    expect(within(meta).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
-    // What to know about the trace is a chip each at the end of that line, and no banner under it: the steps come
-    // next. The Tab key reaches each chip, and its sentence is its description, drawn while it has the focus.
+    // Its user and its session are records: each the chip a record is, with the record's icon, and named with its kind.
+    for (const [name, to] of [['User user-7', '#/traces/users/user-7'], ['Session sess-42', '#/traces/sessions/sess-42']]) {
+      const record = within(meta).getByRole('link', { name });
+      expect([record.getAttribute('href'), record.classList.contains('chip'), !!record.querySelector('svg')]).toEqual([to, true, true]);
+    }
+    // A summary on its way is a state: the kit's amber mark and its words.
+    const pending = within(meta).getByText('Summary pending').closest<HTMLElement>('[data-tone]')!;
+    expect([pending.getAttribute('data-tone'), !!pending.querySelector('svg')]).toEqual(['warn', true]);
+    // What a tag means and what to know about the trace are a sentence each, and no banner under the line: the steps
+    // come next. The Tab key reaches each chip, and its sentence is its description, drawn while it has the focus.
     expect(meta.nextElementSibling!.classList.contains('trb')).toBe(true);
-    for (const [chip, tone, sentence] of [
-      ['Summary pending', '', 'Summary not built yet; numbers may still change'], // work in progress, not a warning
-      ['First 6 steps', 'warn', 'Only the first 6 steps are kept'],
-      ['Sensitive', '', 'Sensitive trace: no dataset or label keeps its text'],
+    for (const [chip, sentence] of [
+      ['beta', 'A tag the app sent with this trace.'],
+      ['Summary pending', 'The summary of this trace is not built yet, so its numbers may still change.'],
+      ['First 6 steps', 'Only the first 6 steps of this trace are kept.'],
+      ['Sensitive', 'This trace is sensitive, so no dataset or label keeps its text.'],
     ]) {
-      const c = within(meta).getByText(chip, { selector: '.chip' });
-      expect(c.classList.contains('warn')).toBe(tone === 'warn');
+      const c = within(meta).getByText(chip);
       const word = c.closest<HTMLElement>('[tabindex="0"]')!;
       const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
       expect([tip.textContent, tip.hidden]).toEqual([sentence, true]);
@@ -220,7 +226,7 @@ describe('trace view: header and tree', () => {
       'Agent', 'Model call', 'Tool', 'Retrieval', 'Tool', 'Model call, through bobr',
     ]);
     expect(rows.map((r) => r.classList.contains('failed'))).toEqual([false, false, false, false, true, false]);
-    expect(within(rows[1]).getByText(money(S2.cost_usd))).toBeTruthy();
+    expect(within(rows[1]).getByText(oneCost(S2.cost_usd))).toBeTruthy();
     // A model step carries its model in its name line, not as a chip.
     expect(within(rows[1]).getByText('small-1').closest('.tv-name')).toBeTruthy();
     expect(within(rows[2]).queryByText('$0.00')).toBeNull(); // no cost on a subtree that cost nothing
@@ -280,7 +286,7 @@ describe('trace view: header and tree', () => {
     const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [failed] }), ...fixtures], hash: HASH });
     const call = rowsOf(await tree())[6];
     expect(within(call).getByTitle('No cost recorded').textContent).toBe(NONE);
-    expect(within(call).queryByText(money(0))).toBeNull();
+    expect(within(call).queryByText(oneCost(0))).toBeNull();
     // A tool of the app is no call: with no cost it says nothing about one.
     expect(within(row(await tree(), 2)).queryByTitle('No cost recorded')).toBeNull();
     await user.click(pick(call));
@@ -294,7 +300,7 @@ describe('trace view: header and tree', () => {
     const s2 = row(list, 1);
     const chips = s2.querySelector<HTMLElement>('.tv-chips')!;
     expect(within(chips).getByText('800 ms')).toBeTruthy();
-    expect(within(chips).getByText(money(S2.cost_usd))).toBeTruthy();
+    expect(within(chips).getByText(oneCost(S2.cost_usd))).toBeTruthy();
     expect(s2.querySelector('.tv-name')!.tagName).toBe('B');
     await user.click(pick(s2));
     expect(s2.classList.contains('sel')).toBe(true);
@@ -314,18 +320,19 @@ describe('trace view: header and tree', () => {
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     const first = within(ledger).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement; // tiers count from 0, as the ledger does
     expect(within(first).getByText('Error').getAttribute('data-tone')).toBe('fail');
-    expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
-    expect(within(first).getByText('fake-a/large-1')).toBeTruthy();
+    // The vendor is said once: its model's name starts with it, and that name is the vendor's link.
+    expect(within(first).getByRole('link', { name: 'fake-a/large-1' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(first.textContent!.split('fake-a')).toHaveLength(2);
     expect(within(first).getByText('180 ms')).toBeTruthy();
     // Why the attempt failed is a red chip, as a step's reason is; its time is plain.
     expect([...first.querySelectorAll('.chip.fail')].map((c) => c.textContent)).toEqual(['Rate limit']);
     expect(within(first).getByText('Rate limit').getAttribute('title')).toBe('rate_limit');
     const second = within(ledger).getByText('Attempt 2, tier 0').nextElementSibling as HTMLElement; // fake-b is the other vendor of tier 0
     expect(within(second).getByText('Success').getAttribute('data-tone')).toBe('ok');
-    expect(within(second).getByRole('link', { name: 'fake-b' })).toBeTruthy();
+    expect(within(second).getByRole('link', { name: /^fake-b/ })).toBeTruthy();
     expect(within(second).getByText('1.9 s')).toBeTruthy();
-    expect(within(second).getByText(money(0.025767))).toBeTruthy();
-    expect(within(first).queryByText(money(0))).toBeNull(); // an attempt that cost nothing shows no cost
+    expect(within(second).getByText('$0.0258')).toBeTruthy();
+    expect(within(first).queryByText(oneCost(0))).toBeNull(); // an attempt that cost nothing shows no cost
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system?version=1');
   });
 
@@ -788,6 +795,6 @@ describe('trace view: eval actions', () => {
     expect(header.querySelector('[aria-disabled="true"], :disabled')).toBeNull();
     const chip = within(screen.getByRole('group', { name: 'Trace totals' })).getByText('Sensitive', { selector: '.chip' });
     expect(document.getElementById(chip.closest('[aria-describedby]')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('Sensitive trace: no dataset or label keeps its text');
+      .toBe('This trace is sensitive, so no dataset or label keeps its text.');
   });
 });

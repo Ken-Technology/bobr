@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money } from '../../lib/format';
+import { money, oneCost } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures as datasetFixtures } from '../datasets/fixtures';
 import { fixtures } from './fixtures';
@@ -40,7 +40,7 @@ describe('a run: what was tested', () => {
     expect(within(c).getByText(casesWords(runTested['run-q3'], true))).toBeTruthy();
     expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
     const r = runs['run-q3'];
-    expect(within(c).getByText('Cost').nextElementSibling!.textContent).toBe(`${money(r.spent_usd)} of ${money(r.cap_usd)}`);
+    expect(within(c).getByText('Cost').nextElementSibling!.textContent).toBe(`${oneCost(r.spent_usd)} of ${money(r.cap_usd)}`);
   });
 
   it('shows what each side ran, marks the rows that differ and says the level sent', async () => {
@@ -141,7 +141,7 @@ describe('a run: what was tested', () => {
   it("shows what the run cost as a measure chip, of its cap, red when the cap is what failed it", async () => {
     const cost = async () => [...(await card()).querySelectorAll('.rt-props dt')].find((d) => d.textContent === 'Cost')!.nextElementSibling as HTMLElement;
     at('#/evals/runs/run-q2');
-    expect((await cost()).textContent).toBe(`${money(runs['run-q2'].spent_usd)} of ${money(runs['run-q2'].cap_usd)}`);
+    expect((await cost()).textContent).toBe(`${oneCost(runs['run-q2'].spent_usd)} of ${money(runs['run-q2'].cap_usd)}`);
     expect((await cost()).querySelector('.chip')!.className).toBe('chip sm');
     cleanup();
     const capped = { ...runs['run-q2'], tested: runTested['run-q2'], status: 'failed', stop_reason: 'budget' };

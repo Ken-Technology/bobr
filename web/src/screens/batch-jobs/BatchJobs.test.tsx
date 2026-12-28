@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, utcStamp, utcTime, utcWhen } from '../../lib/format';
+import { money, oneCost, utcStamp, utcTime, utcWhen } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
@@ -72,7 +72,7 @@ describe('batch jobs', () => {
     const op = within(running).getByRole('link', { name: 'catalog.tag' });
     expect([op.className, op.getAttribute('href')]).toEqual(['ent', '#/operations/catalog.tag']);
     expect(cellOf(running, 9)).toBe('16 min');
-    for (const text of ['sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd), utcTime(run.deadline_at!, false)]) {
+    for (const text of ['sync 30', 'batch 70', oneCost(run.cost_usd), oneCost(run.savings_usd), utcTime(run.deadline_at!, false)]) {
       expect(running.textContent).toContain(text);
     }
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
@@ -82,23 +82,23 @@ describe('batch jobs', () => {
     expect(cellOf(running, 8)).toMatch(/^[A-Z][a-z]{2} \d+, 13:20$/);
     expect(cellOf(screen.getByText('support.reply').closest('tr')!, 8)).toBe(utcStamp(esc.deadline_at!));
     expect(cellOf(screen.getByText('support.reply').closest('tr')!, 8)).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d$/);
-    // The lanes are plain words. What the job cost is one run's cost: the kit's chip, at the right of its column
-    // as a call's is, with the digits of every cost in the column. What it saved and its hedge tax are plain
-    // numbers at the right.
+    // The lanes are plain words. What the job cost, what it saved and its hedge tax are one job's amounts: each is
+    // the kit's cost chip, at the right of its column as a call's cost is, with the digits of its column.
     expect(within(running).getByText('sync 30 · batch 70')).toBeTruthy();
-    expect([...running.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual([money(run.cost_usd)]);
+    expect([...running.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual([run.cost_usd, run.savings_usd, run.superseded_usd].map(oneCost));
     expect(running.children[5].querySelector('.chip')).toBeTruthy();
     for (const i of [5, 6, 7]) expect(running.children[i].classList.contains('r'), String(i)).toBe(true);
     expect(document.querySelector('.bj [class*="lane-"]')).toBeNull();
     const escalated = screen.getByText('support.reply').closest('tr')!;
     expect(within(escalated).getByRole('img', { name: statusOf('completed').word }).getAttribute('data-tone')).toBe(statusOf('completed').tone);
-    for (const text of ['50 of 50', money(esc.cost_usd), money(esc.superseded_usd)]) {
+    for (const text of ['50 of 50', oneCost(esc.cost_usd), oneCost(esc.superseded_usd)]) {
       expect(escalated.textContent).toContain(text);
     }
     // A job that cost more than sync has a loss: a true minus sign, in the failing tone. A saving has neither.
-    const loss = within(escalated).getByText('−$0.11');
-    expect(loss.className).toBe('bj-loss');
-    expect(running.querySelector('.bj-loss')).toBeNull();
+    const loss = within(escalated).getByText('−$0.1100').closest('.chip')!;
+    expect(loss.className).toBe('chip fail nums');
+    expect(loss.querySelector('svg')).toBeTruthy();
+    expect(running.querySelector('.chip.fail')).toBeNull();
     for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Deadline (UTC)']) {
       expect(screen.getByRole('columnheader', { name: head })).toBeTruthy();
     }
@@ -121,6 +121,17 @@ describe('batch jobs', () => {
     const send = screen.getByRole('link', { name: 'Send a call' });
     expect(send.closest('.hdr-bar .acts')).toBeTruthy();
     expect([...document.querySelectorAll('.btn.pri')]).toEqual([send]);
+  });
+
+  it('has the field picker in its search: a pick writes the key, and Enter filters the list by it', async () => {
+    const { user } = renderWithApp({ routes: batchRoutes(data()), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    await user.click(screen.getByRole('button', { name: 'Filter by a field' }));
+    await user.click(within(screen.getByRole('menu', { name: 'Filter by a field' })).getByRole('menuitem', { name: /^State/ }));
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search jobs' });
+    expect([search.value, document.activeElement]).toEqual(['state:', search]);
+    await user.type(search, 'running{Enter}');
+    await vi.waitFor(() => expect(window.location.hash).toBe('#/batch?state=running'));
   });
 
   it('the scope switch opens the targets, and no second row of tabs is left', async () => {
@@ -288,7 +299,7 @@ describe('batch jobs', () => {
     const esc = d.escalated;
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${esc.job.id}` });
     const line = await screen.findByTestId('money-line');
-    for (const [label, usd] of [['Cost', money(0.95)], ['Sync equivalent', money(0.84)], ['Savings', '−$0.11'], ['Hedge tax', money(0.11)]] as const) {
+    for (const [label, usd] of [['Cost', '$0.9500'], ['Sync equivalent', '$0.8400'], ['Savings', '−$0.1100'], ['Hedge tax', '$0.1100']] as const) {
       expect(within(line).getByText(label).parentElement!.textContent).toContain(usd);
     }
     // The loss is in the failing tone, and only it: the Savings tile's number takes the kit tile's tone.
@@ -297,7 +308,8 @@ describe('batch jobs', () => {
     expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-d')?.textContent)).toEqual([
       'What the rows cost on the lanes they ran', 'What every row would have cost on sync', 'Sync equivalent minus cost', 'Paid for late answers that lost to a faster lane',
     ]);
-    expect(screen.getByRole('heading', { name: '7d2e6b05' })).toBeTruthy();
+    // The title is what the job runs, and the id stands beside it as the chip that copies it.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(esc.job.operation);
     expect(document.querySelector('.hdr a.crumb')!.getAttribute('href')).toBe('#/batch');
     // The whole id is a chip that copies it. The state is said once, in the header, as the kit's mark and word.
     const hdr = within(document.querySelector('.hdr') as HTMLElement);
@@ -355,7 +367,7 @@ describe('batch jobs', () => {
 
     const events = within(screen.getByRole('table', { name: 'Events' }));
     const escalated = events.getByText('Escalated').closest('tr')!;
-    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
+    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${oneCost(0.84)}`);
     expect(escalated.textContent).toContain(shortId(batch.id));
     // A kind is in words, as a sentence starts, not the event's own name in the code font.
     const kinds = events.getAllByRole('row').slice(1).map((r) => r.children[1].querySelector('.dtbl-v')!.textContent);
@@ -405,7 +417,7 @@ describe('batch jobs', () => {
     expect(css).not.toMatch(/bj-track|bj-fill|var\(--track\)/);
     expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{display:none}');
     // In the list every bar has one length, whatever the count beside it says: the counts start at one edge.
-    expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{flex:0 0 88px;min-width:0}');
+    expect(css).toContain('.bj .dtbl .bj-done > .bj-prog{flex:0 0 56px;min-width:0}');
   });
 
   it("keeps a row on one line with the columns' own nowrap, and an event's detail free to wrap", async () => {
@@ -471,7 +483,7 @@ describe('batch jobs', () => {
     expect(events.getAllByRole('rowheader')).toHaveLength(8);
     const escalated = events.getByText('Escalated').closest('tr')!;
     expect(escalated.textContent).toContain('50');
-    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
+    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${oneCost(0.84)}`);
   });
 
   it('a job with no event yet says so and offers a refresh', async () => {
@@ -596,7 +608,7 @@ describe('batch jobs', () => {
     const note = await screen.findByText('The timeline and the events are not on this server yet.');
     expect(note.closest('p')!.classList.contains('note')).toBe(true);
     expect(screen.queryByRole('region', { name: 'Timeline' })).toBeNull();
-    expect(screen.getByTestId('money-line').textContent).toContain(money(0.95));
+    expect(screen.getByTestId('money-line').textContent).toContain(oneCost(0.95));
     expect(screen.getByTestId('counts').textContent).toContain('50 of 50 rows done');
     expect(screen.queryByText('batch explain is not built yet')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();

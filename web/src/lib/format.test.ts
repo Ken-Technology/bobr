@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, compactMoney, costDecimals, count, dateShort, dateTime, dateYear, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  ago, compact, compactMoney, costDecimals, count, dateShort, dateTime, dateYear, decimal, delta, duration, money, NONE, oneCost, percent, sig4, stamp, stampFull, timeOfDay, tokens, totalDecimals, twoDecimals, units, utcStamp, utcTime,
   utcWhen,
 } from './format';
 
@@ -36,19 +36,33 @@ describe('format', () => {
     expect(money(-3.5)).toBe('-$3.50');
   });
 
-  it('writes the amounts of a column at one precision: two decimals, four when an amount is under a cent, never more', () => {
-    // Cents when every amount is a cent or more; four decimals with an amount under a cent in the column.
-    expect(costDecimals([0.03, 1.2, 18.5])).toBe(2);
+  it('writes the cost of one call, step, run or trace with four decimals under a dollar and two from a dollar', () => {
+    expect([0.027, 0.0114, 0.01, 0.6804, 0.5].map(oneCost)).toEqual(['$0.0270', '$0.0114', '$0.0100', '$0.6804', '$0.5000']);
+    expect([1, 1.25, 18.5, 1204.5].map(oneCost)).toEqual(['$1.00', '$1.25', '$18.50', '$1,204.50']);
+    expect(oneCost(0)).toBe('$0.0000');
+    expect(oneCost(0.0000032)).toBe('<$0.0001');
+    expect(oneCost(-0.012)).toBe('-$0.0120');
+    // What four decimals round to a dollar is one.
+    expect(oneCost(0.99996)).toBe('$1.00');
+    expect(oneCost(0.9999)).toBe('$0.9999');
+  });
+
+  it('writes the costs of a column at one precision: four decimals when one of them is under a dollar, else two', () => {
+    expect(costDecimals([1.2, 18.5, 1])).toBe(2);
+    expect(costDecimals([0.03, 1.2, 18.5])).toBe(4);
     expect(costDecimals([0.03, 0.0042, 0.012])).toBe(4);
-    expect(costDecimals([0, 0.5])).toBe(2);
+    // A zero is under a dollar, so it reads the same alone and in a column.
+    expect(costDecimals([0, 1.5])).toBe(4);
+    expect(costDecimals([0.99996, 3])).toBe(2);
     expect(costDecimals([])).toBe(2);
-    // What two decimals write as a cent is one.
-    expect(costDecimals([0.00996, 3])).toBe(2);
+    // One cost alone is a column of one.
+    for (const usd of [0, 0.027, 0.000051, 1.25]) expect(oneCost(usd)).toBe(money(usd, costDecimals([usd])));
     // Never more than four: one embedding call of $0.000051 does not give every row six decimals.
     expect(costDecimals([0.00042, 3])).toBe(4);
     expect(costDecimals([0.0114, 0.6804, 0.000051, 0])).toBe(4);
     expect(costDecimals([0.0000001, 3])).toBe(4);
     expect(costDecimals([-0.0042, 3])).toBe(4);
+    expect(costDecimals([-3, 3])).toBe(2);
     expect(money(0.03, 4)).toBe('$0.0300');
     expect(money(0.0042, 4)).toBe('$0.0042');
     expect(money(0.012, 4)).toBe('$0.0120');
@@ -62,6 +76,17 @@ describe('format', () => {
     expect(money(0.0042)).toBe('$0.0042');
     expect(money(0.03)).toBe('$0.03');
     expect(money(0.000051)).toBe('$0.000051');
+  });
+
+  it('writes a column of totals over a time with two decimals, four only when one is under a cent', () => {
+    expect(totalDecimals([0.03, 1.2, 118.49])).toBe(2);
+    expect(totalDecimals([0, 0.5])).toBe(2);
+    expect(totalDecimals([])).toBe(2);
+    // What two decimals write as a cent is one.
+    expect(totalDecimals([0.00996, 3])).toBe(2);
+    expect(totalDecimals([0.0042, 12.5, 0])).toBe(4);
+    expect(totalDecimals([0.0000001, 3])).toBe(4);
+    expect(totalDecimals([-0.0042, 3])).toBe(4);
   });
 
   it('writes an amount under the least its column can say as under that, never as nothing and never with more decimals', () => {

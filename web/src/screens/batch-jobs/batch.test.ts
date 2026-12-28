@@ -120,7 +120,7 @@ describe('eventWords', () => {
     expect(eventWords(e)).toBe('1,200 rows · From fake-a@batch · To fake-b@batch · Estimate $0.0042');
     expect(eventWords(event({ detail: detail({ vendor_batch_id: 'batch_demo_0001' }) }))).toBe('Vendor batch batch_demo_0001');
     expect(eventWords(event({ detail: detail({ chunks: [{ rows: 5 }, { rows: 6 }], lanes: ['sync', 'flex'], usd: 0.11 }) })))
-      .toBe('2 chunks · Lanes sync, flex · Cost $0.11');
+      .toBe('2 chunks · Lanes sync, flex · Cost $0.1100');
   });
 
   it('writes a deadline one way everywhere, in UTC: the day and the time, today\'s too', () => {
