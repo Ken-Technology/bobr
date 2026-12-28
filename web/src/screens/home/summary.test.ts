@@ -51,9 +51,21 @@ describe('the tiles', () => {
     expect(t.map((x) => x.href)).toEqual(MEASURES.map((m) => DASHBOARDS[m]));
   });
 
-  it('color a rate or a time only when what is written moved', () => {
+  it('never write a change of nothing: a value written as the one before says no change, with no color', () => {
     const t = tilesOf(answer([10, 100, 0.0121, 4520], [10, 100, 0.012, 4500]));
-    expect(t.map((x) => [x.delta?.text, x.delta?.tone])).toEqual([['0.0%', 'neutral'], ['0.0%', 'neutral'], ['0.0\u00a0pts', 'neutral'], ['0.0\u00a0s', 'neutral']]);
+    expect(t.map((x) => [x.delta, x.hint])).toEqual([
+      [undefined, 'No change vs $10.00'], [undefined, 'No change vs 100'], [undefined, 'No change vs 1.2%'], [undefined, 'No change vs 4.5\u00a0s'],
+    ]);
+  });
+
+  it('write a rate\'s and a time\'s change as the one between the two values as they are written', () => {
+    // 3.96 s after 3.94 s is 4.0 s after 3.9 s, and 2.66% after 2.64% is 2.7% after 2.6%: a tenth each, in the color
+    // of a rise. A spend a cent apart has no change to write, and keeps the earlier value alone.
+    const t = tilesOf(answer([100.01, 100, 0.0266, 3960], [100, 100, 0.0264, 3940]));
+    expect(t.map((x) => [x.value, x.delta, x.hint])).toEqual([
+      ['$100.01', undefined, 'vs $100.00'], ['100', undefined, 'No change vs 100'],
+      ['2.7%', { text: '+0.1\u00a0pts', tone: 'fail' }, 'vs 2.6%'], ['4.0\u00a0s', { text: '+0.1\u00a0s', tone: 'fail' }, 'vs 3.9\u00a0s'],
+    ]);
   });
 
   it('compare a rate with a window that had calls and none failed, and spend with nothing when nothing was spent', () => {
