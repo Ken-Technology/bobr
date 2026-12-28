@@ -613,7 +613,9 @@ function startViews(): SavedView[] {
     view('support-spend-week', ME, { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*', window: '7d' }),
     view('slow-agents', ME, { measures: ['latency_p95_ms'], by: ['vendor'], where: 'group:agents', compare: 'previous' }),
     dashboard('support-costs', ME, [
-      { title: 'Cost by model', type: 'line', query: { measures: ['cost_usd'], by: ['model'], where: support }, span: 2 },
+      // A ranking over the range: one model holds nearly all of support's cost, so a line per model would be one
+      // line over another on zero.
+      { title: 'Cost by model', type: 'bar', query: { measures: ['cost_usd'], by: ['model'], where: support }, span: 1 },
       { title: 'Error rate', type: 'number', query: { measures: ['error_rate'], where: support }, span: 1 },
       { title: 'Calls by vendor', type: 'bar', query: { measures: ['calls'], by: ['vendor'], where: support }, span: 1 },
       // support.classify streams nothing, so it has no time to first token: the one card of the demo that draws a

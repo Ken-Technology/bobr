@@ -16,11 +16,13 @@ import { ChartCard } from '../../ui/ChartCard';
 import { Icon } from '../../ui/kit';
 import { drillHref, FAILED_CALLS, listsFailed } from '../analytics/analytics';
 import {
-  type AlertSpec, buckets, chartQuery, firedRuns, firedWords, formatValue, iso, lastHourOpen, lastWords, type Line, MAX_LINES, MAX_SERIES, measureTitle, measureWords,
-  MIN_CALLS, minutesOf, OVER, type QueryResult, seriesFrom, unitOf, valueText,
+  type AlertSpec, buckets, chartQuery, countWords, firedRuns, firedWords, formatValue, iso, lastHourOpen, lastWords, type Line, MAX_LINES, MAX_SERIES, measureTitle,
+  measureWords, MIN_CALLS, minutesOf, OVER, type QueryResult, seriesFrom, unitOf, valueText,
 } from './alerts';
 
 const HOUR = 3_600_000;
+// What the legend calls the dashed last step of a line: the hour that still runs.
+export const THIS_HOUR = 'This hour so far';
 
 // lines are every series the rule watches, MAX_SERIES at most: the plot draws the first MAX_LINES of them, and the
 // preview reads the rule against them all.
@@ -89,7 +91,8 @@ function Body({ spec, answer, errorText, links }: { spec: AlertSpec; answer: Cha
 // a dot each, or a stroke for a single line), then the threshold with its value, dashed as its line is, in the tone
 // of the alert's severity: red for critical, amber for a warning. The
 // plot's own threshold label is left empty, as the kit draws it on the line. The legend shows when the alert splits
-// by a key or has a threshold; a single line with no threshold is named by the card's title. A point's value in the tooltip is the measure's own, also
+// by a key, has a threshold or has a dashed step to explain ("This hour so far"); a single line with none of these
+// is named by the card's title. A point's value in the tooltip is the measure's own, also
 // with compare: a point on the line is not a percent change. The tooltip's heading carries the date: the chart
 // spans 24 hours, so its first and its last hour are the same time of day. The chart has the table of its values,
 // a row per hour, for a screen reader.
@@ -109,6 +112,11 @@ function Plot({ spec, hours, open, lines, additive, links }: {
   const series = lines.map((l) => ({ key: l.key, label: l.key || (spec.by ? '(none)' : measureWords(spec.measure)), points: l.values }));
   // One line is told by its stroke, several by their dots: as the kit's own legend draws them.
   const stroke = series.length === 1;
+  // The hour that still runs holds only part of its calls, so the plot draws each line's step into it dashed. Where
+  // a line has that step to draw, the legend says what it is, as the kit's own legend does: after a dashed swatch
+  // in the one line's color, or in no line's color where every line has the step.
+  const n = hours.length;
+  const stepped = open && n > 1 && lines.some((l) => l.values[n - 1] !== null && l.values[n - 2] !== null);
   return (
     <div className="al-chart">
       <LineChart
@@ -128,7 +136,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         legend={false}
         links={links}
       />
-      {(Boolean(spec.by) || threshold !== undefined) && (
+      {(Boolean(spec.by) || threshold !== undefined || stepped) && (
         <ul className="ch-legend" aria-label="Legend">
           {series.map((s, i) => (
             <li key={s.key}>
@@ -136,6 +144,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
               <span>{s.key || (spec.by ? s.label : measureTitle(spec.measure))}</span>
             </li>
           ))}
+          {stepped && <li><i className={stroke ? `${seriesClass({}, 0)} al-step-k` : 'al-step-k'} /><span>{THIS_HOUR}</span></li>}
           {threshold !== undefined && <li><i className={tone === 'warn' ? 'al-thr-k al-thr-warn' : 'al-thr-k'} /><span>Threshold {valueText(threshold, spec)}</span></li>}
         </ul>
       )}
@@ -168,12 +177,17 @@ function Plot({ spec, hours, open, lines, additive, links }: {
 // firedIn is the times the rule would have fired in those hours, the threshold they were read against and the
 // minimum of calls an hour needed; undefined while there is nothing to read against.
 function firedIn(spec: AlertSpec, answer: ChartAnswer): { runs: ReturnType<typeof firedRuns>; threshold: number; min: number } | undefined {
-  const lines = answer.lines ?? [];
   const threshold = thresholdOf(spec, answer.additive ?? false);
-  if (answer.error || !lines.length || threshold === undefined) return undefined;
+  if (answer.error || !answer.lines || threshold === undefined) return undefined;
   const { hours } = answer;
   const min = spec.min_calls ?? MIN_CALLS;
-  return { threshold, min, runs: firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length, min) };
+  // With no row in all 24 hours the server still reads a rule that has no by and no minimum: as 0, every pass. So
+  // "Calls are under 1" fires on a project that sends nothing. Any other rule decides nothing then, and neither
+  // does the preview.
+  const silent = !answer.lines.length && !spec.by && min === 0;
+  const lines = silent ? [{ key: '', values: hours.map(() => null), calls: hours.map(() => 0) }] : answer.lines;
+  if (!lines.length) return undefined;
+  return { threshold, min, runs: firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length, min, Boolean(spec.by)) };
 }
 
 function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): ReactElement | null {
@@ -181,7 +195,8 @@ function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): Reac
   if (!read) return null;
   const { runs, threshold, min } = read;
   const { hours } = answer;
-  const enough = min > 0 && (answer.lines ?? []).some((l) => l.calls) ? ` with at least ${count(min)} ${min === 1 ? 'call' : 'calls'}` : '';
+  // The minimum counts what the measure is of: calls, or the traces or the spans of a measure of theirs.
+  const enough = min > 0 && (answer.lines ?? []).some((l) => l.calls) ? ` with at least ${count(min)} ${countWords(spec.measure, min)}` : '';
   const than = `${OVER[spec.condition.op] ?? spec.condition.op} ${valueText(threshold, spec)}`;
   // The last time is the run that ended last; of two that ended together, the one that started first.
   const last = runs.reduce<(typeof runs)[number] | undefined>((l, r) => (!l || r.to > l.to || (r.to === l.to && r.from < l.from) ? r : l), undefined);
