@@ -505,6 +505,19 @@ describe('DataTable', () => {
     expect(css).toContain('.dtbl .dtbl-ck:has(input:disabled){cursor:default}');
   });
 
+  it('draws an unticked box in the dark theme as an empty box with the outline colour as its edge, as the light theme does', async () => {
+    // A browser fills an unticked box with grey in the dark theme: a filled square, which reads as a mark. There
+    // the box is drawn here: nothing in it, the outline's colour around it. A ticked or half-ticked box is the
+    // browser's in both themes, and the light theme's unticked box is too.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.dark .dtbl .dtbl-ck input:not(:checked,:indeterminate){-webkit-appearance:none;appearance:none;border:1px solid var(--line-strong);border-radius:3px;background:transparent}');
+    // No rule takes the browser's box from the light theme or from a ticked one.
+    expect(css.match(/appearance:none/g)).toHaveLength(2);
+  });
+
   it('shows the sort and reports a click, and never reorders rows the server ordered', async () => {
     const user = userEvent.setup();
     const onSort = vi.fn();

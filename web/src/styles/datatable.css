@@ -36,6 +36,10 @@
 .dtbl .dtbl-ck{width:36px;padding-right:0;cursor:pointer;user-select:none}
 .dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 .dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
+/* in the dark theme a browser fills an unticked box with grey, a filled square that reads as a mark: there it is an
+   empty box with the outline's colour as its edge, as the light theme's is. A ticked or half-ticked box stays the
+   browser's, in the fill colour */
+.dark .dtbl .dtbl-ck input:not(:checked,:indeterminate){-webkit-appearance:none;appearance:none;border:1px solid var(--line-strong);border-radius:3px;background:transparent}
 .dtbl .dtbl-ck:has(input:disabled){cursor:default}
 /* an icon column: the row's status, as narrow as its icon, before the title; after the checkbox it is 30px, so
    the box sits 20px from the table's edge, the icon 44px and the name 76px */

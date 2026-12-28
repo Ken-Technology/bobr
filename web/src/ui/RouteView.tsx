@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // RouteView draws a route as bobr runs it: a sentence first, then each tier with its vendors, their share, limits,
-// timeouts, own price and claims, and each rule that differs from bobr's defaults, in words. It is the one drawing
+// timeouts, own price and claims, and each rule that differs from bobr's defaults, in words. A vendor is a record:
+// its row names it with the kit's tag, which opens its page. Under a row one quiet line says how long a try may
+// take, and the entry's other rules are in the tooltip of the words after it. It is the one drawing
 // of a route: the model page, an operation's Route tab, a call's panel and the history all use it. Tiers count from
 // 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place instead.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import type { RouteVendor, Tier } from '../api/types';
 import { breakerWords, useBreakerRules } from '../lib/breaker';
+import { howMany } from '../lib/changeSets';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
 import { lookup } from '../lib/lookup';
@@ -16,6 +19,7 @@ import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
 import { ChangeLine } from './ChangeLine';
 import { type EntityKind, EntityLink } from './EntityLink';
+import { Term } from './form';
 import { Icon, Pill, Status } from './kit';
 import '../styles/route.css';
 
@@ -177,8 +181,9 @@ function LimitsLine({ of: l }: { of: Limits | undefined }) {
 // limitsText is limitsWords under the name the live-load table and the vendor page import.
 export const limitsText = limitsWords;
 
-// entryNotes are the sentences under an entry's row: its timeout, a stream's bounds, what makes a call skip it,
-// what it changes in a call, and its own rules after a failure, grouped by what they do.
+// entryNotes are the sentences of an entry's row: its timeout, which is the line under the row, then a stream's
+// bounds, what makes a call skip it, what it changes in a call, and its own rules after a failure, grouped by
+// what they do, which the line's tooltip holds.
 function entryNotes(v: RouteVendor): string[] {
   const out = [v.timeout_ms
     ? `Each try may take up to ${timeSpan(v.timeout_ms)} (a stream, up to its first chunk), then counts as failed.`
@@ -294,8 +299,10 @@ function tierPlace(i: number): string {
   return `${w.charAt(0).toUpperCase()}${w.slice(1)} fallback`;
 }
 
-// Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
-// its notes, and with attempts what this call's tries there came to.
+// Entry is one vendor's row: who (the vendor's tag) and as what, its pills, limits, share and the price its calls
+// bill at, then one line of its notes, the rest in the tooltip of "2 more rules" (the kit's Term: a pointer, the
+// keyboard's focus and a press show it, and a screen reader reads it as the words' description), and with attempts
+// what this call's tries there came to. A tooltip is plain text: a name in it has no backticks around it.
 function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps; names: ReadonlyMap<string, EntityKind> }) {
   const own = v.price != null;
   const price = own ? v.price : p.modelPrice;
@@ -303,7 +310,7 @@ function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: numbe
   const notes = lane === 'batch' ? [] : entryNotes(v);
   return (
     <div className="vrow">
-      <span className="n"><a className="ent" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
+      <span className="n"><EntityLink kind="vendor" name={v.vendor} variant="tag" /></span>
       <span className="vm">
         <span className="mono">{v.vendor_model}</span>
         {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
@@ -317,7 +324,14 @@ function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: numbe
       <span className="w">{percent(share)}</span>
       <span className={priced(price) ? 'pr' : 'pr faint'} title={!own && priced(price) ? "The model's price" : undefined}>{ratesText(price)}</span>
       {p.load && <span className="ld">{p.load(v, { tier, lane })}</span>}
-      {notes.length > 0 && <div className="rv-notes">{notes.map((n, i) => <p key={i}><ChangeLine text={n} names={names} links={false} /></p>)}</div>}
+      {notes.length > 0 && (
+        <div className="rv-notes">
+          <p>
+            <span className="rv-note"><ChangeLine text={notes[0]} names={names} links={false} /></span>
+            {notes.length > 1 && <>{' '}<Term className="rv-more" help={notes.slice(1).join(' ').replaceAll('`', '')}>{howMany(notes.length - 1, 'more rule')}</Term></>}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

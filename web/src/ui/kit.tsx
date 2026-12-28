@@ -241,8 +241,10 @@ const ID_MIN = 9;
 // maxWidth holds the chip to a width (a number is pixels) and cuts a longer id in its middle: its start gives
 // way to the ellipsis and its last four characters stay, so two ids that end differently read apart. A press
 // still copies all of it, its name holds all of it, and its text shows all of it on hover.
-export function IdChip({ value, label = 'id', maxWidth, className, onClick, style, ...rest }:
-  { value: string; label?: string; maxWidth?: number | string } & HTMLAttributes<HTMLButtonElement>) {
+// short is a short form of the id that its screen writes ("batch_…0042"): the chip draws it in the id's place,
+// whole, and a press still copies the whole id, which its name and its tooltip say.
+export function IdChip({ value, label = 'id', maxWidth, short, className, onClick, style, ...rest }:
+  { value: string; label?: string; maxWidth?: number | string; short?: string } & HTMLAttributes<HTMLButtonElement>) {
   const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -256,7 +258,7 @@ export function IdChip({ value, label = 'id', maxWidth, className, onClick, styl
   const width = held ? ({ '--id-max': typeof maxWidth === 'number' ? `${maxWidth}px` : maxWidth } as CSSProperties) : undefined;
   return (
     <button
-      type="button" title={word ?? `Copy the ${label}`} {...rest} className={cx('idchip', held && 'mid', className)}
+      type="button" title={word ?? (short === undefined ? `Copy the ${label}` : `Copy the ${label} ${value}`)} {...rest} className={cx('idchip', held && 'mid', className)}
       style={width ? { ...width, ...style } : style}
       aria-label={word ? `${word} ${value}` : `Copy the ${label} ${value}`}
       onClick={(e) => {
@@ -267,8 +269,8 @@ export function IdChip({ value, label = 'id', maxWidth, className, onClick, styl
         else clipboard.writeText(value).then(() => say(true), () => say(copyByField(value)));
       }}
     >
-      <span className="idchip-v" title={held ? value : undefined}>
-        {held && value.length >= ID_MIN
+      <span className="idchip-v" title={held || short !== undefined ? value : undefined}>
+        {short !== undefined ? short : held && value.length >= ID_MIN
           ? <><span className="idchip-a">{value.slice(0, -ID_END)}</span><span className="idchip-z">{value.slice(-ID_END)}</span></>
           : value}
       </span>

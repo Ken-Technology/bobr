@@ -150,6 +150,23 @@ describe('the measure chips', () => {
     expect(screen.getByText('$18.50').querySelector('svg')).not.toBeNull();
   });
 
+  it('is the one cost chip of the kit page: every amount in a chip there stands after the coin', async () => {
+    const { kit } = await import('./rows.kit');
+    const coin = render(<Icon name="coin" size={12} />).container.querySelector('svg')!.innerHTML;
+    cleanup();
+    const costs: [string, string | undefined][] = [];
+    for (const entry of kit) {
+      const { container, unmount } = render(<>{entry.render()}</>);
+      for (const chip of container.querySelectorAll('.chip')) {
+        if (/^<?\$\d/.test(chip.textContent ?? '')) costs.push([`${entry.title}: ${chip.textContent}`, chip.querySelector(':scope > svg')?.innerHTML]);
+      }
+      unmount();
+    }
+    // The page draws costs (a hover card's, the measure chips', a column's), and none is a plain box with an amount.
+    expect(costs.length).toBeGreaterThan(5);
+    expect(costs.filter(([, icon]) => icon !== coin).map(([what]) => what)).toEqual([]);
+  });
+
   it('writes the costs of a column at one precision when told the column\'s decimals', () => {
     // A column says how many decimals its amounts share (costDecimals in lib/format.ts): with an amount under a
     // dollar in it, every chip has that amount's decimals, so the digits line up at the column's right edge.
