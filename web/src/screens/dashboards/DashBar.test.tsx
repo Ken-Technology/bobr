@@ -27,9 +27,10 @@ describe('the dashboard bar\'s Group by', () => {
     expect(chip.className).toBe('btn out pick');
     expect(chip.querySelector('.pick-v')!.textContent).toBe('Group by: Operation');
     await user.click(chip);
-    const menu = screen.getByRole('menu', { name: 'Group every chart by' });
+    // Not "every chart": a chart pinned to a grouping of its own keeps it.
+    const menu = screen.getByRole('menu', { name: 'Group charts by' });
     // The line over the choices names the menu, and is no item of it.
-    expect(menu.querySelector('.pop-lbl')!.textContent).toBe('Group every chart by');
+    expect(menu.querySelector('.pop-lbl')!.textContent).toBe('Group charts by');
     expect(menu.querySelector('.pop-lbl')!.getAttribute('role')).toBe('presentation');
     const rows = within(menu).getAllByRole('menuitemradio');
     // A choice cut at the menu's width is read whole in its title, as in every menu chip.

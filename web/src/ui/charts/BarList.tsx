@@ -9,7 +9,8 @@ import { Icon } from '../Icon';
 import '../../styles/charts.css';
 
 // label names the list. A row with href is one link, name, bar and value, with a chevron that shows on
-// hover: it leads to what is behind the number (the calls). A value of 0 or less has no bar. A value of null
+// hover: it leads to what is behind the number (the calls). A value of 0 or less has no bar; any value over 0 has one, 2px wide at least
+// (styles/charts.css), so a row with a small share is not a row with nothing. A value of null
 // is no value (a key the measure cannot be read for): no bar, and the faint dash in place of a number, never
 // format's word for 0. title is the link's tooltip, for a list behind it that is not what the number counts. tone
 // fail draws the bar in the failing red, and tall gives the rows more height, for a card with a few rows beside a

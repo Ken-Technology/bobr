@@ -66,3 +66,17 @@ export function Meter({ value, max = 1, label, text, tone, mark, markTone, ticks
     </span>
   );
 }
+
+// MeterKey is the key to a bar's marks, for a header or a page to show once over its bars: the thin tick is where
+// an alert fires and the thick mark is the limit of a bar that is past it. alert and limit are each mark's word; a
+// caller words one its own way, or passes false for a mark its bars never draw. The words are drawn by the
+// stylesheet from data-word, so a column header that holds the key still reads as the header's own word, and
+// the key is hidden from a screen reader, which has each bar's share in words and each mark's tooltip.
+export function MeterKey({ alert = 'alert', limit = 'limit', className }: { alert?: string | false; limit?: string | false; className?: string }): ReactElement {
+  return (
+    <span className={['mtr-key', className].filter(Boolean).join(' ')} aria-hidden="true">
+      {alert && <i className="mtr-ka" data-word={alert} />}
+      {limit && <i className="mtr-kl" data-word={limit} />}
+    </span>
+  );
+}

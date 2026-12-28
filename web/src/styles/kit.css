@@ -39,6 +39,15 @@
 .seg.ic button{width:26px;padding:0}
 /* an option's count (Segmented's count), after its label: faint, and a step darker on the option that is on */
 .seg-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+/* A switch as a compact select (Segmented under SegmentedAsSelect): the option that is on and a chevron, ringed as
+   an outline button is and as high as the toolbar's controls, as wide as its words. The browser's select lies
+   over it, unseen, so a press anywhere on it opens the options. */
+.seg-sel{position:relative;display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px 0 11px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500;white-space:nowrap;flex:none}
+.seg-sel:hover{background:var(--hover)}
+.seg-sel:has(select:focus-visible){outline:2px solid var(--focus);outline-offset:1px}
+.seg-sel > svg{color:var(--muted);pointer-events:none}
+.seg-sel > select{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;appearance:none;opacity:0;font-size:13px;cursor:pointer}
+.seg-sel .seg-n{color:var(--muted)}
 .seg button.on .seg-n{color:var(--muted)}
 .main{position:relative;flex:1;min-width:0;margin:8px 8px 8px 0;background:var(--surface);border-radius:12px;box-shadow:var(--sh-main);overflow:hidden;display:flex;flex-direction:column}
 .view{display:flex;flex:1;min-height:0;flex-direction:column;animation:vin 240ms var(--ease) backwards}

@@ -84,9 +84,10 @@
 .tcard.off .tcard-kind,.tcard.off .tcard-t b{opacity:.5}
 .tcard.off:hover{background:var(--surface);box-shadow:var(--sh-card)}
 /* the card for an empty form (scratch) is a card like the ones beside it: the same edge and fill at rest and the
-   same hover. A ring of its own, in the color of an input's outline, read as the picked card. Its one line of text
-   sits beside the middle of its icon, and the icon's tile has no fill. */
-.tcard.scratch{align-items:center}
+   same hover. A ring of its own, in the color of an input's outline, read as the picked card. Its icon is level
+   with the icons of the cards beside it: the card starts its parts at the top, as they do. A label with no hint
+   under it sits beside the middle of its icon, in a box as tall as the icon, and the icon's tile has no fill. */
+.tcard.scratch .tcard-t{justify-content:center;min-height:36px}
 /* the picked card (on): the one whose sheet is open over the grid. Violet says picked; the ring stays under the pointer. */
 .tcard.on,.tcard.on:hover,.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}
 .tcard.scratch .tcard-kind{background:transparent}

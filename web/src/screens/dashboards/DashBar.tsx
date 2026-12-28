@@ -41,7 +41,7 @@ export interface GroupOption { value: string; label: string }
 // for (an address may name any dimension) is one more row, in words, the chosen one.
 function GroupBy({ value, options, onChange }: { value: string; options: GroupOption[]; onChange(v: string): void }): ReactElement {
   const rows = options.some((o) => o.value === value) ? options : [...options, { value, label: value.replace(/_/g, ' ') }];
-  return <MenuChip label="Group by" heading="Group every chart by" value={value} options={rows} onChange={onChange} />;
+  return <MenuChip label="Group by" heading="Group charts by" value={value} options={rows} onChange={onChange} />;
 }
 
 // DashRange is the dashboard's range chip: the bar's, and the open chart's own, which covers the bar on a phone.

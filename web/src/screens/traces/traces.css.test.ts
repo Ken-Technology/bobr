@@ -17,14 +17,14 @@ const block = (css: string, head: string) => {
 };
 
 describe('traces.css: a trace beside its list', () => {
-  it("the bar's facts give way one at a time, the last first, by the kit's rules: this sheet has none for them", async () => {
+  it("the bar's facts are laid out by the kit's rules, each whole on a line that wraps: this sheet has none for them", async () => {
     const css = await sheet();
-    // The kit's peek lays each fact out as a part of the bar's own line, which wraps what does not fit onto a line
-    // that is not shown, and gives the facts lines of their own on a phone (styles/peek.css). The trace's peek had
-    // the same rules from before the kit did: a second copy would be left behind by the next change to the kit's.
+    // The kit's peek lays each fact out as a part of the facts' own line, which wraps what does not fit onto a
+    // second line of the bar, and gives the facts lines of their own on a phone (styles/peek.css). The trace's peek
+    // had the same rules from before the kit did: a second copy would be left behind by the next change to the kit's.
     const kit = await sheet('../../styles/peek.css');
     expect(kit).toContain('.pk-meta > span{display:contents;');
-    expect(kit).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
+    expect(kit).toContain('.pk-meta > span > *{flex:none;max-width:calc(100% - 8px);margin-left:8px;overflow:hidden;text-overflow:ellipsis}');
     const phone = block(kit, '@media (max-width:767px)');
     expect(phone).toMatch(/\.pk-meta\{[^}]*height:auto/);
     expect(phone).toContain('.pk-meta > span > *{max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis}');
