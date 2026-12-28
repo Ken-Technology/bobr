@@ -190,6 +190,15 @@ export type Deleted = components['schemas']['ViewDeleted'];
 // the person asked for. The message says so, and that the project's dashboard of the name stays when it has one.
 export class Gone extends Error {}
 
+// goneWords is that message: the dashboard s is in views, the list as it is read now, no more. The person's own
+// that is gone while the project has one of its name is said as that: the project's dashboard is another one.
+export function goneWords(s: Pick<Stored, 'name' | 'shared'>, views: SavedView[]): string {
+  const label = viewWords(s.name);
+  if (s.shared) return `The dashboard ${label} was already deleted.`;
+  const projects = views.some((v) => v.page === 'dashboard' && v.name === s.name && v.owner === '');
+  return `Your dashboard ${label} was already deleted.${projects ? " The project's dashboard of that name is still there." : ''}`;
+}
+
 // deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
 // dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
 // Outdated, so a delete never takes a chart with it that the page did not show.
@@ -215,8 +224,7 @@ export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { upd
   if (status === 409 && named.some((v) => (v.owner === '') === s.shared)) {
     throw new Outdated(`Someone changed the dashboard ${label} since this page read it. Look at what it holds now, then delete it again.`);
   }
-  if (s.shared) throw new Gone(`The dashboard ${label} was already deleted.`);
-  throw new Gone(`Your dashboard ${label} was already deleted.${named.some((v) => v.owner === '') ? " The project's dashboard of that name is still there." : ''}`);
+  throw new Gone(goneWords(s, views));
 }
 
 // The saved views of a list or of a chart open large (pages calls, traces and analytics) are written as a

@@ -4,12 +4,13 @@
 // Monitoring > Dashboards: #/dashboards is Overview, #/dashboards/<name> any other, one of bobr's seven or
 // one of the project's own. This file finds the dashboard an address names and builds the strip; Board draws
 // a preset, OwnBoard one of the project's.
-import type { ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { closeSheet, href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { EmptyState, ErrorState } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { viewWords } from '../../ui/ViewPicker';
 import type { ViewList } from '../analytics/analytics';
 import { addressOf, dashHref } from './address';
@@ -18,7 +19,7 @@ import { Board } from './Board';
 import { DashTabs } from './DashTabs';
 import { NewDashboard, OwnBoard } from './Own';
 import { presetNamed, PRESETS } from './presets';
-import { storedOf } from './store';
+import { goneWords, type Stored, storedOf } from './store';
 
 export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchParams }): ReactElement {
   const session = useSession();
@@ -29,6 +30,26 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
   const stored = storedOf(views, me);
   const preset = presetNamed(a.name);
   const own = preset ? undefined : stored.find((s) => s.name === a.name);
+  // An Add chart or Edit chart sheet is in the address, which names a dashboard by its name alone, while the
+  // person's own dashboard and the project's of that name are two. over is the one the sheet was opened over. When
+  // the list, read again, holds another one under the name (their own was deleted elsewhere, so the project's
+  // stands there now, or they made their own since) or none, the sheet closes and a line says why. It never opens
+  // again over the other dashboard, where its save would be for everyone without a word.
+  const asks = a.add === true || a.edit !== undefined;
+  const over = useRef<Pick<Stored, 'name' | 'shared'> | undefined>(undefined);
+  if (!asks || over.current?.name !== a.name) over.current = asks && own ? { name: own.name, shared: own.shared } : undefined;
+  const moved = over.current !== undefined && list.data !== undefined && own?.shared !== over.current.shared;
+  // The dashboard with no sheet open: what a sheet that closes leaves, and what the page draws until it has.
+  const shut = { ...a, add: undefined, edit: undefined };
+  useEffect(() => {
+    const was = over.current;
+    if (!moved || !was) return;
+    // The project's dashboard is still there, under the person's own: nothing was deleted.
+    const under = was.shared && views.some((v) => v.page === 'dashboard' && v.name === was.name && v.owner === '');
+    toast(under ? `Your own dashboard ${viewWords(was.name)} opens in place of the project's now.` : goneWords(was, views));
+    closeSheet(dashHref(shut));
+    // Once for a sheet: over stays as it is until the address has let go of the sheet.
+  }, [moved]);
   // A chart the address describes itself (measure=, by=, view=) opens large over whichever dashboard this is.
   const adhoc = useAdHoc({ address: a, query, list });
   // Another dashboard opens with the same range and filter, its own grouping, and no chart or sheet open.
@@ -52,7 +73,7 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
   if (preset) return <Board key={preset.name} dashboard={preset} address={a} tabs={tabs} adhoc={adhoc} />;
   if (own) {
     return (
-      <OwnBoard key={`${own.shared ? 'project' : 'own'}:${own.name}`} stored={own} address={a} tabs={tabs} views={views}
+      <OwnBoard key={`${own.shared ? 'project' : 'own'}:${own.name}`} stored={own} address={moved ? shut : a} tabs={tabs} views={views}
         canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} adhoc={adhoc} />
     );
   }
