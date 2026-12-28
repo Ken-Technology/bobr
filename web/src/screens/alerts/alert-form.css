@@ -53,13 +53,6 @@
 .al .al-tpl-t{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
 .al .al-tpl-s{margin:2px 0 22px;font-size:13.5px;color:var(--muted)}
 
-/* "Custom rule" has the border the templates have while it is not the picked card: the kit's ring is for the card
-   whose sheet is open, and a darker edge at rest reads as one. Its hover is the templates' too. The card is found
-   by what it is, the button its own title names (an id that ends in -sl) and not the picked one: a class of the
-   kit's card sheet is that sheet's alone (styles/classClash.test.ts). */
-.al .al-tpl-g button[aria-labelledby$="-sl"]:not([aria-current]){box-shadow:var(--sh-card)}
-.al .al-tpl-g button[aria-labelledby$="-sl"]:not([aria-current]):hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
-
 /* the line over the cards for an address that names no template: as wide as its words */
 .al .al-tpl-n{width:fit-content;max-width:100%;margin:-8px 0 18px}
 

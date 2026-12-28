@@ -174,8 +174,6 @@ describe('a new alert from a template', () => {
     expect(scratch.textContent).not.toContain(LEAVES);
     // Nothing is picked on this page, so no card says it is the current one: "Custom rule" has the templates' border.
     expect(document.querySelector('.tcard.on, .tcard[aria-current]')).toBeNull();
-    // The sheet finds the card by what it is, under the screen's own box: the one rule that gives it the templates' border.
-    expect(document.querySelector('.al .al-tpl-g button[aria-labelledby$="-sl"]:not([aria-current])')).toBe(scratch);
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(window.location.hash).toBe('#/alerts');

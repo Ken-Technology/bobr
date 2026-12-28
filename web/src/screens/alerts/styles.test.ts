@@ -58,10 +58,9 @@ describe('alerts stylesheet', () => {
     expect(css).toMatch(/\.al \.al-last\{display:inline-flex;flex-wrap:wrap;[^}]*\}/);
   });
 
-  it('gives "Custom rule" the border of the templates until it is the picked card', () => {
-    expect(form).toContain('.al .al-tpl-g button[aria-labelledby$="-sl"]:not([aria-current]){box-shadow:var(--sh-card)}');
-    // The picked card's ring stays the kit's, and so does every class of its sheet: no rule here names one.
+  it('leaves "Custom rule" to the kit, which gives it the border of the templates: no rule here names a card', () => {
     expect(form).not.toMatch(/\.(tcard|tpl)\b/);
+    expect(form).not.toContain('aria-labelledby');
   });
 
   it('keeps the rule on one line beside the preview: selects as wide as their choice, the window one joined field', () => {
