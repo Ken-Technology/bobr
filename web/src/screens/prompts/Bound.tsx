@@ -31,7 +31,7 @@ export function Bound({ name, bindings, shown = 2 }: { name: string; bindings: P
           : <Chip key={bindingText(b)} outline>{bindingText(b)}</Chip>;
       })}
       {rest.length > 0 && (
-        <Chip href={`${href('prompts', name)}?tab=bindings`} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open Used by`}>+{rest.length}</Chip>
+        <Chip outline href={`${href('prompts', name)}?tab=bindings`} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open Used by`}>+{rest.length}</Chip>
       )}
     </span>
   );

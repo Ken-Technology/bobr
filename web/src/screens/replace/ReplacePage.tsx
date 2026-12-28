@@ -39,7 +39,7 @@ import { UndoSetDialog } from '../../ui/UndoSet';
 import { useReferences } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
-import { useUsage } from '../registry/usage';
+import { RANGE, useOpsUse } from '../registry/opsUse';
 import {
   type FactRow, factRows, groupOf, noteText, type Place, type PlaceGroup, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody,
   replaceHref, replaceModel, type ReplaceRef, type ReplaceRequest, type ReplaceResult, startTicked, takesLevel, vendorsOf, whereText,
@@ -217,6 +217,10 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
   );
 }
 
+// THEN is the arrow between what a place names now and what it names after: the kit's icon, said "then" by a screen
+// reader. No arrow is a character of the text.
+const THEN = <span className="rp-then" role="img" aria-label="then"><Icon name="arrow" size={12} /></span>;
+
 const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge']);
 
 // PlaceName is a place's name, a link to its object where it has a page. said is read after it by a screen reader
@@ -309,7 +313,8 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
       key: `m${i}`, header: m.name, label: m.name, phone: 'line', phoneLabel: true,
       cell: (row) => (
         <span className="rp-val">
-          <ChangeLine text={row.values[i]} />
+          {/* A route's tiers come joined by an arrow (factRows): each is drawn after the kit's icon instead. */}
+          {row.values[i].split(' → ').map((part, k) => <Fragment key={k}>{k > 0 && THEN}<ChangeLine text={part} /></Fragment>)}
           {row.same && i === models.length - 1 && <Chip size="sm" icon="check" className="rp-same">Same</Chip>}
         </span>
       ),
@@ -395,7 +400,8 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
 function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten }: {
   from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; picker: ReactNode; onWritten(): void;
 }) {
-  const usage = useUsage('operation');
+  // An operation's calls of the last 24 hours, the range and the numbers of the Operations list.
+  const usage = useOpsUse();
   const [ticked, setTicked] = useState<Set<string>>();
   const [levels, setLevels] = useState<Record<string, ThinkingLevel>>({});
   const [note, setNote] = useState('');
@@ -534,8 +540,8 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   }
 
   const calls = (x: ReplaceRef) => {
-    const u = groupOf(x) === 'operations' ? usage.of(x.name) : undefined;
-    return u ? count(u.calls) : undefined;
+    const n = groupOf(x) === 'operations' ? usage.of(x.name).calls : undefined;
+    return n === undefined ? undefined : count(n);
   };
   // marked is a cell's sentence after the app's status mark: red for a place the model cannot take, amber for a
   // level that moves. The words stay in the text's color; the mark says which kind of line it is.
@@ -561,16 +567,16 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     { key: 'name', header: 'Name', width: '22%', cell: (x) => <PlaceName r={x} said={apart(x)} /> },
     { key: 'where', header: 'Where', width: '190px', phone: 'line', phoneLabel: true, cell: (x) => <ChangeLine text={whereText(x)} /> },
     {
-      key: 'change', header: 'Now → after', width: '180px', phone: 'line', phoneLabel: false, cell: (x) => (
+      key: 'change', header: <span className="rp-nah">Now{THEN}after</span>, label: 'Now and after', width: '180px', phone: 'line', phoneLabel: false, cell: (x) => (
         <span className="rp-na">
           <span className="was">{x.model}</span>
-          <span className="now">{x.action === 'add' ? `${x.model}, ${to}` : to}</span>
+          <span className="now">{THEN}{x.action === 'add' ? `${x.model}, ${to}` : to}</span>
           {x.dropped_vendors?.length ? <small><ChangeLine text={`Its vendor order leaves out ${names(x.dropped_vendors)}`} /></small> : null}
         </span>
       ),
     },
     { key: 'thinking', header: 'Thinking', phone: 'line', phoneLabel: true, cell: thinking },
-    { key: 'calls', header: 'Calls, 7 days', align: 'right', width: '110px', phone: 'line', phoneLabel: true, cell: calls },
+    { key: 'calls', header: `Calls, ${RANGE}`, align: 'right', width: '124px', phone: 'line', phoneLabel: true, cell: calls },
   ];
   const sumTone = tone === 'bad' ? 'fail' : tone;
 

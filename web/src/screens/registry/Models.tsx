@@ -44,12 +44,12 @@ import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
+import { RANGE, useDayUse } from './opsUse';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RenameSaid } from './RenameSaid';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
-import { useUsage } from './usage';
 import './models-bulk.css';
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -362,12 +362,11 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     replaceHash(href('models', nowNamed), { renamed: true });
   }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
-  const use = useUsage('model');
+  const day = useDayUse('model', o ? name : undefined);
   const thinking = useModelThinking(o ? name : undefined);
   const crumbs = [{ label: 'Models', href: href('models') }];
   const m = specOf<ModelSpec>(o);
   const known = facts.data?.model;
-  const week = use.of(name);
   // fact is one chip of the header's line: what it is in grey, then its value.
   const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
   // The header is the page's name and state, as the operation and trace pages have theirs: the upstream state in
@@ -391,9 +390,10 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             {o.former_names?.length ? fact('Formerly', <span className="mono">{o.former_names.join(', ')}</span>, FORMER_TITLE) : null}
             {known?.context_window ? fact('Context', count(known.context_window)) : null}
             {known?.release_date ? fact('Released', releaseDay(known.release_date), known.release_date) : null}
-            {use.error
-              ? fact('Calls and spend, 7 days', 'Could not be read')
-              : fact('Last 7 days', week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : NONE)}
+            {/* Its calls and spend of the last 24 hours, the range its card and the lists' numbers are of. */}
+            {day.error
+              ? fact(`Calls and spend, ${RANGE}`, 'Could not be read')
+              : fact(`Last ${RANGE}`, day.use ? `${howMany(day.use.calls, 'call')}, ${money(day.use.cost)}` : NONE)}
             {fact('Updated', `${o.updated_by}, ${ago(o.updated_at)}`)}
           </>
         )}

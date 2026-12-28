@@ -111,7 +111,7 @@ function AskToLabel({ run, picked, onClose, onApplied }: { run: EvalRunDetail } 
     <Step title={`Ask people to label · ${plural(picked.length, 'case')}`} onClose={onClose} error={error} busy={busy}
       primary={<Button variant="primary" disabled={!rubric} held={busy} onClick={() => void send()}>Queue for labels</Button>}>
       <p className="rcb-lede">
-        Every candidate's answer to these cases goes into the rubric's queue, for people to label on the Labels tab. An answer
+        Every candidate's answer to these cases goes into the rubric's queue, for people to label on the Label queues tab. An answer
         already queued, or with no stored output, is left out.
       </p>
       {rubrics.error !== undefined ? (

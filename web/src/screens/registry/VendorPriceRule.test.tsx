@@ -193,7 +193,8 @@ describe('a vendor price setting', () => {
     await user.selectOptions(within(dialog).getByLabelText('When fake-a changes a price'), 'ignore');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
-    expect(calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /admin/v1/objects/vendor/fake-a']);
+    // The header's question about the last 24 hours is a POST that reads (the analytics query): it writes nothing.
+    expect(calls.filter((c) => c.method !== 'GET' && c.path !== '/admin/v1/query').map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /admin/v1/objects/vendor/fake-a']);
     expect(JSON.parse(writes[0].body!).spec).toEqual({ ...rich, upstream: { new_model: 'ignore', limits_change: 'auto', price_change: 'ignore' } });
   });
 

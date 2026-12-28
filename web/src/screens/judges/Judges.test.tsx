@@ -649,6 +649,10 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     let people = await card('People\'s agreement');
     expect(people.textContent).toContain('Krippendorff\'s alpha 0.64 on 8 items two people labelled');
+    // A number, not an id: the text face, in tabular figures (tokens.css sets them on a class that ends in -num).
+    const alpha = within(people).getByText('0.64');
+    expect(alpha.className).toBe('jg-num');
+    expect(people.querySelector('.mono')).toBeNull();
     window.location.hash = '#/judges/helpful';
     await screen.findAllByText('Does the reply answer what the customer asked?');
     people = await card('People\'s agreement');
@@ -755,7 +759,8 @@ describe('judge page', () => {
     expect(await screen.findByRole('heading', { name: 'Not trusted yet: it has not been calibrated' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Label answers' }).getAttribute('href')).toBe('#/labels/helpful');
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
-    expect(within(empty).getByRole('link', { name: 'Labels' }).getAttribute('href')).toBe('#/labels/helpful');
+    // The link says the tab it opens by the tab's own name.
+    expect(within(empty).getByRole('link', { name: 'Label queues' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(empty.textContent).toContain('then calibrate it against them.');
     expect(screen.queryByRole('table', { name: /Confusion matrix/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Drift' })).toBeNull();

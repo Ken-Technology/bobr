@@ -4,7 +4,8 @@
 // What the app knows of an operation's calls in the last 24 hours: how many, the share that failed, the p95 of a
 // call's time and what they cost. All four come from one analytics query, so every number of a row and of the
 // operation's page is of the same calls. The spend report cannot give that cost: it sums whole UTC days. health
-// reads the numbers as the operation's one status, and callsOf is the call list behind them.
+// reads the numbers as the operation's one status, and callsOf is the call list behind them. A model's and a
+// vendor's page headers say their own calls and cost of the same 24 hours (useDayUse).
 import { howMany } from '../../lib/changeSets';
 import { duration, percent } from '../../lib/format';
 import { filterHref, termOf } from '../../ui/filter';
@@ -71,6 +72,34 @@ export function useOpsUse(): OpsUse {
 export function useOpUse(name: string | undefined): { use: OpUse; unread: boolean } {
   const day = useQuery(name === undefined ? null : daySpec(Date.now(), name));
   return { use: name === undefined ? {} : useIn(day.data, name), unread: day.error !== undefined };
+}
+
+// DayUse is a model's or a vendor's calls of the last 24 hours and what they cost, for its page's header.
+export interface DayUse { calls: number; cost: number }
+
+// dayUseSpec is the query of one model's or one vendor's last 24 hours, the range the lists' numbers are of. A model's
+// calls are whole calls, as its card (ModelPreview.tsx) and the Operations list count them. A vendor's are the
+// attempts it took: a call it failed and another vendor answered is its call too, with what the vendor billed, and
+// the call list its chip opens lists it. The question names the one model or vendor, so no top 50 folds it away.
+export function dayUseSpec(by: 'model' | 'vendor', name: string, now: number = Date.now()): QuerySpec {
+  return {
+    grain: by === 'vendor' ? 'attempts' : 'calls', measures: ['calls', 'cost_usd'], by: [by],
+    where: termOf({ key: by, op: 'eq', values: [name] }), since: dayStart(now), limit: TOP, order: '-calls',
+  };
+}
+
+// useDayUse is those numbers. use is undefined while they load and when they cannot be read (error is then true);
+// an answer with no row is no call. since is the hour they start at, for the link to the calls they count. With no
+// name it asks nothing.
+export function useDayUse(by: 'model' | 'vendor', name: string | undefined): { use: DayUse | undefined; since: string; error: boolean } {
+  const spec = name === undefined ? null : dayUseSpec(by, name);
+  const day = useQuery(spec);
+  const row = day.data?.rows.find((r) => r.keys[0] === name);
+  return {
+    use: day.data === undefined ? undefined : { calls: row?.values[0] ?? 0, cost: row?.values[1] ?? 0 },
+    since: spec?.since ?? dayStart(Date.now()),
+    error: day.error !== undefined,
+  };
 }
 
 // failedOf is the filter and the start of the call list an operation's error rate opens. The rate counts the calls

@@ -407,6 +407,8 @@ describe('prompts list', () => {
     expect(more.getAttribute('title')).toBe('group support, billing.note');
     expect(more.getAttribute('href')).toBe('#/prompts/team%2Fshared?tab=bindings');
     expect(more.getAttribute('aria-label')).toBe('2 more: group support, billing.note. Open Used by');
+    // It is a link, so it is outlined, as every chip that leads somewhere is.
+    expect([more.tagName, more.className]).toEqual(['A', 'chip ol']);
   });
 
   it('draws a phone card in one shape: the name with its calls, then Folder and Newest, Labels and Used by, each under its label', async () => {

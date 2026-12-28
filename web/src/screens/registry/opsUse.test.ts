@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { callsOf, daySpec, health, healthWord, slow } from './opsUse';
+import { callsOf, daySpec, dayUseSpec, health, healthWord, slow } from './opsUse';
 
 describe('daySpec', () => {
   it('asks for the calls of every operation from the top of the hour, 24 hours back', () => {
@@ -18,6 +18,20 @@ describe('daySpec', () => {
   it('asks for one operation alone for its page', () => {
     const at = Date.parse('2026-12-27T10:40:12Z');
     expect(daySpec(at, 'support.reply')).toEqual({ ...daySpec(at), where: 'operation:support.reply' });
+  });
+});
+
+describe('dayUseSpec', () => {
+  it("asks for one model's or one vendor's calls and cost of the same 24 hours, for its page's header", () => {
+    const at = Date.parse('2026-12-27T10:40:12Z');
+    // A model's calls are whole calls, as its card and the Operations list count them.
+    expect(dayUseSpec('model', 'large-1', at)).toEqual({
+      grain: 'calls', measures: ['calls', 'cost_usd'], by: ['model'], where: 'model:large-1', since: daySpec(at).since, limit: 50, order: '-calls',
+    });
+    // A vendor's are the attempts it took: a call it failed and another vendor answered is its call too.
+    expect(dayUseSpec('vendor', 'fake-a', at)).toEqual({
+      grain: 'attempts', measures: ['calls', 'cost_usd'], by: ['vendor'], where: 'vendor:fake-a', since: daySpec(at).since, limit: 50, order: '-calls',
+    });
   });
 });
 

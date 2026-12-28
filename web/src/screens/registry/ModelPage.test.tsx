@@ -16,7 +16,17 @@ import { releaseDay } from './Models';
 // The tests run in Node; the app's types leave Node's out, so name the one global they set.
 declare const process: { env: Record<string, string | undefined> };
 
-const all = [...registry, ...capacity, ...catalog, ...spend];
+// dayOf answers the model's calls and cost of the last 24 hours, which the header asks the analytics query for, with
+// these rows; asked holds each question.
+const dayAsked: { grain?: string; by?: string[]; where?: string }[] = [];
+const dayOf = (rows: { keys: string[]; values: number[] }[]): FixtureRoute => ({
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    dayAsked.push(JSON.parse(req.body ?? '{}') as (typeof dayAsked)[number]);
+    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows, totals: { keys: [], values: [] } } };
+  },
+});
+const all = [dayOf([{ keys: ['large-1'], values: [1204, 3.1] }]), ...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 // facts is the header's line of facts, the kit's PageHeader facts; the Catalog facts card has a Released of its own.
 const facts = () => document.querySelector('header.hdr > .hdr-facts') as HTMLElement;
@@ -79,13 +89,17 @@ describe('model page', () => {
     }
   });
 
-  it('shows the catalog facts and a week of use as chips in its header, with no strip of its own under it', async () => {
+  it('shows the catalog facts and its last 24 hours of use as chips in its header, with no strip of its own under it', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(fact('Context')).toBe('200,000');
     // A date is the app's short date, as "Retiring Jan 27" is; the day as the catalog wrote it is its tooltip.
     expect(fact('Released')).toBe(releaseDay('2026-11-20'));
     expect(factChip('Released')?.getAttribute('title')).toBe('2026-11-20');
-    expect(fact('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
+    // Its calls and spend are of the last 24 hours, the range its card and the lists' numbers are of, and of this model alone.
+    expect(fact('Last 24 hours')).toBe('1,204 calls, $3.10');
+    expect(facts().textContent).not.toContain('7 days');
+    const asked = dayAsked[dayAsked.length - 1];
+    expect([asked.grain, asked.by, asked.where]).toEqual(['calls', ['model'], 'model:large-1']);
     expect(fact('Types')).toBe('Chat');
     expect(fact('Updated')).toMatch(/^\S+, /);
     // The family is a link to its page, the kit's tag.
@@ -96,18 +110,17 @@ describe('model page', () => {
     expect(within(document.querySelector('header.hdr .hdr-bar') as HTMLElement).getByRole('button', { name: 'Copy the id acme/swift-3' })).toBeTruthy();
   });
 
-  it('says a week it cannot tell apart from the others with the dash every empty value has', async () => {
-    // Past the report's limit a model is summed into the others row, so its own week is not known.
-    const others = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ body: { rows: [{ key: '', others: true, calls: 9, cost_usd: 1 }] } }) };
-    await renderSettled({ routes: [others, ...all], hash: '#/models/large-1' });
-    expect(fact('Last 7 days')).toBe('–');
+  it('says a model with no call in the last 24 hours in numbers, not with a dash', async () => {
+    // The question names the model, so an answer with no row is no call: there are no others to fold it into.
+    await renderSettled({ routes: [dayOf([]), ...all], hash: '#/models/large-1' });
+    expect(fact('Last 24 hours')).toBe('0 calls, $0.00');
   });
 
-  it('says once that the week of use cannot be read when the spend report fails', async () => {
-    const broken = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
+  it('says once that the last 24 hours cannot be read when the query fails', async () => {
+    const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [broken, ...all], hash: '#/models/large-1' });
-    expect(fact('Calls and spend, 7 days')).toBe('Could not be read');
-    expect(factChip('Last 7 days')).toBeUndefined();
+    expect(fact('Calls and spend, 24 hours')).toBe('Could not be read');
+    expect(factChip('Last 24 hours')).toBeUndefined();
   });
 
   it('lists each thinking level with the operations that use it', async () => {

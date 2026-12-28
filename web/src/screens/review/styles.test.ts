@@ -30,6 +30,14 @@ describe('review stylesheet', () => {
     expect(css).toMatch(/\.rv \.rv-sentence,\.rv \.rv-line,\.rv \.rv-sub\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
   });
 
+  it('keeps an id in a row\'s text whole: it wraps as one piece, never at its hyphen', () => {
+    // "nimbus/cirrus-" / "1" on a phone: a hyphen is a place a line may break. An inline block goes to the next line
+    // whole, and one longer than the line still breaks inside it, so nothing runs out of the row.
+    expect(css).toMatch(/\.rv \.rv-whole\{display:inline-block;max-width:100%\}/);
+    // Never nowrap: an id may be as long as two lines, and it must still wrap inside the row then.
+    expect(css).not.toMatch(/\.rv \.rv-whole\{[^}]*white-space:nowrap/);
+  });
+
   it('counts the Show switch in the look of the inbox\'s count', () => {
     expect(css).toMatch(/\.rv \.rv-n\{margin-left:6px;font-size:12\.5px;font-weight:400;color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
     expect(css).toMatch(/\.rv \.seg button\.on \.rv-n\{color:var\(--muted\)\}/);

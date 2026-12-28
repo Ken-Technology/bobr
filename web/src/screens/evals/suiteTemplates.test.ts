@@ -18,6 +18,10 @@ describe('suite templates', () => {
     expect(new Set(SUITE_TEMPLATES.map((t) => t.key)).size).toBe(4);
   });
 
+  it('draws the first card with the suite icon: a check in a circle is how a passed status looks', () => {
+    expect(SUITE_TEMPLATES.map((t) => t.icon)).toEqual(['suite', 'table', 'scale', 'gauge']);
+  });
+
   it('fills in the checks, where a case passes and the gate', () => {
     expect(Object.fromEntries(SUITE_TEMPLATES.map((t) => [t.name, t.initial]))).toEqual({
       'classify-exact': { scorers: [{ name: 'equals', type: 'exact', required: true }], item_pass: 1 },

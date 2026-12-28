@@ -213,7 +213,7 @@ describe('calibrate a judge from its page', () => {
   it('draws no Calibrate for a key that may only read, and names who calibrates instead', async () => {
     renderWithApp({ routes: [readKey, overviewRoute('helpful', never), ...fixtures], hash: '#/judges/helpful' });
     const empty = (await screen.findByText('Not calibrated yet')).closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain('Label outputs in Labels, then a person with the change role calibrates it with Calibrate at the top of the page.');
+    expect(empty.textContent).toContain('Label outputs in Label queues, then a person with the change role calibrates it with Calibrate at the top of the page.');
     expect(empty.textContent).not.toContain('bobr judge');
     expect(screen.queryByRole('button', { name: 'Calibrate' })).toBeNull();
   });

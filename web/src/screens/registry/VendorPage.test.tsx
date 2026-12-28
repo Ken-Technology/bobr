@@ -14,7 +14,16 @@ import { fixtures as upstream } from '../upstream/fixtures';
 import { fixtures as registry } from './fixtures';
 import { addable, type Listed, statusText } from './VendorListings';
 
-const all = [...vendorModelRoutes(), ...registry, ...capacity, ...catalog, ...spend];
+// DAY answers the vendor's calls and cost of the last 24 hours, which the header asks the analytics query for.
+const dayAsked: { grain?: string; by?: string[]; where?: string; since?: string }[] = [];
+const DAY: FixtureRoute = {
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    dayAsked.push(JSON.parse(req.body ?? '{}') as (typeof dayAsked)[number]);
+    return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows: [{ keys: ['fake-a'], values: [988, 7.83] }], totals: { keys: [], values: [988, 7.83] } } };
+  },
+};
+const all = [DAY, ...vendorModelRoutes(), ...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 const rowsOf = (label: string) => within(screen.getByRole('table', { name: label })).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
 // header is the page's header bar.
@@ -70,10 +79,18 @@ describe('vendor page', () => {
     expect(within(header()).getByRole('heading', { level: 1 }).textContent).toBe('fake-a');
     // The facts are the kit's line of chips under the header's bar, not a list of the page's own.
     expect(document.querySelector('dl.props')).toBeNull();
-    expect([...header().querySelectorAll('.hdr-facts .chip .faint')].map((l) => l.textContent)).toEqual(['Last 7 days', 'Models', 'Updated']);
-    expect(factOf('Last 7 days')).toMatch(/^[\d,]+ calls?, \$[\d,.]+$/);
-    // The chip of the calls and spend opens those calls.
-    expect(factChip('Last 7 days')?.getAttribute('href')).toMatch(/^#\/calls\?vendor=fake-a&since=/);
+    // Its calls and spend are of the last 24 hours, the range the lists' numbers are of.
+    expect([...header().querySelectorAll('.hdr-facts .chip .faint')].map((l) => l.textContent)).toEqual(['Last 24 hours', 'Models', 'Updated']);
+    expect(factOf('Last 24 hours')).toBe('988 calls, $7.83');
+    expect(header().textContent).not.toContain('7 days');
+    const asked = dayAsked[dayAsked.length - 1];
+    expect([asked.grain, asked.by, asked.where]).toEqual(['attempts', ['vendor'], 'vendor:fake-a']);
+    // The chip of the calls and spend opens those calls, from the hour the numbers start at. It is a link, so it is
+    // outlined, as every chip that leads somewhere is; a fact that only says something stays filled.
+    const calls = factChip('Last 24 hours') as HTMLElement;
+    expect(calls.getAttribute('href')).toBe(`#/calls?vendor=fake-a&since=${encodeURIComponent(asked.since!)}`);
+    expect([calls.tagName, calls.className]).toEqual(['A', 'chip ol']);
+    expect([factChip('Models')!.tagName, factChip('Models')!.className]).toEqual(['SPAN', 'chip']);
     expect(factOf('Models')).toBe('5 in this project');
     // The version is the header's outlined chip, after the name and before the status, as on every record page.
     const version = header().querySelector('.hdr-bar > .chip') as HTMLElement;
@@ -86,10 +103,10 @@ describe('vendor page', () => {
   });
 
   it('says the calls and spend could not be read when the report fails', async () => {
-    const failing: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
+    const failing: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
     await renderSettled({ routes: [failing, ...all], hash: '#/vendors/fake-a' });
-    expect(factOf('Calls and spend, 7 days')).toBe('Could not be read');
-    expect(factChip('Last 7 days')).toBeUndefined();
+    expect(factOf('Calls and spend, 24 hours')).toBe('Could not be read');
+    expect(factChip('Last 24 hours')).toBeUndefined();
   });
 
   it('shows how bobr connects, without the key', async () => {

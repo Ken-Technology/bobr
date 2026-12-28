@@ -108,6 +108,21 @@ describe('dataset page', () => {
     expect(cells('x2').slice(2)).toEqual([NONE, NONE, NONE, NONE]);
   });
 
+  it('gives the input two lines on a phone before it cuts it, and one on a wide screen, the whole of it in its tooltip', async () => {
+    renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('x1');
+    // The cell is the page's own part, so its sheet says where it is cut: the table would cut a text to one line.
+    const input = rowOf('x2').querySelector('.ds-ask') as HTMLElement;
+    expect([input.textContent, input.getAttribute('title')]).toEqual(['Hi, where is it?', 'Hi, where is it?']);
+    expect(input.parentElement!.className).toBe('dtbl-v dtbl-held');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/datasets.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).toMatch(/\.ds \.ds-ask\{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+    expect(phone).toMatch(/\.ds \.ds-ask\{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere\}/);
+  });
+
   it("shows a labels dataset's labels as text", async () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
     await screen.findByText('l001');
