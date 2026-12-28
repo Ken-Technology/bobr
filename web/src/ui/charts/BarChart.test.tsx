@@ -7,6 +7,9 @@ import { count } from '../../lib/format';
 import { BarChart } from './BarChart';
 import type { LineSeries } from './LineChart';
 
+// The tests of a running bucket set the zone the times are read in.
+declare const process: { env: Record<string, string | undefined> };
+
 const DAYS = ['Nov 18', 'Nov 19', 'Nov 20', 'Nov 21'];
 const SERIES: LineSeries[] = [
   { key: 'ok', label: 'Success', points: [900, 700, 0, 500] },
@@ -64,8 +67,50 @@ describe('BarChart', () => {
     expect([...legend.querySelectorAll('i')].map((i) => i.className)).toEqual(['ch-s1', 'ch-fail']);
   });
 
-  it('has no key of a dashed step in its legend: the bar of a day that still runs is lighter, and no line is dashed', () => {
-    draw({ buckets: ['2026-11-21T00:00:00Z', '2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'], open: true });
+  it('names the lighter bar of a day that still runs in its legend, and knows that it runs by the time its values were read', () => {
+    const days = ['2026-11-21T00:00:00Z', '2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'];
+    const items = () => [...document.querySelectorAll('.ch-legend li')].map((li) => li.textContent);
+    const zone = process.env.TZ;
+    process.env.TZ = 'UTC';
+    try {
+      // Half an hour into Nov 24: the caller says only when it read the values.
+      const { unmount } = draw({ buckets: days, now: new Date('2026-11-24T00:30:00Z') });
+      expect(bars('ok').map((b) => b.getAttribute('class'))).toEqual(['ch-bar', 'ch-bar', 'ch-bar ch-open']);
+      expect(items()).toEqual(['Success', 'Error', 'Today so far']);
+      // The key is a lighter bar in no series' color: every series' bar is lighter there.
+      expect(document.querySelector('.ch-legend li:last-child i')!.className).toBe('ch-any ch-open-k');
+      fireEvent.keyDown(plot(), { key: 'End' });
+      expect(document.querySelector('.ch-tip.on .d')!.textContent).toBe('Today so far, 00:30');
+      unmount();
+      // One series: the key is in its color. At noon the day still runs.
+      const noon = new Date('2026-11-24T12:00:00Z');
+      const one = draw({ buckets: days, now: noon, series: [SERIES[0]] });
+      expect(bars('ok').at(-1)!.getAttribute('class')).toBe('ch-bar ch-open');
+      expect(document.querySelector('.ch-legend li:last-child i')!.className).toBe('ch-s1 ch-open-k');
+      one.unmount();
+      // legend "running": the key alone. No bar in the day that runs: no key.
+      const only = draw({ buckets: days, now: noon, legend: 'running' });
+      expect(items()).toEqual(['Today so far']);
+      only.unmount();
+      const none = draw({ buckets: days, now: noon, series: [{ key: 'ok', label: 'Success', points: [900, 700, 0, 0] }] });
+      expect(items()).toEqual(['Success']);
+      none.unmount();
+      // The day after, every bar is whole; and so it is for a caller that gives no time.
+      const after = draw({ buckets: days, now: new Date('2026-11-25T00:30:00Z') });
+      expect(bars('ok').map((b) => b.getAttribute('class'))).toEqual(['ch-bar', 'ch-bar', 'ch-bar']);
+      expect(items()).toEqual(['Success', 'Error']);
+      after.unmount();
+      draw({ buckets: days });
+      expect(bars('ok').map((b) => b.getAttribute('class'))).toEqual(['ch-bar', 'ch-bar', 'ch-bar']);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it('has no key for buckets that are no times: the bar of the last one is lighter when its caller says it runs', () => {
+    draw({ open: true });
+    expect(bars('ok').at(-1)!.getAttribute('class')).toBe('ch-bar ch-open');
     expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Success', 'Error']);
   });
 

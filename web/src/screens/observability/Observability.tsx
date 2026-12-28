@@ -53,7 +53,8 @@ export function Observability({ tab, query }: { tab?: string; query?: URLSearchP
         tab="observability"
         tabs={<Tabs className="sec-tabs" role="navigation" aria-label="Observability" value={value} tabs={TABS} />}
         // The page's one Save: Discard and Save changes stand here while the trace link is changed, as on Settings >
-        // General. Neither is filled: New exporter is the page's filled button.
+        // General. Neither is filled: New exporter is the page's filled button. When the two go, after a press on
+        // either, the focus goes to the trace link's field (useTraceLink).
         actions={admin && loaded && value === 'exporters' && (link.dirty || !none) && (
           <>
             {link.dirty && <Button onClick={link.discard}>Discard</Button>}

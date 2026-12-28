@@ -6,7 +6,7 @@ import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
 import type { Change } from '../../api/types';
 import { parseHash } from '../../shell/route';
-import { placeFromUrl } from '../calls/calls';
+import { outcomeOf, placeFromUrl, placeQuery } from '../calls/calls';
 import { addressOf } from '../dashboards/address';
 import { namedOf } from '../dashboards/adhoc';
 import {
@@ -136,20 +136,53 @@ describe('callsHref', () => {
 });
 
 describe('a tile and the calls behind it', () => {
-  it('opens the calls that ended failed for a rate of them, and the slowest first for a time', () => {
-    expect(callsHref('support-bot', [], NOW, { week: true, ended: 'failed' })).toBe('#/calls?q=caller%3Asupport-bot&outcome=failed&since=2026-12-21&until=2026-12-28');
-    expect(callsHref('support-bot', [], NOW, { week: true, sort: '-duration' })).toBe('#/calls?q=caller%3Asupport-bot&sort=-duration&since=2026-12-21&until=2026-12-28');
+  const answer = (values: (number | null)[]): QueryResult => ({
+    columns: ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'].map((name) => ({ name, kind: 'measure' as const })),
+    rows: [], totals: { keys: [], values }, filters: [], source: 'raw', approximate: false,
+  } as QueryResult);
+  const read = (to: string) => placeFromUrl(parseHash(to).query);
+  const WEEK = 'since=2026-12-21&until=2026-12-28';
+
+  it('still writes the Errors scope and a sort for a link that asks for one', () => {
+    expect(callsHref('support-bot', [], NOW, { week: true, ended: 'failed' })).toBe(`#/calls?q=caller%3Asupport-bot&outcome=failed&${WEEK}`);
+    expect(callsHref('support-bot', [], NOW, { week: true, sort: '-duration' })).toBe(`#/calls?q=caller%3Asupport-bot&sort=-duration&${WEEK}`);
     // The Calls page reads both back from that address.
-    const read = (to: string) => placeFromUrl(parseHash(to).query);
     expect(read(callsHref('support-bot', [], NOW, { week: true, ended: 'failed' })).outcome).toBe('failed');
     expect(read(callsHref('support-bot', [], NOW, { week: true, sort: '-duration' })).sort).toBe('-duration');
   });
 
-  it('gives every tile the calls it opens, whatever its value', () => {
-    const lists = [{}, {}, { ended: 'failed' }, { sort: '-duration' }];
-    expect(tilesOf(undefined).map((t) => t.list)).toEqual(lists);
-    const r = { columns: ['cost_usd', 'calls', 'error_rate', 'call_latency_p95_ms'].map((name) => ({ name, kind: 'measure' })), rows: [], totals: { values: [10, 5, 0.2, 900], previous: [5, 5, 0.1, 800] } };
-    expect(tilesOf(r as never).map((t) => t.list)).toEqual(lists);
+  it('opens what the error rate counts: the calls that failed and the refused ones, never the Errors scope alone', () => {
+    const rate = tilesOf(answer([10, 5, 0.4, 900]))[2];
+    expect(rate.label).toBe('Error rate, 7 days');
+    const to = callsHref('support-bot', [], NOW, { week: true, ...rate.list });
+    expect(to).toBe(`#/calls?q=caller%3Asupport-bot+-status%3Aok&${WEEK}`);
+    // The Calls page asks the server for the attempts that are not ok and keeps every call of the answer: with an
+    // outcome in the address it would keep only the calls that ended in an error, and drop a refused one.
+    const place = read(to);
+    expect(place.outcome).toBeUndefined();
+    expect(placeQuery(place, NOW).q).toBe('caller:support-bot -status:ok');
+    expect(outcomeOf({ status: 'refused' })).not.toBe('failed');
+  });
+
+  it('opens the calls at or above the p95 for the time: a filter the server applies, and no order of the loaded page', () => {
+    const p95 = tilesOf(answer([10, 5, 0.4, 912.6]))[3];
+    expect(p95.label).toBe('p95 latency, 7 days');
+    // The whole milliseconds under the value: the slowest call is never left out by a rounding.
+    expect(p95.list).toEqual({ slow: 912 });
+    const to = callsHref('support-bot', [], NOW, { week: true, ...p95.list });
+    expect(to).toBe(`#/calls?q=caller%3Asupport-bot+latency%3A%3E%3D912&${WEEK}`);
+    const place = read(to);
+    expect(place.sort).toBeUndefined();
+    expect(placeQuery(place, NOW)).toEqual({ q: 'caller:support-bot latency:>=912', since: '2026-12-21T00:00:00Z', until: '2026-12-28T00:00:00Z' });
+    // Under a renamed key's former names too, in the month when no week is asked for.
+    expect(callsHref('helper-bot', ['support-bot'], NOW, { slow: 2400 })).toBe('#/calls?q=caller%3Ahelper-bot%2Csupport-bot+latency%3A%3E%3D2400&since=2026-12-01&until=2027-01-01');
+  });
+
+  it('gives every tile the calls it opens, whatever its value: a time that is not known opens the week', () => {
+    expect(tilesOf(undefined).map((t) => t.list)).toEqual([{}, {}, { failed: true }, {}]);
+    // A week with no call has no time to be at or above.
+    expect(tilesOf(answer([0, 0, null, null])).map((t) => t.list)).toEqual([{}, {}, { failed: true }, {}]);
+    expect(tilesOf(answer([10, 5, 0.2, 900])).map((t) => t.list)).toEqual([{}, {}, { failed: true }, { slow: 900 }]);
   });
 });
 

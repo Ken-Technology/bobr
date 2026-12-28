@@ -40,6 +40,19 @@ describe('StatTile', () => {
     expect(value.title).toBe('$512.40');
   });
 
+  it('takes a tooltip for its note: a second fact that does not take the note\'s line, in the tile\'s name too', () => {
+    const { rerender } = render(<StatTile label="Error rate" value="2.3%" delta={{ text: '-10.7%' }} hint="vs the 7 days before" note="2.6% before" noteTitle="587 calls with a failed attempt" href="#/calls" />);
+    const tile = screen.getByRole('link', { name: 'Error rate, 2.3%, -10.7%, vs the 7 days before, 2.6% before, 587 calls with a failed attempt' });
+    const note = [...tile.querySelectorAll<HTMLElement>('.tile-d')].at(-1)!;
+    expect(note.textContent).toBe('2.6% before');
+    expect(note.title).toBe('587 calls with a failed attempt');
+    // Without a note there is no line to hold it, and it is not said; without it the note has no tooltip.
+    rerender(<StatTile label="Error rate" value="2.3%" noteTitle="587 calls with a failed attempt" />);
+    expect(screen.getByRole('group', { name: 'Error rate, 2.3%' }).querySelector('[title="587 calls with a failed attempt"]')).toBeNull();
+    rerender(<StatTile label="Error rate" value="2.3%" note="2.6% before" />);
+    expect(screen.getByRole('group').querySelector<HTMLElement>('.tile-d')!.hasAttribute('title')).toBe(false);
+  });
+
   it('is a group, with no arrow, when it leads nowhere', () => {
     render(<StatTile label="Calls" value="3,902" />);
     const tile = screen.getByRole('group', { name: 'Calls, 3,902' });

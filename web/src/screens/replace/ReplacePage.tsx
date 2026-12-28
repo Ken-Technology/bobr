@@ -39,7 +39,7 @@ import { UndoSetDialog } from '../../ui/UndoSet';
 import { useReferences } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
-import { RANGE, useOpsUse } from '../registry/opsUse';
+import { type Named, RANGE, useOpsUseOf } from '../registry/opsUse';
 import {
   type FactRow, factRows, groupOf, noteText, type Place, type PlaceGroup, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody,
   replaceHref, replaceModel, type ReplaceRef, type ReplaceRequest, type ReplaceResult, startTicked, takesLevel, vendorsOf, whereText,
@@ -211,7 +211,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
           </>
         ) : (
           <ReplaceFlow key={to} from={from} to={to} exists={exists} vendor={address.vendor} vendorModel={address.vendorModel}
-            picker={picker} onWritten={r.reload} />
+            operations={r.operations} picker={picker} onWritten={r.reload} />
         )}
       </div>
     </div>,
@@ -398,11 +398,9 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
   );
 }
 
-function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten }: {
-  from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; picker: ReactNode; onWritten(): void;
+function ReplaceFlow({ from, to, exists, vendor, vendorModel, operations, picker, onWritten }: {
+  from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; operations: Named[]; picker: ReactNode; onWritten(): void;
 }) {
-  // An operation's calls of the last 24 hours, the range and the numbers of the Operations list.
-  const usage = useOpsUse();
   const [ticked, setTicked] = useState<Set<string>>();
   const [levels, setLevels] = useState<Record<string, ThinkingLevel>>({});
   const [note, setNote] = useState('');
@@ -449,6 +447,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     if (asked !== undefined) behalf.failed(asked);
     // behalf is a new object each render: the error is what this answers.
   }, [asked]);
+  // An operation's calls of the last 24 hours, the range and the numbers of the Operations list, asked for the listed
+  // operations by name: this is where a person picks which ones move, so one with few calls has its number too.
+  const usage = useOpsUseOf(((preview.data ?? listing.data)?.refs ?? []).filter((x) => groupOf(x) === 'operations').map((x) => x.name), operations);
 
   if (done) {
     const set = done.result.change_set;
@@ -540,9 +541,11 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     }
   }
 
+  // A number on its way is the loading mark, as an entity's card says it: a blank would read as nothing to say.
   const calls = (x: ReplaceRef) => {
-    const n = groupOf(x) === 'operations' ? usage.of(x.name).calls : undefined;
-    return n === undefined ? undefined : count(n);
+    if (groupOf(x) !== 'operations') return undefined;
+    const u = usage.of(x.name);
+    return u.calls !== undefined ? count(u.calls) : u.loading ? <span className="faint">Loading</span> : undefined;
   };
   // marked is a cell's sentence after the app's status mark: red for a place the model cannot take, amber for a
   // level that moves. The words stay in the text's color; the mark says which kind of line it is.

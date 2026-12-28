@@ -53,7 +53,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
 import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
 import { ResultWord } from './ResultWord';
-import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
+import { failedWords, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
 import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
@@ -184,16 +184,15 @@ function costCell(run: RunListItem, digits: number): ReactElement | null {
 }
 
 // resultCell is a run's verdict in words: Passed or Failed, then how many of its cases failed where the run
-// counts them, and Undecided in the secondary tone. The verdict's sentence is its title. A run with no verdict
-// answers nothing, and the table draws its dash.
+// counts them (its answers, for a run with repeats: failedWords), and Undecided in the secondary tone. The
+// verdict's sentence is its title. A run with no verdict answers nothing, and the table draws its dash.
 function resultCell(run: RunListItem): ReactElement | null {
   const v = run.verdict;
   if (!v) return null;
   // The count goes with a result that is decided: an undecided run stands back, and says only that.
-  const failed = v.result === 'undecided' ? undefined : failedCases(run);
   return (
     <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
-      {failed !== undefined && `${count(failed)} ${failed === 1 ? 'case' : 'cases'} failed`}
+      {v.result !== 'undecided' && failedWords(run)}
     </ResultWord>
   );
 }

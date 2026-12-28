@@ -5,6 +5,7 @@
 // facet's key is both the hash query key and the API's query name: #/evals?operation=support.reply asks
 // GET /admin/v1/eval/runs?operation=support.reply.
 import type { components } from '../../api/schema';
+import { count } from '../../lib/format';
 import { NAME } from '../../lib/objects';
 import type { Sort } from '../../ui/DataTable';
 import type { Facet } from '../../ui/filter';
@@ -42,12 +43,24 @@ export function kindWords(run: Pick<EvalRun, 'kind' | 'context' | 'specs'>): str
 // failedCases is how many cases of a run failed, where the run counts them: the cases of the side its result
 // stands for (the candidate, else the baseline) that were scored and did not pass. undefined when none failed,
 // when the run has no summary yet, and when its verdict read the code checks alone: the summary counts the cases
-// that passed on the full score, which is then not the score the run's result is about.
+// that passed on the full score, which is then not the score the run's result is about. The summary counts one
+// per answer (internal/eval/summary.go), so for a run with repeats this is its answers, not its cases: failedWords
+// names what was counted.
 export function failedCases(run: Pick<RunListItem, 'baseline' | 'summary' | 'verdict'>): number | undefined {
   const side = headline(run);
   if (!side || run.verdict?.measure === 'code_score') return undefined;
   const failed = side.scored - side.passed;
   return failed > 0 ? failed : undefined;
+}
+
+// failedWords is failedCases in words: "2 cases failed", and "3 answers failed" for a run that sends each case
+// more than once. Such a run has one answer per case and repeat, and its summary counts the answers: a suite of 10
+// cases at 3 repeats where one case fails every time has 3 failed answers. undefined where failedCases is.
+export function failedWords(run: Pick<RunListItem, 'baseline' | 'summary' | 'verdict' | 'repeats'>): string | undefined {
+  const failed = failedCases(run);
+  if (failed === undefined) return undefined;
+  const what = run.repeats > 1 ? 'answer' : 'case';
+  return `${count(failed)} ${failed === 1 ? what : `${what}s`} failed`;
 }
 
 // runMs is how long a run took, from its start to its end, in milliseconds. undefined for a run that has not

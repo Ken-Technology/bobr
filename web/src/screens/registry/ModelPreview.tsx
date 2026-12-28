@@ -4,8 +4,10 @@
 // ModelCard is the card a model's tag opens on the registry's lists (EntityLink's card): the model's types, the
 // vendors of its first tier, how many tiers it falls back to and its price, from the registry the list already
 // holds, and its calls of the last 24 hours as measure chips: how many, what they cost, and the p95 of a call's time
-// with the clock. The range is the one the Operations list's numbers are of (opsUse.ts), so a card over that list
-// and the row under it count the same calls; its link to the calls starts at the same hour.
+// with the clock. The vendors and the tiers are of the route a live call runs on (effectiveRoute), as the row's
+// Vendors column beside the card is: a vendor that takes batch or flex calls only is no vendor of a live call. The
+// range is the one the Operations list's numbers are of (opsUse.ts), so a card over that list and the row under it
+// count the same calls, those made under a name the model had too; its link to the calls starts at the same hour.
 import { Fragment } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { howMany } from '../../lib/changeSets';
@@ -14,9 +16,9 @@ import { Chip, CostChip } from '../../ui/Chip';
 import { callsHref, EntityLink, entityHref } from '../../ui/EntityLink';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { OTHER, type QuerySpec, useQuery } from '../analytics/analytics';
-import { dayStart, RANGE } from './opsUse';
+import { dayStart, namesOf, RANGE, rowsAsOne } from './opsUse';
 import { listPrices, priceText } from './price';
-import { byName, type Registry, specOf } from './registry';
+import { byName, effectiveRoute, type Registry, specOf } from './registry';
 
 // The most keys one query answers (internal/analytics/limits.go); the rest fold into one row.
 const TOP = 50;
@@ -37,11 +39,12 @@ export function ModelCard({ r, name, note }: { r: Pick<Registry, 'models'>; name
   const m = specOf<ModelSpec>(o);
   const rows: HoverCardRow[] = [];
   if (m.types?.length) rows.push([m.types.length > 1 ? 'Types' : 'Type', m.types.map(word).join(', ')]);
-  const vendors = [...new Set((m.route?.[0]?.vendors ?? []).map((v) => v.vendor))];
+  const { tiers } = effectiveRoute(m);
+  const vendors = [...new Set((tiers[0]?.vendors ?? []).map((v) => v.vendor))];
   if (vendors.length) {
     rows.push([vendors.length > 1 ? 'Vendors' : 'Vendor', <>{vendors.map((v, i) => <Fragment key={v}>{i > 0 && ', '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>)}</>]);
   }
-  if (m.route && m.route.length > 1) rows.push(['Fallback tiers', count(m.route.length - 1)]);
+  if (tiers.length > 1) rows.push(['Fallback tiers', count(tiers.length - 1)]);
   const { prices } = listPrices(m);
   // A price per 1M tokens says its unit in the row's label, so the value keeps one line: "$3.00 in, $15.00 out".
   const price = prices.length ? priceText(prices) : '';
@@ -49,10 +52,12 @@ export function ModelCard({ r, name, note }: { r: Pick<Registry, 'models'>; name
   else if (price) rows.push(['Price', price]);
   if (day.error !== undefined) rows.push([`Last ${RANGE}`, <span className="faint">Could not be read</span>]);
 
-  // No row is no call, unless the answer folded the rest into one row: then the model's numbers are not known.
-  const row = day.data?.rows.find((x) => x.keys[0] === name);
-  const folded = !row && day.data?.rows.some((x) => x.keys[0] === OTHER);
-  const [calls, p95, cost] = row?.values ?? [];
+  // The rows of the model's names, the ones it had too, are its calls. No row is no call, unless the answer folded
+  // the rest into one row: then the model's numbers are not known.
+  const names = namesOf(name, o?.former_names);
+  const mine = (day.data?.rows ?? []).filter((x) => names.includes(x.keys[0]));
+  const folded = !mine.length && day.data?.rows.some((x) => x.keys[0] === OTHER);
+  const [calls, p95, cost] = rowsAsOne(mine, { p95: 1 });
   const n = calls ?? 0;
   const chips = day.data === undefined || folded ? undefined : n === 0 ? <Chip>No calls, {RANGE}</Chip> : (
     <>

@@ -227,6 +227,19 @@ const VENDOR_ERRORS: LineSeries[] = [
   { key: 'fake-b', label: 'fake-b', points: [0.035, 0.02, 0.028, 0.03, 0.016, 0.006, 0.132] },
   { key: 'fake-c', label: 'fake-c', points: [0.011, 0.012, 0.017, 0.023, 0.016, 0.012, 0.021] },
 ];
+// The same days read half an hour into the last one, and at its noon: the day that still runs holds a part of its calls.
+const EARLY = new Date('2026-12-27T00:30:00Z');
+const NOON = new Date('2026-12-27T12:00:00Z');
+const callsBy = (today: number): LineSeries[] => [
+  { key: 'now', label: 'Last 7 days', points: [2110, 2090, 2060, 2010, 2450, 1340, today], fill: true },
+  { key: 'before', label: 'Previous 7 days', points: [2020, 2100, 2080, 2110, 1300, 1380, 2120], tone: 'compare', value: count(13_110) },
+];
+const costBy = (share: number): LineSeries[] => [
+  { key: 'agents.plan', label: 'agents.plan', points: [115, 141, 126, 121, 80, 95, 95 * share] },
+  { key: 'support.reply', label: 'support.reply', points: [5, 6, 5, 5, 4, 3, 3 * share] },
+  { key: 'docs.summarize', label: 'docs.summarize', points: [1, 1, 1, 1, 3, 1, share] },
+  { key: '_other', label: 'Others', points: [2, 2, 2, 2, 1, 1, share], tone: 'other' },
+];
 // A rate by operation, the top two named: one of them and two of the rest have a value on one day only.
 const alone = (key: string, at: number, v: number): LineSeries => ({ key, label: key, points: DAYS.map((_, i) => (i === at ? v : null)) });
 const PER_CALL: LineSeries[] = [
@@ -290,6 +303,34 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </ChartRest.Provider>
         <ChartCard title="Calls" subtitle="A gridline under a thousand keeps the axis whole">
           <LineChart series={[{ key: 'calls', label: 'Last 7 days', points: [1310, 1340, 1260, 1255, 1290, 790, 910] }]} buckets={ISO_DAYS} tick={dateShort} format={count} axis={(v) => axisText(v, 'count')} label="Calls per day" height={H} open />
+        </ChartCard>
+      </div>
+    ),
+  },
+  {
+    title: 'The bucket that still runs, drawn apart by the time the values were read at (now): half an hour into the day and at noon, a lone line that says only that (legend "running"), the lighter bar named, and the day after',
+    render: () => (
+      <div className="cgrid">
+        <ChartCard title="Calls" subtitle="Read at 00:30: solid to the last whole day" total={count(11_869)}>
+          <LineChart series={callsBy(21)} buckets={ISO_DAYS} now={EARLY} tick={dateShort} format={count} axis={(v) => axisText(v, 'count')} label="Calls per day, read just after midnight" height={H} />
+        </ChartCard>
+        <ChartCard title="Calls" subtitle="Read at noon: not closed either" total={count(12_888)}>
+          <LineChart series={callsBy(1040)} buckets={ISO_DAYS} now={NOON} tick={dateShort} format={count} axis={(v) => axisText(v, 'count')} label="Calls per day, read at noon" height={H} />
+        </ChartCard>
+        <ChartCard title="Cost per call" subtitle="A lone line: the one entry">
+          <LineChart series={[{ key: 'per', label: 'Cost per call', points: [0.058, 0.072, 0.064, 0.063, 0.036, 0.073, 0.055] }]} buckets={ISO_DAYS} now={EARLY} legend="running"
+            tick={dateShort} format={money} axis={(v) => axisText(v, 'usd')} label="Cost per call per day" height={H} />
+        </ChartCard>
+        <ChartCard title="Cost" subtitle="Read at 00:30: the lighter bar named" total={money(725.91)}>
+          <BarChart series={costBy(0.05)} buckets={ISO_DAYS} now={EARLY} tick={dateShort} format={money} axis={(v) => axisText(v, 'usd')} label="Cost by operation, read just after midnight" height={H} />
+        </ChartCard>
+        <ChartCard title="Wasted cost" subtitle="One series at noon: its own color" total={money(1.81)}>
+          <BarChart series={[{ key: 'wasted', label: 'Wasted cost', points: [0.31, 0.22, 0.27, 0.35, 0.18, 0.29, 0.19] }]} buckets={ISO_DAYS} now={NOON} legend="running"
+            tick={dateShort} format={money} axis={(v) => axisText(v, 'usd')} label="Wasted cost per day" height={H} />
+        </ChartCard>
+        <ChartCard title="Cost per call" subtitle="Read the day after: every day whole">
+          <LineChart series={[{ key: 'per', label: 'Cost per call', points: [0.058, 0.072, 0.064, 0.063, 0.036, 0.073, 0.055] }]} buckets={ISO_DAYS} now={new Date('2026-12-28T00:30:00Z')} legend="running"
+            tick={dateShort} format={money} axis={(v) => axisText(v, 'usd')} label="Cost per call per day, closed" height={H} />
         </ChartCard>
       </div>
     ),

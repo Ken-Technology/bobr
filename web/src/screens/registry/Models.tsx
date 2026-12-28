@@ -362,7 +362,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
     replaceHash(href('models', nowNamed), { renamed: true });
   }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
-  const day = useDayUse('model', o ? name : undefined);
+  const day = useDayUse('model', o ? name : undefined, o?.former_names);
   const thinking = useModelThinking(o ? name : undefined);
   const crumbs = [{ label: 'Models', href: href('models') }];
   const m = specOf<ModelSpec>(o);

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject } from '../../api/types';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity, resetReleased, TENANT_B_KEY } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
@@ -71,6 +71,32 @@ describe('vendor page', () => {
   it('opens from the vendor list', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(screen.getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+  });
+
+  it('counts the calls of the last 24 hours made under a name the vendor had, as the list its chip opens does', async () => {
+    // fake-a was fake-old until today: the calls before the rename are under that name.
+    const renamed: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/vendor',
+      reply: async (req) => {
+        const list = JSON.parse((await fixtureTransport(registry)(req)).body) as { name: string }[];
+        return { body: list.map((o) => (o.name === 'fake-a' ? { ...o, former_names: ['fake-old'] } : o)) };
+      },
+    };
+    const day: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        dayAsked.push(JSON.parse(req.body ?? '{}') as (typeof dayAsked)[number]);
+        const rows = [{ keys: ['fake-a'], values: [0, 0] }, { keys: ['fake-old'], values: [988, 7.83] }];
+        return { body: { columns: [], filters: [], source: 'rollup', approximate: false, rows, totals: { keys: [], values: [988, 7.83] } } };
+      },
+    };
+    const before = dayAsked.length;
+    await renderSettled({ routes: [renamed, day, ...all], hash: '#/vendors/fake-a' });
+    expect(factOf('Formerly')).toBe('fake-old');
+    // Not "0 calls" beside a chip whose list shows the 988.
+    expect(factOf('Last 24 hours')).toBe('988 calls, $7.83');
+    expect(dayAsked.slice(before).map((q) => q.where)).toEqual(['vendor:fake-a,fake-old']);
+    expect(factChip('Last 24 hours')?.getAttribute('href')).toMatch(/^#\/calls\?vendor=fake-a&since=/);
   });
 
   it('names the vendor under a Vendors crumb, with its calls, spend and models', async () => {

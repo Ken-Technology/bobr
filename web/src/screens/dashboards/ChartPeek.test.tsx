@@ -71,8 +71,9 @@ describe('a chart opened large', () => {
     const total = panel().querySelector<HTMLAnchorElement>('a.cc-v')!;
     expect(total.textContent).toMatch(/^\$[\d,.]+$/);
     expect(total.getAttribute('href')).toBe(all);
-    // The table under the plot names the series, each beside its swatch, so the plot draws no legend of its own.
-    expect(peek().queryByRole('list', { name: 'Legend' })).toBeNull();
+    // The table under the plot names the series, each beside its swatch, so the plot's own legend names none: it
+    // says only what the lighter bar of the day that still runs is.
+    expect(within(peek().getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Today so far']);
     expect(heads(series())).toEqual(['Operation', 'Total', 'Share', 'Before', 'Against the 7 days before']);
     // Every operation has its line, in the table and in the plot, where the card names four and counts the rest.
     expect(lines()).toHaveLength(14);

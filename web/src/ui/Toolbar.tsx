@@ -31,7 +31,8 @@ import '../styles/toolbar.css';
 // the scope, the view, the range, the quick filters, Add filter with its chips, then Sort (the columns the
 // list's table sorts by, ui/listSort.ts: the table with the toolbar's label, or the one table beside it) and
 // end, where the row height draws itself for a sheet (ui/ColumnsMenu.tsx reads InFilters). The sheet's bar has
-// Clear filters, which calls onClear or, without it, presses the filter's own Clear all, and Done. The table the
+// Clear filters, which calls onClear or, without it, presses the filter's own Clear all, and Done. It is disabled
+// while nothing is set, or while the page says it has nothing to take away (canClear). The table the
 // sheet sorts is marked data-sort-in, and draws no bar of sort buttons over its rows. A phone's toolbar with no
 // search has nothing to fold around: it wraps as a wide one does.
 //
@@ -148,11 +149,12 @@ function partsOf(children: ReactNode, under = ''): Part[] {
   return out;
 }
 
-export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, phoneFold = false, className, ...rest }: {
+export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, canClear, phoneFold = false, className, ...rest }: {
   label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void;
   phoneFold?: boolean | 'all'; // a phone's row with no search folds too: its first part, then Filters with the rest; "all": Filters alone
   filters?: number; // what narrows the list besides the filter's chips, for the phone's count: a scope off its default
   onClear?(): void; // what the sheet's Clear filters does; without it, what the filter's own Clear all does
+  canClear?: boolean; // whether Clear filters has something to take away; without it, whether anything is set
 } & HTMLAttributes<HTMLDivElement>) {
   const phone = usePhone();
   const bar = useRef<HTMLDivElement>(null);
@@ -258,7 +260,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
       </div>
       {shown && (
         <Sheet title="Filters" className="tbs" done="Done" initialFocus="title" onClose={() => setOpen(false)}
-          more={<Button disabled={set === 0} onClick={clear}>Clear filters</Button>}>
+          more={<Button disabled={!(canClear ?? set > 0)} onClick={clear}>Clear filters</Button>}>
           <InFilters.Provider value>
             <div className="tbs-in" ref={sheet} role="group" aria-label={label}>
               {others.map((p) => (
