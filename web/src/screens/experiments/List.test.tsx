@@ -298,10 +298,11 @@ describe('experiment list', () => {
       // How long it runs is on the phase's line. The line has no room for the weights: they are on its tooltip, and
       // a screen reader hears them after the phase.
       const phase = cellOf('reply-thinking', 'Phase').querySelector('.exl-phase')!;
-      expect(phase.querySelector(':scope > :first-child')!.textContent).toBe('Phase 1, 35 days');
+      // The demo's experiment started on a fixed day, so how many days it has run is whatever today makes it.
+      expect(phase.querySelector(':scope > :first-child')!.textContent).toMatch(/^Phase 1, \d+ days$/);
       expect(phase.getAttribute('title')).toBe('default 80 / low-thinking 20');
       expect([...phase.querySelector('.exl-w')!.classList]).toContain('sr');
-      expect(phase.textContent).toBe('Phase 1, 35 days, default 80 / low-thinking 20');
+      expect(phase.textContent).toMatch(/^Phase 1, \d+ days, default 80 \/ low-thinking 20$/);
       expect(cellOf('classify-small', 'Phase').textContent).toContain('Not started');
       // A split as planned needs no line of its own.
       expect(within(rowOf('reply-thinking')).queryByText('Split as planned')).toBeNull();
