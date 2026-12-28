@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"math"
 	"slices"
@@ -364,11 +365,14 @@ const ScanBatch = 200
 // are rebuilt only in the time the traces coming in leave, and a round is never longer for them.
 //
 // A trace that cannot be rebuilt is the round's error, the first one, returned when the round ends, and does not
-// end it: RefreshTraces has rebuilt the others and marked that one again, so it fails on every round, and a round
-// that stopped there would never read the earlier summaries after the batch that marked it. Four things end the
-// round with the error at once: marks still waiting (the traces coming in go first, on the next round), a refresh
-// that failed with no mark taken (no trace failed: the database did, and reading on would only add marks), a read
-// of the earlier summaries that fails, and a context that has ended.
+// end it: RefreshTraces has rebuilt the others. One of the earlier summaries that cannot be rebuilt is not marked
+// again (RefreshTraces), so the read goes past it and it keeps its empty root_status; any other trace that fails
+// is marked again and fails on every round. While marks wait the round goes on taking them as long as each call
+// rebuilds at least one trace, so one trace that always fails does not hold the traces coming in to 1000 a round.
+// Four things end the round with the error at once: a call that took 1000 marks and rebuilt none of their traces
+// (the database failed, or every trace did, and another call would do no better), a refresh that failed with no
+// mark taken (no trace failed: the database did, and reading on would only add marks), a read of the earlier
+// summaries that fails, and a context that has ended.
 func RefreshRound(ctx context.Context, st core.Store) error {
 	start := time.Now()
 	var failed error
@@ -377,7 +381,16 @@ func RefreshRound(ctx context.Context, st core.Store) error {
 		if failed == nil {
 			failed = err
 		}
-		if time.Since(start) >= refreshBudget || ctx.Err() != nil || err != nil && (n == 0 || n == RefreshLimit) {
+		// What the call rebuilt: all it took, less the traces its error counts. Any other error rebuilt nothing.
+		rebuilt := n
+		var some *core.TraceRefreshError
+		switch {
+		case errors.As(err, &some):
+			rebuilt = n - some.Failed
+		case err != nil:
+			rebuilt = 0
+		}
+		if time.Since(start) >= refreshBudget || ctx.Err() != nil || err != nil && (n == 0 || n == RefreshLimit && rebuilt <= 0) {
 			return failed
 		}
 		if n == RefreshLimit {

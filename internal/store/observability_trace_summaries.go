@@ -112,8 +112,16 @@ type traceMark struct{ project, traceID string }
 
 // RefreshTraces takes up to limit marks of traces_dirty, oldest first; waits until the writes in flight when it
 // took them have ended (at most settleWait); then recomputes each trace's summary in its own transaction, and
-// answers how many marks it took. A trace that fails is marked dirty again, and the others go on; the first
-// error is returned.
+// answers how many marks it took. A trace that fails is marked dirty again, and the others go on; the error is a
+// *core.TraceRefreshError that holds the first failure and how many traces failed. Any other error means no trace
+// was rebuilt: the marks could not be taken, or the wait failed and they were all put back.
+//
+// One trace that fails is not marked again: one whose summary the scan of the summaries stored before root_status
+// has read and that is still without one (scanMarked). Such a summary fails for what is stored, its spans or its
+// project's settings, so its mark would come back on every round for good, one more in the queue of the traces
+// coming in for each such summary of the installation. It keeps its summary as stored, with an empty root_status,
+// until a new span or call of the trace marks it and the rebuild goes through. A failure with ctx ended is the
+// round's, not the trace's, and its mark is put back.
 //
 // Why the wait: a trigger adds a mark with ON CONFLICT DO NOTHING, which takes no lock, so a writer whose
 // trigger found the mark already there may still be running when the marks are taken. Its rows would be missed
@@ -140,7 +148,7 @@ func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 		return len(marks), err
 	}
 	settings := map[string]core.TraceSettings{}
-	var first error
+	failed := &core.TraceRefreshError{}
 	for _, m := range marks {
 		ts, ok := settings[m.project]
 		var err error
@@ -153,13 +161,26 @@ func (s *PG) RefreshTraces(ctx context.Context, limit int) (int, error) {
 			err = s.refreshTrace(ctx, m, ts, now)
 		}
 		if err != nil {
-			s.remark(ctx, m)
-			if first == nil {
-				first = fmt.Errorf("trace %s of project %s: %w", m.traceID, m.project, err)
+			if !s.scanFailed(ctx, m) {
+				s.remark(ctx, m)
+			}
+			if failed.Failed++; failed.Err == nil {
+				failed.Err = fmt.Errorf("trace %s of project %s: %w", m.traceID, m.project, err)
 			}
 		}
 	}
-	return len(marks), first
+	if failed.Err != nil {
+		return len(marks), failed
+	}
+	return len(marks), nil
+}
+
+// scanFailed reports whether the trace of m, which could not be rebuilt, is one whose mark is not put back: its
+// summary is one the scan has read and that still has no root_status (scanMarked). Not when ctx has ended, which
+// fails every trace left, nor when the read fails: then the mark is put back, as for any other trace.
+func (s *PG) scanFailed(ctx context.Context, m traceMark) bool {
+	var scan bool
+	return ctx.Err() == nil && s.pool.QueryRow(ctx, scanMarked, m.project, m.traceID).Scan(&scan) == nil && scan
 }
 
 // settle waits until every transaction in flight now has ended, or settleWait has passed, and answers the
@@ -213,8 +234,9 @@ func (s *PG) remark(ctx context.Context, marks ...traceMark) {
 // scanMarked reports whether the trace $2 of project $1 has a summary that ScanTraceSummaries marked and that was
 // not rebuilt since: one with no root_status that the scan has read, which is every such summary once the scan has
 // ended, and before that those up to the key traces_summary_scan holds. The scan marks each one it reads, and a
-// rebuild sets root_status, so the two facts say it without a column on the mark: a mark put back after a failure
-// is still the scan's, and a trace that a new call marks before the scan reaches it is not.
+// rebuild sets root_status, so the two facts say it without a column on the mark: a trace that a new call marks
+// before the scan reaches it is not the scan's, and one whose rebuild failed stays the scan's, also when a new
+// call marks it later.
 const scanMarked = `SELECT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.trace_id = $2 AND t.root_status = ''
 	AND NOT EXISTS (SELECT 1 FROM traces_summary_scan k WHERE (k.project, k.trace_id) < (t.project, t.trace_id)))`
 
@@ -277,7 +299,8 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 // deletes the key, and it answers done once there is none. A summary written after 1210 has its root_status and is
 // only read. The marks go in byte order of project, then trace id, as the triggers add theirs. The rebuild of a
 // summary it marked adds the root_status and deletes no summary for the project's sample rate or for tracing
-// turned off (refreshTrace).
+// turned off (refreshTrace). The scan marks a summary once: one whose rebuild fails is not marked again
+// (RefreshTraces) and keeps its empty root_status, and the key is past it.
 func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
 	done := false
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {

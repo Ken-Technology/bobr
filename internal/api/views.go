@@ -136,7 +136,8 @@ type viewInput struct {
 
 // putView creates or replaces a view: the caller's own, or with shared=true the shared one, which needs change.
 // It answers 409 conflict when the stored view is a dashboard and the body a view of one query, or the reverse;
-// with expected_updated_at, when the stored view is no longer the one that was read; and with expected_absent,
+// with expected_updated_at, when the stored view is no longer the one that was read, which at the caller's own
+// address can be the project's shared one (the store's sentence says what it found); and with expected_absent,
 // when a view of that owner and name is stored. A view has no change row, so what such a write replaced could
 // not be brought back.
 func (a *API) putView(w http.ResponseWriter, r *http.Request) {
@@ -270,12 +271,16 @@ func checkViewQuery(q core.QuerySpec) error {
 
 // deleteView deletes the caller's own view, or with shared=true the shared one, which needs change. A preset
 // cannot be deleted; without shared, a preset's name deletes the caller's own view of that name when there is one.
+// When there is none, a delete that names no expected_updated_at answers 403: it read nothing, and the only view
+// of the name is the preset. With one, the view read was the caller's own, deleted since: 404, as for any view of
+// the caller's own that is gone, so a client that takes 404 as "deleted already" is right here too.
 // Without shared, a name the caller has no view of while the project has a shared one answers 409 conflict and
 // says the view is the project's and needs shared=true, as a PUT there does: GET at that address answers the
 // shared view, so "not found" would be untrue.
 // With expected_updated_at in the query it deletes only the view that was read, and answers 409 conflict when the
 // view was written since. The caller's own view that is gone answers the shared-view sentence only while the time
-// is the shared view's updated_at; with any other time the view read was the caller's own, deleted since: 404.
+// is the shared view's updated_at; with any other time, beside a shared view, the caller's own was deleted since
+// or the shared one was written since, and the 409 says both, as a PUT there does. With no shared view: 404.
 // An expected_updated_at that is empty is 400 like any other that is no time: a client that lost the time it read
 // must not delete whatever is stored. The answer holds the view as it was stored: a view has no change row, so
 // that is all a client has to put it back from.
@@ -308,7 +313,7 @@ func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := a.p.Store.TakeView(r.Context(), p.Project, owner, name, readAt)
 	if err != nil {
-		if isPreset && errors.Is(err, core.ErrNotFound) {
+		if isPreset && readAt == nil && errors.Is(err, core.ErrNotFound) {
 			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", "presets cannot be deleted")
 			return
 		}

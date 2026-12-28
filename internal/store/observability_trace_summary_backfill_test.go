@@ -46,9 +46,10 @@ func summaryCount(t *testing.T, st *store.PG, where string, args ...any) int {
 	return n
 }
 
-// One summary that cannot be rebuilt is the job's error on every round, and does not stop the scan: its mark comes
-// back each time, so a round that ended at it would never read the summaries after the batch that marked it, and
-// they would keep the status guessed from their names for good.
+// One summary that cannot be rebuilt is the job's error in the round that reads it, and does not stop the scan. The
+// scan does not mark it again: it keeps its empty root_status, and the marks of the traces coming in never wait
+// behind it. A mark that came back each time, as before, would be one more in the shared queue for every summary of
+// the installation that cannot be rebuilt.
 func TestSummaryScanGoesPastATraceThatFails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -68,34 +69,144 @@ func TestSummaryScanGoesPastATraceThatFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scanLeft := func() (left int) {
-		t.Helper()
-		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM traces_summary_scan`).Scan(&left); err != nil {
-			t.Fatal(err)
-		}
-		return left
-	}
-	var last error
-	for round := 1; scanLeft() > 0 || dirtyMarks(t, st) != 1; round++ {
+	var failed error
+	for round := 1; scanLeft(t, st) > 0 || dirtyMarks(t, st) != 0; round++ {
 		if round > 6 {
-			t.Fatalf("after %d rounds the scan is not done (%d left to start from) or marks wait (%d): the last round answered %v",
-				round-1, scanLeft(), dirtyMarks(t, st), last)
+			t.Fatalf("after %d rounds the scan is not done (%d left to start from) or marks wait (%d): a round answered %v",
+				round-1, scanLeft(t, st), dirtyMarks(t, st), failed)
 		}
-		last = traces.RefreshRound(ctx, st)
+		if err := traces.RefreshRound(ctx, st); err != nil {
+			if failed != nil {
+				t.Fatalf("round %d answered %v: the trace that cannot be rebuilt was marked again", round, err)
+			}
+			failed = err
+		}
 	}
-	if last == nil || !strings.Contains(last.Error(), broken) {
-		t.Fatalf("the last round answered %v, want the error of trace %s", last, broken)
+	var some *core.TraceRefreshError
+	if failed == nil || !strings.Contains(failed.Error(), broken) || !errors.As(failed, &some) || some.Failed != 1 {
+		t.Fatalf("the rounds answered %v, want the error of trace %s, one trace failed", failed, broken)
 	}
-	// Every other summary has its root_status, the ones after the first batch too; the broken one waits, marked.
+	// Every other summary has its root_status, the ones after the first batch too; the broken one keeps none.
 	if unset := summaryCount(t, st, `root_status = ''`); unset != 1 {
 		t.Fatalf("%d summaries have no root_status, want only the one that cannot be rebuilt", unset)
 	}
 	if got := summaryCount(t, st, `root_status = 'ok'`); got != n-1 {
 		t.Fatalf("%d summaries have root_status ok, want %d", got, n-1)
 	}
-	var left string
-	if err := st.Pool().QueryRow(ctx, `SELECT string_agg(trace_id, ',') FROM traces_dirty`).Scan(&left); err != nil || left != broken {
-		t.Fatalf("marks %q %v, want %s", left, err, broken)
+	// Nothing reads it again, so the job is quiet from here on.
+	if err := traces.RefreshRound(ctx, st); err != nil {
+		t.Fatalf("a round after the scan ended answered %v, want nothing left to do", err)
+	}
+	// A new span of that trace marks it as any trace: while it still cannot be rebuilt, the mark is not put back.
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO traces_dirty (project, trace_id) VALUES ('demo', $1)`, broken); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.RefreshTraces(ctx, 1000); n != 1 || err == nil || dirtyMarks(t, st) != 0 {
+		t.Fatalf("the trace marked again: %d %v, %d marks left; want 1, its error and none", n, err, dirtyMarks(t, st))
+	}
+	// Once it reads, its next mark rebuilds it, with its root_status.
+	if _, err := st.Pool().Exec(ctx, `UPDATE spans SET trace_metadata = '{}' WHERE trace_id = $1`, broken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO traces_dirty (project, trace_id) VALUES ('demo', $1)`, broken); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, st, 1)
+	if unset := summaryCount(t, st, `root_status = ''`); unset != 0 {
+		t.Fatalf("%d summaries have no root_status after the trace was marked and rebuilt, want none", unset)
+	}
+}
+
+// scanLeft is 1 while the scan of the summaries stored before root_status has a key to go on from, 0 once it ended.
+func scanLeft(t *testing.T, st *store.PG) (left int) {
+	t.Helper()
+	if err := st.Pool().QueryRow(context.Background(), `SELECT count(*) FROM traces_summary_scan`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	return left
+}
+
+// A project whose settings do not decode has more summaries stored before root_status than one RefreshTraces call
+// takes marks, and none of them can be rebuilt. The scan goes past them all and rebuilds the summaries after them,
+// and a trace that comes in meanwhile is summarized in the round that finds its mark. Before, each failed summary
+// was marked again: once 1000 such marks waited, every round took them, failed and ended before the scan, for good,
+// and a trace coming in waited behind them.
+func TestSummaryScanGoesPastAProjectThatFails(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	st := testdb.Store(t)
+	newProject(t, st, "broken")
+	newProject(t, st, "demo")
+	const n, after = traces.RefreshLimit + 5, 5
+	settled := func(project string, count int) {
+		t.Helper()
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status)
+			SELECT $1, lpad(to_hex(i), 32, '0'), lpad(to_hex(i), 16, '0'), gen_random_uuid(), 'checkout', 'span', 'internal', now(), now(), 'ok'
+			FROM generate_series(1, $2::int) AS i`, project, count); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The broken project's summaries come first in key order, the healthy project's after them.
+	settled("broken", n)
+	settled("demo", after)
+	refresh(t, st, traces.RefreshLimit)
+	refresh(t, st, n+after-traces.RefreshLimit)
+	beforeRootStatus(t, st)
+	if err := putObs(st, "broken", core.KindSettings, "project", `{"observability":{"traces":{"sample":1}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = '{"observability": 5}' WHERE project = 'broken' AND kind = 'settings'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := traces.ProjectSettings(ctx, st, "broken"); err == nil {
+		t.Fatal("the settings of the broken project read: the test shows nothing")
+	}
+
+	// A trace comes in each round, and that round summarizes it: its mark never waits behind the ones that fail.
+	incoming := func(round int) string {
+		t.Helper()
+		id := fmt.Sprintf("%032x", 0xf000+round)
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO spans (project, trace_id, span_id, id, name, type, kind, started_at, ended_at, status)
+			VALUES ('demo', $1, lpad(to_hex($2::int), 16, '0'), gen_random_uuid(), 'checkout', 'span', 'internal', now(), now(), 'ok')`,
+			id, 0xf000+round); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	// The round that reads the last batch ends there, so the next one rebuilds what that batch marked.
+	failures, rounds := 0, 0
+	for round := 1; scanLeft(t, st) > 0 || dirtyMarks(t, st) > 0; round++ {
+		if round > 8 {
+			t.Fatalf("after %d rounds the scan has not ended or marks wait: %d marks, and %d of the %d summaries after the broken project's have no root_status",
+				round-1, dirtyMarks(t, st), summaryCount(t, st, `project = 'demo' AND root_status = ''`), after)
+		}
+		rounds = round
+		id := incoming(round)
+		roundErr := traces.RefreshRound(ctx, st)
+		var some *core.TraceRefreshError
+		if errors.As(roundErr, &some) {
+			failures += some.Failed
+		}
+		if _, err := st.GetTrace(ctx, "demo", id); err != nil {
+			t.Errorf("round %d: the trace that came in was not summarized in it: %v (the round answered %v)", round, err, roundErr)
+		}
+	}
+	if failures == 0 {
+		t.Fatal("no round answered a trace that failed")
+	}
+	// The scan reached the summaries after the broken project's, and nothing waits.
+	if got := summaryCount(t, st, `project = 'demo' AND root_status = 'ok'`); got != after+rounds {
+		t.Fatalf("%d summaries of the healthy project have their root_status, want the %d after the broken project's and the %d that came in",
+			got, after, rounds)
+	}
+	if got := summaryCount(t, st, `project = 'broken' AND root_status = ''`); got != n {
+		t.Fatalf("%d summaries of the broken project have no root_status, want all %d: nothing of it can be rebuilt", got, n)
+	}
+	if got := summaryCount(t, st, `project = 'broken'`); got != n {
+		t.Fatalf("%d summaries of the broken project are left, want %d: the scan deletes nothing", got, n)
+	}
+	if marks := dirtyMarks(t, st); marks != 0 {
+		t.Fatalf("%d marks wait after the scan, want none: a summary the scan could not rebuild is not marked again", marks)
 	}
 }
 
