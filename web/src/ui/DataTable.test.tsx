@@ -985,6 +985,35 @@ describe('DataTable, the refreshed row', () => {
     expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('dtbl-inl');
   });
 
+  it("orders a header that sorts and has help as name, mark, arrow: the mark stands 4px after the name and the arrow after the mark", async () => {
+    const columns = COLUMNS.map((c) => (c.key === 'name' ? { ...c, help: 'What a call is made for.' } : c.key === 'calls' ? { ...c, help: 'Calls in the last 7 days.' } : c));
+    render(<DataTable rows={OPS} columns={columns} rowKey={key} label="Operations" />);
+    // The parts are the same in every header: the button, with the name and then the arrow in it, and the mark
+    // after the button. jsdom lays nothing out, so where each is drawn is read from the sheet.
+    const left = screen.getByRole('columnheader', { name: /Operation/ });
+    expect(left.classList.contains('r')).toBe(false);
+    expect([...left.children].map((c) => c.className)).toEqual(['dtbl-sort', 'term-w flag flag-c dtbl-help']);
+    expect([...left.querySelector('.dtbl-sort')!.childNodes].map((n) => n.nodeName)).toEqual(['#text', 'svg']);
+    const css = await sheet();
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    // The mark is the kit's 12px icon, 4px after the name wherever it follows one: a header with no sort, and a
+    // right-aligned one, whose button ends at its name.
+    expect(wide).toContain('.dtbl thead .dtbl-help{margin-left:4px}');
+    expect(/\.dtbl-sort\{([^}]*)\}/.exec(wide)![1]).toContain('gap:3px;');
+    // In a left-aligned header that sorts, the button keeps room between its name and its arrow for the mark and
+    // 4px on each side of it (4 + 12 + 4), and the mark moves back into it: the button ends 20px of gap and the
+    // arrow's 12px after the name (its 4px of padding and of margin cancel), and the mark starts 28px before that
+    // end, 4px after the name. Its 16px at the right (4px and the arrow) keep the cell as wide as its parts.
+    expect(wide).toContain('.dtbl thead th:not(.r) > .dtbl-sort:has(+ .dtbl-help){gap:20px}');
+    expect(wide).toContain('.dtbl thead th:not(.r) > .dtbl-sort + .dtbl-help{margin:0 16px 0 -28px}');
+    // A phone's bar of sort buttons is not this header: both rules are a wide screen's.
+    const at = wide.indexOf('.dtbl thead th:not(.r) > .dtbl-sort:has(');
+    expect(wide.lastIndexOf('@media (min-width:768px){', at)).toBeGreaterThan(wide.lastIndexOf('\n}\n', at));
+    // A right-aligned header keeps its arrow before the name, so its mark is the last thing in it, at the edge.
+    const right = screen.getByRole('columnheader', { name: /Calls/ });
+    expect([right.classList.contains('r'), [...right.children].map((c) => c.className)]).toEqual([true, ['dtbl-sort', 'term-w flag flag-c dtbl-help']]);
+  });
+
   it('puts the sort arrow before the name of a right-aligned column, inside the column, and after the name of any other', async () => {
     render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" sort={{ key: 'calls', dir: 'desc' }} />);
     // The arrow is in the button with the name, so it is inside the header cell whichever side it is on.

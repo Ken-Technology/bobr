@@ -28,8 +28,8 @@
    is inside the column: after the name it would hang in the cell's padding, past the numbers ("Saved" over
    "$38.81") and, in the last column, at the page's edge. No screen's sheet moves it (DataTable.test.tsx). */
 .dtbl .r .dtbl-sort{flex-direction:row-reverse}
-/* a column's help (Column.help): the kit's Flag after the header's name, beside the sort button and not in it */
-.dtbl thead .dtbl-help{margin-left:6px}
+/* a column's help (Column.help): the kit's Flag, 4px after the header's name, beside the sort button and not in it */
+.dtbl thead .dtbl-help{margin-left:4px}
 
 /* the checkbox column */
 .dtbl .dtbl-ckcol{width:36px}
@@ -152,6 +152,13 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
 .dark .dtbl tbody .dtbl-band > td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
 @media (min-width:768px){
   .dark .dtbl thead th,.dark .dtbl thead td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+  /* A header that sorts and has help reads name, mark, arrow: the mark belongs to the name, and after the arrow's
+     room it stood 25px from it. The mark is not in the button (a press on it explains, and sorts nothing), so the
+     button keeps the mark's room between its name and its arrow (4px, the mark's 12px, 4px) and the mark, which
+     follows the button, moves back into that room; its right margin gives the cell the arrow's width back. A
+     right-aligned header keeps its arrow first (above) and its mark after the name, at the column's edge. */
+  .dtbl thead th:not(.r) > .dtbl-sort:has(+ .dtbl-help){gap:20px}
+  .dtbl thead th:not(.r) > .dtbl-sort + .dtbl-help{margin:0 16px 0 -28px}
   /* a column that keeps its cells on one line (Column.nowrap): a time, a row of chips. A phone row wraps. */
   .dtbl .dtbl-nw{white-space:nowrap}
   .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
