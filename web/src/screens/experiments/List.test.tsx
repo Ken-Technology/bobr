@@ -66,8 +66,12 @@ const plain = (word: HTMLElement) => {
 // tipOf is what a word of a row says on hover.
 const tipOf = (word: HTMLElement) => word.closest('.resw')!.getAttribute('title');
 
-// weightsOf is the current phase's weights in an experiment's row.
-const weightsOf = (name: string) => rowOf(name).querySelector('.exl-w')?.textContent;
+// weightsOf is the current phase's weights in an experiment's row: [what the row draws, what its tooltip and a
+// screen reader say].
+const weightsOf = (name: string) => {
+  const w = rowOf(name).querySelector('.exl-w')!;
+  return [w.querySelector('[aria-hidden="true"]')?.textContent, w.getAttribute('title'), w.querySelector('.sr')?.textContent];
+};
 
 // names are the experiments' names in the order the list shows them.
 const names = () => within(table()).getAllByRole('rowheader').map((h) => (h.querySelector('a.dtbl-link') ?? h).textContent);
@@ -83,7 +87,8 @@ describe('experiment list', () => {
     await screen.findByRole('link', { name: 'draft-concise' });
 
     const concluded = within(rowOf('draft-concise'));
-    expect(weightsOf('draft-concise')).toBe('default 50 / concise 50');
+    // The shares stand after the phase, on its line; the arms they belong to are on the tooltip.
+    expect(weightsOf('draft-concise')).toEqual(['50 / 50', 'default 50 / concise 50', 'default 50 / concise 50']);
     // The same newest report as the experiment's page shows: phase 3, cost_per_call -90.3%.
     for (const text of ['support.draft', 'Phase 3', '10 days', 'Split as planned', 'cost_per_call', '\u221290.3%', '\u221294.2% to \u221286.4%', 'Guardrail broken']) {
       expect(concluded.getByText(text), text).toBeTruthy();
@@ -110,11 +115,12 @@ describe('experiment list', () => {
     expect(leadOf('reply-thinking')).toEqual(['Running', 'run']);
     expect(rowOf('reply-thinking').querySelector('.exl-state')).toBeNull();
     expect(running.queryByText('running')).toBeNull();
-    expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
+    expect(weightsOf('reply-thinking')).toEqual(['80 / 20', 'default 80 / low-thinking 20', 'default 80 / low-thinking 20']);
     // latency_ms -60 ms on the page, -2.7% of the control's 2.2 s. The interval is its two ends in words, as the
     // page says it, with the bracket form a report prints on hover.
     expect(running.getByText('\u22122.7%')).toBeTruthy();
     expect(running.getByText('\u22128.1% to +2.7%').getAttribute('title')).toBe('Interval [\u22128.1%, +2.7%]');
+    expect(running.getByText('\u22122.7%').getAttribute('title')).toBe('Interval [\u22128.1%, +2.7%]');
     // A comparison that is not decided yet stands back, in the secondary tone.
     expect(plain(running.getByText('Undecided'))).toBe('quiet');
 
@@ -140,6 +146,18 @@ describe('experiment list', () => {
     // The days are a number: at the right of their column, on one line as every cell is.
     expect(cellOf('reply-thinking', 'Running').className.split(' ')).toEqual(expect.arrayContaining(['r', 'dtbl-nw']));
     for (const h of ['Phase', 'Split', 'Primary metric', 'Result']) expect(cellOf('reply-thinking', h).classList.contains('dtbl-nw'), h).toBe(true);
+  });
+
+  it('draws a cell on one line, so a row is as high as every list\'s: nothing stacks in a cell, and no row is padded', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/list.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.exl .exl-phase,.exl .exl-metric,.exl .exl-res{display:flex;align-items:baseline;gap:8px;min-width:0}');
+    expect(css).not.toContain('flex-direction:column;gap:3px');
+    expect(css).not.toContain('.exl .exl-fold .dtbl-name{flex-direction:column');
+    expect(css).not.toContain('padding-top:23px');
+    // An interval the line has no room for (beside several arms, in a folded row) is kept for a screen reader.
+    expect(css).toContain('.exl :is(.exl-metric.many,.exl-fold) .exl-ci{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
   });
 
   it('orders running before drafts, newest first', async () => {
@@ -254,16 +272,16 @@ describe('experiment list', () => {
   });
 
   // The table's box is the window less the sidebar: 1,044px in a 1280px window, 788px at 1024px and 532px at 768px,
-  // and the eight columns need 1,057px with the demo's rows: they scrolled sideways inside the box. So the table gives
-  // up columns in steps. Under 1340px the split is said with the result when it is not as planned; under 1280px the
-  // operation's tag goes under the name and the days into the phase's line; under 1024px the phase goes too.
+  // and the eight columns need 1,125px with the demo's rows: they scrolled sideways inside the box. So the table gives
+  // up columns in steps. Under 1380px the split is said with the result when it is not as planned; under 1280px the
+  // operation's tag goes after the name and the days into the phase's line; under 1024px the phase goes too.
   const at = (width: number) => (q: string) => {
     const max = Number(/max-width: (\d+)px/.exec(q)?.[1] ?? 0);
     return { matches: width <= max, media: q, addEventListener() {}, removeEventListener() {} };
   };
   const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent);
 
-  it('folds to five columns from 1024px to 1279px: the operation under the name, the days in the phase, the split with the result', async () => {
+  it('folds to five columns from 1024px to 1279px: the operation after the name, the days in the phase, the split with the result', async () => {
     vi.stubGlobal('matchMedia', at(1024));
     try {
       renderWithApp({ routes: listFixtures, hash: '#/experiments' });
@@ -275,11 +293,16 @@ describe('experiment list', () => {
       expect(tag.getAttribute('href')).toBe('#/operations/support.reply');
       expect(tag.closest('.dtbl-after')).not.toBeNull();
       expect(within(title as HTMLElement).getByRole('link', { name: 'reply-thinking' }).contains(tag)).toBe(false);
-      // The row says it folds, so the stylesheet puts the tag under the name.
+      // The row says it folds, so the stylesheet leaves a change's interval to its tooltip.
       expect(rowOf('reply-thinking').classList.contains('exl-fold')).toBe(true);
-      // How long it runs is on the phase's line, the weights under it as before.
-      expect(cellOf('reply-thinking', 'Phase').querySelector('.exl-phase > :first-child')!.textContent).toBe('Phase 1, 35 days');
-      expect(weightsOf('reply-thinking')).toBe('default 80 / low-thinking 20');
+      // How long it runs is on the phase's line. The line has no room for the weights: they are on its tooltip, and
+      // a screen reader hears them after the phase.
+      const phase = cellOf('reply-thinking', 'Phase').querySelector('.exl-phase')!;
+      // The demo's experiment started on a fixed day, so how many days it has run is whatever today makes it.
+      expect(phase.querySelector(':scope > :first-child')!.textContent).toMatch(/^Phase 1, \d+ days$/);
+      expect(phase.getAttribute('title')).toBe('default 80 / low-thinking 20');
+      expect([...phase.querySelector('.exl-w')!.classList]).toContain('sr');
+      expect(phase.textContent).toMatch(/^Phase 1, \d+ days, default 80 \/ low-thinking 20$/);
       expect(cellOf('classify-small', 'Phase').textContent).toContain('Not started');
       // A split as planned needs no line of its own.
       expect(within(rowOf('reply-thinking')).queryByText('Split as planned')).toBeNull();
@@ -329,8 +352,8 @@ describe('experiment list', () => {
     }
   });
 
-  it('leaves out the Split column alone from 1280px to 1339px, and says a split that is not as planned with the result', async () => {
-    vi.stubGlobal('matchMedia', at(1280));
+  it('leaves out the Split column alone from 1280px to 1379px, and says a split that is not as planned with the result', async () => {
+    vi.stubGlobal('matchMedia', at(1379));
     try {
       renderWithApp({ routes: [answer({ experiments: [summary({ split: 'too_few' }), summary({ name: 'reply-fine' })] })], hash: '#/experiments' });
       await screen.findByRole('link', { name: 'reply-short' });
@@ -346,8 +369,8 @@ describe('experiment list', () => {
     }
   });
 
-  it('keeps all eight columns from 1340px', async () => {
-    vi.stubGlobal('matchMedia', at(1340));
+  it('keeps all eight columns from 1380px', async () => {
+    vi.stubGlobal('matchMedia', at(1380));
     try {
       renderWithApp({ routes: listFixtures, hash: '#/experiments' });
       await screen.findByRole('link', { name: 'draft-concise' });
@@ -493,7 +516,7 @@ describe('experiment list', () => {
     expect(row.getByText('\u22120.002 to \u22120.0004568').getAttribute('title')).toBe('Interval [\u22120.002, \u22120.0004568]');
   });
 
-  it('shows one line per treatment arm, each named, with its verdict', async () => {
+  it('names each treatment arm with its change and its verdict on the cell\'s one line, the intervals on the changes\' tooltips', async () => {
     const two = summary();
     two.primary!.comparisons = [
       { variant: 'short', change: -100, relative: -0.04, relative_low: -0.06, relative_high: -0.02, verdict: 'better', alpha: 0.025 },
@@ -505,6 +528,10 @@ describe('experiment list', () => {
     expect(lines('Primary metric')).toEqual(['short\u22124.0%\u22126.0% to \u22122.0%', 'long+12.0%+8.0% to +16.0%']);
     // The verdicts name their arms too: on a phone they are not beside the changes.
     expect(lines('Result')).toEqual(['shortBetter', 'longWorse']);
+    // Two intervals do not fit the line: the stylesheet leaves them to the tooltips of a metric marked many.
+    const metric = cellOf('reply-short', 'Primary metric').querySelector('.exl-metric')!;
+    expect(metric.classList.contains('many')).toBe(true);
+    expect(within(metric as HTMLElement).getByText('+12.0%').getAttribute('title')).toBe('Interval [+8.0%, +16.0%]');
     // An arm's verdict is a finding, in plain words: the row's mark stays the experiment's state.
     const result = within(cellOf('reply-short', 'Result'));
     expect([plain(result.getByText('Better')), plain(result.getByText('Worse'))]).toEqual(['text', 'text']);

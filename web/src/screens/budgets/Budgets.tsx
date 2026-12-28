@@ -25,6 +25,7 @@ import { closeSheet, href, navigate, parseHash, replaceHash } from '../../shell/
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
 import { useBulk } from '../../ui/BulkBar';
+import { nameBreaks } from '../../ui/ChangeLine';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -32,7 +33,7 @@ import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
-import { Meter as KitMeter } from '../../ui/Meter';
+import { Meter as KitMeter, MeterKey } from '../../ui/Meter';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
@@ -135,15 +136,15 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
       cell: (b) => <BudgetMark spec={b.spec} state={b.state} /> },
-    // The name is text: the table makes it the row's link to the budget's page (rowHref), on one line, cut with all
-    // of it in its tooltip only when the row is out of width.
-    { key: 'name', header: 'Name', hideable: false, phone: 'title', cell: (b) => b.name },
+    // The table makes the name the row's link to the budget's page (rowHref), with all of it in the link's tooltip
+    // (rowTitle). One too long for its line goes on to a second, only after a dot or a hyphen; a phone cuts it.
+    { key: 'name', header: 'Name', hideable: false, phone: 'title', cell: (b) => (phone ? b.name : nameBreaks(b.name)) },
     // On a phone a budget reads as a row of the other lists does: the mark, the name and the type at the end;
     // then what it counts (a name like metered-op does not say what it limits), the window, and the bar with what
     // was spent under it on a line of its own, each saying what it is without its header.
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (b) => <Scope spec={b.spec} /> },
     { key: 'window', header: 'Window', phone: 'line', phoneLabel: false, cell: (b) => <Window b={b} /> },
-    { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
+    { key: 'used', header: <>Used<MeterKey /></>, label: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
     // What it does when spent is a kind of budget: plain words in the secondary tone, as a type column is.
     { key: 'type', header: 'Type', phone: 'end', cell: (b) => <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span> },
   ];
@@ -182,7 +183,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             : <Button variant="outline" href={href('spend')}>Open Spend</Button>,
         }}>
         <DataTable rows={shown} columns={cols.columns} rowKey={(b) => b.name} label="Budgets" stickyHeader density={density}
-          rowHref={budgetHref} {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+          rowHref={budgetHref} rowTitle={(b) => b.name} {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         <div className="bud-notes">
           {/* The kit's fold, closed until asked for: one sentence for each state the list shows, then what the bar
               draws. It is the one line under the table, so nothing shows half cut above the list's footer. */}
@@ -254,10 +255,10 @@ export function Window({ b }: { b: Pick<BudgetStatus, 'spec' | 'resets_at'> }) {
 
 // Used is a budget's bar over one line: the amounts, then why the row matters now, when it does: when the budget
 // runs out, if the forecast says it does, and whose calls a spent hard budget on callers blocks. The line is as
-// wide as the cell, which at 1280px holds the longest line a row writes (budgets.css): the reason gives way first
+// wide as the cell, which from 1280px up holds the longest line a row writes (budgets.css): the reason gives way first
 // and ends in an ellipsis only when the row is out of width, the amounts after it, and the line's tooltip says all
-// of it.
-function Used({ b }: { b: BudgetStatus }) {
+// of it. The Spend overview's Near a limit card draws the same cell.
+export function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
   const out = b.forecast?.runs_out_at;
   const why = [out && `Runs out ${dateShort(out)}`, who.length > 0 && `Blocks calls from ${who.join(' and ')}`].filter(Boolean).join('. ');

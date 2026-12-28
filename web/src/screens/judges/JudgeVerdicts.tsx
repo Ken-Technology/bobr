@@ -15,7 +15,8 @@ import { ago, count, decimal, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
+import { EntityLink } from '../../ui/EntityLink';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import type { JudgeOverview } from './judges';
 import '../../styles/entity.css';
 import './judge-verdicts.css';
@@ -62,7 +63,7 @@ function where(v: Verdict, cand: boolean): ReactNode {
     return (
       <span className="jgv-where">
         <span className="jgv-case">
-          <a className="ent mono" href={caseHref(v.run, v.case)}>{v.case}</a>
+          <EntityLink kind="run" name={v.run} href={caseHref(v.run, v.case)} variant="tag">{v.case}</EntityLink>
           {v.held_out && <Pill tone="neutral">held out</Pill>}
         </span>
         <span className="jgv-run">
@@ -129,14 +130,15 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
   const [busy, setBusy] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
   const [show, setShow] = useState<Show>('all');
-  const heading = <h2 className="jg-h2">{TITLE}</h2>;
+  // The title is the card's header, as the page's other sections have theirs.
+  const heading = <CardHeader title={TITLE} />;
 
   if (first.error) {
     return (
-      <>
+      <Card>
         {heading}
-        <Card><ErrorState error={first.error} onRetry={first.reload} /></Card>
-      </>
+        <ErrorState error={first.error} onRetry={first.reload} />
+      </Card>
     );
   }
   if (!first.data) return null;
@@ -144,14 +146,12 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
   const all = [...first.data.verdicts, ...(older?.verdicts ?? [])];
   if (all.length === 0) {
     return (
-      <>
+      <Card>
         {heading}
-        <Card>
-          <EmptyState className="sm" icon="eval" title="No verdicts yet" action={<Button size="sm" href={href('evals')}>Open eval runs</Button>}>
-            This version has judged no answer yet: its verdicts show here after an eval run that uses it.
-          </EmptyState>
-        </Card>
-      </>
+        <EmptyState className="sm" icon="eval" title="No verdicts yet" action={<Button size="sm" href={href('evals')}>Open eval runs</Button>}>
+          This version has judged no answer yet: its verdicts show here after an eval run that uses it.
+        </EmptyState>
+      </Card>
     );
   }
 
@@ -184,28 +184,26 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
   const none = (rows.length === 1 ? 'The one verdict read so far is not one of these.' : `None of the ${count(rows.length)} verdicts read so far.`) + readMore;
   const some = `${count(listed.length)} of the ${count(rows.length)} verdicts read so far.${readMore}`;
   return (
-    <>
+    <Card className="jgv">
       {heading}
-      <Card className="jgv">
-        {!overview.trust.counts && <p className="jgv-p">{NOT_COUNTED}</p>}
-        {rows.length > 0 && (
-          <div className="jgv-filter"><Segmented<Show> label="Show verdicts" value={show} onChange={setShow} options={options} /></div>
-        )}
-        {listed.length > 0 && (
-          <DataTable label={TITLE} rows={listed} rowKey={(r) => String(r.n)} columns={columns(criteria.length > 1, manyCandidates)} />
-        )}
-        {rows.length > 0 && listed.length === 0 && <p className="jgv-p muted">{none}</p>}
-        {show !== 'all' && next && listed.length > 0 && <p className="jgv-p muted">{some}</p>}
-        {hidden > 0 && <p className="jgv-p muted">{leftOutLine(hidden)}</p>}
-        {next && (
-          <div className="jgv-more">
-            <Button size="sm" held={busy} onClick={() => void more()}>{busy ? 'Loading' : 'Load more'}</Button>
-            {moreError !== null && (
-              <span className="jgv-err" role="alert">{moreError instanceof ApiError ? moreError.message : 'Something went wrong.'}</span>
-            )}
-          </div>
-        )}
-      </Card>
-    </>
+      {!overview.trust.counts && <p className="jgv-p">{NOT_COUNTED}</p>}
+      {rows.length > 0 && (
+        <div className="jgv-filter"><Segmented<Show> label="Show verdicts" value={show} onChange={setShow} options={options} /></div>
+      )}
+      {listed.length > 0 && (
+        <DataTable label={TITLE} rows={listed} rowKey={(r) => String(r.n)} columns={columns(criteria.length > 1, manyCandidates)} />
+      )}
+      {rows.length > 0 && listed.length === 0 && <p className="jgv-p muted">{none}</p>}
+      {show !== 'all' && next && listed.length > 0 && <p className="jgv-p muted">{some}</p>}
+      {hidden > 0 && <p className="jgv-p muted">{leftOutLine(hidden)}</p>}
+      {next && (
+        <div className="jgv-more">
+          <Button size="sm" held={busy} onClick={() => void more()}>{busy ? 'Loading' : 'Load more'}</Button>
+          {moreError !== null && (
+            <span className="jgv-err" role="alert">{moreError instanceof ApiError ? moreError.message : 'Something went wrong.'}</span>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }

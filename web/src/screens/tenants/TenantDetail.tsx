@@ -12,6 +12,7 @@ import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import { ago, count, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -30,6 +31,7 @@ import { windowLines } from '../budgets/budgets';
 import { atLimitWords, overWords, type Quota, QuotaBar, quotaText, useQuotas } from '../keys/quota';
 import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
+import { useMedia } from '../registry/useMedia';
 import {
   failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30, SPEND_WORD,
   type TenantKeyItem, type TenantKeyList, tenantState, useAll, useStale,
@@ -93,16 +95,27 @@ function Block({ title, n, children }: { title: string; n?: number; children: Re
   );
 }
 
-// claims are a key's privacy claims as chips, each with the evidence as its tooltip; nothing for a key with none.
-function claims(k: TenantKeyItem): ReactNode {
+// claimsOf are a key's privacy claims in words, and claims the same as chips, each with the evidence as its tooltip;
+// nothing for a key with none.
+function claimsOf(k: TenantKeyItem): string[] {
   const p = k.privacy ?? {};
-  const chips: string[] = [];
-  if (p.zdr) chips.push(`ZDR ${LEVEL[p.zdr]}`);
-  if (p.no_training) chips.push(`no training ${LEVEL[p.no_training]}`);
-  for (const r of p.regions ?? []) chips.push(`region ${r}`);
-  if (!chips.length) return undefined;
-  return <span className="tn-claims">{chips.map((t) => <Chip key={t} size="sm" outline title={p.evidence || undefined}>{t}</Chip>)}</span>;
+  return [
+    ...(p.zdr ? [`ZDR ${LEVEL[p.zdr]}`] : []), ...(p.no_training ? [`no training ${LEVEL[p.no_training]}`] : []),
+    ...(p.regions ?? []).map((r) => `region ${r}`),
+  ];
 }
+function claims(k: TenantKeyItem): ReactNode {
+  const words = claimsOf(k);
+  if (!words.length) return undefined;
+  return <span className="tn-claims">{words.map((t) => <Chip key={t} size="sm" outline title={k.privacy?.evidence || undefined}>{t}</Chip>)}</span>;
+}
+const createdOf = (k: TenantKeyItem) => `${ago(k.created_at)} by ${k.created_by}`;
+
+// The widths under which the keys leave columns out, so the table is never wider than its card: the claims and who
+// made the key under 1236px, its last good call and its last error under 900px. A key has no page of its own, so
+// its row then says them in a line under itself.
+const NO_SETUP = '(max-width: 1235px)';
+const NO_LAST = '(max-width: 899px)';
 
 // lastError is a key's last error in words: "auth, 6 min ago"; nothing for a key with none.
 function lastError(k: TenantKeyItem): string | undefined {
@@ -131,7 +144,7 @@ function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | 
       return <span className="tn-kind" title={MODE_TITLE[mode]}>{mode}</span>;
     } },
     { key: 'claims', header: 'Claims', phone: 'hide', cell: claims },
-    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '210px', cell: (k) => `${ago(k.created_at)} by ${k.created_by}` },
+    { key: 'created', header: 'Created', phone: 'hide', maxWidth: '210px', cell: createdOf },
     { key: 'ok', header: 'Last OK', phone: 'line', cut: true, cell: (k) => (k.health?.last_ok_at ? ago(k.health.last_ok_at) : undefined) },
     // An error the key recovered from is quieter than one it still has.
     { key: 'err', header: 'Last error', phone: 'line', cell: (k) => {
@@ -172,11 +185,14 @@ function deletePickPath(p: Pick): string {
   return '/admin/v1/picks?' + q.toString();
 }
 
-// STALE_WHY is what a stale pick means, as its mark says on hover.
+// STALE_WHY is what a stale pick means, as its mark says on hover, and STALE_ROW the same beside the pick's model,
+// where a person reads it without a pointer.
 const STALE_WHY = "The operation no longer allows this model: calls run on the operation's model";
+const STALE_ROW = "No longer allowed, so calls run on the operation's model";
 
 // pickColumns are a stored pick's cells, its state first: amber when stale, an empty ring when nothing checked it.
-// The mark says the state, once: no column repeats "Stale" in words beside it.
+// The mark says the state, once: no column repeats "Stale" in words, and beside a stale pick's model the row says
+// why it is not used. A row's one action is in its menu.
 function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) => void) | undefined): Column<Pick>[] {
   return [
     { key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, cell: (p) => {
@@ -184,11 +200,16 @@ function pickColumns(stale: Map<string, boolean | undefined>, del: ((p: Pick) =>
       return s ? <StatusMark value="stale" title={STALE_WHY} /> : s === false ? <StatusMark tone="ok" label="In use" /> : <StatusMark tone="none" label="Not checked" />;
     } },
     { key: 'scope', header: 'Scope', phone: 'title', cell: (p) => <Target operation={p.operation} group={p.group} entity={p.entity} /> },
-    { key: 'model', header: 'Model', phone: 'line', cell: (p) => <EntityLink kind="model" name={p.model} /> },
+    { key: 'model', header: 'Model', phone: 'line', cell: (p) => (
+      <span className="tn-pick">
+        <EntityLink kind="model" name={p.model} variant="tag" />
+        {stale.get(pickId(p)) && <span className="tn-stale">{STALE_ROW}</span>}
+      </span>
+    ) },
     { key: 'set', header: 'Set', phone: 'line', cell: (p) => `by ${p.set_by}, ${ago(p.set_at)}` },
     ...(del ? [{
-      key: 'acts', header: '', label: 'Actions', align: 'right' as const, phone: 'line' as const,
-      cell: (p: Pick) => <Button size="xs" aria-label={`Delete pick ${scopeText(p)}`} onClick={() => del(p)}>Delete</Button>,
+      key: 'acts', header: '', label: 'Actions', width: '56px', align: 'right' as const, phone: 'end' as const,
+      cell: (p: Pick) => <MoreMenu label={`More for pick ${scopeText(p)}`} items={[{ key: 'delete', label: 'Delete', danger: true, run: () => del(p) }]} />,
     }] : []),
   ];
 }
@@ -313,6 +334,18 @@ export function TenantDetail({ tenant }: { tenant: string }) {
       send: (reason) => send('DELETE', vendorPath, undefined, { reason }),
     });
   } : undefined), [mayKeys, path, keys.reload]);
+  // A phone draws a key's row from its own columns, so nothing is left out by width for it.
+  const phone = usePhone();
+  const noSetup = useMedia(NO_SETUP) && !phone;
+  const noLast = useMedia(NO_LAST) && !phone;
+  const keysOut = [noSetup && 'claims', noSetup && 'created', noLast && 'ok', noLast && 'err'];
+  const keyUnder = (k: TenantKeyItem) => {
+    const words = [
+      noLast && k.health?.last_ok_at && `Last OK ${ago(k.health.last_ok_at)}`, noLast && lastError(k) && `Last error: ${lastError(k)}`,
+      noSetup && `Created ${createdOf(k)}`, noSetup && claimsOf(k).length > 0 && `Claims: ${claimsOf(k).join(', ')}`,
+    ].filter(Boolean).join(' \u00b7 ');
+    return words ? <p className="tn-under">{words}</p> : undefined;
+  };
   const pickColumnsNow = useMemo(() => pickColumns(stale, mayDelete ? (p) => setAsk({
     title: 'Delete the pick?', label: 'Delete', danger: true, said: `Deleted the pick for ${scopeText(p)}.`, done: picks.reload,
     text: "Deleting the pick sends this tenant's calls to the operation's model, or to a narrower pick. This cannot be undone.",
@@ -379,7 +412,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
             <Block title="Keys" n={keys.data ? live.length : undefined}>
               {dotted ? <p className="tn-note">This tenant's keys cannot be read: its name is a path segment.</p> : (
                 <Guard label="Keys" loading={!keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
-                  {() => (live.length ? <DataTable brief twoLine label="Keys" rows={live} columns={keyColumnsNow} rowKey={(k) => k.id} /> : (
+                  {() => (live.length ? <DataTable brief twoLine label="Keys" rows={live} columns={keyColumnsNow.filter((c) => !keysOut.includes(c.key))} rowKey={(k) => k.id} subRows={keyUnder} /> : (
                     <p className="tn-note">No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.</p>
                   ))}
                 </Guard>

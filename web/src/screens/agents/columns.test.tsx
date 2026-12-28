@@ -167,17 +167,21 @@ describe('QuotaLine', () => {
     expect(link.querySelector('.qt-t')?.textContent).toBe('82% of $5,000.00');
   });
 
-  it('says what a used-up quota does, and its window when it is a day', () => {
+  it('says what a used-up quota does in words of its color, and its window when it is a day', () => {
+    const words = () => [document.querySelector('.qt')?.className, document.querySelector('.qt-t')?.textContent, document.querySelector('.qt-t .qt-over')?.textContent];
     const { rerender } = render(<QuotaLine q={quota()} />);
-    expect(document.querySelector('.qt')?.className).toBe('qt over');
-    expect(document.querySelector('.qt-t')?.textContent).toBe('100% of $50.00, blocked');
+    // One that blocks is red, and says so.
+    expect(words()).toEqual(['qt over', '100% of $50.00, blocked', 'blocked']);
     expect(document.querySelector('.mtr-fill')?.className).toBe('mtr-fill fail');
+    // One that only alerts lets the calls through: amber, as on Home, and the words say the calls go on.
     rerender(<QuotaLine q={quota({ at_limit: 'alert', window: 'day', spent_usd: 60, share: 1.2 })} />);
-    expect(document.querySelector('.qt-t')?.textContent).toBe('120% of $50.00 a day, over');
-    // Over and not blocking is amber, as on Home: red says the quota refuses calls.
-    expect(document.querySelector('.qt')?.className).toBe('qt warn');
+    expect(words()).toEqual(['qt warn', '120% of $50.00 a day, still calling', 'still calling']);
     expect(document.querySelector('.mtr-fill')?.className).toBe('mtr-fill warn');
     rerender(<QuotaLine q={quota({ at_limit: 'switch', switch_to: 'small-1', share: 1 })} />);
-    expect([document.querySelector('.qt')?.className, document.querySelector('.mtr-fill')?.className]).toEqual(['qt warn', 'mtr-fill warn']);
+    expect(words()).toEqual(['qt warn', '100% of $50.00, switched', 'switched']);
+    expect(document.querySelector('.mtr-fill')?.className).toBe('mtr-fill warn');
+    // Under its limit a quota has no state to say: the amounts alone, in grey.
+    rerender(<QuotaLine q={quota({ spent_usd: 45, share: 0.9 })} />);
+    expect(words()).toEqual(['qt warn', '90% of $50.00', undefined]);
   });
 });

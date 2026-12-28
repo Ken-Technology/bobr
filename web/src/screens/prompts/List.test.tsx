@@ -82,14 +82,19 @@ describe('prompts list', () => {
     expect(counted.getAttribute('aria-current')).toBe('page');
   });
 
-  it('lists the prompts by name with their folder, labels, newest version, last change and bindings', async () => {
+  it('lists the prompts by their whole name, with their labels, newest version, last change and bindings', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
-    expect(names()).toEqual(['invoice-note', 'welcome', 'reply-system', 'tone', 'triage']);
-    expect(within(rowOf('reply-system')).getByText('support')).toBeTruthy();
-    expect(within(rowOf('invoice-note')).getByText('billing')).toBeTruthy();
+    await screen.findByRole('link', { name: 'support/reply-system' });
+    // A prompt has one name, the one its page and every tag of it say: its folder stands back before its last part,
+    // and no column says the folder a second time.
+    expect(names()).toEqual(['billing/invoice-note', 'onboarding/welcome', 'support/reply-system', 'support/tone', 'support/triage']);
+    expect([...rowOf('support/reply-system').querySelector('.pr-cell-name')!.childNodes].map((n) => [(n as HTMLElement).className ?? '', n.textContent]))
+      .toEqual([['pr-dir', 'support/'], ['', 'reply-system']]);
+    expect(within(screen.getByRole('table', { name: 'Prompts' })).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['Select', 'Status', 'Name', 'Labels', 'Newest', 'Last change', 'Used by', `Calls, ${RANGE}`]);
+    expect(await cssOf('prompts.css')).toContain('.pr .pr-dir{color:var(--muted)}');
 
-    const reply = rowOf('reply-system');
+    const reply = rowOf('support/reply-system');
     expect([...reply.querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['production v1', 'staging v2']);
     // A label is a name, not a state: production is the filled grey chip, the others are outlined, none is green.
     expect([...reply.querySelectorAll('.pill')].map((p) => p.className)).toEqual(['pill nt mono', 'pill ol mono']);
@@ -97,13 +102,13 @@ describe('prompts list', () => {
     expect(reply.textContent).toContain('by ana@example.com');
     expect(reply.textContent).toContain('support.reply');
     expect(reply.textContent).not.toContain('low-thinking');
-    expect([...rowOf('welcome').querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['staging v3']);
-    expect(rowOf('invoice-note').textContent).toContain('billing.note');
+    expect([...rowOf('onboarding/welcome').querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['staging v3']);
+    expect(rowOf('billing/invoice-note').textContent).toContain('billing.note');
   });
 
   it('shows the calls of the last 24 hours, the sum over every version, under the header Operations words the same way', async () => {
     const { calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
     await waitFor(() => expect(callsOf('support/reply-system')).toBe('214'));
     expect(callsOf('support/triage')).toBe('123');
     expect(callsOf('support/tone')).toBe('0');
@@ -127,23 +132,23 @@ describe('prompts list', () => {
       method: 'GET', path: '/admin/v1/prompts/billing%2Finvoice-note/stats', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'stats are down' } } }),
     };
     renderWithApp({ routes: [signedInAs('change'), failing, unread, ...promptFixtures()], hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
     // The leading columns are the ones Operations has, in its order: no gap where a status would be.
-    await waitFor(() => expect([...rowOf('reply-system').children].slice(0, 3).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ck', 'dtbl-ic', 'dtbl-title']));
+    await waitFor(() => expect([...rowOf('support/reply-system').children].slice(0, 3).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ck', 'dtbl-ic', 'dtbl-title']));
     // The mark is the worst of the row, read as an operation's is: serving, failing from 5% of failed calls, the
     // empty ring with no call, and it says when the calls could not be read.
-    await waitFor(() => expect(statusOf('reply-system')).toEqual(['ok', 'Serving: 214 calls in the last 24 hours']));
-    expect(statusOf('triage')).toEqual(['fail', 'Failing: 10% of 100 calls failed in the last 24 hours']);
-    expect(statusOf('tone')).toEqual(['none', 'No calls in the last 24 hours']);
-    await waitFor(() => expect(statusOf('invoice-note')).toEqual(['none', 'The calls of the last 24 hours could not be read']));
+    await waitFor(() => expect(statusOf('support/reply-system')).toEqual(['ok', 'Serving: 214 calls in the last 24 hours']));
+    expect(statusOf('support/triage')).toEqual(['fail', 'Failing: 10% of 100 calls failed in the last 24 hours']);
+    expect(statusOf('support/tone')).toEqual(['none', 'No calls in the last 24 hours']);
+    await waitFor(() => expect(statusOf('billing/invoice-note')).toEqual(['none', 'The calls of the last 24 hours could not be read']));
     // The name is said once, and the status has no column of words: the icon alone carries it.
     expect(within(screen.getByRole('table', { name: 'Prompts' })).getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
   });
 
   it('gives a person who may not change prompts no box: the row starts with its status', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...promptFixtures()], hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
-    await waitFor(() => expect([...rowOf('reply-system').children].slice(0, 2).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ic', 'dtbl-title']));
+    await screen.findByRole('link', { name: 'support/reply-system' });
+    await waitFor(() => expect([...rowOf('support/reply-system').children].slice(0, 2).map((c) => c.className.split(' ')[0])).toEqual(['dtbl-ic', 'dtbl-title']));
   });
 
   it('shows a dash for a prompt whose stats did not load', async () => {
@@ -151,33 +156,32 @@ describe('prompts list', () => {
       method: 'GET', path: '/admin/v1/prompts/support%2Ftone/stats', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'stats are down' } } }),
     };
     renderWithApp({ routes: [failing, ...promptFixtures()], hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'tone' });
-    await waitFor(() => expect(rowOf('tone').querySelector('td.r .dtbl-v')!.textContent).toBe(NONE));
+    await screen.findByRole('link', { name: 'support/tone' });
+    await waitFor(() => expect(rowOf('support/tone').querySelector('td.r .dtbl-v')!.textContent).toBe(NONE));
     await waitFor(() => expect(callsOf('support/reply-system')).toBe('214'));
   });
 
   it('filters label:, type: and the words in the browser, with no new request', async () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'welcome' });
+    await screen.findByRole('link', { name: 'onboarding/welcome' });
     const before = listCalls(calls);
     const search = screen.getByLabelText('Search prompts') as HTMLInputElement;
     await user.type(search, 'label:production{Enter}');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'welcome' })).toBeNull()); // staging only
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'onboarding/welcome' })).toBeNull()); // staging only
     expect(window.location.hash).toBe('#/prompts?label=production');
     // The word became a chip and left the field.
     expect(search.value).toBe('');
     expect(screen.getByRole('button', { name: 'Remove filter: Label is production' })).toBeTruthy();
 
     await user.type(search, 'type:chat{Enter}');
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'reply-system' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'support/reply-system' })).toBeNull());
     expect(window.location.hash).toBe('#/prompts?label=production&type=chat');
-    expect(screen.getByRole('link', { name: 'triage' })).toBeTruthy();
-    expect(within(rowOf('triage')).getByText('support')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'support/triage' })).toBeTruthy();
     expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toMatch(/^\d of 5 prompts$/);
 
     // Plain words narrow the rows as they are typed, in the name and the description.
     await user.type(search, 'tria');
-    expect(names()).toEqual(['triage']);
+    expect(names()).toEqual(['support/triage']);
     // One answer holds every prompt: no filter goes to the route.
     expect(listCalls(calls)).toBe(before);
     expect(calls.filter((c) => c.path === '/admin/v1/prompts').every((c) => [...c.query.keys()].length === 0)).toBe(true);
@@ -185,19 +189,19 @@ describe('prompts list', () => {
 
   it('opens a prompt from its row', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await user.click(await screen.findByRole('link', { name: 'reply-system' }));
+    await user.click(await screen.findByRole('link', { name: 'support/reply-system' }));
     expect(window.location.hash).toBe('#/prompts/support%2Freply-system');
   });
 
-  it('shows a nested folder as its whole path', async () => {
+  it('shows a nested folder as its whole path, before the name', async () => {
     const deep: PromptSummary = {
       name: 'support/billing/refund', type: 'text', newest_version: 1, labels: {}, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com', bindings: [],
     };
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [deep, { ...deep, name: 'support/a-first' }] } }) };
     renderWithApp({ routes: [list, ...promptFixtures()], hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'refund' });
-    expect(within(rowOf('refund')).getByText('support/billing')).toBeTruthy();
-    expect(names()).toEqual(['a-first', 'refund']); // by the whole name: support/a-first, then support/billing/refund
+    await screen.findByRole('link', { name: 'support/billing/refund' });
+    expect(within(rowOf('support/billing/refund')).getByText('support/billing/').className).toBe('pr-dir');
+    expect(names()).toEqual(['support/a-first', 'support/billing/refund']); // sorted by the whole name
   });
 
   it('asks for at most 6 prompts\' stats at a time', async () => {
@@ -222,7 +226,7 @@ describe('prompts list', () => {
       },
     ];
     renderWithApp({ routes, hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'p8' });
+    await screen.findByRole('link', { name: 'team/p8' });
     await waitFor(() => expect(asked).toHaveLength(9));
     expect(most).toBe(6);
   });
@@ -246,7 +250,7 @@ describe('prompts list', () => {
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     try {
       renderWithApp({ routes, hash: '#/prompts' });
-      await screen.findByRole('link', { name: 'p39' });
+      await screen.findByRole('link', { name: 'team/p39' });
       await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(40));
       const io = FakeObserver.last!;
       expect(io.options?.root).toBe(screen.getByRole('table', { name: 'Prompts' }).closest('.lbody'));
@@ -286,11 +290,11 @@ describe('prompts list', () => {
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     try {
       const { user } = renderWithApp({ routes, hash: '#/prompts' });
-      await screen.findByRole('link', { name: 'p199' });
+      await screen.findByRole('link', { name: 'team/p199' });
       await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(200));
-      expect(screen.queryByRole('link', { name: 'p200' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'team/p200' })).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Show 1 more' }));
-      await screen.findByRole('link', { name: 'p200' });
+      await screen.findByRole('link', { name: 'team/p200' });
       // The new row is watched too, by the observer that watches the others, each row once.
       await waitFor(() => expect(FakeObserver.last?.rows).toHaveLength(201));
       const io = FakeObserver.last!;
@@ -326,7 +330,7 @@ describe('prompts list', () => {
 
   it('draws New prompt in the header, filled and with the plus, once the project has a prompt', async () => {
     renderWithApp({ routes: [signedInAs('change'), ...promptFixtures()], hash: '#/prompts' });
-    await screen.findByRole('link', { name: 'reply-system' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
     const links = screen.getAllByRole('link', { name: 'New prompt' });
     expect(links).toHaveLength(1);
     expect([links[0].getAttribute('href'), links[0].className, links[0].querySelector('svg') !== null, links[0].closest('.hdr') !== null])
@@ -340,7 +344,7 @@ describe('prompts list', () => {
     expect(box.textContent).toContain('Nothing matches these filters.');
     await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(window.location.hash).toBe('#/prompts'));
-    expect(await screen.findByRole('link', { name: 'reply-system' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'support/reply-system' })).toBeTruthy();
   });
 
   it('lights All prompts in the scope switch, the first control of the toolbar', async () => {
@@ -366,11 +370,11 @@ describe('prompts list', () => {
   it('hides a column from the columns menu', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const table = await screen.findByRole('table', { name: 'Prompts' });
-    expect(within(table).getByRole('columnheader', { name: 'Folder' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: 'Newest' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Columns' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Folder' }));
-    expect(within(screen.getByRole('table', { name: 'Prompts' })).queryByRole('columnheader', { name: 'Folder' })).toBeNull();
-    expect(localStorage.getItem('bobr-cols:prompts')).toContain('folder');
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Newest' }));
+    expect(within(screen.getByRole('table', { name: 'Prompts' })).queryByRole('columnheader', { name: 'Newest' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:prompts')).toContain('newest');
   });
 
   it('draws a name as plain text with the row its link, what binds it as a tag, and counts the list', async () => {
@@ -381,12 +385,12 @@ describe('prompts list', () => {
     expect(first.querySelector('.mono')).toBeNull();
     expect(first.querySelector('svg')).toBeNull();
     expect(first.querySelector('a')!.getAttribute('href')).toMatch(/^#\/prompts\//);
-    const tag = within(rowOf('reply-system')).getByRole('link', { name: 'support.reply' });
+    const tag = within(rowOf('support/reply-system')).getByRole('link', { name: 'support.reply' });
     expect([tag.getAttribute('href'), tag.classList.contains('chip')]).toEqual(['#/operations/support.reply', true]);
-    // Folder is plain text, the newest version keeps the code font, and a prompt nothing binds has the table's dash.
+    // The newest version keeps the code font, and a prompt nothing binds has the table's dash.
     const cell = (row: HTMLElement, header: string) => [...row.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === header)!;
-    expect([cell(rowOf('reply-system'), 'Folder').classList.contains('mono'), cell(rowOf('reply-system'), 'Newest').classList.contains('mono')]).toEqual([false, true]);
-    expect(cell(rowOf('welcome'), 'Used by').querySelector('.dtbl-v')!.textContent).toBe(NONE);
+    expect(cell(rowOf('support/reply-system'), 'Newest').classList.contains('mono')).toBe(true);
+    expect(cell(rowOf('onboarding/welcome'), 'Used by').querySelector('.dtbl-v')!.textContent).toBe(NONE);
     expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('5 prompts');
   });
 
@@ -400,7 +404,7 @@ describe('prompts list', () => {
     };
     const list: FixtureRoute = { method: 'GET', path: '/admin/v1/prompts', reply: () => ({ body: { prompts: [bound] } }) };
     renderWithApp({ routes: [list, ...promptFixtures()], hash: '#/prompts' });
-    const used = (await screen.findByRole('link', { name: 'shared' })).closest('tr')!.querySelector('.pr-used')!;
+    const used = (await screen.findByRole('link', { name: 'team/shared' })).closest('tr')!.querySelector('.pr-used')!;
     expect([...used.children].map((c) => c.textContent)).toEqual(['support.reply', 'support.classify (b)', '+2']);
     // The count opens the prompt's Used by tab, which lists them all: a hover is not the only way to their names.
     const more = used.lastElementChild!;
@@ -413,7 +417,7 @@ describe('prompts list', () => {
 
   it('shows the count once in the demo: three operations bind support/reply-system, two named and one more', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    const used = (await screen.findByRole('link', { name: 'reply-system' })).closest('tr')!.querySelector('.pr-used')!;
+    const used = (await screen.findByRole('link', { name: 'support/reply-system' })).closest('tr')!.querySelector('.pr-used')!;
     expect([...used.children].map((c) => c.textContent)).toEqual(['support.reply', 'support.draft', '+1']);
     const more = used.lastElementChild!;
     expect([more.getAttribute('title'), more.getAttribute('href')]).toEqual(['agents.plan', '#/prompts/support%2Freply-system?tab=bindings']);
@@ -422,21 +426,76 @@ describe('prompts list', () => {
     expect(document.querySelectorAll('.pr-used > a[href$="?tab=bindings"]')).toHaveLength(1);
   });
 
-  it('draws a phone card in one shape: the name with its calls, then Folder and Newest, Labels and Used by, each under its label', async () => {
+  it('finds a prompt by either part of its name', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts?q=support' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
+    expect(names()).toEqual(['support/reply-system', 'support/tone', 'support/triage']);
+    cleanup();
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts?q=welcome' });
+    await screen.findByRole('link', { name: 'onboarding/welcome' });
+    expect(names()).toEqual(['onboarding/welcome']);
+  });
+
+  // A row with two labels was two lines of them, and 11px higher than every other row.
+  const labelled = (labels: Record<string, number>): FixtureRoute => ({
+    method: 'GET', path: '/admin/v1/prompts', reply: () => ({
+      body: { prompts: [{ name: 'support/many', type: 'text', newest_version: 5, labels, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com', bindings: [] }] },
+    }),
+  });
+  const labelsOf = (name: string) => [...rowOf(name).querySelector('.pr-badges')!.children].map((c) => c.textContent);
+
+  it('keeps a row\'s labels on one line: two of them, production first, then how many more as a link to the Labels tab', async () => {
+    renderWithApp({ routes: [labelled({ staging: 4, canary: 5, production: 2 }), ...promptFixtures()], hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'support/many' });
+    expect(labelsOf('support/many')).toEqual(['production v2', 'canary v5', '+1']);
+    const more = within(rowOf('support/many')).getByRole('link', { name: '1 more: staging v4. Open Labels' });
+    expect([more.className, more.getAttribute('title'), more.getAttribute('href')]).toEqual(['chip ol', 'staging v4', '#/prompts/support%2Fmany?tab=labels']);
+    // The line never wraps on a wide screen, so the row is as high as the others.
+    expect(await cssOf('prompts.css')).toContain('.pr .dtbl[aria-label="Prompts"] .pr-badges{flex-wrap:nowrap}');
+    cleanup();
+    // Two labels need no count.
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    await screen.findByRole('link', { name: 'support/reply-system' });
+    expect(labelsOf('support/reply-system')).toEqual(['production v1', 'staging v2']);
+  });
+
+  it('draws one label and the count where the window has no room for two, and every label on a phone card', async () => {
+    const at = (width: number) => (q: string) => {
+      const max = Number(/max-width: (\d+)px/.exec(q)?.[1] ?? 0);
+      return { matches: width <= max, media: q, addEventListener() {}, removeEventListener() {} };
+    };
+    vi.stubGlobal('matchMedia', at(1024));
+    try {
+      renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+      await screen.findByRole('link', { name: 'support/reply-system' });
+      expect(labelsOf('support/reply-system')).toEqual(['production v1', '+1']);
+      expect(within(rowOf('support/reply-system')).getByRole('link', { name: '1 more: staging v2. Open Labels' })).toBeTruthy();
+      expect(labelsOf('onboarding/welcome')).toEqual(['staging v3']);
+      cleanup();
+      vi.stubGlobal('matchMedia', at(390));
+      renderWithApp({ routes: [labelled({ staging: 4, canary: 5, production: 2 }), ...promptFixtures()], hash: '#/prompts' });
+      await screen.findByRole('link', { name: 'support/many' });
+      expect(labelsOf('support/many')).toEqual(['production v2', 'canary v5', 'staging v4']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws a phone card in one shape: the name with its calls, then Newest, Labels and Used by, each under its label', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const table = await screen.findByRole('table', { name: 'Prompts' });
     const hidden = (name: string) => within(table).getByRole('columnheader', { name }).classList.contains('hide-phone');
-    expect(['Folder', 'Labels', 'Newest', 'Last change', 'Used by', `Calls, ${RANGE}`].map(hidden)).toEqual([false, false, false, true, false, false]);
-    const aside = rowOf('reply-system').querySelector('td.r')!;
+    expect(['Labels', 'Newest', 'Last change', 'Used by', `Calls, ${RANGE}`].map(hidden)).toEqual([false, false, true, false, false]);
+    const aside = rowOf('support/reply-system').querySelector('td.r')!;
     expect(aside.classList.contains('dtbl-aside')).toBe(true);
     // A phone row has no column headers: the number says what it counts and of when, in the header's words.
     await waitFor(() => expect(aside.querySelector('.only-phone')?.textContent).toBe(' calls, 24 hours'));
     // Every line under the name carries its label, the labels too, on every card.
     const labels = (name: string) => [...rowOf(name).querySelectorAll('td.dtbl-named')].map((td) => td.querySelector('.dtbl-lbl')!.textContent);
-    expect(labels('reply-system')).toEqual(['Folder', 'Labels', 'Newest', 'Used by']);
-    expect(labels('welcome')).toEqual(labels('reply-system'));
+    expect(labels('support/reply-system')).toEqual(['Labels', 'Newest', 'Used by']);
+    expect(labels('onboarding/welcome')).toEqual(labels('support/reply-system'));
     // The sheet draws a label right before its value, as the Operations card does, and keeps one order of lines:
-    // Folder and Newest share the first, then Labels, then Used by, each of those on a line of its own.
+    // Newest has the first, then Labels, then Used by, each of those on a line of its own.
     const css = await cssOf('prompts.css');
     expect(css).toContain('.pr .dtbl[aria-label="Prompts"] .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;');
     expect(css).toContain('.pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-badges):not(.dtbl-nil){order:5;flex:0 0 100%}');
@@ -445,7 +504,7 @@ describe('prompts list', () => {
 
   it('docks the bulk bar under the list, as the last thing of the page', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
-    await user.click(await screen.findByRole('checkbox', { name: 'Select tone' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select support/tone' }));
     const bar = screen.getByRole('group', { name: 'Selected prompts' });
     expect(bar.classList.contains('foot')).toBe(true);
     // It follows the box the list scrolls in, and nothing of the page follows it.

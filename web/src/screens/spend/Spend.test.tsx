@@ -351,6 +351,9 @@ describe('spend', () => {
     expect(rows.map((r) => r.querySelector('.mtr-cap') !== null)).toEqual([true, false, false]);
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
+    // The row ends with what the budget does when it is spent, in the list's words.
+    expect(rows.map((r) => r.lastElementChild!.className)).toEqual(['bud-type', 'bud-type', 'bud-type']);
+    expect(rows.map((r) => r.lastElementChild!.textContent)).toEqual(['Soft', 'Hard', 'Observe']);
     const all = within(card).getByRole('link', { name: 'See all 6 budgets' });
     expect([all.getAttribute('href'), all.className]).toEqual(['#/budgets', 'qlink']);
     // Under the figures, above Daily spend.
@@ -358,6 +361,19 @@ describe('spend', () => {
     expect(document.querySelector('.spend-stats')!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(daily) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(calls.filter((c) => c.path === '/admin/v1/budgets')).toHaveLength(1);
+  });
+
+  it('says whose calls a blocking budget near its limit blocks, under its bar as the Budgets list does', async () => {
+    const blocking = budgetList().filter((b) => b.name === 'fake-a-monthly').map((b) => ({
+      ...b, state: 'exhausted' as const, spent: 6, used: 1.2, spec: { ...b.spec, match: { caller: ['ana@example.com'] }, hard: true },
+    }));
+    const one: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: blocking } }) };
+    renderWithApp({ routes: [spend, one], hash: '#/spend' });
+    const card = (await screen.findByRole('heading', { name: 'Near a limit' })).closest('.card') as HTMLElement;
+    const row = card.querySelector('.sp-near-row') as HTMLElement;
+    expect(row.querySelector('.bud-line > .bud-why')!.textContent).toBe('Blocks calls from ana@example.com');
+    expect(row.querySelector('.bud-line')!.getAttribute('title')).toContain('Blocks calls from ana@example.com.');
+    expect(row.querySelector('.bud-type')!.textContent).toBe('Hard');
   });
 
   it('links a project with one budget to the Budgets list without counting it', async () => {

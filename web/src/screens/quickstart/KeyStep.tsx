@@ -57,9 +57,9 @@ function taken(e: unknown, name: string): string | undefined {
 }
 
 // toastKeyCreated is the one toast of a made key, said when the surface that showed it closes: the sheet says
-// "Created" itself while it is open.
-export function toastKeyCreated(name: string): void {
-  toast(`Created the key ${name}.`);
+// "Created" itself while it is open. It answers with the toast's id, for a surface that takes it away (dismissToast).
+export function toastKeyCreated(name: string): string {
+  return toast(`Created the key ${name}.`);
 }
 
 // CreateKeyButton is the filled button of a sheet whose KeyStep is a form: form is that step's form, state what
@@ -159,7 +159,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
       const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', keyBody(n, role, client, tenant?.trim()), { reason: why || undefined });
       onCreated?.(res.api_key.name);
       // A key made after its step closed still exists, and nothing is left to say so but a toast.
-      if (!live.current) return toastKeyCreated(res.api_key.name);
+      if (!live.current) return void toastKeyCreated(res.api_key.name);
       madeHere.current = true;
       onMade({ name: res.api_key.name, secret: res.key, role: res.api_key.role });
     } catch (e) {

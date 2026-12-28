@@ -75,9 +75,9 @@ describe('users', () => {
     const bar = screen.getByRole('toolbar', { name: 'Users' });
     expect(screen.getByRole('link', { name: 'Send a call' }).closest('.hdr-bar .acts')).toBeTruthy(); // the header's button, as on Traces
     const order = [
-      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
+      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('textbox', { name: 'Search users' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),
@@ -229,7 +229,7 @@ describe('users', () => {
       await waitFor(() => expect([...bar.children].slice(0, 2).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f']));
       await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Show']);
       // No filter text: Clear filters has nothing to take away. The scope is the switch's to change.
       expect(within(sheet).getByRole('button', { name: 'Clear filters' })).toHaveProperty('disabled', true);
       await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'All' }));

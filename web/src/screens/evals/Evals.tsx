@@ -18,12 +18,17 @@
 // The server pages the list: Load more adds the next 50, and a new filter starts over. A row's first mark is the
 // run's state said once: a finished run's is its verdict, as a suite's row draws it (the green check passed, the
 // red cross failed, the empty ring undecided), and a run that is not done has its status's (the spinning ring
-// while it runs). A run that is not done also says so in plain words after its id, with why it stopped; on a
-// phone the words are the card's Status. Result answers "did it pass" in plain words, the part the suites and the
-// experiments lists draw too (ResultWord): Passed or Failed with how many cases failed, and Undecided in the
-// secondary tone; the mark holds the color. What a run cost and how long it took are the kit's measure chips, at
-// the right of their columns, neutral unless the run stopped on its spend. A phone's card has one shape: the id
-// and the start, then Status, Suite, Result, Cost and Duration, each after its label, in that order.
+// while it runs). Nothing follows a run's id on its line. Result answers "did it pass" in plain words, the part
+// the suites and the experiments lists draw too (ResultWord): a finished run's outcome with the score its verdict
+// read and how many cases failed ("Passed 1.000", "Failed 0.412 · 3 cases failed"), and Undecided in the secondary
+// tone, still with its score, for a run that ended with nothing deciding it. A run that is not done is none of
+// the three: a running one says how far it is ("12 of 40", useRunProgress), and one that stopped, failed or waits
+// says so with why; on a phone those words are the card's Status. The mark holds the color. What a run cost and
+// how long it took are the kit's measure chips, at the right of their columns, neutral unless the run stopped on
+// its spend. A phone's card has one shape: the id and the start, then Status, Suite, Result, Cost and Duration,
+// each after its label, in that order.
+// The Runs tab counts the runs this list has loaded, as the list's own footer does: the server pages the runs and
+// gives no total (shell/counts.tsx). A filtered list is not the tab's, so the shell reads the number then.
 // The suites have a tab of their own (Suites.tsx).
 import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
@@ -34,7 +39,7 @@ import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { DurationChip } from '../../ui/Chip';
+import { Chip, DurationChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -51,12 +56,13 @@ import { statusOf } from '../../ui/status';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
-import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
+import { fmtScore, importOf, recorded, type RunList, type SuiteSpec } from './evals';
 import { ResultWord } from './ResultWord';
 import { failedWords, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
 import { ResultMark } from './RunResult';
 import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
+import { type RunProgress, useRunProgress } from './useRunProgress';
 import { RESULT_WORDS } from './verdicts';
 import './runs.css';
 
@@ -183,32 +189,50 @@ function costCell(run: RunListItem, digits: number): ReactElement | null {
   return usd === undefined ? null : <RunCost run={run} usd={usd} digits={digits} />;
 }
 
-// resultCell is a run's verdict in words: Passed or Failed, then how many of its cases failed where the run
-// counts them (its answers, for a run with repeats: failedWords), and Undecided in the secondary tone. The
-// verdict's sentence is its title. A run with no verdict answers nothing, and the table draws its dash.
-function resultCell(run: RunListItem): ReactElement | null {
+// resultCell answers "did it pass". A run that ended says its verdict in words, as a suite's last result does:
+// Passed or Failed, the score the verdict read, then how many of its cases failed where the run counts them (its
+// answers, for a run with repeats: failedWords). Undecided, in the secondary tone, is for a run that ended with
+// nothing deciding it (no bar, an interval that leaves it open): it still shows its score, and counts no failed
+// case. The verdict's sentence is the title. A done run that ended early (at the precision it was to stop at) has
+// its outcome too, then why it ended. A run that is not done has no outcome, though the server lists an
+// undecided verdict for it: a running one says how far it is, its cases with a result of the cases it reads
+// (progress, where that is known), and any other says its status with why it stopped (RunWhy). On a phone the
+// card's Status says those words, so the cell then holds the outcome or the progress alone. A cell with nothing
+// to say answers nothing, and the table draws its dash.
+function resultCell(run: RunListItem, progress: RunProgress | undefined, phone: boolean): ReactElement | null {
+  if (run.status !== 'done') {
+    if (run.status !== 'running') return phone ? null : <RunWhy run={run} />;
+    if (!progress) return null;
+    const said = `${count(progress.done)} of ${count(progress.total)}`;
+    return <span className="rl-prog" title={`${said} cases have a result`}>{said}</span>;
+  }
+  const why = !phone && run.stop_reason ? <RunWhy run={run} /> : null;
   const v = run.verdict;
-  if (!v) return null;
-  // The count goes with a result that is decided: an undecided run stands back, and says only that.
-  return (
+  if (!v) return why;
+  // The count goes with a result that is decided.
+  const failed = v.result !== 'undecided' && failedWords(run);
+  const outcome = (
     <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
-      {v.result !== 'undecided' && failedWords(run)}
+      {v.score !== null && <b>{fmtScore(v.score)}</b>}
+      {failed && (v.score !== null ? ` · ${failed}` : failed)}
     </ResultWord>
   );
+  return why ? <span className="rl-res">{outcome}{why}</span> : outcome;
 }
 
-// columnsOf are the table's columns. A run that is not done says so in words after its id. Every cell of a phone
-// card's second line shows its column's name before it, so the card reads the same for every run. dated is false
-// while the rows sit under their day: Started is then the time alone. desc says the list is ordered highest
-// first, which Cost's order reads. digits is the decimals the costs of the runs shown share (costDecimals over
-// them), so their digits line up at the column's right edge, whatever filter or search chose the runs.
-function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number): Column<RunListItem>[] {
+// columnsOf are the table's columns. A run's id stands alone on its line: what a run that is not done has to say
+// is under Result. Every cell of a phone card's second line shows its column's name before it, so the card reads
+// the same for every run. dated is false while the rows sit under their day: Started is then the time alone. desc
+// says the list is ordered highest first, which Cost's order reads. digits is the decimals the costs of the runs
+// shown share (costDecimals over them), so their digits line up at the column's right edge, whatever filter or
+// search chose the runs. progress is how far each running run is, by its id.
+function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number, progress: ReadonlyMap<string, RunProgress>): Column<RunListItem>[] {
   return [
     {
       key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (r) => <RunMark run={r} />,
     },
-    { key: 'run', header: 'Run', mono: true, cell: (r) => r.id, after: phone ? undefined : (r) => <RunWhy run={r} /> },
+    { key: 'run', header: 'Run', mono: true, cell: (r) => r.id },
     {
       key: 'suite',
       header: 'Suite',
@@ -217,7 +241,9 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
       phoneInline: true,
       cell: (r) => {
         const imp = importOf(r);
-        if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
+        // An imported run has no suite. What it has is its id in the tool it came from: a code chip, so it does
+        // not read as a suite's name, with what it is in its tooltip.
+        if (imp) return imp.source ? <Chip mono title={`The id of this run in ${imp.format || 'the tool it came from'}`}>{imp.source}</Chip> : null;
         // The suite's tag opens the list filtered to the suite: a suite has no page of its own.
         return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
       },
@@ -227,7 +253,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean, digits: number
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
     { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
-    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, phoneInline: true, cell: resultCell },
+    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, phoneInline: true, cell: (r) => resultCell(r, progress.get(r.id), phone) },
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
@@ -325,7 +351,8 @@ export function Evals(): ReactElement {
   const sorted = sort.key === 'started';
   const desc = sort.dir === 'desc';
   const digits = useMemo(() => costDecimals(rows.flatMap((r) => costOf(r) ?? [])), [rows]);
-  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc, digits), [phone, sorted, desc, digits]));
+  const progress = useRunProgress(rows);
+  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc, digits, progress), [phone, sorted, desc, digits, progress]));
   // A phone's card says the status in words first, after the id's line.
   const shown = useMemo(() => {
     if (!phone) return cols.columns;
@@ -346,6 +373,9 @@ export function Evals(): ReactElement {
     <div className="ev-page">
       <SectionHeader
         tab="evals"
+        // The tab's number is the runs loaded, of every run: a filter's runs are not the tab's, and the shell then
+        // reads the number itself.
+        counts={filtered ? undefined : { evals: pages.runs?.length }}
         actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
       />
       {!firstUse && (

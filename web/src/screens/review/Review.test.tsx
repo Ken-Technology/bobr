@@ -459,7 +459,7 @@ describe('review screen', () => {
   it('names each accept button by what accepting does', async () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
-    const first = (subject: string) => within(itemOf(subject)).getAllByRole('button')[0].textContent;
+    const first = (subject: string) => within(itemOf(subject)).getByRole('button', { name: ACCEPT }).textContent;
     expect(first('fake-a/Swift-2')).toBe('Map this id');
     expect(first('fake-b/mid-1-b')).toBe('Map this id');
     expect(first('demo:offer:fake-a/swift-3 price.input')).toBe('Run without guards');
@@ -475,8 +475,8 @@ describe('review screen', () => {
     await findItem('fake-a/swift-latest');
     const pair = (subject: string) => within(itemOf(subject)).getAllByRole('button').map((b) => b.textContent);
     expect(pair('fake-a/Swift-2')).toEqual(['Map this id', 'Reject this id']);
-    expect(pair('demo:offer:fake-a/swift-3 price.input')).toEqual(['Run without guards', 'Keep the current price']);
-    expect(pair('demo:size')).toEqual(['Run without guards', 'Reject the change']);
+    expect(pair('demo:offer:fake-a/swift-3 price.input')).toEqual(['Keep the current price', 'Run without guards']);
+    expect(pair('demo:size')).toEqual(['Reject the change', 'Run without guards']);
     expect(pair('family:swift:acme/swift-4')).toEqual(['Keep the current model', 'Dismiss']);
     expect(pair('family:swift:acme/swift-4b')).toEqual(['Keep the current model', 'Dismiss']);
     expect(pair('family:cirrus:nimbus/cirrus-1')).toEqual(['Keep the current model', 'Dismiss']);
@@ -496,19 +496,24 @@ describe('review screen', () => {
     expect(buttons[0].classList.contains('gh')).toBe(false);
   });
 
-  it('keeps each action in its place and its style in every row, also on a price that would change more than 10x, and warns in the form that skips the guard', async () => {
+  it('outlines the action that changes nothing in every row, and keeps the one that skips a guard quiet, also on a price that would change more than 10x', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
-    // $3.00 to $3,000.00. The action that applies the change is still first and outlined, and the one that keeps
-    // what is there second and quiet, as in the row over it: a row never swaps the two. The warning is in the form.
+    // $3.00 to $3,000.00. The button that keeps the stored price is first and outlined; the one that runs the source
+    // without its guards is the quiet one after it. The warning is in the form.
     const row = await findItem('demo:offer:fake-a/swift-3 price.input');
-    const [run, keep] = within(row).getAllByRole('button');
-    expect([run.textContent, run.classList.contains('gh')]).toEqual(['Run without guards', false]);
-    expect([keep.textContent, keep.classList.contains('gh')]).toEqual(['Keep the current price', true]);
-    const [again, reject] = within(itemOf('demo:size')).getAllByRole('button');
-    expect([again.textContent, again.classList.contains('gh'), reject.classList.contains('gh')]).toEqual(['Run without guards', false, true]);
+    const [keep, run] = within(row).getAllByRole('button');
+    expect([keep.textContent, keep.classList.contains('gh')]).toEqual(['Keep the current price', false]);
+    expect([run.textContent, run.classList.contains('gh')]).toEqual(['Run without guards', true]);
+    const [reject, again] = within(itemOf('demo:size')).getAllByRole('button');
+    expect([reject.textContent, reject.classList.contains('gh')]).toEqual(['Reject the change', false]);
+    expect([again.textContent, again.classList.contains('gh')]).toEqual(['Run without guards', true]);
     // Every open row that offers two: the first outlined, the second quiet.
     const pairs = [...document.querySelectorAll('.rv-acts')].map((a) => [...a.querySelectorAll('button')].map((b) => b.classList.contains('gh')));
     expect(pairs.filter((x) => x.length === 2).every(([first, second]) => !first && second)).toBe(true);
+    // No row outlines an action that skips a guard or writes a held price.
+    const outlined = [...document.querySelectorAll('.rv-acts button:not(.gh)')].map((b) => b.textContent);
+    expect(outlined).not.toContain('Run without guards');
+    expect(outlined).not.toContain('Write this price');
     // The form that would skip the guard says how large the change is, as a warning, before its button.
     await user.click(run);
     const warn = formOf().querySelector('.note.warn') as HTMLElement;
@@ -517,7 +522,7 @@ describe('review screen', () => {
     expect(formOf().querySelector('.note.warn')).toBeNull();
   });
 
-  it('keeps the same emphasis on a held price whatever it changes by, and warns only in the form of one that moves more than 10x', async () => {
+  it('outlines keeping a held price whatever it would change by, and warns only in the form of one that moves more than 10x', async () => {
     const held = { id: 34, project: '', kind: 'guard', subject: 'demo:offer:demo-a/swift-3 price', status: 'open', opened_at: '2026-11-24T09:00:00Z',
       details: { run_id: 7, source: 'demo', guard: 'price', scope: 'price', offer: 'demo-a/swift-3', stored: { input: 2.4, output: 12 }, price: { input: 24, output: 12 },
         text: 'offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x' } };
@@ -526,13 +531,13 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [held, big] as unknown as ReviewItem[] }) });
     const row = await findItem('demo:offer:demo-a/swift-3 price');
     const buttons = within(row).getAllByRole('button');
-    expect(buttons.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Write this price', false], ['Keep the current price', true]]);
+    expect(buttons.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Keep the current price', false], ['Write this price', true]]);
     // A fall counts as a rise does: 2.4 to 0.02 is 120x. Its row is drawn as the other is, and its form warns.
     const far = within(itemOf('demo:offer:demo-a/swift-4 price')).getAllByRole('button');
-    expect(far.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Write this price', false], ['Keep the current price', true]]);
-    await user.click(buttons[0]);
+    expect(far.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Keep the current price', false], ['Write this price', true]]);
+    await user.click(buttons[1]);
     expect(formOf().querySelector('.note.warn')).toBeNull();
-    await user.click(far[0]);
+    await user.click(far[1]);
     expect(formOf().querySelector('.note.warn')?.textContent).toBe('This price would change 120x. Check the source before you write it.');
   });
 
@@ -808,6 +813,9 @@ describe('review screen', () => {
     expect(linkIn(swift, 'support.classify')).toBe('#/operations/support.classify');
     expect(within(swift).getByText('5')).toBeTruthy();
     expect(within(swift).getByText('$0.0012')).toBeTruthy();
+    // Spend has one precision down its column: a model with no spend has the decimals of the one under a cent.
+    const spend = (r: HTMLElement) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Spend, 30 days')!.querySelector('.dtbl-v')!.textContent;
+    expect([spend(rowOf('tiny-1')), spend(swift)]).toEqual(['$0.0000', '$0.0012']);
     expect(linkIn(swift, 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
     expect(within(swift).getByText('+$0.0042 a month')).toBeTruthy();
     // The row's mark says in words what the chip's color says.

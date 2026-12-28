@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
+import { MoreChip } from '../../ui/MoreChip';
 import type { PromptBinding } from './shared/types';
 
 // bindingText names what binds a prompt: "support.reply", "support.reply (b)" for a variant.
@@ -64,9 +65,7 @@ export function Bound({ name, bindings, shown = 2, fit }: { name: string; bindin
           ? <EntityLink key={bindingText(b)} kind={kind} name={b.name} variant="tag">{b.variant || fit ? words(tagWords(b)) : undefined}</EntityLink>
           : <Chip key={bindingText(b)} outline>{words(tagWords(b))}</Chip>;
       })}
-      {rest.length > 0 && (
-        <Chip outline href={`${href('prompts', name)}?tab=bindings`} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open Used by`}>+{rest.length}</Chip>
-      )}
+      <MoreChip hidden={rest} href={`${href('prompts', name)}?tab=bindings`} opens="Used by" />
     </span>
   );
   if (!fit) return tags;

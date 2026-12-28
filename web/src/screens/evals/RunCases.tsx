@@ -19,7 +19,7 @@ import { can, useSession } from '../../session/session';
 import { replaceHash } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { AnswerMark, CaseDetail } from './CaseDetail';
 import { type CaseAnswer, candidatesOf, type EvalRunDetail, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runCaseActions } from './RunCasesBulk';
@@ -217,19 +217,19 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
 
   return (
     <>
-      <div className="cs-head">
-        <h2 className="ev-h2">Cases</h2>
-        {measure === 'code_score' && <span className="cs-measure muted">Pass and fail on the code checks</span>}
-        {counts && counts.all > 0 && (
-          <Segmented<Show>
-            label="Show cases"
-            value={show}
-            onChange={setShow}
-            options={SHOWS.map((s) => ({ value: s.value, label: <>{s.label} <span className="ev-n">{count(counts[s.value])}</span></> }))}
-          />
-        )}
-      </div>
       <Card className="cs-card" style={{ '--cs-n': cands.length } as CSSProperties}>
+        {/* The card's header: its title, what pass and fail read when that is the code checks, and the filter. */}
+        <CardHeader title="Cases" className="cs-head">
+          {measure === 'code_score' && <span className="cs-measure muted">Pass and fail on the code checks</span>}
+          {counts && counts.all > 0 && (
+            <Segmented<Show>
+              label="Show cases"
+              value={show}
+              onChange={setShow}
+              options={SHOWS.map((s) => ({ value: s.value, label: <>{s.label} <span className="ev-n">{count(counts[s.value])}</span></> }))}
+            />
+          )}
+        </CardHeader>
         {pick && bulk.banner}
         {hidden > 0 && (
           <p className="ev-hold muted">

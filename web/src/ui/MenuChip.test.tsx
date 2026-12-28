@@ -74,11 +74,11 @@ describe('MenuChip', () => {
 
   it('heads its menu with a line that says what the choice does, which names the menu too', async () => {
     const user = userEvent.setup();
-    render(<MenuChip label="Group by" heading="Group every chart by" value="model" options={GROUPS} onChange={() => undefined} />);
+    render(<MenuChip label="Group by" heading="Group charts by" value="model" options={GROUPS} onChange={() => undefined} />);
     await user.click(screen.getByRole('button', { name: 'Group by: Model' }));
-    const menu = screen.getByRole('menu', { name: 'Group every chart by' });
+    const menu = screen.getByRole('menu', { name: 'Group charts by' });
     expect(menu.firstElementChild!.className).toBe('pop-lbl');
-    expect(menu.firstElementChild!.textContent).toBe('Group every chart by');
+    expect(menu.firstElementChild!.textContent).toBe('Group charts by');
     // The line is no row: the arrows pass it.
     expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(4);
   });

@@ -126,9 +126,9 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     const order = [
-      within(bar()).getByRole('group', { name: 'Scope' }),
       within(bar()).getByRole('button', { name: 'View: All traces' }),
       within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' }),
+      within(bar()).getByRole('group', { name: 'Scope' }),
       search(),
       within(bar()).getByRole('button', { name: 'Add filter' }),
       within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }),
@@ -609,19 +609,23 @@ describe('trace list', () => {
     await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
-  it('beside an open trace the toolbar folds to the search, Filters and one line that closes the trace', async () => {
+  it('beside an open trace the toolbar keeps the scope as a select, the search and Add filter, over one line that closes the trace', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: `#/traces?range=7d&peek=${T1.trace_id}` });
     await screen.findByText('invoke_agent support-bot');
     // The layout marks itself, and the toolbar is inside it: the styles hide every part marked pk-hide.
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    expect(within(bar()).getByRole('group', { name: 'Scope' }).classList.contains('pk-hide')).toBe(true);
-    // The columns and the row height are the full list's: the folded row does not draw them.
-    expect(within(bar()).queryByRole('button', { name: 'Columns, 3 hidden' })).toBeNull();
+    // The scope does not go away: beside the trace it is a select, with the switch's name and options.
+    expect(within(bar()).queryByRole('group', { name: 'Scope' })).toBeNull();
+    expect([...(within(bar()).getByRole('combobox', { name: 'Scope' }) as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['All', 'Sessions', 'Users']);
+    // The columns and the row height are the full list's: they are in the end box, which the styles hide there.
+    expect(within(bar()).getByRole('button', { name: 'Columns, 3 hidden' }).closest('.pk-hide')).not.toBeNull();
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
-    // And Filters, so a filter can be added with the trace still open.
-    expect(within(bar()).getByRole('button', { name: /^Filters/ })).toBeTruthy();
+    // And Add filter, the full list's own button, so a filter can be added with the trace still open: the row
+    // does not fold to a Filters button on a wide screen.
+    expect(within(bar()).getByRole('button', { name: 'Add filter' }).className).toBe('btn gh');
+    expect(within(bar()).queryByRole('button', { name: /^Filters/ })).toBeNull();
     await user.click(line);
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
   });
@@ -1062,7 +1066,7 @@ describe('trace list', () => {
       // Every trace is the scope a list starts on, so it is no filter: the count is the one chip's.
       await user.click(within(bar()).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['Show', 'View', 'Time range', 'Filters']);
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 4)).toEqual(['View', 'Time range', 'Show', 'Filters']);
       await user.click(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Sessions' }));
       expect(location.hash).toBe('#/traces/sessions');
     } finally {

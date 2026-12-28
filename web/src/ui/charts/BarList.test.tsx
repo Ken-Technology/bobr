@@ -26,6 +26,17 @@ describe('BarList', () => {
     expect(bars).toEqual(['100%', '50%', undefined]);
   });
 
+  it('draws a bar for every row that has a value, however small its share: 2px at least', async () => {
+    render(<BarList label="Cost by model" rows={[{ key: 'a', label: 'large-1', value: 4200 }, { key: 'b', label: 'small-1', value: 0.01 }]} format={money} />);
+    const bars = [...screen.getByRole('list').querySelectorAll<HTMLElement>('.hb-t')];
+    // A share that rounds to no width is still a row with a bar.
+    expect(bars.map((b) => b.style.width)).toEqual(['100%', '0%']);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/charts.css`, 'utf8');
+    expect(/\.hb-t\{([^}]*)\}/.exec(css)![1]).toContain('min-width:2px');
+  });
+
   it('makes a row with an address one link, name, bar and value, with a chevron; a row without is no link', () => {
     render(<BarList label="Spend by vendor" rows={ROWS} format={money} />);
     const link = screen.getByRole('link', { name: 'fake-a, $1,902.40' });

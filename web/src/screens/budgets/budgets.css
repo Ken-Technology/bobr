@@ -39,9 +39,10 @@
 .bud .bud-pct{flex:none;min-width:34px;font-size:12px;line-height:16px;color:var(--text-2);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
-   blocks). At 1280px and wider the cell holds the longest line a row writes, whole. In a narrower window the
-   reason gives way first and ends in an ellipsis, then the amounts; the line's tooltip says all of it */
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:330px}
+   blocks). At 1280px and wider the cell holds the longest line a row writes, whole, in 312px, and gives the name
+   the rest until the window has room for both. In a narrower window the reason gives way first and ends in an
+   ellipsis, then the amounts; the line's tooltip says all of it */
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;width:clamp(312px,calc(100vw - 968px),330px)}
 .bud .bud-line{display:flex;min-width:0;font-size:12px;color:var(--muted);white-space:nowrap}
 .bud .bud-amt{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .bud .bud-why{flex:0 100000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -52,14 +53,15 @@
 /* the name gives way, so the list never scrolls sideways at any width: a table reads a cell with max-width 0 as
    needing no room, so the name's cell takes what the other columns leave; 220px is the least it keeps. A name
    too long for that goes on to a second line, as a long scope does: the row's height has room for two, so the
-   row stays one height. It breaks after a hyphen where it has one, else where the line ends, and is cut only
-   after two lines, with all of it in its tooltip. At 1280px the other columns are at the least their own lines
-   need, so a 37-character quota name has no more room to take from them and is whole on two lines. Under 1280px
+   row stays one height. It breaks only after a dot or a hyphen (nameBreaks), never inside a word: a part wider
+   than the line is cut with an ellipsis, as what two lines cannot hold is, and its tooltip has all of it. At
+   1280px the other columns are at the least their own lines need, so a 37-character quota name is whole on one
+   line. Under 1280px
    the list leaves out Type, then Window, then Scope (Budgets.tsx), and at each step the used cell takes part of
    the room that came free */
 @media (min-width:768px){
-  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;white-space:normal}
-  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden;overflow-wrap:anywhere}
+  .bud .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:220px;max-width:0;padding-right:2px;white-space:normal}
+  .bud .dtbl .dtbl-row > .dtbl-title > .dtbl-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin-block:-3px;line-height:17px;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
   .bud .dtbl .dtbl-name{max-width:100%}
 }
 @media (min-width:768px) and (max-width:1279px){
@@ -112,5 +114,7 @@
   /* the line under the bar keeps the space above it that it has in the table: the kit draws what a card's cell
      with a meter holds as a block (styles/datatable.css), which drops the column's gap, so the line brings it */
   .bud .bud-used > .bud-line{margin-top:5px}
+  /* and it wraps between words: a phone has no tooltip to say whose calls are blocked */
+  .bud .bud-line{display:block;white-space:normal;overflow-wrap:anywhere}
   .bud .bud-notes{padding:8px 16px}
 }

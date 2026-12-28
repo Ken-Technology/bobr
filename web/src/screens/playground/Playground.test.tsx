@@ -465,6 +465,21 @@ describe('playground', () => {
     expect(css).toContain('.pg .pg-out > .empty{flex:1;');
   });
 
+  it("writes a column's Output heading at the size of the column's own name, and lays a variable's label out with what stands beside it", async () => {
+    await opened(playgroundFixtures());
+    const col = column(1);
+    expect(col.querySelector('.card-h h2')!.textContent).toBe('Column 1');
+    expect(within(col).getByRole('heading', { level: 3, name: 'Output' }).className).toBe('pg-out-h');
+    const css = await cssOf('playground.css');
+    // The kit's card heading is 14px and 600 (styles/kit.css, .card-h h2).
+    expect(css).toContain('.pg .pg-out-h{margin:0;font-size:14px;font-weight:600}');
+    // A variable's name with "required" beside it is one part of the form's grid, as a name alone is.
+    expect(css).toContain('.pg .pr-varform .field > :is(label,.field-l){overflow-wrap:anywhere}');
+    expect(css).toContain('.pg .pr-varform .field:not(:has(> .field-hint)) > :is(label,.field-l){grid-row:1 / span 2}');
+    const product = col.ownerDocument.querySelector('.pr-varform .field-l')!;
+    expect([product.querySelector('label')!.textContent, product.querySelector('.pr-need')!.textContent]).toEqual(['product', 'required']);
+  });
+
   it('runs on Ctrl+Enter and on Cmd+Enter from any field, as a press on Run does', async () => {
     const { user, calls } = await opened(playgroundFixtures());
     await fillVariables(user);

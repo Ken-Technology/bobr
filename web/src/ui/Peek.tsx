@@ -67,11 +67,13 @@ const InLayout = createContext(false);
 // onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
 // element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
 // Every peek's bar is this one, at every width: K and J stand beside previous and next wherever the bar has
-// room for them, a 452px peek beside its list included. When the bar is too narrow the keys go first; then the
-// id chip is cut, to its first letters and then to its copy icon alone; then the facts go, one at a time, the
-// last first, so a trace's bar at 1280px still says whose it is and when it started; then the id chip goes
-// with what is left of the facts; and only then the position, so a narrow peek still says "2 of 46". After
-// that the labels of the actions are cut, and last the title, with an ellipsis. Close never leaves the bar.
+// room for them, a 452px peek beside its list included. In a bar with room (styles/peek.css: a title's place of
+// 720px or more) the moves, the status, the title and the id are one line (pk-head) and the facts stand after
+// it. In a narrower bar the id chip and the facts are a second line of the bar, under the moves and the title,
+// so the title has the first line, no fact is dropped and the id is never cut to make room: the chip is as wide
+// as its id, or as its screen holds it, and no narrower. When the first line is too narrow the keys go first,
+// then the labels of the actions are cut, then the title, with an ellipsis; the position goes only in a very
+// narrow bar, so a narrow peek still says "2 of 46". Close never leaves the bar.
 // menu is the peek's own actions as data (Edit, Revert, Undo): each is a small button in the bar, before Copy
 // link, and on a phone a row of the More menu at the end of the bar, before Copy link's row, so no action
 // stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the
@@ -196,6 +198,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
       className={cx('peek', className)}
       title={
         <>
+          <span className="pk-head">
           {inLayout && <IconButton icon="chevl" label="Back to the list" className="pk-back" onClick={onClose} />}
           {moves && (
             <span className="pk-nav">
@@ -209,6 +212,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
           {has(status) && <span className="pk-st">{status}</span>}
           <span id={titleId} className="pk-t" tabIndex={-1}>{title}</span>
           {has(idChip) && <span className="pk-id">{typeof idChip === 'string' ? <IdChip value={idChip} /> : idChip}</span>}
+          </span>
           {facts.length > 0 && <span className="pk-go pk-meta"><span>{facts.map((fact, i) => <Fragment key={i}>{fact}</Fragment>)}</span></span>}
           <span className="pk-brk" />
         </>

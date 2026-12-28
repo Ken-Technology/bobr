@@ -18,6 +18,7 @@ import type { Change, ChangeList, ChangeSet } from '../../api/types';
 import { type BulkResult, howMany, NO_UNDO_KINDS, setUndoable } from '../../lib/changeSets';
 import { count, utcTime } from '../../lib/format';
 import { editRole } from '../../lib/objects';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, parseHash, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -36,6 +37,7 @@ import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { entryNames } from '../registry/Changes';
+import { useMedia } from '../registry/useMedia';
 import { dayOf } from '../traces/list';
 import { ActionMark, By, ChangePeek, kindWords, linesOf, MissingPeek, ObjectName, SetPeek } from './ChangePeek';
 import { RevertChangeDialog } from './RevertChange';
@@ -69,6 +71,11 @@ const entryText = (e: Entry) => (e.set
 const NOUN = ['change', 'changes'] as const;
 const KEEP = ['actor', 'set', 'change'];
 
+// The widths under which the list leaves a column out, so it never scrolls sideways: the note under 1176px, and who
+// made the change under 900px. The opened change says both.
+const NO_NOTE = '(max-width: 1175px)';
+const NO_BY = '(max-width: 899px)';
+
 interface Pages { changes: Change[]; sets: ChangeSet[]; next: string; error?: unknown; more?: unknown }
 
 // hrefWith is the list's address as it is now, with open the row beside it (none closes the peek). It reads the
@@ -95,6 +102,10 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   const openSet = idOf(query.get('set'));
   const openChange = openSet ? undefined : idOf(query.get('change'));
   const [density, setDensity] = useDensity('history');
+  // A phone draws its own row, so nothing is left out by width for it.
+  const phone = usePhone();
+  const noNote = useMedia(NO_NOTE) && !phone;
+  const noBy = useMedia(NO_BY) && !phone;
 
   // The pages: fifty changes at a time, each set once. A new kind, or a write, reads from the first page again.
   const [pages, setPages] = useState<Pages>();
@@ -183,7 +194,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       } },
     { key: 'object', header: 'Object', width: '17%', phone: 'line', phoneLabel: false,
       cell: (e) => (e.set ? <span className="hs-muted">{howMany(e.set.size, 'change')}</span> : <ObjectName kind={e.c.kind} name={e.c.name} />) },
-    { key: 'by', header: 'Made by', width: '198px', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} short /> },
+    { key: 'by', header: 'Made by', width: noNote ? '150px' : '198px', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} short /> },
     { key: 'note', header: 'Note', width: '10%', phone: 'hide', maxWidth: 'none', cell: (e) => noteOf(e) },
     { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, width: '88px', phone: 'end', phoneLabel: false,
       cell: (e) => <span className="hs-when">{utcTime(who(e).created_at, false)}</span> },
@@ -192,12 +203,11 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
         ? canUndo(e.set, e.c.kind) && <Button size="xs" icon="undo" onClick={() => setUndoing(e.set)}>Undo</Button>
         : canRevert(e.c) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(e.c)}>Revert</Button>) },
   ];
-  const cols = useColumns('history', columns);
+  const cols = useColumns('history', columns.filter((c) => !(c.key === 'note' && noNote) && !(c.key === 'by' && noBy)));
 
-  const scope = upstream ? 'Made by bobr' : 'All changes';
+  // No summary line beside an open change: the one part it named, whose changes, stays in the row as a select.
   const toolbar = (
-    <Toolbar label="History" filters={upstream ? 1 : 0} onClear={() => navigate(href('history'))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-      summary={scope} onSummary={() => navigate(hrefWith())}>
+    <Toolbar label="History" filters={upstream ? 1 : 0} onClear={() => navigate(href('history'))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
       <Segmented className="pk-hide" label="Whose changes" value={upstream ? 'upstream' : 'all'}
         options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr', title: 'What bobr changed by itself, under the upstream rules' }]}
         onChange={(v) => {

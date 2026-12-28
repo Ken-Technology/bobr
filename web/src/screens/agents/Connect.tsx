@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Connect an agent: #/agents?connect= is a grid of clients, and #/agents?connect=<client> that client's sheet
-// over it: its role, a key made in place under a name and an optional note and shown once, the client's config
-// with the address and the key filled in, a wait until the agent is seen, and the skills.
+// over it: a key made in place under a name and an optional note, its role, the client's config with the address
+// and the key filled in, a wait until the agent is seen, and the skills. The name comes before the role, as in
+// New key. The key is on the sheet once: in the config's command where the client has one, else in the key's
+// own field.
 import { type ReactElement, useEffect, useId, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Role4Key } from '../../api/types';
@@ -20,7 +22,7 @@ import { RolePicker } from '../keys/NewKey';
 import { FirstCall } from '../quickstart/FirstCall';
 import { CreateKeyButton, KeyStep, type KeyStepState, type MadeKey, toastKeyCreated } from '../quickstart/KeyStep';
 import { POLL_MS, useFirstCall } from '../quickstart/useFirstCall';
-import { Skills } from './Agents';
+import { KeyShownInConfig, Skills } from './Agents';
 import { clientOf, CLIENTS, type ConnectClient, ENV_TAB, firstTab, JUST_A_KEY, suggestName } from './clients';
 import './agents.css';
 
@@ -89,29 +91,35 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
     <Sheet title={c.sheet} onClose={close} cancelLabel={made ? 'Close' : 'Cancel'} className="ag cn"
       primary={admin && (made ? <Button variant="primary" onClick={close}>Done</Button> : <CreateKeyButton form={form} state={step} />)}>
       {/* Each section is a numbered step. The kit counts them, so one a client has not leaves no gap. */}
-      {admin && (
-        <Section number title="Role" hint={agent ? "What the agent's key may do." : 'What the key may do.'}>
-          {/* Off while the create runs: the picked card stays the role that was sent. */}
-          <RolePicker value={role} onChange={setRole} made={made?.role} off={step.busy} />
-        </Section>
-      )}
       <Section number title="Name and key" hint={agent ? 'Made here, for this agent. bobr keeps only its hash.' : 'Made here. bobr keeps only its hash.'}>
         {/* The line for a key the person has names the section that reads it, and a sheet with no Config has none.
             A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). The note
-            typed under the name is the reason the key's history keeps. */}
-        <KeyStep form={form} onState={setStep} made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
-          ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role: key.role ?? role })} />
+            typed under the name is the reason the key's history keeps. With a Config the made key is in its
+            command, shown once there, so the step draws no field of the key: its card copies it. */}
+        <KeyShownInConfig.Provider value={!!c.where}>
+          <KeyStep form={form} onState={setStep} made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
+            ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role: key.role ?? role })} />
+        </KeyShownInConfig.Provider>
       </Section>
+      {admin && (
+        <Section number title="Role" hint={agent ? "What the agent's key may do." : 'What the key may do.'}>
+          {/* Off while the create runs: the picked card stays the role that was sent. Once the key exists the
+              role is a fact of it, said in a card and not picked again. */}
+          <RolePicker value={role} onChange={setRole} made={made?.role} off={step.busy} />
+        </Section>
+      )}
       {c.where && (
         <Section number title="Config" hint={c.where}>
-          {/* The key is in the first tab alone (Shell, or the client's one command under the line that sets the
+          {/* The key is in the first tab alone (Shell, or the client's one command after the line that sets the
               key), so only that tab says "Shown once". */}
           <Snippet label="Config" tabs={[firstTab(c), ...c.tabs]} value={tab} onChange={setTab} values={values} once={made && tab === ENV_TAB.value ? 'key' : undefined} />
         </Section>
       )}
       {admin && (
         <Section number title="First call" hint={c.start}>
-          {!made ? <p className="cn-plain">The wait starts once the key is made.</p> : (
+          {/* Until the key is made the step is its number, its name and what to do there, and nothing else: there
+              is no key to wait for yet, and no sentence says so. */}
+          {made && (
             <div>
               {/* A live line, on the page before its words: a screen reader hears "Connected" when it arrives. */}
               <p className="cn-live" role="status">

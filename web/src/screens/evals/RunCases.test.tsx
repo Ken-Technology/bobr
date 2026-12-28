@@ -153,6 +153,10 @@ describe('a run: cases', () => {
     at('#/evals/runs/run-q2', [answer('GET', '/admin/v1/eval/runs/run-q2/cases', { ...casePage('run-q2'), measure: 'code_score' })]);
     const heading = await screen.findByRole('heading', { name: 'Cases' });
     expect(await within(heading.parentElement!).findByText('Pass and fail on the code checks')).toBeTruthy();
+    // The title, the note and the filter are the header of the card that holds the table.
+    expect(heading.parentElement!.classList.contains('card-h')).toBe(true);
+    expect(heading.closest('.card')).toBe((await screen.findByRole('table', { name: 'Cases' })).closest('.card'));
+    expect(within(heading.parentElement!).getByRole('group', { name: 'Show cases' })).toBeTruthy();
   });
 
   // The demo's run-q2 passed on the code checks while helpful is advisory: its cases say the same, every case
@@ -266,9 +270,12 @@ describe('a run: cases', () => {
     expect(text.closest('article')!.getAttribute('aria-label')).toBe('Assistant message');
     expect(within(d).getAllByRole('article', { name: 'Assistant message' })).toHaveLength(1);
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
-    // run-q1 passes and fails on the code checks: the judge's check is shown and not counted, so it carries no
-    // pass or fail mark that the side's verdict would contradict.
-    expect(within(helpful).queryByRole('img')).toBeNull();
+    // run-q1 passes and fails on the code checks: the judge's check is shown and not counted. It has the mark the
+    // code check over it has, at the same place, so its "no" is told from a "yes" at a glance; the mark's name and
+    // the words after it say it does not count.
+    const no = within(helpful).getByRole('img', { name: 'Failed, not counted' });
+    expect(no.getAttribute('data-tone')).toBe('fail');
+    expect(helpful.querySelector('.ev-sch')!.firstElementChild!.contains(no)).toBe(true);
     expect(within(helpful).getByText('Not counted')).toBeTruthy();
     // A check's source is a kind, not a state: a neutral chip, never violet.
     expect(within(helpful).getByText('Judge').className).toBe('chip sm');
@@ -278,6 +285,7 @@ describe('a run: cases', () => {
     expect(within(helpful).queryByText('The reply does not answer the question.')).toBeNull();
     const format = within(d).getByText('format', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(format).getByRole('img', { name: 'Passed' }).getAttribute('data-tone')).toBe('ok');
+    expect(format.querySelector('.ev-sch')!.firstElementChild!.contains(within(format).getByRole('img'))).toBe(true);
     expect(within(format).getByText('Code').className).toBe('chip sm');
     // run-q1 has no baseline, so no gate to say the judge is left out of.
     // Who scored it is the judge's own tag, a link to the judge, after the plain words "scored by".
@@ -335,14 +343,13 @@ describe('a run: cases', () => {
     // One verdict per side, the row's own, at the head of its column, with what it read.
     expect(sides.map((s) => scoreOf(s.querySelector('.ev-colh') as HTMLElement))).toEqual(rowSays);
     expect(sides.map((s) => s.querySelector('.ev-colh')!.textContent)).toEqual(['variant:default1.000on the code checks', 'variant:concise1.000on the code checks']);
-    for (const side of sides) {
-      // Nothing under the head says pass or fail again but the checks that count: here the code check.
-      const marks = [...side.querySelectorAll('[role="img"]')].map((m) => [m.closest('.ev-colh, .ev-sc')!.className.split(' ')[0], m.getAttribute('aria-label')]);
-      expect(marks).toEqual([['ev-colh', 'Passed'], ['ev-sc', 'Passed']]);
-      expect(side.textContent).not.toContain('Success');
-      expect(side.querySelector('[data-tone="fail"]')).toBeNull();
-    }
-    // The judge said no to the default's answer: its score is there, named as what it is, and not counted.
+    // Under the head each check has its mark: the code check, which counts, and the judge's, named as not counted.
+    // The judge said no to the default's answer and yes to the concise one's: the two rows do not look alike.
+    const marks = (side: HTMLElement) => [...side.querySelectorAll('[role="img"]')].map((m) => [m.closest('.ev-colh, .ev-sc')!.className.split(' ')[0], m.getAttribute('aria-label'), m.getAttribute('data-tone')]);
+    expect(marks(sides[0])).toEqual([['ev-colh', 'Passed', 'ok'], ['ev-sc', 'Passed', 'ok'], ['ev-sc', 'Failed, not counted', 'fail']]);
+    expect(marks(sides[1])).toEqual([['ev-colh', 'Passed', 'ok'], ['ev-sc', 'Passed', 'ok'], ['ev-sc', 'Passed, not counted', 'ok']]);
+    for (const side of sides) expect(side.textContent).not.toContain('Success');
+    // Its score is there, named as what it is, and not counted.
     const judge = within(sides[0]).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(judge.textContent).toBe('helpfulJudgeno0.000Not counted');
     expect(within(sides[0]).getByText('Score with the judge 0.000, not counted')).toBeTruthy();

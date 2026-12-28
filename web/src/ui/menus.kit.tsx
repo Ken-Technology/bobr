@@ -151,7 +151,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'MenuChip: a chip that opens a menu, with its label, the chosen value and a chevron',
     render: () => (
       <div className="kit-row">
-        <Auto id="chip" note="the label and the value on the chip; the choices under a line that says what they do, the chosen one ticked"><Group heading="Group every chart by" /></Auto>
+        <Auto id="chip" note="the label and the value on the chip; the choices under a line that says what they do, the chosen one ticked"><Group heading="Group charts by" /></Auto>
         <Auto id="chip-plain" note="no line over the choices"><Group start="model" /></Auto>
         <Auto id="chip-sm" note="small, for a peek's bar (size sm)"><Group size="sm" start="vendor" /></Auto>
         <Auto id="chip-other" note="a value that is no choice is shown as it is"><Group start="cache_status" /></Auto>

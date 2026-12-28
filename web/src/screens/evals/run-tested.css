@@ -7,6 +7,8 @@
 /* the facts are two groups, what was tested and the run's own (who started it, its cost): the strip breaks
    between the groups, never inside a fact's sentence */
 .rt-props{display:flex;flex-wrap:wrap;gap:6px 26px;padding:14px 16px;font-size:13px}
+/* under the card's own title the facts follow it closely */
+.rt-card > .card-h + .rt-props{padding-top:4px}
 .rt-props > dl{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;min-width:0}
 .rt-props > dl > div{display:flex;gap:8px;align-items:baseline;min-width:0}
 .rt-props dt{color:var(--muted)}

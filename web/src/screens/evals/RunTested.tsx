@@ -8,7 +8,7 @@
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
-import { Pill } from '../../ui/kit';
+import { CardHeader, Pill } from '../../ui/kit';
 import { barOf } from '../judges/judges';
 import { type EvalRunDetail, importOf, recorded, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
 import { RunCost } from './RunState';
@@ -62,13 +62,25 @@ function Breakable({ name }: { name: string }) {
 
 // Sides is "What each side ran": one column per side, headed by its role (when there are two or more) and its
 // name; one row per fact a side set, marked with a grey "differs" pill when the sides that show facts disagree. A
-// side that shows a note has one cell spanning the rows. Each cell carries its side's name (data-side), which a
-// phone, where the table becomes blocks, draws on the cell's left. With no row of facts there is no column of
-// row labels either: the sides start at the card's left edge, under the heading.
+// side that shows a note has one cell spanning the rows, and sides next to each other that were not recorded share
+// one cell, so the table says it once. Each cell carries its side's name (data-side), which a phone, where the
+// table becomes blocks, draws on the cell's left. With no row of facts there is no column of row labels either:
+// the sides start at the card's left edge, under the heading.
 function Sides({ sides }: { sides: RunSide[] }) {
   if (!sides.length) return <p className="rt-none">No candidates.</p>;
   const rows = sideRows(sides);
   const notes = sides.map(sideNote);
+  const unrecorded = (j: number) => notes[j]?.kind === 'not_recorded';
+  // span is how many sides the note cell that starts at side j covers: 0 for a side the cell before it covers.
+  const span = (j: number): number => {
+    if (!unrecorded(j)) return 1;
+    if (unrecorded(j - 1)) return 0;
+    let n = 1;
+    while (unrecorded(j + n)) n++;
+    return n;
+  };
+  // whose names the sides a note cell covers, for the phone's label.
+  const whose = (j: number, n: number) => (n === 1 ? sides[j].candidate : n < sides.length ? sides.slice(j, j + n).map((s) => s.candidate).join(', ') : n === 2 ? 'Both sides' : 'All sides');
   return (
     <table className="rt-cmp" aria-label="What each side ran">
       <thead>
@@ -82,7 +94,9 @@ function Sides({ sides }: { sides: RunSide[] }) {
           <tr>
             {sides.map((s, j) => {
               const n = notes[j];
-              return <td key={s.candidate} data-side={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
+              const cols = span(j);
+              if (cols === 0) return null;
+              return <td key={s.candidate} data-side={whose(j, cols)} colSpan={cols > 1 ? cols : undefined} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
             })}
           </tr>
         ) : rows.map((row, i) => (
@@ -93,7 +107,8 @@ function Sides({ sides }: { sides: RunSide[] }) {
             </th>
             {sides.map((s, j) => {
               const n = notes[j];
-              if (n) return i === 0 ? <td key={s.candidate} data-side={s.candidate} rowSpan={rows.length} className="rt-note"><Note n={n} /></td> : null;
+              const cols = span(j);
+              if (n) return i === 0 && cols > 0 ? <td key={s.candidate} data-side={whose(j, cols)} rowSpan={rows.length} colSpan={cols > 1 ? cols : undefined} className="rt-note"><Note n={n} /></td> : null;
               return <td key={s.candidate} data-side={s.candidate}><Cell c={row.cells[j]} /></td>;
             })}
           </tr>
@@ -139,12 +154,14 @@ function Checks({ checks, status }: { checks: RunCheck[]; status: boolean }) {
 // strip has no room for both: no fact breaks in the middle of its sentence), what each side ran,
 // the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended,
 // of total, the cases it reads, when that is known. pass replaces the gate's words, for a calibration run, and
-// judgeStatus says whether each judge's scores count.
-export function TestedCard({ tested: t, facts, running = false, total, pass, judgeStatus = true }: {
-  tested: Tested; facts?: ReactNode; running?: boolean; total?: number; pass?: string[]; judgeStatus?: boolean;
+// judgeStatus says whether each judge's scores count. title is the card's own title, in its header: the run page
+// gives it, and a form that draws the card as its preview, under its own words, does not.
+export function TestedCard({ tested: t, facts, running = false, total, pass, judgeStatus = true, title }: {
+  tested: Tested; facts?: ReactNode; running?: boolean; total?: number; pass?: string[]; judgeStatus?: boolean; title?: string;
 }): ReactElement {
   return (
     <section className="card rt-card" aria-label="What was tested">
+      {title && <CardHeader title={title} />}
       <div className="rt-props">
         <dl>
           {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} variant="tag" className="sm" /></Fact>}
@@ -170,7 +187,7 @@ export function TestedCard({ tested: t, facts, running = false, total, pass, jud
   );
 }
 
-// RunTested is the run page's section: the heading and the card with who started the run and what it cost, then
+// RunTested is the run page's section: the card, titled in its header, with who started the run and what it cost, then
 // the imported-run line. Without `tested` it is the imported-run line alone. total is the cases a run that has
 // not ended reads, when known. A calibration run's bar is its judge's rubric's, not a gate.
 export function RunTested({ run, total }: { run: EvalRunDetail; total?: number }): ReactElement | null {
@@ -182,8 +199,8 @@ export function RunTested({ run, total }: { run: EvalRunDetail; total?: number }
   const by = run.created_by_kind === 'key' ? `key ${run.created_by}` : run.created_by;
   return (
     <>
-      <h2 className="ev-h2">What was tested</h2>
       <TestedCard
+        title="What was tested"
         tested={run.tested}
         running={run.status === 'running' || run.status === 'paused'}
         total={total}

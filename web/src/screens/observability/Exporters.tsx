@@ -8,15 +8,18 @@
 // filled button.
 import { type FormEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
+import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { ConfirmDialog, NOT_SET, Select, Switch, Term } from '../../ui/form';
+import { ConfirmDialog, NOT_SET, Select, Switch } from '../../ui/form';
 import { Button, Card, EmptyState, Field, Icon } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { SecretField } from '../../ui/pickers';
 import { RadioCards } from '../../ui/RadioCards';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
+import { useMedia } from '../registry/useMedia';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
@@ -54,6 +57,18 @@ function stateWord(r: Row) {
   return s.tone === 'ok' ? null : <span className="obs-state" aria-hidden="true">{s.word}</span>;
 }
 
+// The widths under which the list leaves a column out, so it is never wider than its card: the protocol and the
+// content under 1280px, the sample under 1120px and the last success under 900px. A row then says them in a line under
+// itself.
+const NO_SETUP = '(max-width: 1279px)';
+const NO_SAMPLE = '(max-width: 1119px)';
+const NO_SUCCESS = '(max-width: 899px)';
+
+const protocolOf = (r: Row) => r.spec.protocol ?? 'http/protobuf';
+const contentOf = (r: Row) => CONTENT_WORD[r.spec.content ?? 'ref'] ?? r.spec.content;
+const sampleOf = (r: Row) => percent(r.spec.sample || 1);
+const successOf = (r: Row) => (r.health ? (r.health.last_success_at ? ago(r.health.last_success_at) : 'Never') : '');
+
 // A count of today is drawn only for an exporter a process reported: an empty cell is the table's dash.
 const today = (n: (h: MergedHealth) => number) => (r: Row) => (r.health ? count(n(r.health)) : '');
 
@@ -69,6 +84,11 @@ export function Exporters({ o, edit, onEdit, editHref, link }: {
 }) {
   const admin = can(useSession(), 'admin');
   const [remove, setRemove] = useState<string | null>(null);
+  // A phone draws its own row from every column, so nothing is left out for it here.
+  const phone = usePhone();
+  const noSetup = useMedia(NO_SETUP) && !phone;
+  const noSample = useMedia(NO_SAMPLE) && !phone;
+  const noSuccess = useMedia(NO_SUCCESS) && !phone;
   const health = useMemo(() => mergeHealth(o.status?.exporters ?? []), [o.status]);
   const exporters = o.obs.exporters ?? {};
   const names = Object.keys(exporters).sort();
@@ -84,15 +104,17 @@ export function Exporters({ o, edit, onEdit, editHref, link }: {
       } },
     { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name, after: stateWord },
     { key: 'endpoint', header: 'Endpoint', mono: true, cut: true, maxWidth: '300px', phone: 'line', phoneLabel: false, cell: (r) => r.spec.endpoint },
-    { key: 'protocol', header: 'Protocol', phone: 'line', cell: (r) => r.spec.protocol ?? 'http/protobuf' },
-    { key: 'content', header: 'Content', phone: 'line', cell: (r) => CONTENT_WORD[r.spec.content ?? 'ref'] ?? r.spec.content },
-    { key: 'sample', header: <Term help="The share of clean calls kept.">Sample</Term>, label: 'Sample', align: 'right', phone: 'line',
-      cell: (r) => percent(r.spec.sample || 1) },
+    { key: 'protocol', header: 'Protocol', phone: 'line', cell: protocolOf },
+    { key: 'content', header: 'Content', phone: 'line', cell: contentOf },
+    { key: 'sample', header: 'Sample', help: 'The share of clean calls kept.', align: 'right', phone: 'line', cell: sampleOf },
     { key: 'sent', header: 'Sent', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.sent) },
     { key: 'dropped', header: 'Dropped', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.dropped) },
-    { key: 'failed', header: 'Failed', group: 'Today, UTC', align: 'right', phone: 'line', cell: today((h) => h.failed) },
-    { key: 'success', header: 'Last success', phone: 'line', cell: (r) => (r.health ? (r.health.last_success_at ? ago(r.health.last_success_at) : 'Never') : '') },
+    // While an exporter is failing its count is the kit's red chip, as a failing figure is on every list.
+    { key: 'failed', header: 'Failed', group: 'Today, UTC', align: 'right', phone: 'line',
+      cell: (r) => (r.health && r.health.failed > 0 && stateOf(r).tone === 'fail' ? <Chip tone="fail">{count(r.health.failed)}</Chip> : today((h) => h.failed)(r)) },
+    { key: 'success', header: 'Last success', phone: 'line', cell: successOf },
   ];
+  const out = [noSetup && 'protocol', noSetup && 'content', noSample && 'sample', noSuccess && 'success'];
   if (admin) {
     // One menu a row, at the right, under an empty header. On a phone it ends the row's first line.
     columns.push({
@@ -107,22 +129,31 @@ export function Exporters({ o, edit, onEdit, editHref, link }: {
     });
   }
 
+  // leftOut is what the columns the window has no room for would say, in the columns' words. A person who may not edit
+  // an exporter has no sheet to read them in.
+  const leftOut = (r: Row) => [
+    noSetup && `Protocol: ${protocolOf(r)}`, noSetup && `Content: ${contentOf(r)}`, noSample && `Sample: ${sampleOf(r)}`,
+    noSuccess && successOf(r) && `Last success: ${successOf(r)}`,
+  ].filter(Boolean).join(' \u00b7 ');
+
   // under is what a row says under itself, across the table: that no process reported it, its last error with when
   // it was (in the text color while it is failing, quiet once it is not: the mark alone is red), and a test that
-  // failed. That no process reported it is
-  // said only once the health was read: before, and when it did not load, the page does not know.
+  // failed, and last what the left out columns would say. That no process reported it is said only once the health
+  // was read: before, and when it did not load, the page does not know.
   const under = (r: Row) => {
     const test = tests.of(r.name);
     const failing = stateOf(r).tone === 'fail';
     const h = r.health;
     const silent = !h && o.status !== undefined;
     const last = h?.last_error_at ? `Last error ${ago(h.last_error_at)}${h.last_error ? `: ${h.last_error}` : ''}` : h?.last_error ? `Last error: ${h.last_error}` : undefined;
-    if (!silent && !last && !test.text) return undefined;
+    const rest = leftOut(r);
+    if (!silent && !last && !test.text && !rest) return undefined;
     return (
       <div className="obs-under">
         {silent && <p className="obs-quiet">No process reported this exporter today.</p>}
         {last && <p className={failing ? 'obs-last now' : 'obs-last'}>{last}</p>}
         <TestLine ok={test.ok} text={test.text} />
+        {rest && <p className="obs-quiet">{rest}</p>}
       </div>
     );
   };
@@ -139,7 +170,7 @@ export function Exporters({ o, edit, onEdit, editHref, link }: {
               </div>
             )}
             {names.length ? (
-              <DataTable label="Exporters" rows={rows} columns={columns} rowKey={(r) => r.name} subRows={under} rowClass={off}
+              <DataTable label="Exporters" rows={rows} columns={columns.filter((c) => !out.includes(c.key))} rowKey={(r) => r.name} subRows={under} rowClass={off}
                 rowHref={admin && editHref ? (r) => editHref(r.name) : undefined} />
             ) : (
               <EmptyState icon="ext" title="No exporters yet" action={admin && <Button variant="primary" icon="plus" onClick={() => onEdit({})}>New exporter</Button>}>

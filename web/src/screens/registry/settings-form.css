@@ -29,8 +29,9 @@
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 
-/* a field, in two parts: its label and one line of what it is (sf-fl), then the control, notes and where its value
-   comes from (sf-fc). One under the other here; a sheet's section draws them side by side (below) */
+/* a field, in two parts, one under the other: its label and one line of what it is (sf-fl), then the control, notes
+   and where its value comes from (sf-fc). In a section of a sheet the field stands in the section's fields column
+   as any field of the kit does, and the line of what it is is behind the help mark after its label. */
 .sf .sf-f{gap:6px}
 .sf .sf-fl{display:flex;flex-direction:column;gap:2px;min-width:0}
 .sf .sf-fc{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -43,11 +44,16 @@
 /* what a value set here stands over starts the line, so its first letter is a capital */
 .sf .sf-src .sf-more{display:inline-block}
 .sf .sf-src .sf-more::first-letter{text-transform:uppercase}
-/* a label's row: the label, a help mark after it, and at its end "Set here" with the x that clears the field, one
-   quiet control */
+/* a label's row: the label, a help mark after it, and at its end "Set here" with the small button that clears the
+   field, Clear */
 .sf .sf-lh{display:flex;align-items:center;gap:6px;min-width:0;min-height:20px}
-.sf .sf-set{display:inline-flex;align-items:center;gap:2px;margin-left:auto;font-size:12.5px;line-height:20px;color:var(--faint);white-space:nowrap}
-.sf .sf-x{flex:none;width:20px;height:20px}
+.sf .sf-set{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12.5px;line-height:20px;color:var(--faint);white-space:nowrap}
+/* as high as the label's row, so a field set here is no taller than one that is not; a phone keeps the kit's height
+   for a finger */
+@media (min-width:768px){
+  .sf .sf-lh .sf-x{height:20px;padding:0 6px}
+}
+.sf .sf-x{flex:none}
 
 /* the prompt: the picker, then by label or by a pinned version */
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
@@ -68,23 +74,6 @@
 .sf .sf-pick > .combo{flex:1 1 220px;min-width:0}
 .sf .sf-pick > .swt-row{flex:0 1 auto}
 .sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
-
-/* In an editor's sheet (the kit's object editor, oe-sheet) a field stands in the sheet's two columns: its label and
-   its one line of help where a section's title and hint stand, its control where a section's fields stand. The
-   section's own title and hint then go over its fields, across the sheet. A fold that is closed stays the kit's
-   one line. */
-@media (min-width:768px){
-  .oe-sheet .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}
-  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-d{margin-top:2px}
-  .oe-sheet .fsec.sf-sec:not(.closed) > .fsec-body{margin-top:16px;gap:18px}
-  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f{flex-direction:row;align-items:flex-start;gap:0 32px}
-  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}
-  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fc{flex:1 1 0}
-  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f{column-gap:24px}
-  .oe-sheet.split .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex-basis:176px}
-  /* the label's line is as high as a control, so the two share a middle */
-  .oe-sheet .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{padding-top:6px}
-}
 
 @media (max-width:767px){
   .sf .sf-by{flex-basis:100%;width:100%}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
 import { dateShort, dateTime, timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -209,6 +209,39 @@ describe('alerts table', () => {
     // The cells of a row: its checkbox, its status, its name (a th), its rule.
     await user.click(row.querySelector('td:nth-child(4)')!);
     expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+
+  it('on a phone draws the value as its chip alone: a screen reader gets the header, and nothing stands before the chip', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const t = await table();
+    const cell = rowOf(t, 'support-errors').querySelector('.al-value')!.closest('td')!;
+    // dtbl-named is the kit's phone line with its header written before the value.
+    expect(cell.className).not.toContain('dtbl-named');
+    expect(cell.querySelector('.dtbl-lbl')!.textContent).toBe('Value');
+    // Every scope has the one class the phone's row places it by, the whole project's too.
+    expect(rowOf(t, 'shop-latency').querySelector('.al-scope')!.textContent).toBe('Whole project');
+  });
+
+  it('leaves out Channels under 1240px, Last change under 1100px and Scope under 940px, and none of them on a phone', async () => {
+    // The window is width px wide for the queries a list reads: (max-width: Npx) matches up to N.
+    const at = async (width: number) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: width <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1] ?? 0), addEventListener: () => {}, removeEventListener: () => {},
+      }));
+      renderWithApp({ routes: routes(), hash: '#/alerts' });
+      const heads = (await table()).getAllByRole('columnheader').map((h: HTMLElement) => h.textContent).filter((h) => h !== 'Select' && h !== 'Status');
+      cleanup();
+      return heads;
+    };
+    try {
+      expect(await at(1240)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Channels', 'Last change']);
+      expect(await at(1239)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Last change']);
+      expect(await at(1099)).toEqual(['Name', 'Rule', 'Scope', 'Value']);
+      expect(await at(939)).toEqual(['Name', 'Rule', 'Value']);
+      expect(await at(767)).toEqual(['Name', 'Rule', 'Scope', 'Value', 'Channels', 'Last change']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('draws a pattern as it draws one record: the kind in the plural, then the pattern, with no chip', async () => {
@@ -1157,7 +1190,7 @@ describe('alert panel', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/alerts?state=muted'));
   });
 
-  it('a new filter keeps the alert open: beside it the toolbar keeps Filters, and the footer alone counts the rows', async () => {
+  it('a new filter keeps the alert open: beside it the toolbar keeps Add filter and the status as a select, and the footer alone counts the rows', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
     await panel('cost-spike');
     const bar = within(screen.getByRole('toolbar', { name: 'Alerts' }));
@@ -1167,13 +1200,14 @@ describe('alert panel', () => {
     // The count is said once, in the footer: the toolbar has no line of its own for it.
     expect(screen.getByRole('toolbar', { name: 'Alerts' }).querySelector('.tb-sum')).toBeNull();
     expect(foot()).toEqual(['1 of 7 alerts']);
-    // A filter can still be added without closing the alert: Filters opens the list's own filter.
-    await user.click(bar.getByRole('button', { name: 'Filters' }));
-    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
-    expect(sheet.getByRole('button', { name: 'Add filter' })).toBeTruthy();
-    // The status switch is there too: beside an alert it leaves the row, and the sheet keeps it.
-    expect(sheet.getByRole('group', { name: 'Filter by status' })).toBeTruthy();
-    await user.click(sheet.getByRole('button', { name: 'Done' }));
+    // A filter can still be added without closing the alert, by the list's own button: the row does not fold.
+    expect(bar.queryByRole('button', { name: /^Filters/ })).toBeNull();
+    await user.click(bar.getByRole('button', { name: 'Add filter' }));
+    expect(screen.getByRole('dialog', { name: 'Add filter' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // The status switch stays in the row too: beside an alert it is a select, with each state's count.
+    const status = bar.getByRole('combobox', { name: 'Filter by status' }) as HTMLSelectElement;
+    expect([...status.options].map((o) => o.textContent)[0]).toMatch(/^All \(\d+\)$/);
     expect(window.location.hash).toBe('#/alerts/cost-spike?q=cost');
   });
 

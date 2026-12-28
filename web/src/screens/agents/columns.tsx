@@ -132,18 +132,23 @@ export function RoleCell({ k }: { k: APIKey }): ReactElement {
   );
 }
 
-// What a quota past its limit does to its holder's calls now, in a word for the end of its line.
-const OVER: Record<Quota['at_limit'], string> = { block: 'blocked', alert: 'over', switch: 'switched' };
+// What a quota past its limit does to its holder's calls now, in words for the end of its line: one that blocks
+// has blocked them, one that only alerts lets them through, one that switches has moved them to its other model.
+const OVER: Record<Quota['at_limit'], string> = { block: 'blocked', alert: 'still calling', switch: 'switched' };
 
 // QuotaLine is a row's quota on one line: a thin bar over "82% of $5,000.00", amber from the quota's alert on,
-// and past its limit with what that does to the calls: red only when it blocks them, amber when it lets them
-// through, as Home's budgets are (keys/quota.tsx, quotaTone). The whole cell is the link to its budget, and the card
-// behind it says the amounts and what happens at the limit. The bar is the quota cell's, the kit's Meter
-// (keys/quota.tsx, QuotaBar).
+// and past its limit with what that does to the calls, in words: "103% of $50.00, blocked" for a quota that
+// blocks them, "130% of $50.00, still calling" for one that lets them through. The color follows what the quota
+// does and the words say which: red only when it blocks, amber when the calls go on, as Home's budgets are
+// (keys/quota.tsx, quotaTone). The amounts stay grey, and the words have the bar's color (quota.css, qt-over), so
+// the color is never the only thing that tells one overrun from another. The whole cell is the link to its
+// budget, and the card behind it says the amounts and what happens at the limit. The bar is the quota cell's, the
+// kit's Meter (keys/quota.tsx, QuotaBar). The words are a piece of their own: a narrow cell breaks the line before
+// them and nowhere else.
 export function QuotaLine({ q }: { q: Quota }): ReactElement {
   const over = q.share >= 1;
   const window = q.window === 'day' ? ` ${perWindow(q.window)}` : '';
-  const text = `${percent(q.share)} of ${limitText(q.limit_usd)}${window}${over ? `, ${OVER[q.at_limit]}` : ''}`;
+  const amounts = `${percent(q.share)} of ${limitText(q.limit_usd)}${window}`;
   const card = (
     <HoverCard title={q.budget} mono icon="budget"
       chips={<Chip size="sm">{money(q.spent_usd)} of {limitText(q.limit_usd)} {perWindow(q.window)}</Chip>}
@@ -154,7 +159,10 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
     <EntityLink kind="budget" name={q.budget} mono={false} card={card} className="ky-quota">
       <span className={quotaClass(q)}>
         <QuotaBar q={q} />
-        <span className="qt-t qt-nw">{text}</span>
+        <span className="qt-t">
+          <span className="qt-nw">{amounts}{over ? ',' : ''}</span>
+          {over && <> <span className="qt-over">{OVER[q.at_limit]}</span></>}
+        </span>
       </span>
     </EntityLink>
   );

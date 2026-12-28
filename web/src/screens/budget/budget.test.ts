@@ -272,7 +272,7 @@ describe('budget detail rules', () => {
     expect(alertWords(a({ kind: 'vendor_billing' }))).toBe('Vendor out of money');
     expect(delivery(a({ delivered_at: '2026-11-20T10:00:03Z' }), ['hook']).text).toBe(`Delivered ${dateTime('2026-11-20T10:00:03Z')}`);
     expect(delivery(a({ delivery_error: 'channel hook does not exist' }), []).text).toBe('channel hook does not exist');
-    expect(delivery(a({}), [])).toEqual({ text: 'Kept, no channel named', tone: 'muted' });
+    expect(delivery(a({}), [])).toEqual({ text: 'No one was notified: the budget names no channel.', tone: 'muted' });
     expect(delivery(a({}), ['hook']).text).toBe('Not delivered yet');
   });
 });

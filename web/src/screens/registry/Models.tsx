@@ -17,12 +17,13 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { type Filter, parseTerm, splitTerms, termOf } from '../../ui/filter';
+import { type Filter, filterHref, parseTerm, splitTerms, termOf } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { MoreChip } from '../../ui/MoreChip';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes, RouteTags } from '../../ui/RouteView';
@@ -33,6 +34,7 @@ import {
   aloneRename, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedBackSaid, renamedSaid, usePageNotice,
 } from '../../lib/renames';
 import { SetApplied } from '../../ui/SetApplied';
+import { OTHER, useQuery } from '../analytics/analytics';
 import { localNoon } from '../catalog/catalog';
 import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { ReplaceButton } from '../replace/links';
@@ -44,12 +46,14 @@ import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
-import { RANGE, useDayUse } from './opsUse';
+import { modelDaySpec } from './ModelPreview';
+import { namesOf, RANGE, rowsAsOne, useDayUse } from './opsUse';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
-import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
+import { byName, editRole, modelsRun, opView, priceUsd, type Registry, specOf } from './registry';
 import { RenameSaid } from './RenameSaid';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
+import { useMedia } from './useMedia';
 import './models-bulk.css';
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -131,21 +135,23 @@ const byRate = (rate: (p: Price) => (number | undefined)[]) => (a: ApiObject, b:
 // two lines: the upstream state ends the first, and the types and the price (both rates in one sentence) make the
 // second. The Out column and the route's tags would take a third line, so a phone leaves them to the model's page.
 // A price copied from another model and not confirmed is a warning: an amber pill after the name, on its line.
+// The types and the two prices ask for the width of their longest line and no more, so a 1280px window has the room
+// for the upstream state on one line beside who uses the model and its numbers.
 const COLUMNS: Column<ApiObject>[] = [
   {
     key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name),
     after: (o) => priceKeeping(specOf<ModelSpec>(o)) === 'unconfirmed' && <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>,
   },
   {
-    key: 'types', header: 'Types', width: '140px', phone: 'line', phoneLabel: false,
+    key: 'types', header: 'Types', width: '124px', phone: 'line', phoneLabel: false,
     cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).map(typeWord).join(', ')}</span>,
   },
   {
-    key: 'in', header: 'In, per 1M', width: '140px', align: 'right', phone: 'line', phoneLabel: false, sort: byRate(IN),
+    key: 'in', header: 'In, per 1M', width: '120px', align: 'right', phone: 'line', phoneLabel: false, sort: byRate(IN),
     cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} />,
   },
   {
-    key: 'out', header: 'Out, per 1M', width: '130px', align: 'right', phone: 'hide', sort: byRate(OUT),
+    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right', phone: 'hide', sort: byRate(OUT),
     cell: (o) => {
       const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
       return out ? <span className="mb-out">{out}</span> : undefined;
@@ -157,10 +163,20 @@ const COLUMNS: Column<ApiObject>[] = [
 // The list's sort is in the address, written by the helper the Vendors and the Catalog lists use
 // (../catalog/listOrder.ts): ?order=in, and ?order=-in for highest first. By name, A to Z, is the list as it opens
 // and takes no parameter.
-const SORTS = ['name', 'in', 'out'];
+const SORTS = ['name', 'in', 'out', 'calls', 'cost'];
+// The words a count of the operations a row does not name says, and where they are all listed.
+const OPERATIONS = ['operation', 'operations'] as const;
+
+// DayUse is a model's calls of the last 24 hours and what they cost; neither is known while the answer is on its
+// way, when it failed, and for a model the answer folded away (past the 50 with the most calls).
+interface DayUse { calls?: number; cost?: number }
+const NO_USE: DayUse = {};
 // KEEP is what the address holds beside the filter: it stays through a change of the filter and through its clear.
 const KEEP = ['order'];
 const BY_NAME: Sort = { key: 'name', dir: 'asc' };
+// The window under which the list has no room for the route beside its other columns (they need 1250px, and the
+// app's sidebar stands beside them).
+const NO_ROUTE = '(max-width: 1499px)';
 
 // ModelList is every model, built as every list of the app is: the section header with the page's one filled button,
 // the toolbar (the types as the scope switch, the search field, Add filter, then the columns and the row height), the
@@ -172,6 +188,35 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   const session = useSession();
   const canEdit = can(session, editRole('model'));
   const states = useUpstreamStates();
+  // Who uses each model: the operations that run it, in their own setting, their group's or the project's, or in an
+  // A/B variant, by name. From the registry the list already holds, as the Operations list's Model filter reads it
+  // (modelsRun), so the count's link opens the same operations.
+  const usedBy = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const o of r.operations) for (const m of modelsRun(opView(r, o))) by.set(m, [...(by.get(m) ?? []), o.name]);
+    for (const ops of by.values()) ops.sort(byText);
+    return by;
+    // opView reads the operations, the groups and the project's settings of r.
+  }, [r.operations, r.groups, r.settings]);
+  // The last 24 hours of every model, in one question for the whole list: the one a model's card asks
+  // (ModelPreview.tsx), so a card over the list sends nothing more. A model's calls are those under its name and the
+  // names it had.
+  const day = useQuery(modelDaySpec()).data;
+  const dayOf = useMemo(() => {
+    const known = new Map<string, DayUse>();
+    return (o: ApiObject): DayUse => {
+      if (!day) return NO_USE;
+      const was = known.get(o.name);
+      if (was) return was;
+      const names = namesOf(o.name, o.former_names);
+      const mine = day.rows.filter((x) => names.includes(x.keys[0]));
+      const [calls, , cost] = rowsAsOne(mine, { p95: 1 });
+      // No row is no call, unless the answer folded the rest into one row: then the numbers are not known.
+      const use = !mine.length && day.rows.some((x) => x.keys[0] === OTHER) ? NO_USE : { calls: calls ?? 0, cost: cost ?? 0 };
+      known.set(o.name, use);
+      return use;
+    };
+  }, [day]);
   const columns = useMemo<Column<ApiObject>[]>(() => [
     // The row's status is its upstream state. While the states load, and when their read failed, the cell is empty.
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
@@ -180,6 +225,40 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       cell: (o) => (states ? <UpstreamStatus s={states.get(o.name)} /> : null),
     },
     ...COLUMNS,
+    // The operations that run the model: the first as its tag, then the kit's count of the rest, a link to the
+    // Operations list filtered to the model, which lists them all. One line, as the Prompts list's Used by.
+    {
+      key: 'used', header: 'Used by', nowrap: true, phone: 'hide',
+      cell: (o) => {
+        const ops = usedBy.get(o.name) ?? [];
+        if (!ops.length) return undefined;
+        return (
+          <span className="mb-used">
+            <EntityLink kind="operation" name={ops[0]} variant="tag" />
+            <MoreChip hidden={ops.slice(1)} noun={OPERATIONS} href={filterHref('operations', { model: o.name })} opens="the operations" />
+          </span>
+        );
+      },
+    },
+    // The model's calls of the last 24 hours and what they cost: plain numbers at the right, as the Operations list
+    // writes its own, the highest first on the first press. A number that is not known leaves its cell empty and
+    // sorts last.
+    {
+      key: 'calls', header: <span>Calls, {RANGE}</span>, label: `Calls, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
+      sort: (a, b) => (dayOf(a).calls ?? -1) - (dayOf(b).calls ?? -1) || byText(a.name, b.name),
+      cell: (o) => {
+        const n = dayOf(o).calls;
+        return n === undefined ? null : <span className="mb-n">{count(n)}</span>;
+      },
+    },
+    {
+      key: 'cost', header: <span>Cost, {RANGE}</span>, label: `Cost, ${RANGE}`, align: 'right', nowrap: true, phone: 'hide', sortFirst: 'desc',
+      sort: (a, b) => (dayOf(a).cost ?? -1) - (dayOf(b).cost ?? -1) || byText(a.name, b.name),
+      cell: (o) => {
+        const usd = dayOf(o).cost;
+        return usd === undefined ? null : <span className="mb-n">{money(usd)}</span>;
+      },
+    },
     // The state in words, which ends a phone row's first line. A model with no state, and a read that failed, leave
     // the cell empty.
     {
@@ -189,8 +268,13 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         return s ? <UpstreamState s={s} /> : undefined;
       },
     },
-  ], [states]);
-  const cols = useColumns('models', columns);
+  ], [states, usedBy, dayOf]);
+  // A window narrower than the columns leaves the route's tags out, as a phone row does and as the Vendors list
+  // leaves out what a vendor's page says: the model's page draws the route. Who uses the model, its calls, their
+  // cost and what waits upstream are what the list is read for, so they stay at every width.
+  const noRoute = useMedia(NO_ROUTE);
+  const fits = useMemo(() => (noRoute ? columns.filter((c) => c.key !== 'route') : columns), [columns, noRoute]);
+  const cols = useColumns('models', fits);
   const [density, setDensity] = useDensity('models');
   const types = useMemo(() => [...new Set(r.models.flatMap((o) => typesOf(specOf<ModelSpec>(o))))].sort(byText), [r.models]);
   const vendors = useMemo(

@@ -11,7 +11,7 @@ import { decimal } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Card, ErrorState, Pill } from '../../ui/kit';
+import { Card, CardHeader, ErrorState, Pill } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import {
   checkName,
@@ -76,10 +76,7 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
   if (answer.error instanceof ApiError && answer.error.status === 404) return null;
   if (answer.error && !data) {
     return (
-      <>
-        <h2 className="ev-h2">{HEADING}</h2>
-        <Card><ErrorState error={answer.error} onRetry={answer.reload} /></Card>
-      </>
+      <Card><CardHeader title={HEADING} /><ErrorState error={answer.error} onRetry={answer.reload} /></Card>
     );
   }
   const rows: RunCheckRow[] = data?.checks ?? [];
@@ -148,13 +145,11 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
   ];
 
   return (
-    <>
-      <h2 className="ev-h2">{HEADING}</h2>
-      <Card className="rc-card">
-        <DataTable label={HEADING} rows={lines} columns={columns} rowKey={lineKey}
-          rowClass={({ check }) => (!check ? 'rc-tot' : off(check) ? 'dtbl-dim' : undefined)}
-          footer={`Cases that passed, of the cases each check scored. A case passes a check when its value is ${decimal(data!.item_pass)} or more.`} />
-      </Card>
-    </>
+    <Card className="rc-card">
+      <CardHeader title={HEADING} />
+      <DataTable label={HEADING} rows={lines} columns={columns} rowKey={lineKey}
+        rowClass={({ check }) => (!check ? 'rc-tot' : off(check) ? 'dtbl-dim' : undefined)}
+        footer={`Cases that passed, of the cases each check scored. A case passes a check when its value is ${decimal(data!.item_pass)} or more.`} />
+    </Card>
   );
 }

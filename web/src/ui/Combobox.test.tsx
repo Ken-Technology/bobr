@@ -144,7 +144,7 @@ describe('Combobox', () => {
     expect(css).toContain('.combo-in::placeholder,.combo-multi-in::placeholder{color:var(--faint)}');
     expect(read('form.css')).toContain('.sel-in.sel-ph{color:var(--faint)}');
     // One ring for every field, drawn in one place.
-    expect(read('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    expect(read('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
     // Nothing but .off dims the box, and nothing tints it.
     expect(css.match(/[^{}]*\{[^}]*opacity:\.5[^}]*\}/g)!.map((r) => r.trim())).toEqual(['.combo-box.off,.combo-multi.off{opacity:.5;cursor:default}']);
     expect(css.match(/\.combo-(?:box|multi)(?![-\w])[^{}]*\{[^}]*background:[^;}]*/g)!.every((r) => r.endsWith('background:var(--surface)'))).toBe(true);

@@ -97,11 +97,12 @@ const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 // the name and the usage. quotas are the callers' quotas by name and rates their error rates; neither has a
 // value while it loads or when it could not be read. who names who created and revoked each key; mine marks the
 // key you are signed in with. Each column's phone places its cell in a phone's card below 768px, which is at most
-// five lines (keys.css): the name with its status, the client and the role, the calls and the spend on one line,
-// each number followed by what it counts, the quota's bar beside its words, and the last use. The error rate and
-// who made the key are left to a wider screen and to the key's page. phone is no longer read: the card is the
-// same whatever drew it. spendDigits is the decimals every spend of the column has (the kit's costDecimals over
-// the rows listed), so the column has one precision: without it each amount is money's own.
+// four lines for a live key (keys.css): the name with its status, the client and the role with the last use at
+// their right, the calls and the spend on one line, each number followed by what it counts, and the quota's bar
+// beside its words. A revoked key has one more, when it was revoked. The error rate and who made the key are left
+// to a wider screen and to the key's page. phone is no longer read: the card is the
+// same whatever drew it. spendDigits is the decimals every spend of the column has (the kit's rule for a column
+// of totals, over the rows listed), so the column has one precision: without it each amount is money's own.
 export const SPENDER_COLUMNS = (opts: {
   tab: KeysTab; admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean;
   quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date; phone?: boolean; spendDigits?: number;
@@ -134,8 +135,9 @@ export const SPENDER_COLUMNS = (opts: {
   };
   const used: Column<Spender> = {
     // A key not used since the server started recording has no last use: newest first lists it last. stamp, as
-    // Created: a last use in another year gives its year.
-    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: true, sortFirst: 'desc',
+    // Created: a last use in another year gives its year. On a phone it is the time alone, quiet at the right end of
+    // the client's line, as a list's time is: a label would give it a line of its own.
+    key: 'used', header: <span title={USED_HINT}>Last used</span>, label: 'Last used', phone: 'line', phoneLabel: false, sortFirst: 'desc',
     cell: (r) => (r.key?.last_used_at ? <span className="ky-nw ky-used muted" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
     sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
   };

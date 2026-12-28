@@ -110,13 +110,13 @@ describe('sessions', () => {
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // one toolbar, the trace list's: the scope, the saved views, the range, the search, Add filter, then the
+    // one toolbar, the trace list's: the saved views, the range, the scope, the search, Add filter, then the
     // columns and the row height. No second row of tabs, no cards of the page's own.
     const bar = screen.getByRole('toolbar', { name: 'Sessions' });
     const order = [
-      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
+      within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('textbox', { name: 'Search sessions' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),
@@ -125,7 +125,7 @@ describe('sessions', () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
     }
-    expect(within(order[0]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
+    expect(within(order[2]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
       .toEqual([['All', 'false'], ['Sessions', 'true'], ['Users', 'false']]);
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Session cards' })).toBeNull();
@@ -133,7 +133,7 @@ describe('sessions', () => {
     expect(Date.parse(sent(calls)[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
     expect(sent(calls)[0].query.get('limit')).toBe('50');
     expect(sent(calls)[0].query.get('q')).toBeNull();
-    await user.click(order[2]);
+    await user.click(order[1]);
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 7 days' }));
     await waitFor(() => expect(sent(calls)).toHaveLength(2));
     expect(Date.parse(sent(calls)[1].query.get('since')!)).toBe(NOW.getTime() - 168 * HOUR);
@@ -250,12 +250,12 @@ describe('sessions', () => {
     const send = screen.getByRole('link', { name: 'Send a call' });
     expect(send.closest('.hdr-bar .acts')).toBeTruthy();
     expect(send.getAttribute('href')).toBe('#/quickstart');
-    // The saved views are the toolbar's first control after the scope switch, as on Traces.
+    // The saved views are the toolbar's first control, before the range and the scope switch, as on Traces.
     const bar = screen.getByRole('toolbar', { name: 'Sessions' });
     const slot = within(bar).getByRole('button', { name: 'View: All traces' });
     const scope = within(bar).getByRole('group', { name: 'Scope' });
-    expect([...bar.querySelectorAll('button')].filter((b) => !scope.contains(b))[0]).toBe(slot);
-    expect(scope.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.querySelectorAll('button')[0]).toBe(slot);
+    expect(slot.compareDocumentPosition(scope) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(slot);
     const pop = await screen.findByRole('dialog', { name: 'Saved views' });
     // Only the trace list's views, and no way to save one: this scope keeps none of its own.
@@ -435,7 +435,7 @@ describe('sessions', () => {
       // The sessions are a scope off the list's default, every trace: the button counts it, as Calls counts Errors.
       await user.click(within(bar).getByRole('button', { name: 'Filters, 1 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect(sheet.querySelector('.tbs-l')!.textContent).toBe('Show');
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent).slice(0, 3)).toEqual(['View', 'Time range', 'Show']);
       const scope = within(sheet).getByRole('group', { name: 'Scope' });
       expect(within(scope).getByRole('button', { name: 'Sessions' }).getAttribute('aria-pressed')).toBe('true');
       await user.click(within(scope).getByRole('button', { name: 'Users' }));

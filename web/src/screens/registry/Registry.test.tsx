@@ -133,7 +133,7 @@ describe('registry', () => {
     expect(await gateRow()).toBe('Eval gateNot set: off');
   });
 
-  it("names and links the group a setting comes from, after the value, and breaks a prompt's name only at / and @", async () => {
+  it("names and links the group a setting comes from, after the value, and draws the prompt as the prompt's tag with its label", async () => {
     const prompted: Objects = {
       ...OBJECTS,
       group: [obj('group', 'support', { settings: { model: 'small-1', prompt: { name: 'support/reply-system', label: 'production' } } })],
@@ -142,11 +142,14 @@ describe('registry', () => {
     const row = (await screen.findByText('Prompt', { selector: 'dt' })).parentElement as HTMLElement;
     // One value cell: the source follows the value in it, no third column.
     expect(row.querySelectorAll('dd')).toHaveLength(1);
-    expect(row.textContent).toBe('Promptsupport/reply-system@productionfrom group support');
-    expect(row.querySelectorAll('wbr')).toHaveLength(2);
-    // The prompt's name is a name, in the text face; only the label or version after the @ is in the code font.
-    expect(within(row).getByRole('link', { name: 'support/reply-system' }).closest('.mono')).toBeNull();
-    expect([...row.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['@production']);
+    expect(row.textContent).toBe('Promptsupport/reply-system productionfrom group support');
+    // The prompt is the kit's tag, as an experiment's page draws the same prompt: one chip with the prompt's icon,
+    // the whole of it the link to the prompt, the name in the text face and the label after it as a version is.
+    const tag = within(row).getByRole('link', { name: 'support/reply-system production' });
+    expect([...tag.classList]).toEqual(['chip', 'ol']);
+    expect(tag.getAttribute('href')).toBe('#/prompts/support%2Freply-system');
+    expect(tag.querySelector('svg')).not.toBeNull();
+    expect([...row.querySelectorAll('.mono')].map((m) => [m.textContent, m.className])).toEqual([['production', 'mono ent-ver']]);
     const from = row.querySelector('dd > .rg-from') as HTMLElement;
     expect(within(from).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });
@@ -305,17 +308,17 @@ describe('registry: screens', () => {
     const { user } = renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
     // A row is one line: under Key and headers the secret's name, then how many headers go with it. The cell's
-    // tooltip says both in words, and a screen reader hears the count as "1 extra header".
+    // tooltip says both in words, and the count names the header it stands for.
     expect(vendorRow('fake-a').textContent).toContain('fake-a-key+1');
     expect(vendorRow('fake-a').textContent).not.toContain('Key from secret');
     expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key. 1 extra header.');
     expect(within(vendorRow('fake-a')).getByText('fake-a.example.com').getAttribute('title')).toBe('https://fake-a.example.com/v1');
     expect(screen.queryByRole('columnheader', { name: 'Base URL' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Adapter and host' })).toBeTruthy();
-    expect(within(vendorRow('fake-a')).getByLabelText('1 extra header').textContent).toBe('+1');
+    expect(within(vendorRow('fake-a')).getByLabelText(/^1 more header: /).textContent).toBe('+1');
     expect(vendorRow('fake-b').textContent).toContain('No key');
     expect(within(vendorRow('fake-b')).getByText('No key').parentElement?.getAttribute('title')).toBe('No key. No extra headers.');
-    expect(within(vendorRow('fake-c')).getByLabelText('2 extra headers').textContent).toBe('+2');
+    expect(within(vendorRow('fake-c')).getByLabelText('2 more headers: X-A, X-B').textContent).toBe('+2');
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
     await user.click(within(vendorRow('fake-b')).getByText('No key'));
     await waitFor(() => expect(location.hash).toBe('#/vendors/fake-b'));
@@ -441,6 +444,26 @@ describe('registry: screens', () => {
     expectFormFirst(drawer);
     expect([...drawer.querySelectorAll('.fsec h3')].map((h) => h.textContent)).toEqual(['Members', 'Only admins may change']);
     expect(within(drawer).getByRole('textbox', { name: 'Email or domain 1' }).className).toBe('input');
+  });
+
+  it('says under the members what each role may do and how a person is added, from the edge of the card', async () => {
+    const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
+    renderWithApp({ routes: routes([], settings), hash: '#/access' });
+    await screen.findByText('ana@example.com');
+    const lines = [...document.querySelectorAll('.rg-foot > p')].map((p) => p.textContent);
+    expect(lines).toEqual([
+      "Read sees every screen except API keys, People and an agent's page, captured text included, and changes nothing.",
+      'Change also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.',
+      'Admin also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.',
+      'To add a person, an admin presses Edit and enters an email, or @ and a domain for everyone there, with a role.',
+      'API keys and connected agents are under Agents > API keys.',
+    ]);
+    // In no card, and with no gutter of a card's own.
+    expect(document.querySelector('.rg-foot')!.closest('.card')).toBeNull();
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    expect(/\.rg \.rg-foot\{[^}]*\}/.exec(fs.readFileSync(`${dir}/access.css`, 'utf8'))![0]).not.toContain('padding');
   });
 
   it('shows no Edit on Settings > Access below admin', async () => {
@@ -1349,7 +1372,7 @@ describe('registry: editing', () => {
 describe('registry: demo fixtures', () => {
   it("show support.reply's prompt as the prompts fixtures bind it, named as the server names it", async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
-    expect((await screen.findByText('Prompt', { selector: 'dt' })).parentElement?.textContent).toBe('Promptsupport/reply-system@production');
+    expect((await screen.findByText('Prompt', { selector: 'dt' })).parentElement?.textContent).toBe('Promptsupport/reply-system production');
   });
 
   it("give each model change a note that fits it", async () => {

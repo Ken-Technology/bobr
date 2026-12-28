@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The count on a section's tabs, one rule for every section. A tab whose page lists things people set up
-// (operations, budgets, judges) says how many there are; a tab over a stream (calls, runs, a dashboard, an
-// overview) says none, and neither does Tenants, whose number no one bounded request holds. TAB_COUNTS names every
-// tab of the sidebar's sections with one or the other, and counts.test.tsx fails for a tab it leaves out, so a new
-// section cannot skip the rule.
+// (operations, budgets, judges) says how many there are, and so does Runs, as far as its list has loaded them; a
+// tab over a stream (calls, a dashboard, an overview) says none, and neither does Tenants, whose number no one
+// bounded request holds. TAB_COUNTS names every tab of the sidebar's sections with one or the other, and
+// counts.test.tsx fails for a tab it leaves out, so a new section cannot skip the rule.
 //
 // Every tab of a section shows its count on every tab of that section. A page that reads a tab's list tells the
 // header that tab's number (SectionHeader counts): its own list's, and any other it reads anyway. The numbers no
@@ -44,6 +44,10 @@ const size = (rows: unknown): number | undefined => (Array.isArray(rows) ? rows.
 // objects counts a kind's objects, the list every picker of the kind shares.
 const objects = (kind: ObjectKind): UseCount => listed<ApiObject[]>(`/admin/v1/objects/${kind}`, size);
 
+// RUNS_PAGE is how many runs the runs list reads at a time (screens/evals/Evals.tsx, PAGE): the shell's read for
+// the Runs tab is that list's first page.
+const RUNS_PAGE = 50;
+
 // PAGE says the tab's own page counts it, on every tab of its section: Agents, API keys and People are one list
 // (screens/keys), which splits its rows by kind and tells the header all three.
 export const PAGE = 'page';
@@ -80,10 +84,12 @@ export const TAB_COUNTS: Record<string, UseCount | typeof PAGE | typeof STREAM> 
   dashboards: STREAM,
   // How many alerts there are, not how many are firing: the list's own lines say what fires.
   alerts: listed<S['AlertList']>('/admin/v1/alerts', (a) => size(a.alerts)),
-  // Runs has no number, though its neighbours do. Its list is a stream, and its read cannot count it: GET
-  // /admin/v1/eval/runs answers a page of at most 200 runs and a cursor, with no total. A number read from one page
-  // would be there for a project with few runs and gone once it has more. It needs a total in the answer first.
-  evals: STREAM,
+  // Runs counts the runs its list has loaded, as that list's own footer does ("50 runs" over Load more): GET
+  // /admin/v1/eval/runs answers a page and a cursor, with no total, so the whole number is known only once the last
+  // page is read. The page tells the number while it shows every run (screens/evals/Evals.tsx: the first page, then
+  // each page Load more adds). On the section's other tabs, and while the page shows a filter's runs, the shell
+  // reads the list's first page, the newest 50, with the request the list itself makes.
+  evals: listed<{ runs?: unknown }>('/admin/v1/eval/runs', (a) => size(a.runs), { limit: RUNS_PAGE }),
   suites: objects('suite'),
   judges: objects('judge'),
   labels: listed<{ queues?: unknown }>('/admin/v1/eval/labels', (a) => size(a.queues)),

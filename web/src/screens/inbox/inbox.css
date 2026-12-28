@@ -71,6 +71,12 @@
   .ib .ib-notes{padding:0 16px 10px}
   /* a row's buttons: the second line, wrapping from the sentence's left edge (past the mark when the row has a tick box) */
   .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}
+  /* A row of three ("Review switch", "Add model only", "Dismiss") is 19px wider than its line at 390px, and Dismiss
+     then stood under the first. The buttons stand closer, each a little narrower, and the last, which has no outline,
+     ends with its word at the row's edge: the three share the line from 375px up. */
+  .ib .ib-acts:has(> :nth-child(3)){gap:4px}
+  .ib .ib-acts:has(> :nth-child(3)) > *{padding-inline:8px}
+  .ib .ib-acts > :nth-child(3):last-child{margin-right:-8px}
   .ib .ib-list .dtbl-ck ~ td:last-child{padding-left:24px}
   /* beside a tick box the mark is part of the row's first line, which the table centers: it sits on the sentence's
      first line (21px), not at the middle of its lines */

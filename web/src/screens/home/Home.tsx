@@ -91,7 +91,7 @@ export function Home(): ReactElement {
   useEffect(() => {
     if (allDone) setHidden(true);
   }, [allDone, setHidden]);
-  // A project that has calls is past its first steps: the block folds to one row.
+  // A project whose calls go through is past its first steps: the block folds to one row.
   const folded = steps.some((x) => x.key === 'call' && x.done);
 
   // The card "Send your first call" opens the sheet until the first call; after it the card leads to the calls,
@@ -108,7 +108,7 @@ export function Home(): ReactElement {
   const send = inRow || inBlock || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
 
   // The ledger the row read holds no call: the day's tiles then say "No calls yet", not only that the day had none.
-  const noCall = steps.some((x) => x.key === 'call' && !x.done);
+  const noCall = steps.length > 0 && start.reads.calls?.calls.length === 0;
 
   const dismiss = () => {
     setHidden(true);

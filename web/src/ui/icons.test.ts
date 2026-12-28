@@ -77,6 +77,25 @@ describe('icons', () => {
     expect(REBUILD.filter((n) => !(n in ICONS))).toEqual([]);
   });
 
+  it('draws the chips of a call apart: a coin for cost, brackets around a letter for tokens, a building for a vendor', () => {
+    const all = ICONS as Record<string, string>;
+    // Each was a pile of the same shape (a stack of coins, two rings, two boxes), which read as one glyph at a
+    // chip's 12px. A cost is one coin with its sign, and no pile of ellipses.
+    expect(all.coin).toContain('<circle cx="12" cy="12" r="9"/>');
+    expect(all.coin).not.toContain('<ellipse');
+    // Tokens are pieces of text: square brackets around a T, with no ring in it.
+    expect(all.tokens).not.toContain('<circle');
+    expect(all.tokens).toContain('M8 4H5v16h3M16 4h3v16h-3');
+    // A vendor is a company: a building on its ground line, not the two boxes of a server.
+    expect(all.vendor).not.toContain('<rect');
+    expect(all.vendor).toContain('M2.5 21h19');
+    // The three share no shape with each other, nor with the clock, the layers and the cube of the chips beside them.
+    const first = (n: string) => /^<[^>]+>/.exec(all[n])![0];
+    expect(new Set(['coin', 'tokens', 'vendor', 'ops', 'model'].map(first)).size).toBe(5);
+    // "Send a call" keeps the terminal.
+    expect(all.terminal).toBe('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>');
+  });
+
   it('draws each icon with strokes only, and no two alike', () => {
     const svgs = Object.values(ICONS) as string[];
     expect(svgs.filter((s) => /fill=|<text|<image/.test(s))).toEqual([]);

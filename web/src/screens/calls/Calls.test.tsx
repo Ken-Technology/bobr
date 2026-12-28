@@ -845,10 +845,10 @@ describe('calls: the toolbar', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('holds the scope, the view, the range, the search, Add filter, the columns and the row height, in that order', async () => {
+  it('holds the view, the range, the scope, the search, Add filter, the columns and the row height, in that order', async () => {
     renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls' });
     await rowOf(/support\.reply/);
-    const order = ['All', 'Errors', 'View: All calls', 'Time range: Last 24 hours', 'Search help', 'Add filter', 'Columns, 4 hidden', 'Row height: Comfortable']
+    const order = ['View: All calls', 'Time range: Last 24 hours', 'All', 'Errors', 'Search help', 'Add filter', 'Columns, 4 hidden', 'Row height: Comfortable']
       .map((name) => within(bar()).getByRole('button', { name }));
     order.slice(1).forEach((b, i) => expect(order[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, b.textContent ?? '').toBeTruthy());
     expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the range
@@ -1856,7 +1856,8 @@ describe('call panel', () => {
     vi.mocked(parseRequest).mockClear();
     vi.mocked(parseResponse).mockClear();
 
-    await user.click(within(bar()).getByRole('button', { name: 'Errors' })); // the list loads again under the open panel
+    // Beside the open panel the scope switch is a select. The list loads again under the panel.
+    await user.selectOptions(within(bar()).getByRole('combobox', { name: 'Scope' }), 'Errors');
     expect(await screen.findByText('No errors')).toBeTruthy();
     expect(screen.getByText('Where is my order 1042?')).toBeTruthy();
     expect(parseRequest).not.toHaveBeenCalled();

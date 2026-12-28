@@ -28,7 +28,10 @@ describe('a run: what was tested', () => {
   it('names the operation, the data, who started the run and what it cost', async () => {
     at('#/evals/runs/run-q3');
     const c = await card();
-    expect(screen.getByRole('heading', { name: 'What was tested', level: 2 }).nextElementSibling).toBe(c);
+    // The title is in the card's own header, where the page's other cards have theirs.
+    const head = c.firstElementChild!;
+    expect(head.className).toBe('card-h');
+    expect(within(c).getByRole('heading', { name: 'What was tested', level: 2 }).parentElement).toBe(head);
     expect(within(c).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(within(c).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
     // The operation and the dataset are their tags, as a list's cell names them: one record, one shape.
@@ -75,7 +78,13 @@ describe('a run: what was tested', () => {
   it('says a side the run did not record is not recorded', async () => {
     at('#/evals/runs/run-q2');
     const table = await screen.findByRole('table', { name: 'What each side ran' });
-    expect(within(table).getAllByText(NOT_RECORDED)).toHaveLength(2);
+    // Neither side was recorded: one cell under both says so, once. A phone labels it with the sides it covers.
+    const said = within(table).getAllByText(NOT_RECORDED);
+    expect(said).toHaveLength(1);
+    const cell = said[0].closest('td')!;
+    expect(cell.getAttribute('colspan')).toBe('2');
+    expect(cell.getAttribute('data-side')).toBe('Both sides');
+    expect(table.querySelectorAll('thead th')).toHaveLength(2);
     expect(within(table).queryByRole('rowheader', { name: /^Model/ })).toBeNull();
   });
 
@@ -144,7 +153,9 @@ describe('a run: what was tested', () => {
   it('starts the sides at the card\'s left edge when nothing was recorded', async () => {
     at('#/evals/runs/run-q2');
     const t = within(await card()).getByRole('table', { name: 'What each side ran' });
-    expect([...t.querySelectorAll('tr')].map((r) => r.children.length)).toEqual([2, 2]);
+    // No column of row labels: the two side headers, and under them the one cell that covers both.
+    expect([...t.querySelectorAll('tr')].map((r) => r.children.length)).toEqual([2, 1]);
+    expect(t.querySelector('tbody td')!.getAttribute('colspan')).toBe('2');
     expect(await cssOf('run-tested.css')).toMatch(/\.rt-cmp tr > :first-child\{padding-left:0\}/);
   });
 
@@ -196,6 +207,8 @@ describe('a run: what was tested', () => {
     render(<TestedCard tested={{ ...t, subject: 'trace', sides: [t.sides[0]] }} />);
     const c = screen.getByRole('region', { name: 'What was tested' });
     expect([...c.querySelectorAll('.rt-props dt')].map((d) => d.textContent)).toEqual(['Operation', 'Each case', 'Dataset']);
+    // The form that draws the preview titles it: the card alone has no heading of its own.
+    expect(within(c).queryByRole('heading', { level: 2 })).toBeNull();
     expect(within(c).getByText('A whole trace')).toBeTruthy();
     expect(c.querySelector('thead th')!.textContent).toBe('variant:default');
     expect(within(c).queryByText('differs')).toBeNull();

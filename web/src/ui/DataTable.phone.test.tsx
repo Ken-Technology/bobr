@@ -32,6 +32,18 @@ describe("a phone card's labels and first line", () => {
     expect(phone.indexOf(inline)).toBeGreaterThan(phone.indexOf('.dtbl .dtbl-named > .dtbl-lbl{'));
   });
 
+  it('ends a labelled value at the card\'s right edge, under the first line\'s end value: the label at the left, nothing mid-row', async () => {
+    const phone = phoneOf(await sheet());
+    const VALUE = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil):not(.dtbl-inl):not(:has([role="meter"])) > .dtbl-v';
+    // The value is as wide as what it holds and stands at the end of its line; a value of several lines ends each
+    // at that edge. It started at the label column's end, 136px in, in line with nothing on the card.
+    expect(phone).toContain(`${VALUE}{justify-self:end;text-align:right}`);
+    // A bar keeps the whole line, and a cell that rides in the line of chips keeps its value after its label.
+    expect(phone).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) > .dtbl-v > *{display:block;width:100%;max-width:none}');
+    // The rule comes after the line's grid, which it places the value in.
+    expect(phone.indexOf(`${VALUE}{`)).toBeGreaterThan(phone.indexOf('.dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;'));
+  });
+
   it('keeps the first line as tall as the name when its end cell or what follows the name holds a button', async () => {
     const phone = phoneOf(await sheet());
     // The cell is the name's 21px line and the button is centred on it, over the line's edges.
