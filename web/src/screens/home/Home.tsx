@@ -103,6 +103,9 @@ export function Home(): ReactElement {
   const sent = folded || callsOf(sum.tiles.data) > 0;
   const send = inRow || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
 
+  // The ledger the row read holds no call: the day's tiles then say "No calls yet", not only that the day had none.
+  const noCall = steps.some((x) => x.key === 'call' && !x.done);
+
   const dismiss = () => {
     setHidden(true);
     toast({ message: 'Hid Get started.', action: { label: 'Undo', run: () => setHidden(false) } });
@@ -118,7 +121,7 @@ export function Home(): ReactElement {
             <NeedsYou items={items} open={inbox.data.counts.open} canChange={can(s, 'change')} reload={inbox.reload} />
           )}
           {steps.length > 0 && !allDone && <Checklist title="Get started" steps={steps} onDismiss={dismiss} folded={folded} />}
-          <Today q={sum.tiles} send={send} />
+          <Today q={sum.tiles} send={send} never={noCall} />
           <Summary admin={admin} now={now} keys={start.keys} budgets={start.budgets} callers={sum.callers} operations={sum.operations} traces={sum.traces}
             started={!hidden && !allDone} />
         </div>

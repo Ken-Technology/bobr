@@ -94,9 +94,15 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
   );
 }
 
-// FAILING is the chip of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
-// alert can watch cost or latency too, so its chip says it is firing, not that calls fail.
+// FAILING is the word of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
+// alert can watch cost or latency too, so its word says it is firing, not that calls fail.
 const FAILING: Partial<Record<string, string>> = { vendor_key: 'Calls failing', alert: 'Firing' };
+
+// failingWord is what fails now, for an open item whose mark is red: a plain word on the row's last line. The mark
+// says the state once, so the word is no chip and has no color of its own. An item that is no longer open has none.
+export function failingWord(it: InboxItem): string | undefined {
+  return it.state === 'open' ? FAILING[it.kind] : undefined;
+}
 
 // itemStatus is an item's mark, first in its row here and on Home. An item that is no longer open reads as
 // ui/status.ts reads its state: green once applied ("Applied", or "Applied automatically" by bobr), grey once
@@ -117,7 +123,6 @@ function saysMore(item: InboxItem): boolean {
 export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const due = item.due ? dueText(item.due, new Date()) : undefined;
   const marks = [
-    item.state === 'open' && FAILING[item.kind] && <Chip key="fail" size="sm" tone="fail">{FAILING[item.kind]}</Chip>,
     due && <Chip key="due" size="sm" tone={due.soon ? 'warn' : 'neutral'}>{due.text}</Chip>,
     item.guess && <Chip key="guess" size="sm" outline title={GUESS_TIP}>A guess from its name</Chip>,
     item.price_confirmed === false && (item.kind === 'new_model'

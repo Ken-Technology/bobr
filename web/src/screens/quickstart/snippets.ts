@@ -6,16 +6,21 @@
 // when the project has a chat operation, that operation's name. They use only routes bobr has: the OpenAI ones
 // call chat completions (there is no /v1/responses, so the Vercel one says .chat), the Anthropic ones /v1/messages.
 import type { ApiObject } from '../../api/types';
+import type { IconName } from '../../ui/Icon';
+import { clientIcon } from '../agents/clients';
 
 export type How = 'curl' | 'openai' | 'anthropic' | 'langchain' | 'vercel';
 
-// HOWS are the ways to call, in the order the sheet offers them: a shell, then the four libraries.
-export const HOWS: { value: How; title: string; icon: 'terminal' | 'code' }[] = [
+// HOWS are the ways to call, in the order the sheet offers them: a shell, then the four libraries. Each has an icon
+// of its own, from the kit's set, so a pill is told from its neighbours before its words are read: the OpenAI SDK
+// has the one the Agents list gives that client (agents/clients), LangChain a chain's link, the Vercel AI SDK the
+// web's globe. The kit has no vendor marks.
+export const HOWS: { value: How; title: string; icon: IconName }[] = [
   { value: 'curl', title: 'curl', icon: 'terminal' },
-  { value: 'openai', title: 'OpenAI SDK', icon: 'code' },
+  { value: 'openai', title: 'OpenAI SDK', icon: clientIcon('openai-sdk') },
   { value: 'anthropic', title: 'Anthropic SDK', icon: 'code' },
-  { value: 'langchain', title: 'LangChain', icon: 'code' },
-  { value: 'vercel', title: 'Vercel AI SDK', icon: 'code' },
+  { value: 'langchain', title: 'LangChain', icon: 'link' },
+  { value: 'vercel', title: 'Vercel AI SDK', icon: 'globe' },
 ];
 
 // howOf reads a way from the address (?with=openai): the way it names, or none for anything else, so an address
