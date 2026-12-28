@@ -15,11 +15,12 @@ const ask = (spec: object) => answer(spec, NOW.getTime()).body as QueryResult;
 const PLAIN = { compare: 'previous', order: 'value' } as const;
 
 describe('the requests of an open chart', () => {
-  const d = presetNamed('cost-and-tokens')!;
+  // The Agents preset splits its cost per call by the grouping, a rate with a plot and a table.
+  const d = presetNamed('agents')!;
   const scope: Scope = { ...WEEK, by: 'operation', where: 'vendor:fake-a' };
 
   it('are its plot as the card asks it and its table over the window, both compared', () => {
-    const p = peekRequests(d, chartOf('cost-and-tokens', 'cost_per_call_usd'), scope, PLAIN);
+    const p = peekRequests(d, chartOf('agents', 'cost_per_call_usd'), scope, PLAIN);
     const base = { grain: 'calls', measures: ['cost_usd', 'cost_per_call_usd'], by: ['operation'], where: 'vendor:fake-a', since: WEEK.since, until: WEEK.until,
       compare: 'previous', limit: 8, order: '-cost_usd' };
     expect(p.requests).toEqual([{ id: 'series', spec: { ...base, interval: 'day' } }, { id: 'table', spec: base }]);
@@ -27,7 +28,7 @@ describe('the requests of an open chart', () => {
   });
 
   it('compare with a week earlier and rank by change when asked', () => {
-    const p = peekRequests(d, chartOf('cost-and-tokens', 'cost_per_call_usd'), scope, { compare: 'week', order: 'change' });
+    const p = peekRequests(d, chartOf('agents', 'cost_per_call_usd'), scope, { compare: 'week', order: 'change' });
     expect(p.requests.map((r) => [r.spec.compare, r.spec.order])).toEqual([['week', 'delta:cost_per_call_usd'], ['week', 'delta:cost_per_call_usd']]);
   });
 

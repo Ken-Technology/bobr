@@ -4,11 +4,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 let css = '';
+let form = '';
 beforeAll(async () => {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
   css = fs.readFileSync(`${dir}/alerts.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  form = fs.readFileSync(`${dir}/alert-form.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 });
 
 describe('alerts stylesheet', () => {
@@ -44,7 +46,33 @@ describe('alerts stylesheet', () => {
     expect(fold).toMatch(/^@media \(min-width:768px\) and \(max-width:1359px\)\{\s*\.al \.al-chans > :nth-child\(n\+2\):not\(\.al-rest\)\{display:none\}\s*\.al \.al-chans > \.al-rest\{display:inline-flex\}\s*\}/);
   });
 
+  it('ends every value of the list on one edge: the note first, then the chip', () => {
+    expect(css).toMatch(/\.al \.al-value\{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle\}/);
+    // The note keeps no margin of its own that would push the chip off the edge.
+    expect(css).not.toMatch(/\.al \.al-sub\{[^}]*margin/);
+  });
+
+  it('puts mute and disable at the end of the line that says the state, and the last change on one line that wraps whole', () => {
+    expect(css).toMatch(/\.al \.al-acts-top\{margin-left:auto\}/);
+    expect(css).toMatch(/\.al \.al-change\{[^}]*white-space:nowrap\}/);
+    expect(css).toMatch(/\.al \.al-last\{display:inline-flex;flex-wrap:wrap;[^}]*\}/);
+  });
+
+  it('leaves "Custom rule" to the kit, which gives it the border of the templates: no rule here names a card', () => {
+    expect(form).not.toMatch(/\.(tcard|tpl)\b/);
+    expect(form).not.toContain('aria-labelledby');
+  });
+
+  it('keeps the rule on one line beside the preview: selects as wide as their choice, the window one joined field', () => {
+    expect(form).toMatch(/\.al \.al-sent \.sel-in\{flex:none;width:calc\(var\(--al-w,8\) \* 1ch \+ 28px\);/);
+    expect(form).toMatch(/\.al \.al-span > \.sel-in\{margin-left:-1px;border-radius:0 8px 8px 0\}/);
+    // A phone's letters are larger: there a select is as wide as its options.
+    const phone = form.slice(form.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.al \.al-sent \.sel-in\{width:auto\}/);
+  });
+
   it('colors with the tokens only', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    expect(form).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
   });
 });

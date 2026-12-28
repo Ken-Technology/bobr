@@ -14,21 +14,33 @@
 /* a count of a few digits gets a field its size, its unit beside it */
 .al [data-field="min_calls"] .numf{max-width:200px}
 
-/* The rule as a sentence: its words and its fields on one line that wraps. The condition and the window are
-   wrappers with no box of their own, so their fields are items of the sentence and their messages take a line
-   each under it. The words before a field stay with it when the line wraps. */
-.al .al-sent{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;font-size:14px}
+/* The rule as a sentence: its words and its fields on one line, which wraps only when its words are too long for
+   the column. The condition and the window are wrappers with no box of their own, so their fields are items of
+   the sentence and their messages take a line each under it. The words before a field stay with it when the line
+   wraps. To keep the line: a select is as wide as the choice it shows (AlertForm's asWide) with the chevron close
+   to its words, the value's field is as wide as its unit needs, and the window's number and unit are one field. */
+.al .al-sent{display:flex;flex-wrap:wrap;align-items:center;gap:8px 6px;min-width:0;font-size:14px}
 .al .al-cond,.al .al-win{display:contents}
-.al .al-grp{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.al .al-grp{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .al .al-sent-w{white-space:nowrap}
-.al .al-op .sel-in{width:auto}
-.al .al-val{flex:0 1 124px;min-width:0}
-.al .al-grp > .numf{flex:0 1 84px;min-width:0}
-.al .al-grp > .sel-in{flex:none;width:auto}
+.al .al-sent .sel-in{flex:none;width:calc(var(--al-w,8) * 1ch + 28px);max-width:100%;padding:0 22px 0 9px;background-position:right 6px center}
+.al .al-val{flex:0 1 76px;min-width:0}
+.al .al-val[data-unit="count"]{flex-basis:64px}
+.al .al-val[data-unit="ms"]{flex-basis:100px}
+.al .al-val[data-unit="change"]{flex-basis:132px}
+.al .al-val .numf input,.al .al-span .numf input{padding:0 8px}
+.al .al-val .numf-u{padding:0 8px}
+/* the window: the number, then its unit joined to it, the two one field */
+.al .al-span{display:inline-flex;align-items:center;min-width:0}
+.al .al-span > .numf{flex:0 1 42px;width:42px;border-radius:8px 0 0 8px}
+.al .al-span > .sel-in{margin-left:-1px;border-radius:0 8px 8px 0}
+.al .al-span > :focus,.al .al-span > :focus-within{position:relative;z-index:1}
 .al .al-sent-e{order:1;flex:1 1 100%}
 /* the sentence read back: a soft well, the sentence itself in the text color */
 .al .al-live{margin:0;padding:9px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
 .al .al-live b{font-weight:600;color:var(--text)}
+/* on a phone, how often the rule would have fired: a line of its own in the well, under the sentence */
+.al .al-live-f{display:block;margin-top:4px;color:var(--text)}
 
 /* who is told: the cards, the test, the line about a project with no channel */
 .al .al-tell{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -50,4 +62,8 @@
   /* long words before a field (a change against the window before) wrap, and the field stays whole */
   .al .al-grp{flex-wrap:wrap}
   .al .al-sent-w{white-space:normal}
+  /* a phone's larger letters: a select is as wide as its options, and the fields have a thumb's room */
+  .al .al-sent .sel-in{width:auto}
+  .al .al-val{flex-basis:112px}
+  .al .al-span > .numf{flex-basis:64px;width:64px}
 }
