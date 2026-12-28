@@ -63,6 +63,22 @@ describe('StatTile', () => {
     expect(screen.getByText('+6.1%').className).toBe('');
   });
 
+  it('draws every change by one rule, and a note as a caption line like the first, so four tiles in a row read alike', async () => {
+    render(<StatTile label="Error rate" value="2.5%" delta={{ text: '\u22120.9%' }} hint="vs the 7 days before" note="708 calls with a failed attempt" href="#/calls?failed=1" />);
+    const tile = screen.getByRole('link', { name: 'Error rate, 2.5%, \u22120.9%, vs the 7 days before, 708 calls with a failed attempt' });
+    // The first line is the change and what it is against, as in every other tile; the note is the line under it.
+    expect([...tile.querySelectorAll('.tile-d')].map((l) => l.textContent)).toEqual(['\u22120.9%vs the 7 days before', '708 calls with a failed attempt']);
+    expect(tile.querySelector('.tile-d b')!.textContent).toBe('\u22120.9%');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8');
+    // One rule for every change: medium, in the text's second color, and a color only for what the caller says it means.
+    expect(css).toContain('.tile-d b{font-weight:500;color:var(--text-2)}');
+    expect(css.match(/\.tile-d b[^{]*\{/g)).toEqual(['.tile-d b{', '.tile-d b.good{', '.tile-d b.bad{']);
+    // Both caption lines are one line high at least, so a tile with a change and one with a hint alone are level.
+    expect(css).toMatch(/\.tile-d\{[^}]*min-height:19px;font-size:12\.5px;color:var\(--muted\)/);
+  });
+
   it('shows a hint without a change', () => {
     render(<StatTile label="Spend" value="$0.00" hint="No calls yet today" />);
     expect(screen.getByRole('group', { name: 'Spend, $0.00, No calls yet today' }).querySelector('.tile-d')!.textContent).toBe('No calls yet today');

@@ -77,11 +77,11 @@ export function Channels({ names, types, wrap }: { names: string[]; types: Chann
         const type = Object.hasOwn(types, c) ? types[c] : undefined;
         const word = type && Object.hasOwn(TYPE_WORD, type) ? `${TYPE_WORD[type]}. ` : '';
         return (
-          <Chip key={c} icon={type && Object.hasOwn(TYPE_ICON, type) ? TYPE_ICON[type] : undefined} href={href('channels')} title={`${word}Open Notifications`}>{c}</Chip>
+          <Chip key={c} icon={type && Object.hasOwn(TYPE_ICON, type) ? TYPE_ICON[type] : undefined} outline href={href('channels')} title={`${word}Open Notifications`}>{c}</Chip>
         );
       }) : <Chip icon="inbox">Inbox only</Chip>}
       {!wrap && rest.length > 0 && (
-        <Chip className="al-rest" href={href('channels')} title={`Also ${rest.join(', ')}. Open Notifications`} aria-label={`and ${count(rest.length)} more: ${rest.join(', ')}`}>
+        <Chip className="al-rest" outline href={href('channels')} title={`Also ${rest.join(', ')}. Open Notifications`} aria-label={`and ${count(rest.length)} more: ${rest.join(', ')}`}>
           +{count(rest.length)}
         </Chip>
       )}

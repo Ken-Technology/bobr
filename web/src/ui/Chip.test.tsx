@@ -61,6 +61,16 @@ describe('Chip, small, outlined and linked', () => {
     expect(tag.querySelector('svg')).not.toBeNull();
   });
 
+  it('is outlined only when asked: the tag of a linked record asks, and a fact of the row that also leads somewhere keeps its fill', () => {
+    render(<><Chip href="#/channels" outline icon="send">ops-hook</Chip><Chip href="#/channels" outline size="sm">+1</Chip><Chip href="#/access" size="sm">Change</Chip><Chip href="#/calls?status=error" tone="fail">3 failed</Chip></>);
+    // A record's tag (a channel, the count of those that did not fit) is the outlined chip EntityLink's tag is.
+    expect(screen.getByRole('link', { name: 'ops-hook' }).className).toBe('chip ol');
+    expect(screen.getByRole('link', { name: '+1' }).className).toBe('chip sm ol');
+    // A value of the row (a role, a status by its color) is a soft chip, link or not: no ring it did not ask for.
+    expect(screen.getByRole('link', { name: 'Change' }).className).toBe('chip sm');
+    expect(screen.getByRole('link', { name: '3 failed' }).className).toBe('chip fail');
+  });
+
   it('draws the small and the outlined chip as the mock does', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };

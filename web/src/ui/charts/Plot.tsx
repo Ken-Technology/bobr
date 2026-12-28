@@ -28,7 +28,9 @@
 //
 // The caller words everything: the values (format), the y labels (axis), the x labels (tick), the reading's
 // heading (when). A y label is written once: a gridline whose label repeats one under it (a caller's rounding
-// made two alike) keeps its line and has no label. ui/charts/axis.ts words a gridline with the digits it has.
+// made two alike) keeps its line and has no label. ui/charts/axis.ts words a gridline with the digits it has, and
+// the gridlines of one axis in one unit and one precision: the chart words them inside onAxis, so a caller's
+// axis={(v) => axisText(v, unit)} needs to know nothing of the other lines.
 //
 // The legend names the series with a line or a bar to see. One with no value over or under zero lies on the
 // zero line under the others, or is not drawn at all: those fold into a last "+N more", which names them in its
@@ -38,12 +40,14 @@
 // "+N more". The rest of a rate or a percentile, which does not add up, is a thin gray line per series with one name
 // in the legend (fold.ts). Where its plot is ROW wide such a legend is one row, so the plots of two cards side by
 // side are equally high: the last name gives way first, each has its whole name in its title, and the count of the
-// others is never cut. A narrower one wraps, and keeps its names whole.
+// others is never cut. A narrower one wraps, and keeps its names whole; so does one that explains its lines (a
+// dashed step, a threshold), whose names are not cut to make room for that.
 //
 // With open the last bucket still runs: each line's step into it is dashed, and a bar there is lighter. Buckets
 // that are times say how long one is, so the reading names it: "Today so far, Nov 24", or an hour by its own time,
 // "Nov 24, 10:00, so far". A chart told by its strokes (one series, or one beside its comparison) names the dashed
-// step in its legend too: "Today so far", "This hour so far".
+// step in its legend too: "Today so far", "This hour so far". So does a chart told by its colors, with a dashed
+// swatch in no series' color: every line's last step is dashed.
 //
 // A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
 // with tone warn: for a limit that warns and stops nothing. With legend the label leaves the plot and is the
@@ -52,6 +56,7 @@
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { roomOf } from '../Popover';
+import { onAxis } from './axis';
 import { foldRest } from './fold';
 import { ChartFrame, ChartRest } from './frame';
 import { isClear, labelY, type Run } from './place';
@@ -132,10 +137,10 @@ const TIP_ROWS = 12;
 const EDGE = 8;
 // The legend's swatch of a dashed step: the line's own color, dashed as a comparison's swatch is.
 const DASHED: CSSProperties = { width: 14, borderRadius: 0, background: 'repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)' };
-// The width from which a legend with a rest is one row, and what makes it one: its items on a line, 9px apart, the
-// last 8px of them over the card's padding.
+// The width from which a legend with a rest is one row, and what makes it one: its items on a line, 9px apart. The
+// row ends where the plot does, so the card's padding stays at its right.
 const ROW = 420;
-const IN_ROW: CSSProperties = { flexWrap: 'nowrap', columnGap: 9, marginRight: -8 };
+const IN_ROW: CSSProperties = { flexWrap: 'nowrap', columnGap: 9 };
 const NAME: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // How long a tooltip with links waits for the pointer on its way to it.
 const HOLD = 160;
@@ -204,7 +209,9 @@ function runsOf(values: (number | null)[], x: (i: number) => number, y: (v: numb
   return out;
 }
 
-// lone is the places of the values with no value on either side: a line cannot show them, so each is a dot.
+// lone is the places of the values with no value on either side: a line cannot show them, so each is a dot. A
+// series of the gray rest of a rate (fold.ts: apart) draws none: its thin lines have one name in the legend, and
+// a gray dot at the plot's edge belongs to nothing a person can name. The reading still lists its value.
 function lone(values: (number | null)[]): number[] {
   return values.flatMap((v, i) => (v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? [i] : []));
 }
@@ -347,12 +354,14 @@ export function Plot({
   const lines = Math.round((hi - lo) / step);
   // A label is written once: a gridline whose label repeats one under it has none.
   const worded = new Set<string>();
-  const grid = axisTicks(hi - lo, lines).map((v) => Number((v + lo).toPrecision(12))).map((v) => {
+  // The labels are worded as one axis (onAxis): ui/charts/axis.ts then writes them in one unit and one precision.
+  const lineAt = axisTicks(hi - lo, lines).map((v) => Number((v + lo).toPrecision(12)));
+  const grid = onAxis(lineAt, () => lineAt.map((v) => {
     const text = axis(v);
     const again = worded.has(text);
     worded.add(text);
     return { v, text: again ? '' : text };
-  });
+  }));
   // The y labels end 10px left of the plot, at about 6.6px a character.
   const L = Math.max(44, Math.ceil(10 + 6.6 * Math.max(...grid.map((g) => g.text.length))));
   const span = Math.max(1, n - 1);
@@ -402,13 +411,25 @@ export function Plot({
   const flat = ranked.filter((r) => r.p.every((v) => v === null || v === 0));
   const folded = rest || flat.length === ranked.length ? [] : flat.filter((r) => r.s.tone !== 'compare' && r.s.value === undefined && !(has && r.s.key === selected));
   const named = ranked.filter((r) => !folded.includes(r) && !(fold?.apart && r.s.tone === 'other'));
-  // In a legend of one row the last name gives way first, down to 52px, and the count of the rest never does.
-  const row = fold !== undefined && W >= ROW;
-  const last = named.filter((r) => r.s.tone !== 'other').at(-1);
-  const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
   // The bucket that still runs, by name, and the line whose dashed step into it the legend explains.
   const now = open ? nowOf(buckets) : undefined;
-  const stepped = strokes && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
+  const stepped = !bars && now !== undefined ? ranked.find((r) => r.s.tone !== 'compare' && r.p[n - 1] !== null && r.p[n - 2] !== null) : undefined;
+  // What the legend says after its names: how to read a dashed step, the bands and a threshold. The dashed step's
+  // swatch is the one line's own color in a chart told by its strokes, and no series' color (ch-any) where every
+  // color has a dashed step.
+  const how = (stepped || (banded && bandsLabel) || threshold?.legend) && (
+    <>
+      {stepped && <li className="ch-key"><i className={`${strokes ? stepped.cls : 'ch-any'} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
+      {banded && bandsLabel && <li className="ch-key"><i className="ch-rib-k" /><span>{bandsLabel}</span></li>}
+      {threshold?.legend && <li className="ch-key"><i className={threshold.tone === 'warn' ? 'ch-thr-k warn' : 'ch-thr-k'} /><span>{threshold.label}</span></li>}
+    </>
+  );
+  // A legend with a rest is one row where its plot is wide and it has only names: the last name gives way first,
+  // down to 52px, and the count of the rest never does. One that also explains its lines wraps as a narrow one
+  // does, so no name is cut to make room for the explanation.
+  const row = fold !== undefined && W >= ROW && !how;
+  const last = named.filter((r) => r.s.tone !== 'other').at(-1);
+  const shrink = (r: (typeof ranked)[number]): CSSProperties | undefined => (!row ? undefined : r === last ? { flexShrink: 999, minWidth: 52 } : r.s.tone === 'other' ? { flex: 'none' } : undefined);
 
   const bucketAt = (e: { currentTarget: Element; clientX: number }) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -611,7 +632,7 @@ export function Plot({
               {tail < n && drawn.filter(({ p }) => p[n - 1] !== null).map(({ s, cls, p }) => (
                 <path key={s.key} data-open={s.key} className={`${classOf(s.key, cls)} ch-open`} d={path(p.map((v, j) => (j >= tail - 1 ? v : null)), x, y)} />
               ))}
-              {drawn.flatMap(({ s, cls, p }) => lone(p).map((i) => (
+              {drawn.filter(({ s }) => !(fold?.apart && s.tone === 'other')).flatMap(({ s, cls, p }) => lone(p).map((i) => (
                 <circle key={`${s.key} ${i}`} data-dot={s.key} className={classOf(s.key, cls, 'ch-dot')} cx={x(i)} cy={y(p[i]!)} r={3} />
               )))}
             </>
@@ -666,9 +687,7 @@ export function Plot({
           ))}
           {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}
           {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
-          {stepped && <li className="ch-key" style={row ? { flex: 'none' } : undefined}><i className={`${stepped.cls} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
-          {banded && bandsLabel && <li className="ch-key"><i className="ch-rib-k" /><span>{bandsLabel}</span></li>}
-          {threshold?.legend && <li className="ch-key" style={row ? { flex: 'none' } : undefined}><i className={threshold.tone === 'warn' ? 'ch-thr-k warn' : 'ch-thr-k'} /><span>{threshold.label}</span></li>}
+          {how}
         </ul>
       )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject, ObjectKind } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { callsHref, EntityLink, entityHref } from './EntityLink';
+import { callsHref, ENTITY_KINDS, EntityLink, entityHref } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { ICONS } from './icons';
 
@@ -475,6 +475,35 @@ describe('EntityLink inside a card', () => {
 });
 
 describe('EntityLink as a tag', () => {
+  it('is the one chip of a linked record: every kind is the same outlined chip, with its own icon and its whole box the link', () => {
+    expect(new Set(ENTITY_KINDS).size).toBe(ENTITY_KINDS.length);
+    const icons = new Map<string, string>();
+    for (const kind of ENTITY_KINDS) {
+      const { container, unmount } = render(<EntityLink kind={kind} name="x1" variant="tag" preview={false} />);
+      const tag = container.querySelector('a')!;
+      expect([kind, tag.className, tag.children[0].tagName.toLowerCase()]).toEqual([kind, 'chip ol', 'svg']);
+      expect(tag.getAttribute('href')).toBe(entityHref(kind, 'x1'));
+      icons.set(kind, tag.querySelector('svg')!.innerHTML);
+      unmount();
+    }
+    // 25 kinds, and no two of them share a drawing: a tag is told by its icon.
+    expect(icons.size).toBe(25);
+    expect(new Set(icons.values()).size).toBe(icons.size);
+  });
+
+  it('shows every kind as a tag on the kit page, so a new kind is seen beside the others before a screen draws it', async () => {
+    const { kit } = await import('./rows.kit');
+    const entry = kit.find((e) => e.title === 'Linked names')!;
+    const { container } = render(<>{entry.render()}</>);
+    const row = container.querySelector('[data-kit="every-tag"]')!;
+    expect([...row.querySelectorAll('[data-kind]')].map((el) => el.getAttribute('data-kind'))).toEqual(ENTITY_KINDS);
+    // Each is one link, the outlined chip with an icon, and nothing else in the row is drawn another way.
+    expect([...row.querySelectorAll('[data-kind]')].map((el) => [el.children.length, el.querySelector('a')!.className, !!el.querySelector('a > svg')])).toEqual(ENTITY_KINDS.map(() => [1, 'chip ol', true]));
+    expect(row.querySelectorAll('a:not(.chip.ol)')).toHaveLength(0);
+    // A chip a screen draws as a link itself (Chip with an address) stands beside them with the same look.
+    expect(row.querySelector('[data-kit="chip-link"] a')!.className).toBe('chip ol');
+  });
+
   it('is one outlined chip, the whole of it the link, with the icon of its kind', () => {
     render(<EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />);
     const tag = screen.getByRole('link', { name: 'support.reply' });

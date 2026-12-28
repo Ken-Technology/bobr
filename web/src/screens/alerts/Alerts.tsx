@@ -146,8 +146,7 @@ export function Alerts({ openName }: { openName?: string }) {
   const toolbar = none ? undefined : (
     <>
       <Toolbar label="Alerts"
-        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-        summary={tools.counts} onSummary={() => navigate(hrefOf())}>
+        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* The help names the forms these fields take: a value, and a value left out. None takes a prefix. */}
         <SearchField {...tools.search} placeholder="Search alerts" help={[SEARCH_FORMS.exact, SEARCH_FORMS.not]} />
         <FilterBuilder {...tools.builder} />

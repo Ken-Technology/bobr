@@ -215,7 +215,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <div className="kit-row">
         <div className="kit-it" style={{ maxWidth: '100%' }}>
           <Bar peek start="refund" filters="status:error cost:>0.01" />
-          <small>Under an ancestor marked data-peek only the search stays; one muted line says the view and the range, and a press on it closes the peek</small>
+          <small>Under an ancestor marked data-peek the search and Filters stay, so a filter can still be added; one muted line says the view and the range, never a count, and a press on it closes the peek</small>
         </div>
       </div>
     ),

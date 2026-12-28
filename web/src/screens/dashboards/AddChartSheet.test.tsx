@@ -61,8 +61,10 @@ describe('the sheet that adds a chart', () => {
   it('draws the chart as its card will be: the top 4 and the count of the rest, with no link', async () => {
     open({ editing: COST });
     const legend = () => within(within(preview()).getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent);
-    await waitFor(() => expect(legend()).toHaveLength(5));
+    // After the names and the count, the key of the dashed step: the day that still runs.
+    await waitFor(() => expect(legend()).toHaveLength(6));
     expect(legend()[4]).toMatch(/^\d+ others$/);
+    expect(legend()[5]).toBe('Today so far');
     expect(within(preview()).queryAllByRole('link')).toEqual([]);
   });
 });
