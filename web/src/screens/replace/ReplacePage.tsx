@@ -39,7 +39,7 @@ import { UndoSetDialog } from '../../ui/UndoSet';
 import { useReferences } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
-import { RANGE, useOpsUse } from '../registry/opsUse';
+import { type Named, RANGE, useOpsUseOf } from '../registry/opsUse';
 import {
   type FactRow, factRows, groupOf, noteText, type Place, type PlaceGroup, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody,
   replaceHref, replaceModel, type ReplaceRef, type ReplaceRequest, type ReplaceResult, startTicked, takesLevel, vendorsOf, whereText,
@@ -175,11 +175,12 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
         <p className="note">
           <Icon name="info" size={14} />
           <span>
-            {/* The models and the vendors are names; the id a vendor knows the model by is an id, in the code font. */}
-            <ChangeLine links={false} names={new Map<string, EntityKind>([[to, 'model'], [from[0], 'model'], ...[...renamed, address.vendor ?? ''].map((v): [string, EntityKind] => [v, 'vendor'])])}
+            {/* The models and the vendors are names, in the text face. The id a vendor knows the model by is an id, in
+                the code font: it is written apart from the names, so it stays one where it equals the new model's name. */}
+            <ChangeLine links={false} names={new Map<string, EntityKind>([[to, 'model'], [from[0], 'model'], ...renamed.map((v): [string, EntityKind] => [v, 'vendor'])])}
               text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
-              renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}${
-              address.vendor && address.vendorModel ? `, and calls it ${mono(address.vendorModel)} at ${mono(address.vendor)}` : ''}.`} />
+              renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}`} />
+            {address.vendor && address.vendorModel && <>, and calls it <span className="mono">{address.vendorModel}</span> at <span className="nm">{address.vendor}</span></>}.
           </span>
         </p>
       )}
@@ -210,7 +211,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
           </>
         ) : (
           <ReplaceFlow key={to} from={from} to={to} exists={exists} vendor={address.vendor} vendorModel={address.vendorModel}
-            picker={picker} onWritten={r.reload} />
+            operations={r.operations} picker={picker} onWritten={r.reload} />
         )}
       </div>
     </div>,
@@ -221,7 +222,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
 // reader. No arrow is a character of the text.
 const THEN = <span className="rp-then" role="img" aria-label="then"><Icon name="arrow" size={12} /></span>;
 
-const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge']);
+const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge', 'family']);
 
 // PlaceName is a place's name, a link to its object where it has a page. said is read after it by a screen reader
 // alone, for a name two rows of the table share (an operation and its variant): the row's checkbox then says which.
@@ -397,11 +398,9 @@ function Done({ from, to, result, places, onUndo }: { from: string[]; to: string
   );
 }
 
-function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten }: {
-  from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; picker: ReactNode; onWritten(): void;
+function ReplaceFlow({ from, to, exists, vendor, vendorModel, operations, picker, onWritten }: {
+  from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; operations: Named[]; picker: ReactNode; onWritten(): void;
 }) {
-  // An operation's calls of the last 24 hours, the range and the numbers of the Operations list.
-  const usage = useOpsUse();
   const [ticked, setTicked] = useState<Set<string>>();
   const [levels, setLevels] = useState<Record<string, ThinkingLevel>>({});
   const [note, setNote] = useState('');
@@ -448,6 +447,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     if (asked !== undefined) behalf.failed(asked);
     // behalf is a new object each render: the error is what this answers.
   }, [asked]);
+  // An operation's calls of the last 24 hours, the range and the numbers of the Operations list, asked for the listed
+  // operations by name: this is where a person picks which ones move, so one with few calls has its number too.
+  const usage = useOpsUseOf(((preview.data ?? listing.data)?.refs ?? []).filter((x) => groupOf(x) === 'operations').map((x) => x.name), operations);
 
   if (done) {
     const set = done.result.change_set;
@@ -539,9 +541,11 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     }
   }
 
+  // A number on its way is the loading mark, as an entity's card says it: a blank would read as nothing to say.
   const calls = (x: ReplaceRef) => {
-    const n = groupOf(x) === 'operations' ? usage.of(x.name).calls : undefined;
-    return n === undefined ? undefined : count(n);
+    if (groupOf(x) !== 'operations') return undefined;
+    const u = usage.of(x.name);
+    return u.calls !== undefined ? count(u.calls) : u.loading ? <span className="faint">Loading</span> : undefined;
   };
   // marked is a cell's sentence after the app's status mark: red for a place the model cannot take, amber for a
   // level that moves. The words stay in the text's color; the mark says which kind of line it is.

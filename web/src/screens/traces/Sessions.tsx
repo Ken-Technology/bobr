@@ -220,10 +220,16 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
 
   // A list with no row and no filter asks once whether the project has any trace (one row, no start), as the trace
   // list does. With none it is the first run. An answer that failed is no proof of an empty project.
+  // The sessions ask their own route first, the same way: a session is also the calls sent with its id and no
+  // span, which make no listed trace. A project with one session, in whatever range, is past its first run, and
+  // the trace list is then not asked. A user is a user id on a trace, so the users ask the trace list alone.
   const bare = !list.rows.length && !place.q && !loading && error === undefined;
-  const any = useApi<{ traces: unknown[] }>(bare ? '/admin/v1/traces' : null, { limit: 1 });
-  const asking = bare && any.data === undefined && any.error === undefined;
-  const first = bare && any.error === undefined && any.data?.traces.length === 0;
+  const own = useApi<{ sessions: unknown[] }>(bare && kind === 'sessions' ? '/admin/v1/sessions' : null, { limit: 1 });
+  const none = kind === 'users' || own.data?.sessions.length === 0;
+  const any = useApi<{ traces: unknown[] }>(bare && none ? '/admin/v1/traces' : null, { limit: 1 });
+  const waits = (r: { data?: unknown; error?: unknown }) => r.data === undefined && r.error === undefined;
+  const asking = bare && ((kind === 'sessions' && waits(own)) || (none && waits(any)));
+  const first = bare && none && any.error === undefined && any.data?.traces.length === 0;
 
   const scoped = (row: T) => ({ id: o.id(row), errors: row.errors });
   const failed = useFailing(kind === 'sessions' ? 'session_id' : 'user_id', window, rows.map(scoped));
@@ -241,8 +247,10 @@ export function useScopeList<T extends { errors: number }>(kind: Kind, query: UR
     },
     search,
     // What the toolbar hands the kit for a phone's Filters sheet: this scope is one off the default, every trace,
-    // so the button counts it, and Clear filters takes it away with the filter: every trace, in this range.
-    scope: { filters: SCOPED, onClear: () => navigate(listHref({ range: range.dated || place.range === '24h' ? undefined : place.range, since: place.since, until: place.until })) },
+    // so the button counts it. Clear filters is the one under a list that matched nothing: it takes the search and
+    // the filters away, and leaves the page and its range. So it has something to take only with a filter text;
+    // the way to every trace is the scope switch of the same sheet.
+    scope: { filters: SCOPED, canClear: !!place.q, onClear: () => go({ q: undefined }) },
     // The terms are the builder's chips; the plain words stay in the search field.
     builder: { fields: o.fields, value: terms, onChange: (next: string) => go({ q: [next.trim(), read.search].filter(Boolean).join(' ') || undefined }) },
     body: {

@@ -408,7 +408,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     { key: 'model', label: 'Model', values: modelsKey ? modelsKey.split('\n') : [], get: (v) => [...modelsRun(v)] },
   ], [groupsKey, modelsKey]);
   const tools = useListTools({ path: 'operations', rows: r.loading ? undefined : views, fields, text: textOf, noun: NOUN, keep: KEEP });
-  const use = useOpsUse();
+  const use = useOpsUse(r.operations);
   const by = byOf(query.get('by'));
   const rows = ordered(tools.rows, sort, use, keyBy[by]);
   // The scope switch: every type the project's operations have, in the order the form lists them. It reads the type off

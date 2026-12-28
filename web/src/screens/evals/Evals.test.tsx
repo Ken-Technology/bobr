@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { duration, money, NONE, utcStamp, utcTime } from '../../lib/format';
+import { costDecimals, duration, money, NONE, utcStamp, utcTime } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { dayOf } from '../traces/list';
 import type { RunVerdict } from './evals';
@@ -137,10 +137,11 @@ describe('evals list', () => {
     expect([running.textContent, running.className]).toEqual(['Running', 'rl-why']);
     expect(q3.querySelector('.chip.ok, .chip.fail, .chip.warn')).toBeNull();
     // What a run cost and how long it took are the kit's measure chips, at the right of their columns, neutral:
-    // this run's state is not about either.
+    // this run's state is not about either. A cost of the column has digits of one width (nums), as it shares
+    // the column's precision.
     for (const measure of ['Cost', 'Duration']) {
       const chip = cell(q2, measure).querySelector('.chip')!;
-      expect(chip.className).toBe('chip');
+      expect(chip.className).toBe(measure === 'Cost' ? 'chip nums' : 'chip');
       expect(cell(q2, measure).closest('td')!.className.split(' ')).toContain('r');
     }
     const took = Date.parse(runs['run-q2'].finished_at!) - Date.parse(runs['run-q2'].created_at);
@@ -171,10 +172,38 @@ describe('evals list', () => {
     ];
     at('#/evals', [answer('GET', RUNS, { runs: list })]);
     const tone = async (id: string) => cell(await runRow(id), 'Cost').querySelector('.chip')!.className;
-    expect(await tone('run-cap')).toBe('chip fail');
-    expect(await tone('run-day')).toBe('chip warn');
-    expect(await tone('run-asked')).toBe('chip');
+    expect(await tone('run-cap')).toBe('chip fail nums');
+    expect(await tone('run-day')).toBe('chip warn nums');
+    expect(await tone('run-asked')).toBe('chip nums');
     expect(cell(await runRow('run-cap'), 'Cost').textContent).toBe(money(runs['run-q1'].spent_usd));
+  });
+
+  it('writes the costs of the runs shown with one precision, so their digits line up down the column', async () => {
+    const [real, imported] = [runs['run-q2'], runs['run-imp-1']];
+    const list: RunListItem[] = [
+      { ...real, id: 'run-small', spent_usd: 0.0042 },
+      { ...real, id: 'run-cents', spent_usd: 0.03 },
+      { ...real, id: 'run-dear', spent_usd: 1.5 },
+      // A run its spend cap stopped is tinted, and has the column's precision as every other.
+      { ...real, id: 'run-cap', status: 'failed', stop_reason: 'budget', spent_usd: 0.5 },
+      { ...imported, id: 'run-imp-a' },
+    ];
+    at('#/evals', [paged(list)]);
+    const cost = async (id: string) => cell(await runRow(id), 'Cost');
+    // The smallest cost under a cent takes four decimals for its two digits, so every cost of the column has four.
+    expect(costDecimals(list.map((r) => r.spent_usd))).toBe(4);
+    expect((await cost('run-small')).textContent).toBe('$0.0042');
+    expect((await cost('run-cents')).textContent).toBe('$0.0300');
+    expect((await cost('run-dear')).textContent).toBe('$1.5000');
+    expect((await cost('run-cap')).textContent).toBe('$0.5000');
+    expect((await cost('run-imp-a')).textContent).toBe(NONE);
+    // A chip of a column has digits of one width, so the decimal points are under one another.
+    for (const id of ['run-small', 'run-cents', 'run-dear']) expect((await cost(id)).querySelector('.chip')!.className).toBe('chip nums');
+    expect((await cost('run-cap')).querySelector('.chip')!.className).toBe('chip fail nums');
+    cleanup();
+    // The precision is of the runs shown: a search that leaves no cost under a cent leaves cents.
+    at('#/evals?q=run-dear', [paged(list)]);
+    expect((await cost('run-dear')).textContent).toBe('$1.50');
   });
 
   it("shows each run's result from its verdict, the sentence in the title", async () => {
@@ -229,6 +258,18 @@ describe('evals list', () => {
     expect(await said('run-b')).toEqual(['Passed', '1 case failed']);
     expect(await said('run-c')).toEqual(['Passed']);
     expect(await said('run-d')).toEqual(['Passed']);
+    cleanup();
+    // A run with repeats counts answers: a suite of 10 cases at 3 repeats where one case fails every time has 3
+    // failed answers, of one case. The summary has no count of cases, so the list says what it counted.
+    const repeated = [
+      { ...runs['run-q1'], id: 'run-f', repeats: 3, summary: summary(30, 27), verdict: verdict('failed') },
+      { ...runs['run-q1'], id: 'run-g', repeats: 3, summary: summary(30, 29), verdict: verdict('passed') },
+      { ...runs['run-q1'], id: 'run-h', repeats: 1, summary: summary(10, 7), verdict: verdict('failed') },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: repeated })]);
+    expect(await said('run-f')).toEqual(['Failed', '3 answers failed']);
+    expect(await said('run-g')).toEqual(['Passed', '1 answer failed']);
+    expect(await said('run-h')).toEqual(['Failed', '3 cases failed']);
     cleanup();
     // An undecided run stands back: it says that alone.
     at('#/evals', [answer('GET', RUNS, { runs: [{ ...runs['run-q1'], id: 'run-e', summary: summary(34, 30), verdict: verdict('undecided') }] })]);
@@ -749,6 +790,15 @@ describe('a run', () => {
     expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));
     expect(candidateCell(row, 'Latency').textContent).toBe('p50 820\u00a0ms · p95 1.4\u00a0s');
     expect(screen.getByText('Cost', { selector: '.rt-props dt' }).nextElementSibling!.textContent).toBe(`${money(0.0712)} of ${money(1)}`);
+  });
+
+  it("writes the candidates' costs with one precision, so their digits line up down the column", async () => {
+    const run = runs['run-q1'];
+    const side = run.summary!.candidates[0];
+    const summary = { ...run.summary!, candidates: [{ ...side, cost_usd: 0.03 }, { ...side, candidate: 'variant:brief', cost_usd: 0.0042 }] };
+    at('#/evals/runs/run-q1', [answer('GET', '/admin/v1/eval/runs/run-q1', { ...run, summary })]);
+    expect(candidateCell(await candidateRow('variant:default'), 'Cost').textContent).toBe('$0.0300');
+    expect(candidateCell(await candidateRow('variant:brief'), 'Cost').textContent).toBe('$0.0042');
   });
 
   it('leaves The numbers out while a run is running and has nothing to show there', async () => {

@@ -130,6 +130,39 @@ const bands = () => [...table('').querySelectorAll('.dtbl-band')].map((b) => b.t
 const box = (t: HTMLElement, row: string) => within(t).getByRole('checkbox', { name: `Select ${row}` }) as HTMLInputElement;
 
 describe('Replace page', () => {
+  it('says the calls of every listed operation, asked by name: none past the 50 with the most calls is blank', async () => {
+    // 52 operations run on large-1. The analytics query answers 50 rows at most and folds the rest into one.
+    const places = Array.from({ length: 52 }, (_, i) => at(`operation/batch.step-${String(i + 1).padStart(2, '0')}#/settings/model`));
+    const all = places.map((p, i) => ({ keys: [p.name], values: [1000 - i, 0, 900, 1] }));
+    const asked: string[][] = [];
+    const open: (() => void)[] = [];
+    const day: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        const where = (JSON.parse(req.body!) as { where?: string }).where;
+        const names = where?.replace(/^operation:/, '').split(',');
+        asked.push(names ?? []);
+        const rows = names ? all.filter((r) => names.includes(r.keys[0])) : [...all.slice(0, 50), { keys: ['_other'], values: [1899, 0, 900, 2] }];
+        return new Promise((resolve) => open.push(() => resolve({ body: { columns: [], filters: [], source: 'rollup', approximate: false, rows, totals: { keys: [], values: [] } } })));
+      },
+    };
+    await renderSettled({ hash: '#/replace?from=large-1&to=small-2', routes: [server(places).route, day, ...registry] });
+    await screen.findByRole('button', { name: 'Apply 52 changes' });
+    // said is what the Calls cell of an operation's row says.
+    const said = (n: number) => box(table('Operations'), places[n - 1].name).closest('tr')!.lastElementChild!.querySelector('.dtbl-v')?.textContent;
+    // The first question is out: every cell says so, none is blank.
+    expect(asked.map((names) => names.length)).toEqual([50]);
+    expect([said(1), said(50), said(51), said(52)]).toEqual(['Loading', 'Loading', 'Loading', 'Loading']);
+    await act(async () => open[0]());
+    // Its 50 have their numbers; the second question went out after the first was answered, and its 2 still load.
+    await waitFor(() => expect(asked.map((names) => names.length)).toEqual([50, 2]));
+    expect([said(1), said(50), said(51), said(52)]).toEqual(['1,000', '951', 'Loading', 'Loading']);
+    await act(async () => open[1]());
+    await waitFor(() => expect([said(51), said(52)]).toEqual(['950', '949']));
+    // Each operation was asked for once, by name.
+    expect(asked.flat().sort()).toEqual(places.map((p) => p.name).sort());
+  });
+
   it('lists every place from a dry run under the Models tab, and previews the ones it ticks', async () => {
     const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, BUDGET, JUDGE]);
     const nav = screen.getByRole('navigation', { name: 'Sections' });
@@ -294,8 +327,13 @@ describe('Replace page', () => {
       to: facts('small-1-1214', { exists: false, price_input: 0.2, price_output: 0.8, thinking_levels: [], vendors: ['fake-b', 'fake-a'] }),
     });
     expect((screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value).toBe('small-1-1214');
-    expect(screen.getByText(/does not exist yet: bobr adds it with the route, limits and price settings of/).textContent)
-      .toContain('and calls it small-1-1214 at fake-b');
+    const line = screen.getByText(/does not exist yet: bobr adds it with the route, limits and price settings of/);
+    expect(line.textContent).toContain('and calls it small-1-1214 at fake-b');
+    // The models and the vendor are names, in the text face. The id the vendor knows the model by is an id, in the
+    // code font, also here where it is the new model's own name.
+    expect([...line.querySelectorAll('.nm')].map((e) => e.textContent)).toEqual(['small-1-1214', 'small-1', 'fake-b']);
+    expect([...line.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214']);
+    expect(line.querySelector('.mono')!.previousSibling!.textContent).toMatch(/, and calls it $/);
     expect(sent[0].body).toEqual({ from: ['small-1'], to: 'small-1-1214', refs: [], create: { vendor_models: { 'fake-b': 'small-1-1214' } } });
     expect(screen.getByText(/^Adds/).textContent).toBe("Adds small-1-1214 with small-1's route, limits and price settings");
     expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
@@ -654,6 +692,9 @@ describe('Replace page: the header, the empty states and the toast', () => {
     const name = box(table('Families'), 'swift').closest('tr')!.querySelector('th') as HTMLElement;
     expect(name.textContent).toBe('swift');
     expect(name.querySelector('.mono')).toBeNull();
+    // A family has a page, so its name is the kit's link to it, as an operation's or a group's is.
+    const link = within(name).getByRole('link', { name: 'swift' });
+    expect([link.getAttribute('href'), link.classList.contains('ent')]).toEqual(['#/families/swift', true]);
   });
 
   it('says where each cell of a place goes in a phone row: every cell on the second line, three of them with their labels', async () => {

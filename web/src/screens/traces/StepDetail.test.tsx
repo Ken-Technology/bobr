@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
@@ -35,7 +35,7 @@ const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 
 describe('step detail: a span', () => {
   it('shows the step as chips and four tabs, each the title of its panel', async () => {
-    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
     const s2 = await open(user, 1, 'chat small-1');
     const meta = s2.querySelector<HTMLElement>('.sd-meta')!;
     // The fixture's spans carry no status of their own (`status: 'unset'`), as most real spans do: a step
@@ -55,7 +55,7 @@ describe('step detail: a span', () => {
     // Each tab says how much its panel holds: the messages, the facts and attributes; nothing for no score.
     const tabs = within(strip(s2)).getAllByRole('tab');
     await waitFor(() => expect(tabs.map((t) => t.textContent)).toEqual(['Input 2', 'Output 1', 'Attributes 9', 'Feedback']));
-    // A model step names its vendor: the one its span names, as the registry's vendor tag, after its model.
+    // A model step names its vendor: the one its ledger row holds, as the registry's vendor tag, after its model.
     const records = s2.querySelector<HTMLElement>('.sd-tags')!;
     await waitFor(() => expect([...records.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support-bot.chat', 'small-1', 'fake-a']));
     expect(within(records).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
@@ -245,6 +245,85 @@ describe('step detail: a span', () => {
     expect(within(pane(s3, 'attributes')).getByText('Tool', { selector: 'dt' }).nextElementSibling?.textContent).toBe('lookup_order');
     await pick(user, s3, 'Feedback');
     expect(within(pane(s3, 'feedback')).getByRole('heading', { name: 'Scores' })).toBeTruthy();
+  });
+});
+
+describe('step detail: the vendor of a step the app made itself', () => {
+  const S2_CALL = S2.call_id!;
+  const linked = (step: HTMLElement) => [...step.querySelector<HTMLElement>('.sd-tags')!.querySelectorAll('a')].map((a) => a.textContent);
+  // The registry's vendors: two share an adapter, one is named by what its spans carry.
+  const vendors: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/objects/vendor',
+    reply: () => ({
+      body: [
+        { name: 'fake-a', spec: { adapter: 'fake' } }, { name: 'fake-b', spec: { adapter: 'fake' } },
+        { name: 'cloud-east', spec: { adapter: 'other', otel_provider: 'cloud.fake' } },
+      ].map((v) => ({ project: 'demo', kind: 'vendor', version: 1, ...v })),
+    }),
+  };
+  // traceWith is the trace with its first model step changed.
+  const traceWith = (over: Record<string, unknown>, root: Record<string, unknown> = {}): FixtureRoute => {
+    const [first, , ...rest] = AGENT_SPANS;
+    return {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ body: { ...AGENT_DETAIL, spans: [{ ...first, ...root }, { ...S2, ...over }, ...rest] } }),
+    };
+  };
+
+  it("is its ledger row's vendor when the span has a call, whatever the span names", async () => {
+    // Two vendors share the adapter the span names; the server chose between them by the model's route, and the
+    // ledger row holds its answer. The tag says that one, as the Calls list does.
+    const row: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/calls/${S2_CALL}`,
+      reply: () => ({ body: { call_id: S2_CALL, attempts: [{ id: S2_CALL, call_id: S2_CALL, attempt: 1, operation: 'support-bot.chat', model: 'small-1', vendor: 'fake-b', status: 'ok', cost_usd: 0.0012 }] } }),
+    };
+    const { user } = renderWithApp({ routes: [row, vendors, traceWith({ attributes: { 'gen_ai.system': 'fake' } }), ...fixtures], hash: HASH });
+    const s2 = await open(user, 1, 'chat small-1');
+    await waitFor(() => expect(linked(s2)).toEqual(['support-bot', 'support-bot.chat', 'small-1', 'fake-b']));
+    expect(within(s2).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
+  });
+
+  it('names no vendor while the ledger row cannot be read', async () => {
+    const gone: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${S2_CALL}`, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'no such call' } } }) };
+    const { user, calls } = renderWithApp({ routes: [gone, vendors, ...fixtures], hash: HASH });
+    const s2 = await open(user, 1, 'chat small-1');
+    await waitFor(() => expect(calls.some((c) => c.path === `/admin/v1/calls/${S2_CALL}`)).toBe(true));
+    await within(s2).findByText('Where is order 1234?');
+    expect(linked(s2)).toEqual(['support-bot', 'support-bot.chat', 'small-1']); // the span's own "fake-a" is not a guess to show
+  });
+
+  it('without a call it is the one registry vendor the span names, and none when the registry has two or none', async () => {
+    const noCall = { call_id: undefined };
+    // One vendor's spans carry that name.
+    const one = renderWithApp({ routes: [vendors, traceWith({ ...noCall, attributes: { 'gen_ai.provider.name': 'cloud.fake' } }), ...fixtures], hash: HASH });
+    const s2 = await open(one.user, 1, 'chat small-1');
+    await waitFor(() => expect(linked(s2)).toEqual(['support-bot', 'support-bot.chat', 'small-1', 'cloud-east']));
+    expect(one.calls.some((c) => c.path.startsWith('/admin/v1/calls/'))).toBe(false);
+    cleanup();
+    // Two vendors share the adapter: the span does not say which, so no tag guesses.
+    const two = renderWithApp({ routes: [vendors, traceWith({ ...noCall, attributes: { 'gen_ai.system': 'fake' } }), ...fixtures], hash: HASH });
+    const shared = await open(two.user, 1, 'chat small-1');
+    await within(shared).findByText('Where is order 1234?');
+    await waitFor(() => expect(two.calls.some((c) => c.path === '/admin/v1/objects/vendor')).toBe(true));
+    expect(linked(shared)).toEqual(['support-bot', 'support-bot.chat', 'small-1']);
+    cleanup();
+    // A name the registry does not have is no vendor of it.
+    const none = renderWithApp({ routes: [vendors, traceWith({ ...noCall, attributes: { 'gen_ai.system': 'nobody' } }), ...fixtures], hash: HASH });
+    const unknown = await open(none.user, 1, 'chat small-1');
+    await within(unknown).findByText('Where is order 1234?');
+    await waitFor(() => expect(none.calls.some((c) => c.path === '/admin/v1/objects/vendor')).toBe(true));
+    expect(linked(unknown)).toEqual(['support-bot', 'support-bot.chat', 'small-1']);
+  });
+
+  it('a step that is no model call names no vendor, though its span carries a provider', async () => {
+    const { user } = renderWithApp({
+      routes: [vendors, traceWith({}, { attributes: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': 'support-bot', 'gen_ai.provider.name': 'fake-a' } }), ...fixtures, ...callFixtures],
+      hash: HASH,
+    });
+    const root = await open(user, 0, 'invoke_agent support-bot');
+    await within(root).findByRole('tablist', { name: 'Step sections' });
+    await waitFor(() => expect(root.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(within(root).queryByRole('link', { name: 'fake-a' })).toBeNull();
   });
 });
 
