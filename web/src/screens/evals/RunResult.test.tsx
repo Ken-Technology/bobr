@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -45,7 +45,7 @@ const RUNNING: VerdictReason = { code: 'run_running', effect: 'blocks', text: 't
 const NO_SUMMARY: VerdictReason = { code: 'no_summary', effect: 'blocks', text: 'the run has no summary yet' };
 
 describe('a run: the result', () => {
-  it("leads the page with the lead verdict's sentence, names in mono, in green", async () => {
+  it("leads the page with the lead verdict's sentence, names in the text face, after the verdict's status mark", async () => {
     at('#/evals/runs/run-q2');
     const b = await banner();
     expect(document.querySelector('.ev-content')!.firstElementChild).toBe(b);
@@ -53,8 +53,26 @@ describe('a run: the result', () => {
     // The sentence is the server's, less the numbers the score's tile holds: the headline is one short line.
     expect(lead.sentence).toContain('(1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed)');
     expect(title(b).textContent).toBe('variant:concise passed: as good as variant:default on the code checks.');
-    expect(texts(title(b), '.mono')).toEqual(['variant:concise', 'variant:default']);
+    // A candidate is a name: the text face, as an experiment's headline writes a variant, here and in the line
+    // about the baseline under the numbers.
+    expect(texts(title(b), '.nm')).toEqual(['variant:concise', 'variant:default']);
+    expect(title(b).querySelector('.mono')).toBeNull();
+    expect(b.querySelector('.rr-others .mono')).toBeNull();
     expect(b.querySelector('.rr-hl')!.className).toContain('ok');
+    // The card leads with the kit's status mark of the verdict, the one the runs list draws: the green check.
+    const mark = b.querySelector('.rr-ic [role="img"]')!;
+    expect([mark.className, mark.getAttribute('data-tone'), mark.getAttribute('aria-label')]).toEqual(['si s20', 'ok', 'Passed']);
+    expect(b.querySelector('.rr-ic > svg')).toBeNull();
+  });
+
+  it('leads a failed and an undecided result with their status marks: the red cross, and the neutral ring', async () => {
+    const failed: RunVerdict = { ...runVerdicts['run-q2'].find((v) => v.role === 'candidate')!, result: 'failed', sentence: 'variant:concise failed: it did not clear the suite\'s bar.' };
+    at('#/evals/runs/run-q2', [runAnswer({ ...runs['run-q2'], verdicts: [BASELINE, failed] })]);
+    const tone = (b: HTMLElement) => [b.querySelector('.rr-ic [role="img"]')!.getAttribute('data-tone'), b.querySelector('.rr-ic [role="img"]')!.getAttribute('aria-label')];
+    expect(tone(await banner())).toEqual(['fail', 'Failed']);
+    cleanup();
+    at('#/evals/runs/run-q1');
+    expect(tone(await banner())).toEqual(['none', 'Undecided']);
   });
 
   // This card said "a drop of at most 0.020 is allowed" three times: in the headline, in a grey line under it
@@ -124,7 +142,7 @@ describe('a run: the result', () => {
     const css = await cssOf('run-result.css');
     expect(css).toMatch(/\.ev-page \.rr-why,\.ev-page \.rr-info\{[^}]*max-width:68ch/);
     expect(css).toMatch(/\.ev-page \.rr-see\{display:block;width:fit-content;margin-top:4px\}/);
-    expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
+    expect(texts(b, '.rr-why .nm')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
       ['Score, against the baseline', '0.879 vs 0.939', 'Difference \u22120.060 (range \u22120.110 to \u22120.030). The bar allows a drop of 0.020.'],
       ['Cases scored', '33', 'on both sides'],
@@ -171,11 +189,11 @@ describe('a run: the result', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0].className).toContain('rr-base');
     expect(lines[0].textContent).toBe('variant:default is the baseline');
-    expect(texts(lines[0], '.mono')).toEqual(['variant:default']);
+    expect(texts(lines[0], '.nm')).toEqual(['variant:default']);
     // Undecided is not a warning: the kit's mark in its empty ring, with the kit's word.
     expect(within(lines[1]).getByText('Undecided').getAttribute('data-tone')).toBe('none');
     expect(lines[1].querySelector('.rr-line')!.textContent).toBe(undecided.sentence);
-    expect(texts(lines[1], '.mono')).toEqual(['model:large-1']);
+    expect(texts(lines[1], '.nm')).toEqual(['model:large-1']);
   });
 
   it('gives a baseline judged against the suite minimum a line with its result', async () => {
@@ -279,7 +297,7 @@ describe('a run: the result', () => {
     at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [{ ...BASELINE, sentence: '' }, quiet] })]);
     const b = await banner();
     expect(title(b).textContent).toBe('variant:concise: undecided.');
-    expect(texts(title(b), '.mono')).toEqual(['variant:concise']);
+    expect(texts(title(b), '.nm')).toEqual(['variant:concise']);
     expect(texts(b, '.rr-why li')).toEqual(['The run is still running, so its numbers can still change.', 'The run has no numbers yet.']);
   });
 

@@ -43,6 +43,7 @@ export const TIME_FILLED: Record<string, string> = {
   'No buckets yet': "a budget's buckets: a call the budget counts makes one, and no button of the page makes a call",
   'No calls in the last 30 days': "a tenant's spend: a call that names the tenant makes it, and no button of the page makes a call",
   'No candidates': "an eval run's sides: the run was started without one, and a run is not edited once it is started",
+  'No checks': "an eval run's checks: a run with no suite stays as it is, and nothing a person presses on the run adds a check",
   'No results yet': "an eval run's cases: the run scores them, and no button of the page scores one",
   'No metrics in this report': "an experiment's metrics: bobr computes them from the phase's calls, and no button of the page makes a call",
   'No chunks yet': "a batch job's timeline: the job makes a chunk as it sends rows, and no button of the page sends one",
@@ -55,7 +56,6 @@ export const FACT_LINES: [line: RegExp, why: string][] = [
   [/^No fit yet: replicas count as 1$/, "a cached operation's vendor fit: the value bobr counts with until it has measured one"],
   [/^No misses in its last 100 calls$/, "a cached operation's misses: a check's answer, and the good one"],
   [/^No call bypassed the cache in this range\.$/, "a cached operation's bypass reasons: a count's answer, and the good one"],
-  [/^No calls in the last 7 days\.$/, "a prompt version's calls: a count under the version's text, which is the card's body"],
 ];
 
 // One sentence that starts as a bare empty line does: "No overrides.", "No results yet.", "Nothing here".

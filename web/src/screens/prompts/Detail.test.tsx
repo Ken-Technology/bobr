@@ -69,6 +69,8 @@ describe('prompt detail', () => {
     expect(entries[2]).toContain('First version');
     expect(versionLink(3).getAttribute('aria-current')).toBe('true');
     expect(await editorText('Template')).toBe('You reply for {{product}}. The customer is {{customer_name}} on the {{plan}} plan.');
+    // The line under the version says whose calls it counts: the prompt has calls, this version has none.
+    expect(document.querySelector('.pr-vstats')!.textContent).toBe('v3 had no calls in the last 7 days.');
     // The header: the name alone in the title and the version shown after it, then the type, the labels and what uses it.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
     await waitFor(() => expect(facts()).toBe('Type Textproduction v1staging v2Used by support.replysupport.draftagents.plan'));

@@ -59,9 +59,9 @@ describe('make it the default', () => {
     const { calls, user } = at('change', [OP, experiments([]), SETS]);
     const result = await screen.findByRole('region', { name: 'Result' });
     expect(result.textContent).toContain('Every call of support.reply then runs variant:concise. One entry in history, undone with Revert.');
-    // The operation is a name, in the text face; the candidate is written as the run wrote it, in the code font.
-    expect([...result.querySelectorAll('.rr-go .nm')].map((e) => e.textContent)).toEqual(['support.reply']);
-    expect([...result.querySelectorAll('.rr-go .mono')].map((e) => e.textContent)).toEqual(['variant:concise']);
+    // The operation and the candidate are names, in the text face, as the headline over the line writes them.
+    expect([...result.querySelectorAll('.rr-go .nm')].map((e) => e.textContent)).toEqual(['support.reply', 'variant:concise']);
+    expect(result.querySelector('.rr-go .mono')).toBeNull();
     // the baseline's line has no button, and nothing is read before the drawer opens
     expect(within(result).getAllByRole('button', { name: 'Make it the default' })).toHaveLength(1);
     expect(calls.some((c) => c.path === '/admin/v1/objects/operation/support.reply')).toBe(false);

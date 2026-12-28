@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { RunVerdict, VerdictReason } from './evals';
-import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, resultTone, sentenceReason, soFarWords, whyLines } from './verdicts';
+import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, resultTone, sentenceReason, soFarWords, undecidedWhy, whyLines } from './verdicts';
 
 // ALL is every reason code the API names. It is typed by the API's enum, so typecheck fails here when
 // the API adds a code or drops one.
@@ -175,5 +175,38 @@ describe('the result words', () => {
     expect(resultTone('passed')).toBe('ok');
     expect(resultTone('failed')).toBe('fail');
     expect(resultTone('undecided')).toBe('neutral');
+  });
+});
+
+describe('undecidedWhy', () => {
+  const open = (over: Partial<RunVerdict> = {}) => verdict('model:small-2', 'candidate', { result: 'undecided', ...over });
+
+  it('says in a few words the line that keeps a verdict open, the one its sentence gives', () => {
+    const info = full('code_checks', { effect: 'info' });
+    expect(undecidedWhy(open({ against: 'none', reasons: [info, full('wrong_split'), full('no_bar')] }))).toBe('no baseline');
+    expect(undecidedWhy(open({ reasons: [info, full('wrong_split'), full('too_few_cases')] }))).toBe('dev split');
+    expect(undecidedWhy(open({ reasons: [full('too_few_cases')] }))).toBe('too few cases');
+    expect(undecidedWhy(open({ reasons: [full('imported_run'), full('no_suite')] }))).toBe('imported');
+    expect(undecidedWhy(open({ reasons: [full('no_score_counts')] }))).toBe('no score counts');
+    expect(undecidedWhy(open({ reasons: [full('grader_errors')] }))).toBe('too many unscored answers');
+    expect(undecidedWhy(open({ reasons: [full('run_cap_reached')] }))).toBe('spend cap reached');
+  });
+
+  it('has words for every line that can block a verdict', () => {
+    for (const code of Object.keys(ALL) as VerdictReason['code'][]) {
+      const said = undecidedWhy(open({ reasons: [full(code)] }));
+      expect(said, code).not.toBe('');
+      // A line it has no words of its own for is the gate's text: never nothing.
+      if (said.startsWith("the gate's line")) expect(['no_candidate', 'code_checks', 'diff', 'score_vs_min', 'judge_not_counted', 'limits_not_measured', 'cost_over', 'latency_over', 'run_status']).toContain(code);
+    }
+  });
+
+  it('says what is true where no line blocks: only the interval, no bar, or no score', () => {
+    // Nothing blocks and the verdict is open: the interval reaches past the bar on both sides.
+    expect(undecidedWhy(open({ diff: 0, diff_low: -0.04, diff_high: 0.04, max_drop: 0.02 }))).toBe('inside the noise');
+    expect(undecidedWhy(open({ against: 'min', min: 0.9, score: 0.9, low: 0.8, high: 0.97 }))).toBe('inside the noise');
+    // A server that sends no line for a verdict with no bar.
+    expect(undecidedWhy(open({ against: 'none' }))).toBe('no baseline');
+    expect(undecidedWhy(open({ score: null, low: null, high: null }))).toBe('no score to read');
   });
 });

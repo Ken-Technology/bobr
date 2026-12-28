@@ -222,6 +222,7 @@ function Output({ r, run, gate, itemPass, pairwise, measure, own, digits }: {
         {r.state === 'grader_error' ? <StatusMark value="grader_error" word size={14} /> : r.state && r.state !== 'scored' && <span>{statusOf(r.state).word}</span>}
         {aside && <span>{`Score with the ${scores.filter((s) => s.source === 'judge').length > 1 ? 'judges' : 'judge'} ${fmtScore(r.score)}, not counted`}</span>}
         {r.decided_by && <DecidedBy run={run} name={r.decided_by} gate={gate} />}
+        {r.gen_call_id && <a className="link" href={href('calls', r.gen_call_id)}>Open call</a>}
         {(recorded(r.cost_usd, imported) || recorded(r.latency_ms, imported)) && (
           <span className="ev-ms">
             {recorded(r.cost_usd, imported) && <CostChip usd={r.cost_usd} size="sm" digits={digits} />}
@@ -276,7 +277,7 @@ function Explain({ run, gate, data, answers, measure }: {
             return (
               <div key={cand} className="ev-col">
                 <div className="ev-colh">
-                  <span className="mono ev-cand" title={cand}>{cand}</span>
+                  <span className="ev-cand" title={cand}>{cand}</span>
                   {verdict && <AnswerMark a={verdict} />}
                   {verdict && measure === 'code_score' && verdict.status !== 'error' && <span className="muted">on the code checks</span>}
                 </div>

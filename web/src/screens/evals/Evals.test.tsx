@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { costDecimals, duration, money, NONE, oneCost, utcStamp, utcTime } from '../../lib/format';
@@ -13,6 +13,7 @@ import type { RunVerdict } from './evals';
 import { calibrationRoute, fixtures, listRuns, runs } from './fixtures';
 import { runVerdicts } from './fixtures.verdicts';
 import type { RunListItem } from './runs';
+import { RunCost } from './RunState';
 import { headlineVerdict } from './verdicts';
 
 // at puts routes before the screen's fixtures, so they answer first; the judges' calibrations come last.
@@ -180,7 +181,10 @@ describe('evals list', () => {
     expect(cell(await runRow('run-q0'), 'Kind').textContent).toBe('Rescore');
     expect(cell(await runRow('run-pair-1'), 'Kind').textContent).toBe('Pairwise');
     const imp = await runRow('run-imp-1');
-    expect(cell(imp, 'Kind').textContent).toBe('Imported from promptfoo');
+    // An imported run's kind is one short word, so its row is as high as any other: the tool it came from is the
+    // chip's tooltip, and the run's page says it whole.
+    expect(cell(imp, 'Kind').textContent).toBe('Imported');
+    expect(cell(imp, 'Kind').querySelector('.chip')!.getAttribute('title')).toBe('Imported from promptfoo');
     // An imported run has no suite: the id it has in the tool it came from is a code chip, which the tooltip names.
     expect(cell(imp, 'Suite').textContent).toBe('eval-demo-0001');
     expect(cell(imp, 'Suite').querySelector('.chip')!.className).toBe('chip mono');
@@ -283,8 +287,8 @@ describe('evals list', () => {
     const result = async (id: string) => cell(await runRow(id), 'Result');
     expect((await result('run-a')).textContent).toBe('Passed1.000');
     expect((await result('run-b')).textContent).toBe('Failed0.412 · 3 cases failed');
-    expect((await result('run-c')).textContent).toBe('Undecided0.939');
-    expect((await result('run-d')).textContent).toBe('Undecided');
+    expect((await result('run-c')).textContent).toBe('Undecided0.939 · no baseline');
+    expect((await result('run-d')).textContent).toBe('Undecidedno score to read');
     // The score is the number of the cell, in the text's tone, also beside a word that stands back.
     for (const [id, score] of [['run-a', '1.000'], ['run-b', '0.412'], ['run-c', '0.939']]) {
       expect((await result(id)).querySelector('.resw-d b')!.textContent).toBe(score);
@@ -294,8 +298,38 @@ describe('evals list', () => {
     cleanup();
     at('#/evals');
     expect((await result('run-q2')).textContent).toBe('Passed1.000');
-    expect((await result('run-q1')).textContent).toBe('Undecided1.000');
-    expect((await result('run-imp-1')).textContent).toBe('Undecided0.600');
+    expect((await result('run-q1')).textContent).toBe('Undecided1.000 · no baseline');
+    expect((await result('run-imp-1')).textContent).toBe('Undecided0.600 · imported');
+  });
+
+  it('says after an undecided result why nothing decided it, in a few words in the secondary tone', async () => {
+    const line = (code: RunVerdict['reasons'][number]['code'], over: Partial<RunVerdict['reasons'][number]> = {}) => ({ code, effect: 'blocks' as const, text: `the gate's line for ${code}`, ...over });
+    const sentence = 'variant:concise is undecided: only 12 cases were scored on both sides.';
+    const list = [
+      { ...runs['run-q1'], id: 'run-a', verdict: verdict('undecided', { reasons: [line('too_few_cases', { count: 12, limit: 20 })], sentence }) },
+      { ...runs['run-q1'], id: 'run-b', verdict: verdict('undecided', { diff: 0, diff_low: -0.04, diff_high: 0.04, max_drop: 0.02 }) },
+      { ...runs['run-q1'], id: 'run-c', verdict: verdict('undecided', { against: 'none', reasons: [line('no_bar')] }) },
+      // A server that gives no line: the row still says what is true of a verdict with no bar.
+      { ...runs['run-q1'], id: 'run-d', verdict: verdict('undecided', { against: 'none' }) },
+      { ...runs['run-q1'], id: 'run-e', verdict: verdict('passed') },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: list })]);
+    const why = async (id: string) => cell(await runRow(id), 'Result').querySelector('.rl-und');
+    expect((await why('run-a'))!.textContent).toBe('too few cases');
+    expect((await why('run-b'))!.textContent).toBe('inside the noise');
+    expect((await why('run-c'))!.textContent).toBe('no baseline');
+    expect((await why('run-d'))!.textContent).toBe('no baseline');
+    // The whole sentence is the result's tooltip, as before.
+    expect((await why('run-a'))!.closest('.resw')!.getAttribute('title')).toBe(sentence);
+    // A decided result has no reason to give.
+    expect(await why('run-e')).toBeNull();
+    // The demo: the run on the wrong split says so, and no undecided row is left without its reason.
+    cleanup();
+    at('#/evals');
+    expect((await why('run-pair-1'))!.textContent).toBe('dev split');
+    for (const row of runsTable().querySelectorAll('.dtbl-row')) {
+      if (row.querySelector('.resw.quiet')) expect(row.querySelector('.rl-und')?.textContent).toBeTruthy();
+    }
   });
 
   // A run with a precision to stop at ends as done, with that as its stop reason: it ended and has an outcome.
@@ -393,7 +427,7 @@ describe('evals list', () => {
     cleanup();
     // An undecided run stands back: it says that and its score, and counts no failed case.
     at('#/evals', [answer('GET', RUNS, { runs: [{ ...runs['run-q1'], id: 'run-e', summary: summary(34, 30), verdict: verdict('undecided') }] })]);
-    expect(await said('run-e')).toEqual(['Undecided', '0.970']);
+    expect(await said('run-e')).toEqual(['Undecided', '0.970 · inside the noise']);
   });
 
   it('answers the fixture runs with their operation and headline verdict', () => {
@@ -647,32 +681,61 @@ describe('evals list', () => {
     expect(document.querySelector('.rl-why.chip')).toBeNull();
   });
 
-  it("gives a phone's card one shape: the id and the start, then each value after its label, in one order", async () => {
+  it("gives a phone's card fixed lines: the suite and the result, the operation and the start, then the labelled values", async () => {
     onPhone();
     const reason = 'scorer exact: type exact is not built in this version';
-    const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, verdict: verdict('undecided') };
-    at('#/evals', [answer('GET', RUNS, { runs: [failed, { ...runs['run-q2'], verdict: verdict('passed') }] })]);
-    const row = await runRow('run-f1');
-    // labelled are the card's values a phone shows with their label, in the order drawn: [label, value].
-    const labelled = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('td.dtbl-named:not(.dtbl-nil)')]
-      .map((td) => [td.querySelector('.dtbl-lbl')!.textContent, (td.querySelector('.resw-w') ?? td.querySelector('.dtbl-v'))!.textContent]);
+    const operation = 'support.reply';
+    const failed = { ...runs['run-q1'], id: 'run-f1', operation, status: 'failed', stop_reason: reason, verdict: verdict('undecided') };
+    const list = [
+      failed,
+      { ...runs['run-q2'], operation, verdict: verdict('passed') },
+      { ...runs['run-q1'], operation, verdict: verdict('undecided', { against: 'none' }) },
+      { ...runs['run-imp-1'], verdict: headlineVerdict(runVerdicts['run-imp-1']) },
+      runs['run-cal-t4'],
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: list })]);
+    await waitFor(() => expect(runsTable().querySelectorAll('.dtbl-row')).toHaveLength(5));
+    // The cards are in the order of their starts: each is found by the id its last line says.
+    const cardOf = (id: string) => [...runsTable().querySelectorAll<HTMLElement>('.dtbl-row')].find((r) => [...r.querySelectorAll('td.mono .dtbl-v')].some((v) => v.textContent === id))!;
+    const [f1, q2, q1, imp, c4] = ['run-f1', 'run-q2', 'run-q1', 'run-imp-1', 'run-cal-t4'].map(cardOf);
+    // card reads a card as its lines: the name, the end of its line, the cells of the second line that show no
+    // label, then the labelled values in the order drawn, as [label, value].
+    const card = (r: HTMLElement) => ({
+      name: within(r).getByRole('rowheader').textContent,
+      end: r.querySelector('td.dtbl-aside .dtbl-v')!.textContent,
+      second: [...r.querySelectorAll<HTMLElement>('td:not(.dtbl-named):not(.dtbl-ic):not(.dtbl-aside):not(.hide-phone):not(.dtbl-nil) > .dtbl-v')].map((v) => v.textContent),
+      labelled: [...r.querySelectorAll<HTMLElement>('td.dtbl-named:not(.dtbl-nil)')].map((td) => [td.querySelector('.dtbl-lbl')!.textContent, td.querySelector('.dtbl-v')!.textContent]),
+    });
     const took = (id: string) => duration(Date.parse(runs[id].finished_at!) - Date.parse(runs[id].created_at));
-    expect(labelled(row)).toEqual([
-      ['Status', `Failed: ${reason}`], ['Suite', 'support-quality'], ['Cost', oneCost(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')],
-    ]);
-    // Why it failed is said once on the card, in its Status: Result has nothing to add for a run that did not end.
-    expect(row.querySelectorAll('.rl-why')).toHaveLength(1);
-    // The first line holds the id alone; the words are the card's Status, where a long reason has the room to wrap.
-    expect(within(row).getByRole('rowheader').querySelector('.rl-why')).toBeNull();
-    const why = row.querySelector('.rl-why')!;
-    expect(why.className).toContain('whole');
-    expect(why.hasAttribute('title')).toBe(false);
-    // A done run has the same values in the same order, less the status its mark and its result already say.
-    expect(labelled(await runRow('run-q2'))).toEqual([
-      ['Suite', 'support-quality'], ['Result', 'Passed'], ['Cost', oneCost(runs['run-q2'].spent_usd)], ['Duration', took('run-q2')],
-    ]);
-    // No value of the second line is left without its label.
-    expect(row.querySelectorAll('td:not(.dtbl-named):not(.dtbl-ic):not(.dtbl-aside):not(.hide-phone):not(.dtbl-nil)')).toHaveLength(0);
+    const at0 = (id: string) => utcTime(runs[id].created_at, false);
+    // A finished run: its suite and its result, the operation it tested and when it started, then what it cost,
+    // how long it took and its id, each after its label on a line of the kit's grid (no cell rides inline).
+    expect(card(q2)).toEqual({
+      name: 'support-quality', end: 'Passed0.970 · 1 case failed', second: ['support.reply', at0('run-q2')],
+      labelled: [['Cost', oneCost(runs['run-q2'].spent_usd)], ['Duration', took('run-q2')], ['Run', 'run-q2']],
+    });
+    expect(q2.querySelector('.dtbl-inl')).toBeNull();
+    // The card opens the run, and the operation's chip is its own link.
+    expect(within(q2).getByRole('rowheader').querySelector('a')!.getAttribute('href')).toBe('#/evals/runs/run-q2');
+    expect(within(q2).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    // An undecided one says why on a line of its own: the first line has no room for it.
+    expect(card(q1)).toEqual({
+      name: 'support-quality', end: 'Undecided0.970', second: ['support.reply', at0('run-q1')],
+      labelled: [['Why', 'no baseline'], ['Cost', oneCost(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')], ['Run', 'run-q1']],
+    });
+    // A run that did not end has no result: the line's end is left out, and Status says why, once, whole.
+    expect(card(f1).labelled).toEqual([['Status', `Failed: ${reason}`], ['Cost', oneCost(runs['run-q1'].spent_usd)], ['Duration', took('run-q1')], ['Run', 'run-f1']]);
+    expect(f1.querySelector('td.dtbl-aside')!.className).toContain('dtbl-nil');
+    expect(f1.querySelectorAll('.rl-why')).toHaveLength(1);
+    expect(f1.querySelector('.rl-why')!.className).toContain('whole');
+    // A run with no suite is named by what it is, and a line with nothing to say is left out whole: an imported
+    // run has no operation, no cost and no duration, and says the id it has in its own tool.
+    expect(card(imp)).toEqual({
+      name: 'Imported from promptfoo', end: 'Undecided0.600', second: [at0('run-imp-1')],
+      labelled: [['Why', 'imported'], ['Source', 'eval-demo-0001'], ['Run', 'run-imp-1']],
+    });
+    expect(card(c4).name).toBe('Calibration');
+    expect(card(c4).second).toEqual([at0('run-cal-t4')]);
   });
 
   it('says when the runs cannot be read', async () => {
@@ -1045,5 +1108,19 @@ describe('a run', () => {
     await candidateRow('variant:default');
     const link = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Evals' });
     expect(link.getAttribute('aria-current')).toBe('page');
+  });
+});
+
+describe("a run's cost", () => {
+  it('is the cost chip with its icon, also tinted for a run that stopped on its spend', () => {
+    const chip = (run: Parameters<typeof RunCost>[0]['run']) => {
+      const { container } = render(<RunCost run={run} />);
+      const c = container.querySelector('.chip') as HTMLElement;
+      cleanup();
+      return [c.className, c.textContent, c.querySelectorAll('svg').length, c.getAttribute('title')];
+    };
+    expect(chip({ status: 'done', stop_reason: '', spent_usd: 0.03 })).toEqual(['chip', '$0.0300', 1, null]);
+    expect(chip({ status: 'failed', stop_reason: 'budget', spent_usd: 0.03 })).toEqual(['chip fail', '$0.0300', 1, 'The run stopped on its spend cap']);
+    expect(chip({ status: 'paused', stop_reason: 'daily_cap', spent_usd: 1.5 })).toEqual(['chip warn', '$1.50', 1, 'The run stopped on its spend cap']);
   });
 });

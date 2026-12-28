@@ -29,7 +29,9 @@
    than the line still breaks inside it. */
 .rv .rv-whole{display:inline-block;max-width:100%}
 .rv .rv-when{white-space:nowrap}
-.rv .rv-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
+/* a row's buttons start at the column's left, the outlined one first, so the outlined buttons of the rows start at
+   one place */
+.rv .rv-acts{display:flex;gap:6px;justify-content:flex-start;white-space:nowrap}
 
 /* accept, reject and reopen: the form under its row, from the sentence's left edge to the buttons' right edge */
 .rv .rv-form{display:flex;flex-direction:column;gap:14px;padding:4px 20px 16px 46px}
@@ -57,7 +59,9 @@
 @media (min-width:768px){
   .rv .rv-list .dtbl-row > th,.rv .rv-list .dtbl-row > td{vertical-align:top;padding-top:10px;padding-bottom:10px}
   .rv .rv-list .dtbl-row > .dtbl-ic{padding-top:12px}
-  .rv .rv-list .dtbl-row .rv-acts{margin-top:-4px}
+  /* the column is as wide as its longest pair of buttons ("Keep the current price", "Run without guards"), whatever
+     a row holds: its left edge is then the same in every row */
+  .rv .rv-list .dtbl-row .rv-acts{width:296px;margin-top:-4px}
   /* a row with its form open and the form read as one: no line between them */
   .rv .rv-list .dtbl-row:has(+ .dtbl-sub) > *{border-bottom-color:transparent}
 }

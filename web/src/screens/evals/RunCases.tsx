@@ -122,7 +122,7 @@ function Answer({ a }: { a: CaseAnswer }) {
 const caseKey = (r: RunCaseRow) => r.case;
 
 // caseColumns are the table's columns: the case, its question and expected answer, then a column per candidate,
-// headed by the candidate in the code font. A cell with nothing to show is the table's dash.
+// headed by the candidate, a name in the text face (the case's id is the raw id of the row, in the code font). A cell with nothing to show is the table's dash.
 function caseColumns(cands: string[]): Column<RunCaseRow>[] {
   return [
     {
@@ -137,7 +137,7 @@ function caseColumns(cands: string[]): Column<RunCaseRow>[] {
     { key: 'input', header: 'Input', cell: (r) => (r.input ? <span className="cs-2">{r.input}</span> : null) },
     { key: 'expected', header: 'Expected', width: '17%', cell: (r) => (r.expected ? <span className="cs-2">{r.expected}</span> : null) },
     ...cands.map((c): Column<RunCaseRow> => ({
-      key: `answer:${c}`, header: <span className="mono">{c}</span>, label: c,
+      key: `answer:${c}`, header: <span className="cs-cand">{c}</span>, label: c,
       cell: (r) => {
         const a = r.answers.find((x) => x.candidate === c);
         return a ? <Answer a={a} /> : null;

@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The review queue: what bobr would not decide alone, open items first, each drawn as the inbox draws an item: its
-// status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. An admin
+// status mark, the sentence the inbox uses for it with the lines under it, and its buttons at the row's end. The
+// row's last line names the records the item is about (a family, a vendor, a model, a catalog model) as their
+// chips, the kit's tag of a linked record, so a record reads as one here as on every list. The buttons are a column
+// of one width, read from its left: every row's outlined button starts at the same place. An admin
 // accepts an item, an editor rejects one or reopens a rejected unmatched id; each asks for a reason in a form under
 // the row. A row's two buttons say what each does to that item ("Keep the current price", "Run without guards"), and
 // the outlined one is the one that puts nothing at risk: on a guard item, the one that keeps the guard. One form
@@ -14,7 +17,7 @@ import { api, ApiError } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { EntityLink } from '../../ui/EntityLink';
+import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Icon } from '../../ui/Icon';
 import { Button, Field } from '../../ui/kit';
@@ -32,7 +35,7 @@ import { href } from '../../shell/route';
 import { dayWords, sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, guarded, kindsOfItem, kindWords, LINE, priceJump, reasonLines, rejectLabel, rejectNote,
+  acceptable, acceptLabel, cut, detailsOf, guarded, kindsOfItem, kindWords, LINE, type NameKind, priceJump, reasonLines, rejectLabel, rejectNote,
   REOPEN_NOTE, reviewHref, routedLine, sortItems, sourceOf, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
@@ -332,14 +335,22 @@ function aboutOf(item: ReviewItem): string {
   return [label.lead.toLowerCase(), cut(label.name)].filter(Boolean).join(' ');
 }
 
+// RECORDS are the kinds of name that are a record with a page: each is drawn as the record's chip.
+const RECORDS: NameKind[] = ['family', 'vendor', 'model', 'catalog'];
+
 // What is a row's text: the sentence, the lines the sentence leaves out, how a decided item ended, and a last line
-// with its kind, what it is about and when it opened.
+// with its kind, what it is about and when it opened. On that line each record the item's details name is its
+// chip, a link to its page: the family the item is about first, in place of the words "Family swift", then the
+// others in the details' order. What has no page stays words: a source's name, and an offer or a vendor's id in
+// the code font.
 function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
   const isOpen = item.status === 'open';
   const routed = routedLine(item);
   const label = subjectLabel(item);
   // A family and a source have a name, written as the sentence writes it; an offer and a vendor's id are ids.
   const named = label.lead === 'Family' || label.lead === 'Source';
+  const family = label.lead === 'Family' ? label.name : undefined;
+  const records = [...kindsOfItem(item)].filter(([name, kind]) => RECORDS.includes(kind) && !(kind === 'family' && name === family));
   const when = <time dateTime={item.opened_at}>{ago(item.opened_at)}</time>;
   return (
     <div className="rv-what">
@@ -370,10 +381,15 @@ function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
         {kindWords(item.kind)}
         {' · '}
         <span className="rv-subject" title={item.subject}>
-          {label.lead && `${label.lead} `}
-          {named ? cut(label.name) : <span className="rv-whole"><span className="mono">{cut(label.name)}</span>{label.tail && ','}</span>}
-          {label.tail && `${named ? ',' : ''} ${label.tail}`}
+          {family ? <EntityLink kind="family" name={family} variant="tag" className="sm" /> : (
+            <>
+              {label.lead && `${label.lead} `}
+              {named ? cut(label.name) : <span className="rv-whole"><span className="mono">{cut(label.name)}</span>{label.tail && ','}</span>}
+              {label.tail && `${named ? ',' : ''} ${label.tail}`}
+            </>
+          )}
         </span>
+        {records.map(([name, kind]) => <Fragment key={name}>{' '}<EntityLink kind={kind as EntityKind} name={name} variant="tag" className="sm" /></Fragment>)}
         {item.project === '' && <> · <span className="rv-shared">Shared catalog</span></>}
         {' · '}
         <span className="rv-when">{isOpen ? when : <>Opened {when}</>}</span>
@@ -429,7 +445,9 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
         cell: (i) => <StatusIcon {...markOf(i)} /> },
       { key: 'what', header: 'What needs a decision', hideable: false, cell: (i) => <What item={i} editor={editor} /> },
       {
-        key: 'act', header: 'Action', align: 'right', hideable: false, phone: 'line', phoneLabel: false,
+        // Read from its left, in a column of one width (review.css): the outlined button of every row starts at
+        // the same place, under the column's header.
+        key: 'act', header: 'Action', hideable: false, phone: 'line', phoneLabel: false,
         cell: (i) => {
           const accept = i.status === 'open' && admin && acceptable(i);
           const reject = i.status === 'open' && editor;

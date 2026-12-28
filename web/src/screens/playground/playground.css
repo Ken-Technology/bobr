@@ -17,7 +17,7 @@
 /* The variables' form in one short card beside the messages: a variable's name (with "required" beside it) and
    description on the left of its box, which is as wide as the rest. On a phone the box is under them, as a field's is. */
 .pg .pr-varform{gap:10px}
-.pg .pr-varform .field{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:16px;row-gap:2px;align-items:center}
+.pg .pr-varform .field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;row-gap:2px;align-items:center}
 .pg .pr-varform .field > :is(label,.field-l){overflow-wrap:anywhere}
 .pg .pr-varform .field:not(:has(> .field-hint)) > :is(label,.field-l){grid-row:1 / span 2}
 .pg .pr-varform .field-hint{grid-area:2 / 1}

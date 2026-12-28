@@ -6,6 +6,9 @@
    .content; a dataset's page keeps the kit's detail column. */
 .ds{display:flex;flex:1;min-height:0;flex-direction:column}
 
+/* the list's Suites cell: the first suite's tag and the count of the rest, on one line */
+.ds .ds-suites{display:inline-flex;align-items:center;gap:4px;min-width:0;white-space:nowrap}
+
 /* a dataset's page: its facts and counts, and the card of its cases (the toolbar, the table, the footer) */
 .ds .ds-facts{display:flex;flex-direction:column;gap:10px;padding:16px;margin-bottom:16px}
 .ds .ds-dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:13px}

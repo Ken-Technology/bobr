@@ -35,6 +35,8 @@ interface Entry { key: number; col: ColumnState; result?: ColumnResult }
 interface Ref { name: string; version?: number; label?: string }
 interface Loaded { data?: PromptVersion; error?: unknown }
 
+const PROMPTS = { label: 'Prompts', href: href('prompts') };
+
 // startColumn is the column the query asks for: prompt with version or label (a prompt alone is
 // its latest), and op for the operation.
 function startColumn(q: URLSearchParams): ColumnState {
@@ -110,6 +112,8 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const models = useApi<ApiObject[]>('/admin/v1/objects/model');
   const r = useRegistry();
   const nextKey = useRef(1);
+  // The prompt the page was opened on, from its page or its list: the header says which, with the way back to it.
+  const opened = query.get('prompt') || undefined;
   const [entries, setEntries] = useState<Entry[]>(() => [{ key: 0, col: startColumn(query) }]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [filled, setFilled] = useState<string[]>([]); // names from an example or a call, listed even when no column declares them
@@ -246,7 +250,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
     <>
       <PageHeader
         icon="prompt"
-        crumbs={[{ label: 'Prompts', href: href('prompts') }]}
+        crumbs={opened ? [PROMPTS, { label: opened, href: href('prompts', opened) }] : [PROMPTS]}
         title="Playground"
         actions={(
           <>

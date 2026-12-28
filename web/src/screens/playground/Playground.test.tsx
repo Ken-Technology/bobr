@@ -990,9 +990,24 @@ describe('playground', () => {
     expect(screen.getAllByRole('button', { name: 'Run' })).toHaveLength(1);
     // The row under the inputs is there only when it has something to say.
     expect(document.querySelector('.pg-run')).toBeNull();
+    // The path names the prompt the page was opened on, as a link back to it, before the page's own name.
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
+    expect(within(crumbs).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]).slice(2)).toEqual([
+      ['Prompts', '#/prompts'], ['support/reply-system', '#/prompts/support%2Freply-system'],
+    ]);
     expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('Playground');
+  });
+
+  it('names no prompt in the path when it was opened on none', async () => {
+    renderWithApp({ routes: playgroundFixtures(), hash: '#/playground' });
+    await screen.findByRole('heading', { level: 1, name: 'Playground' });
+    const links = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').map((a) => a.textContent);
+    expect(links()).toEqual(['demo', 'Operations', 'Prompts']);
+  });
+
+  it("gives a variable's name and description half of the form, so a short description stays on one line", async () => {
+    const css = await cssOf('playground.css');
+    expect(css).toContain('.pg .pr-varform .field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;row-gap:2px;align-items:center}');
   });
 
   it('limits columns', async () => {

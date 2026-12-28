@@ -235,17 +235,23 @@ describe('suites tab', () => {
     expect(svg.getAttribute('aria-label')).toBe('Trend of 3 runs, on the code checks');
   });
 
-  it('says the range over the runs in the trend\'s title, and draws no trend of one run', async () => {
+  it('says the range over the runs in the trend\'s title, and draws one run as a dot with no line', async () => {
     at('#/suites');
     const cell = value(await findSuite('support-quality'), 'Trend');
     await waitFor(() => expect(cell.querySelector('.su-tr')).toBeTruthy());
     expect(cell.querySelector('.su-tr')!.getAttribute('title')).toBe('1.000, 1.000-1.000 over 3 runs, on the code checks');
     // The score itself is Last result's, beside it: the trend does not print it a second time.
     expect([...cell.querySelector('.su-tr')!.children].map((c) => c.tagName)).toEqual(['svg']);
-    // One run has no trend: the table's dash, and no lone dot.
+    // One run is one point: a dot at the trend's end, where the latest run's dot is, and no line. A dash there
+    // would read as a level line.
     const smoke = value(await findSuite('support-smoke'), 'Trend');
-    await waitFor(() => expect(smoke.textContent).toBe(NONE));
-    expect(smoke.querySelector('svg')).toBeNull();
+    await waitFor(() => expect(smoke.querySelector('svg.su-trend')).toBeTruthy());
+    const one = smoke.querySelector('svg.su-trend') as SVGElement;
+    expect(one.querySelector('polyline')).toBeNull();
+    expect(one.querySelectorAll('circle.su-tp')).toHaveLength(1);
+    expect(one.getAttribute('aria-label')).toMatch(/^Trend of 1 run(,|$)/);
+    expect(smoke.querySelector('.su-tr')!.getAttribute('title')).toMatch(/^\d\.\d{3}/);
+    expect(smoke.textContent).not.toContain(NONE);
   });
 
   it('shows each judge as its tag, the link to its page, and the word the Judges tab says in plain text', async () => {

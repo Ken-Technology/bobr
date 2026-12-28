@@ -77,7 +77,7 @@ export function TrafficShares(p: { variants: string[]; control: string; value: R
             <div key={v} className={cx('ts-row', n === 0 && 'zero')}>
               <span className="ts-n">
                 <span className={`ts-sw ts-c${i % COLORS}`} aria-hidden="true" />
-                <span className="mono ts-name">{v}</span>
+                <span className="ts-name">{v}</span>
                 {v === p.control && <Chip outline>control</Chip>}
                 {n === 0 && <span className="ts-none">no traffic</span>}
               </span>
