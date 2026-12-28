@@ -533,6 +533,20 @@ describe('observability', () => {
     expect(putBody(s, 1).spec.observability.channels.constructor).toEqual({ type: 'webhook', url: 'https://hooks.example.com/c' });
   });
 
+  it.each([
+    '#/observability/exporters/x?new', '#/observability/exporters/x?edit=local', '#/observability/ingest/x?edit', '#/observability/nope?new', '#/channels/x?new',
+  ])('says "Nothing here" at %s, and draws no sheet, which could not close there', async (hash) => {
+    renderWithApp({ routes: routes(server()), hash });
+    const empty = (await screen.findByText('Nothing here')).closest('.empty') as HTMLElement;
+    expect(within(empty).getByText('No page has this address. The link may be old, or mistyped.')).toBeTruthy();
+    expect(within(empty).getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('#/home');
+    expect(screen.getByRole('heading', { level: 1, name: 'Not found' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nothing of the page it is under: no tab, no list.
+    expect(screen.queryByRole('navigation', { name: 'Observability' })).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   it('a disabled exporter is Off, and one no process reported has no data yet', async () => {
     const exporters = { ...SEED.observability.exporters, old: { endpoint: 'http://old:4318/v1/traces', disabled: true }, quiet: { endpoint: 'http://quiet:4318/v1/traces' } };
     renderWithApp({ routes: routes(server(4, { ...SEED, observability: { ...SEED.observability, exporters } })), hash: '#/observability' });
@@ -610,6 +624,7 @@ describe('observability', () => {
     expect(cell(slack, 'Sends to')).toBe('URL in secret slack-url');
     expect(cell(slack, 'Signed with')).toBe('–');
     expect(screen.getByText(/Health notifications go to/).textContent).toBe('Health notifications go to ops-hook.');
+    expect(document.querySelector('.obs-health .mono')).toBeNull(); // a channel's name is in the text face
     await user.click(screen.getByRole('button', { name: 'More for channel ops-hook' }));
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit', 'Send test', 'Delete']);
     await user.click(screen.getByRole('menuitem', { name: 'Send test' }));
@@ -770,6 +785,8 @@ describe('observability', () => {
       ['notes.summarize', '#/calls?q=operation%3Anotes.summarize%20source%3Aotel&range=all'],
       ['import.parse', '#/calls?q=operation%3Aimport.parse%20source%3Aotel&range=all'],
     ]);
+    // An operation's name is in the text face, as everywhere else.
+    expect(links.map((a) => a.className)).toEqual(['ent', 'ent']);
     expect(first.closest('li')!.textContent).toContain('2\u00a0min\u00a0ago');
     expect(screen.getByText(/to give it a group/).textContent).toBe('Register one to give it a group: its next ingested calls are filed under it.');
     expect(document.body.textContent).not.toContain('bobr op add');

@@ -6,7 +6,7 @@
 // operation's page is of the same calls. The spend report cannot give that cost: it sums whole UTC days. health
 // reads the numbers as the operation's one status, and callsOf is the call list behind them.
 import { howMany } from '../../lib/changeSets';
-import { percent } from '../../lib/format';
+import { duration, percent } from '../../lib/format';
 import { filterHref, termOf } from '../../ui/filter';
 import { OTHER, type QueryResult, type QuerySpec, useQuery } from '../analytics/analytics';
 
@@ -38,7 +38,7 @@ const operationIs = (name: string) => termOf({ key: 'operation', op: 'eq', value
 
 // dayStart is where the 24 hours start: the top of an hour, so a redraw within the hour asks the same question and
 // useQuery sends nothing.
-const dayStart = (now: number) => new Date(Math.floor(now / HOUR) * HOUR - 24 * HOUR).toISOString();
+export const dayStart = (now: number) => new Date(Math.floor(now / HOUR) * HOUR - 24 * HOUR).toISOString();
 
 // daySpec is the query of the 24 hours, of every operation or of the one named.
 export function daySpec(now: number = Date.now(), operation?: string): QuerySpec {
@@ -89,9 +89,14 @@ export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' |
   });
 }
 
-// health is an operation's last 24 hours as the status mark reads them: value is a status ui/status.ts knows (ok,
-// error, or none for the empty ring) and label what the mark says.
-export function health(u: OpUse, unread: boolean): { value: string | undefined; label: string } {
+// slow says the p95 is the operation's problem: its chip is amber then, and so is the mark of an operation that is
+// not failing.
+export const slow = (u: OpUse): boolean => u.p95 !== undefined && u.p95 >= SLOW_MS;
+
+// health is an operation's last 24 hours as the status mark reads them, the worst of what they say: value is a
+// status ui/status.ts knows (ok, error, or none for the empty ring) and label what the mark says. Slow is a state
+// the numbers give and no status string says, so it comes as the mark's tone, amber: failing is red and comes first.
+export function health(u: OpUse, unread: boolean): { value: string | undefined; label: string; tone?: 'warn' } {
   if (unread) return { value: undefined, label: 'The calls of the last 24 hours could not be read' };
   if (u.calls === undefined) {
     return { value: undefined, label: u.folded ? `Not among the ${TOP} operations with the most calls in the last 24 hours` : 'Loading the calls of the last 24 hours' };
@@ -100,6 +105,7 @@ export function health(u: OpUse, unread: boolean): { value: string | undefined; 
   if ((u.errorRate ?? 0) >= FAILING) {
     return { value: 'error', label: `Failing: ${percent(u.errorRate ?? 0)} of ${howMany(u.calls, 'call')} failed in the last 24 hours` };
   }
+  if (slow(u)) return { value: undefined, tone: 'warn', label: `Slow: a p95 of ${duration(u.p95!)} over ${howMany(u.calls, 'call')} in the last 24 hours` };
   return { value: 'ok', label: `Serving: ${howMany(u.calls, 'call')} in the last 24 hours` };
 }
 
@@ -109,5 +115,5 @@ export function healthWord(u: OpUse, unread: boolean): string | undefined {
   if (unread) return 'Calls not read';
   if (u.calls === undefined) return undefined;
   if (u.calls === 0) return 'No calls';
-  return (u.errorRate ?? 0) >= FAILING ? 'Failing' : 'Serving';
+  return (u.errorRate ?? 0) >= FAILING ? 'Failing' : slow(u) ? 'Slow' : 'Serving';
 }

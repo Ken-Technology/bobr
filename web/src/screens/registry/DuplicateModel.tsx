@@ -94,7 +94,7 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
   return (
     <Dialog
       size="sm"
-      title={<>Duplicate <span className="mono">{from}</span></>}
+      title={`Duplicate ${from}`}
       onClose={onClose}
       aria-busy={busy || undefined}
       actions={

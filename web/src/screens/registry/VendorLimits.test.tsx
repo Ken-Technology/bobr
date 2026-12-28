@@ -128,7 +128,8 @@ describe('Set limits from the vendor list', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apply 6 changes' }));
     const banner = (await screen.findByText(/^Set limits at/)).closest('[role="status"]') as HTMLElement;
     expect(banner.textContent).toContain('Set limits at fake-b and fake-c on 6 models. One entry in history.');
-    expect([...banner.querySelectorAll('.mono')].map((n) => n.textContent)).toEqual(['fake-b', 'fake-c']);
+    expect([...banner.querySelectorAll('.nm')].map((n) => n.textContent)).toEqual(['fake-b', 'fake-c']);
+    expect(banner.querySelector('.mono')).toBeNull();
     const sets = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
     expect(sets.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     const body = JSON.parse(sets[1].body!) as ChangeSetWrite;

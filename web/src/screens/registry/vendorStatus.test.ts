@@ -63,9 +63,21 @@ describe('vendorStatus', () => {
     expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1', { vendor: 'fake-b' })] }).value).toBe('ok');
   });
 
-  it('warns while a change it saw waits for a person: the row says so in its Last change cell, the header here', () => {
+  it('leaves a hold that has ended out: a vendor is not red or amber for a key it takes again', () => {
+    // The list reads the holds again while it is open: one that ended since, or that a slow read still carries.
+    const ended = hold('', { held_until: '2026-12-15T11:00:00Z', set_at: '2026-12-15T10:30:00Z' });
+    expect(vendorStatus(good, true, NOW, { holds: [ended] }).value).toBe('ok');
+    expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1', { held_until: '2026-12-15T12:00:00Z' })] }).tone).toBeUndefined();
+    // One of two tenant keys is taken again: the count is of the holds that still run.
+    expect(vendorStatus(good, true, NOW, { holds: [hold('tk_1'), hold('tk_2', { held_until: '2026-12-15T11:59:00Z' })] }).word).toBe('1 tenant key has no money');
+  });
+
+  it('warns while a change it saw waits for a person, and says so as the reason after the name: it is in the inbox', () => {
     const s = vendorStatus(good, true, NOW, { waiting: 'Price change' });
-    expect([s.tone, s.word, s.why]).toEqual(['warn', 'Price change needs you', '']);
+    expect([s.tone, s.word, s.why, s.inbox]).toEqual(['warn', 'Price change needs you', 'Price change needs you', true]);
+    // A refused key is the worse state: its reason leads, and the mark's words say the change waits too.
+    const both = vendorStatus(good, true, NOW, { waiting: 'Price change', holds: [hold('tk_1')] });
+    expect([both.why, both.inbox, both.label]).toEqual(['1 tenant key has no money', undefined, '1 tenant key has no money: their calls skip this vendor. Price change needs you, in the inbox.']);
     // A refused key is the vendor's state before a change that waits.
     expect(vendorStatus(good, true, NOW, { waiting: 'Price change', holds: [hold('tk_1')] }).word).toBe('1 tenant key has no money');
   });

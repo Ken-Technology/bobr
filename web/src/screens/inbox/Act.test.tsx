@@ -74,7 +74,9 @@ describe('inbox actions', () => {
     expect(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }).classList.contains('out')).toBe(true);
     await user.click(apply);
     const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
-    expect(dialog.querySelector('.dlg-text .mono')?.textContent).toBe('large-1');
+    // The names in its sentence, a model's and a vendor's, are in the text face.
+    expect(dialog.querySelector('.dlg-text')?.textContent).toMatch(/^Calls to large-1 at fake-a bill /);
+    expect(dialog.querySelector('.dlg-text .mono')).toBeNull();
     await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'cheaper now');
     await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();

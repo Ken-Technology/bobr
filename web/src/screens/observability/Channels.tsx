@@ -168,7 +168,7 @@ export function Channels({ o, edit, onEdit, editHref }: {
             {/* Where health notifications go is said with no channel too: nowhere. There is then none to pick. */}
             <div className="obs-note obs-foot obs-health">
               <span>
-                {hc ? <>Health notifications go to <span className="mono">{hc}</span>.</>
+                {hc ? `Health notifications go to ${hc}.`
                   : stored ? 'Health notifications are not sent anywhere: the channel picked for them is gone.'
                     : 'Health notifications are not sent anywhere yet.'}
               </span>

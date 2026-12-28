@@ -115,13 +115,15 @@ describe('model page', () => {
     const rows = levels();
     // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for max, which
     // large-1 lacks: it is sent high. No operation that runs large-1 leaves it unset.
-    // Each level names its operations, each the kit's link to the operation's page: the card says no "1 operation".
+    // Each level names its operations, each the operation's tag as a list draws it, under a line that labels the two
+    // sides: the card says no "1 operation", and no name stands alone with nothing to say what it is.
     expect(rows.map((t) => t?.replace(/fake-.*High(?=[a-z])/, ''))).toEqual(['Lowsupport.reply', 'Mediumsupport.reply', 'Highagents.plan']);
     const thinking = within(card('Thinking'));
     expect(thinking.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
-      ['support.reply', '#/operations/support.reply', 'ent'], ['support.reply', '#/operations/support.reply', 'ent'],
-      ['agents.plan', '#/operations/agents.plan', 'ent'],
+      ['support.reply', '#/operations/support.reply', 'chip ol'], ['support.reply', '#/operations/support.reply', 'chip ol'],
+      ['agents.plan', '#/operations/agents.plan', 'chip ol'],
     ]);
+    expect([...card('Thinking').querySelectorAll('.rg-levels-h span')].map((x) => x.textContent)).toEqual(['Level', 'Operations']);
     expect(card('Thinking').textContent).not.toMatch(/\d operations?/);
   });
 
@@ -129,7 +131,7 @@ describe('model page', () => {
     const asks = operations(['a', 'b', 'c', 'd', 'e'].map((n): [string, Record<string, unknown>] =>
       [`ops.${n}`, { type: 'chat', settings: { model: 'large-1', thinking: 'low' } }]));
     await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
-    expect(levels()[0]).toBe('Lowops.a, ops.b, ops.c, and 2 more');
+    expect(levels()[0]).toBe('Lowops.aops.bops.cand 2 more');
     const more = within(card('Thinking')).getByRole('link', { name: 'and 2 more' });
     expect(more.getAttribute('href')).toBe('#/operations?model=large-1');
   });
@@ -227,7 +229,7 @@ describe('model page', () => {
       ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
     ]);
     await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
-    expect(levels()).toEqual(['Lowsupport.classify, support.reply', 'MediumNone', 'Highagents.plan']);
+    expect(levels()).toEqual(['Lowsupport.classifysupport.reply', 'MediumNone', 'Highagents.plan']);
   });
 
   it('names the operations that leave the level unset when no level above them sets one', async () => {
@@ -235,7 +237,7 @@ describe('model page', () => {
     const bare = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [] }) };
     await renderSettled({ routes: [bare, ...all], hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toEqual(['NoneNone', 'LowNone', 'Not setsearch.rerank, support.classify']);
+    expect(rows).toEqual(['NoneNone', 'LowNone', 'Not setsearch.reranksupport.classify']);
   });
 
   it('says in Capabilities that the model has no thinking control, and in its facts that it has no catalog link, with no card for either', async () => {
@@ -292,7 +294,7 @@ describe('model page', () => {
     await renderSettled({ routes: all, hash: '#/models/small-2' });
     const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
     expect(rows[0]).toMatch(/^None.*None$/);
-    expect(rows[1]).toBe('Lowsearch.rerank, support.classify');
+    expect(rows[1]).toBe('Lowsearch.reranksupport.classify');
   });
 
   it('shows the catalog facts with a link to the catalog page', async () => {

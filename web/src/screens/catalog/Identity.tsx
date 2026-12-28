@@ -48,7 +48,7 @@ export function Facts({ m, title = 'Facts', wide, children }: { m: CatalogModel;
     ['Family', m.family ? <a className="ent mono" href={familyHref(m.family)}>{m.family}</a> : none],
     ['Released', day(m.release_date)],
     ['Knowledge cutoff', day(m.knowledge_cutoff)],
-    ['Status', <StatusText status={m.status} />],
+    ['Status', <span className="ct-st"><StatusText status={m.status} /></span>],
     ['Open weights', m.open_weights ? 'Yes' : 'No'],
     ['Input modalities', list(m.input_modalities)],
     ['Output modalities', list(m.output_modalities)],
@@ -110,7 +110,7 @@ const OFFER_COLUMNS: Column<Offer>[] = [
   { key: 'cache', header: 'Cache', align: 'right', phone: 'line', cell: (o) => priceCell(o.price?.cache_read) },
   { key: 'context', header: 'Context', align: 'right', phone: 'line', cell: (o) => (o.context_window ? tokens(o.context_window) : undefined) },
   { key: 'thinking', header: 'Thinking', phone: 'line', cell: (o) => o.capabilities?.thinking_levels?.join(', ') },
-  { key: 'status', header: 'Status', phone: 'end', cell: (o) => (o.status ? <StatusText status={o.status} /> : undefined) },
+  { key: 'status', header: 'Status', phone: 'end', cell: (o) => (o.status ? <span className="ct-st"><StatusText status={o.status} /></span> : undefined) },
   { key: 'retires', header: 'Retires', phone: 'line', cell: retires },
   { key: 'linked', header: 'Linked by', phone: 'line', cell: (o) => (o.linked_by ? fromWord(o.linked_by) : undefined) },
 ];

@@ -194,7 +194,7 @@ describe('operation form', () => {
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
     // The save is said once, by the toast: the page has no status line of its own.
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.reply.']);
-    expect(screen.getByText('support.reply', { selector: '.toast .mono, .toast code' })).toBeTruthy();
+    expect(screen.getByText('support.reply', { selector: '.toast .nm' })).toBeTruthy();
     expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
@@ -471,7 +471,7 @@ describe('operation form', () => {
     await waitFor(() => expect(field()).toBe('settings.model'));
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
     await closed();
-    drawer = await openEdit(user, 'support.reply', 'Edit settings of support.reply');
+    drawer = await openEdit(user, 'support.reply', 'Change settings');
     await waitFor(() => expect(field()).toBe('settings.model'));
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
     await closed();
@@ -527,6 +527,9 @@ describe('operation form', () => {
     delete before.settings.model;
     expect(lines).toEqual(said('operation', before, after));
     expect(lines.join(' ')).toContain('large-1');
+    // The model is a name: the text face, and no link, which would leave the form. Nothing of the review is in the code font.
+    expect([...drawer.querySelectorAll('.oe-lines .nm')].map((n) => n.textContent)).toEqual(['large-1']);
+    expect(drawer.querySelector('.oe-lines .mono, .oe-lines a')).toBeNull();
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -534,6 +537,8 @@ describe('operation form', () => {
     expect(saved.query.has('dry_run')).toBe(false);
     expect(saved.headers['X-Bobr-Reason'] ?? '').toBe('');
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.classify.']);
+    // A toast names what it saved in the text face too.
+    expect(screen.getAllByRole('status').flatMap((el) => [...el.querySelectorAll('.nm, .mono')].map((n) => [n.className, n.textContent]))).toEqual([['nm', 'support.classify']]);
 
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
@@ -638,8 +643,10 @@ describe('operation page in words', () => {
 
   it("links each vendor of an operation's settings", async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/lead.fit' });
-    await waitFor(() => expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')).not.toBeNull());
-    expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')?.className).toBe('ent');
+    // In the Settings card a vendor order is names in a line; the Model card over it draws the route's vendors as tags.
+    await waitFor(() => expect(document.querySelector('.rg-set:not(.op-model) a[href="#/vendors/fake-b"]')).not.toBeNull());
+    expect(document.querySelector('.rg-set:not(.op-model) a[href="#/vendors/fake-b"]')?.className).toBe('ent');
+    expect(document.querySelector('.op-model a[href="#/vendors/fake-b"]')?.className).toBe('chip ol');
   });
 
   it("draws the model's levels in its vendor's words on the Thinking card, and what each vendor is sent", async () => {
@@ -826,7 +833,9 @@ describe('operation page in words', () => {
     cleanup();
 
     renderWithApp({ routes: serve(store), hash: '#/operations/support.live' });
-    const vendors = (await screen.findByText('Vendors', { selector: 'dt' })).parentElement as HTMLElement;
+    // The Settings card's Vendors row: the Model card has one too, the route's vendors as tags.
+    const live = (await screen.findByRole('heading', { name: 'Settings' })).closest('.card') as HTMLElement;
+    const vendors = within(live).getByText('Vendors', { selector: 'dt' }).parentElement as HTMLElement;
     expect(vendors.textContent).toBe("VendorsNot set: the model's route");
     expect(type()).toBe('Realtime');
   });
@@ -834,8 +843,8 @@ describe('operation page in words', () => {
   it("shows a reader none of the operation's edit buttons", async () => {
     renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations/support.reply' });
     expect(await screen.findByText('A/B test')).toBeTruthy();
-    for (const name of ['Edit', 'Change model', 'Change thinking', 'Edit variants', 'Edit settings of support.reply',
-      'Edit privacy and picks of support.reply']) {
+    for (const name of ['Edit', 'Change model', 'Change thinking', 'Edit variants', 'Change settings',
+      'Change privacy and picks']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
   });

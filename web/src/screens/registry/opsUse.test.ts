@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { callsOf, daySpec, health, healthWord } from './opsUse';
+import { callsOf, daySpec, health, healthWord, slow } from './opsUse';
 
 describe('daySpec', () => {
   it('asks for the calls of every operation from the top of the hour, 24 hours back', () => {
@@ -44,12 +44,23 @@ describe('health', () => {
     expect(health({ folded: true }, false)).toEqual({ value: undefined, label: 'Not among the 50 operations with the most calls in the last 24 hours' });
     expect(health({ calls: 9 }, true)).toEqual({ value: undefined, label: 'The calls of the last 24 hours could not be read' });
   });
+
+  it('is slow, in amber, from a p95 of 5 s up, and failing first when it is both', () => {
+    expect(health({ calls: 204, errorRate: 0.034, p95: 22_000 }, false)).toEqual({ value: undefined, tone: 'warn', label: 'Slow: a p95 of 22\u00a0s over 204 calls in the last 24 hours' });
+    expect(health({ calls: 1, errorRate: 0, p95: 5000 }, false).tone).toBe('warn');
+    expect(health({ calls: 204, errorRate: 0, p95: 4999 }, false)).toEqual({ value: 'ok', label: 'Serving: 204 calls in the last 24 hours' });
+    expect(health({ calls: 24, errorRate: 0.083, p95: 22_000 }, false)).toEqual({ value: 'error', label: 'Failing: 8.3% of 24 calls failed in the last 24 hours' });
+    expect(slow({ calls: 24, errorRate: 0.083, p95: 22_000 })).toBe(true);
+    expect(slow({ calls: 24 })).toBe(false);
+  });
 });
 
 describe('healthWord', () => {
   it('is the same status in a word, and nothing while the numbers load', () => {
     expect(healthWord({ calls: 1204, errorRate: 0.048 }, false)).toBe('Serving');
     expect(healthWord({ calls: 24, errorRate: 0.083 }, false)).toBe('Failing');
+    expect(healthWord({ calls: 24, errorRate: 0.01, p95: 6800 }, false)).toBe('Slow');
+    expect(healthWord({ calls: 24, errorRate: 0.083, p95: 6800 }, false)).toBe('Failing');
     expect(healthWord({ calls: 0 }, false)).toBe('No calls');
     expect(healthWord({}, false)).toBeUndefined();
     expect(healthWord({ calls: 9 }, true)).toBe('Calls not read');

@@ -16,7 +16,6 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
-import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -33,10 +32,10 @@ import { MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
-import type { CapacityList } from '../capacity/capacity';
 import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { inboxHref } from '../inbox/links';
 import { KIND_GROUP } from '../inbox/types';
+import { useCapacity } from './Load';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
@@ -82,6 +81,8 @@ const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > 
 // The reason after a vendor's name takes the room one of them had, so a 1280px window reads the reason and the
 // privacy claim whole. With both gone the row fits a 1024px window with the sidebar beside it, where the reason
 // is left to the mark's tooltip under 1152px (vendors-bulk.css).
+// The holds of every vendor: the same filter on every draw, so useCapacity asks once and then every 30 seconds.
+const ALL_HOLDS = {};
 const NO_KEY = '(max-width: 1439px)';
 const NO_PRICES = '(max-width: 1279px)';
 
@@ -119,10 +120,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const seen = new Map((upstream.data?.vendors ?? []).map((s) => [s.vendor, s]));
   const now = new Date();
   // Each vendor's status: how the last check of its model list went, read with the keys the vendor refuses (the
-  // gateway's holds, every vendor's in one request, read once: the vendor's page keeps them fresh) and the change
-  // that waits for a person. A server that reports no load, and a read that failed, leave the holds out.
+  // gateway's holds, every vendor's in one request, read again every 30 seconds as the vendor's page reads its own:
+  // a hold lasts minutes, so one that ended or began while the list is open shows) and the change that waits for a
+  // person. A server that reports no load, and a read that failed, leave the holds out.
   const checks = useVendorChecks();
-  const holds = useApi<CapacityList>('/admin/v1/capacity').data?.holds;
+  const holds = useCapacity(ALL_HOLDS).data?.holds;
   const statusOf = (name: string): VendorStatus =>
     vendorStatus(checks.of(name), checks.loaded, now, { vendor: name, holds, waiting: waitingKind(seen.get(name)) });
   // What a window narrower than the whole row leaves out, by width, as it already leaves out the host under
@@ -143,12 +145,15 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     },
     {
       // The row's title: plain text, which the table makes the row's link (rowHref). A mark that is not green says
-      // why after the name: plain text in the secondary tone, which opens the vendor's page, where the rest is. The
-      // mark carries the color, so the reason is no pill.
+      // why after the name, the row's state said once: plain text in the secondary tone, which opens the vendor's
+      // page, where the rest is, or the inbox for a change that waits there. The mark carries the color, so the
+      // reason is no pill.
       key: 'name', header: 'Vendor', hideable: false, phone: 'title', cell: (o) => o.name, sort: byName,
       after: (o) => {
         const st = statusOf(o.name);
-        return st.why ? <a className="ent vb-why" href={href('vendors', o.name)} title={st.label}>{st.why}</a> : null;
+        if (!st.why) return null;
+        const kind = seen.get(o.name)?.last_change_kind ?? '';
+        return <a className="ent vb-why" href={st.inbox ? inboxHref({ group: KIND_GROUP[kind], kind }) : href('vendors', o.name)} title={st.label}>{st.why}</a>;
       },
     },
     {
@@ -203,9 +208,10 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The last change and, on its line, what became of it: one that waits on a person says so in plain text that
-      // opens the inbox. The row's mark is amber for it, so the words carry no color of their own. Newest first on
-      // the first press; a vendor bobr saw nothing at comes last.
+      // The last change and, on its line, what became of one that is decided. One that waits on a person is the
+      // row's state, which its mark and the words after its name say: here the change itself is the way to the
+      // inbox, with no "Needs you" run into its time. Newest first on the first press; a vendor bobr saw nothing at
+      // comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
       cell: (o) => {
@@ -216,10 +222,10 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         const kind = seen.get(o.name)?.last_change_kind ?? '';
         return (
           <span className="vb-one" title={w.title || undefined}>
-            <span>{w.text}</span>
-            {w.state && (open
-              ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a>
-              : <span className="muted">{w.state}</span>)}
+            {open
+              ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })} aria-label={`${w.text}: ${w.state}, open it in the inbox`}>{w.text}</a>
+              : <span>{w.text}</span>}
+            {w.state && !open && <span className="muted">{w.state}</span>}
           </span>
         );
       },

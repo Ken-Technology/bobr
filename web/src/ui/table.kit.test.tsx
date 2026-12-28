@@ -157,8 +157,11 @@ describe('the kit page\'s table group', () => {
     cleanup();
     const brief = draw('DataTable: brief, a short table in a card');
     expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();
-    // Beside it, the brief table that keeps a phone row's second line.
+    // Under it, the brief table that keeps a phone row's second line.
     expect([...brief.container.querySelectorAll('.card table.dtbl')].map((t) => t.className)).toEqual(['dtbl brief click has-sort', 'dtbl brief two has-sort']);
+    // Each card has a row of the page to itself: two side by side were 482px each at 1280, narrower than the
+    // table's five columns, and the table ran out of its card.
+    expect([...brief.container.querySelectorAll('.kit-row')].map((r) => r.querySelectorAll('.card').length)).toEqual([1, 1]);
     expect(screen.getByRole('table', { name: 'Agents, two lines on a phone' }).querySelectorAll('tbody tr')).toHaveLength(4);
     cleanup();
     const grouped = draw('DataTable: group rows with a count and an action');

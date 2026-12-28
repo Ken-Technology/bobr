@@ -186,7 +186,8 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
     { key: 'vendor', header: 'Vendor', cell: (r) => <a className="ent" href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
     // The Route card above names each tier's place; here its number is enough, and the table fits its card.
     { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{`Tier ${r.tier}`}</span> },
-    { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
+    // Each limit keeps its unit: "600 a minute" breaks before or after, never inside.
+    { key: 'limits', header: 'Route limits', cell: (r) => <Whole text={limitsText(r.v.limits)} /> },
     {
       key: 'load', header: 'Load now',
       cell: (r) => {

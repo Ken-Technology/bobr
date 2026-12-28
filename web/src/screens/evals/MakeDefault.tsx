@@ -15,6 +15,7 @@ import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { BulkDrawer } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
+import type { EntityKind } from '../../ui/EntityLink';
 import { Button } from '../../ui/kit';
 import { toast } from '../../ui/Toast';
 import { type EvalRunDetail, operationOf, type RunVerdict } from './evals';
@@ -48,7 +49,7 @@ export function MakeDefaultButton({ run, candidate, lead }: { run: EvalRunDetail
     <div className={lead ? 'rr-go' : 'rr-go sm'}>
       <Button size={lead ? 'md' : 'xs'} variant={lead ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Make it the default</Button>
       {lead && (
-        <span className="s"><ChangeLine text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
+        <span className="s"><ChangeLine names={new Map<string, EntityKind>([[op, 'operation']])} links={false} text={`Every call of \`${op}\` then runs \`${candidate}\`. One entry in history, undone with Revert.`} /></span>
       )}
       {open && (
         <MakeDefaultDrawer op={op} candidate={cand} onClose={() => setOpen(false)}
@@ -94,7 +95,8 @@ function MakeDefaultDrawer({ op, candidate, onClose, onApplied }: { op: string; 
       applyLabel={() => 'Make it the default'}
       footnote="One entry in the operation's history, undone with Revert on its Changes tab"
       onClose={onClose} onApplied={() => onApplied()}>
-      <p className="rr-plan"><ChangeLine text={line} /></p>
+      {/* The operation is a name; a candidate ("variant:concise") is written as the run wrote it, in the code font. */}
+      <p className="rr-plan"><ChangeLine names={new Map<string, EntityKind>([[op, 'operation']])} links={false} text={line} /></p>
       {plan?.kind === 'none' && exps.data && exps.data.experiments.length > 0 && (
         <p className="rr-plan">
           <a className="link" href={href('experiments', exps.data.experiments[0].name)}>

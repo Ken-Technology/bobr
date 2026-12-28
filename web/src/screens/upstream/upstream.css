@@ -44,16 +44,11 @@
 .up .up-h h3{margin:0;font-size:13px;font-weight:600}
 .up .up-hl > .muted{font-size:12.5px}
 .up .up-hl{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
-/* The heading's switch and Check now sit over the tables' switch and button columns (Sources.tsx, GRID). The
-   heading's 16px right padding is inside the table's last 96px column, so its last column here is 80px. */
-.up .up-ends{display:grid;grid-template-columns:96px 80px;align-items:center;margin-left:auto;flex:none}
-.up .up-ends .up-swt{grid-column:1;padding-left:10px}
-.up .up-ends .btn{grid-column:2;justify-self:end}
-/* A source's switch, with On or Off beside it: its row or heading names the source. */
-.up .up-src .up-swt{display:inline-flex;flex:none;align-items:center;gap:6px;vertical-align:middle}
-.up .up-src .up-swt .swt{margin-top:0}
-.up .up-src .up-swt .swt-t{flex:none}
-.up .up-src .up-swt .swt-t label{font-size:12.5px;white-space:nowrap}
+/* What can be done with a source: Check now, then its menu, at the right edge of its row and of the vendors' heading. */
+.up .up-acts{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;flex:none}
+.up .up-h > .up-acts{margin-left:auto}
+/* An open menu hangs over the table's edge: the last row's would else make the table scroll inside its own box. */
+.up .up-src .dtbl-wrap.x:has(.more-list){overflow:visible}
 /* A last check starts with its status mark. It can be long (a failure and its reason): it wraps, and a failure
    reads red. */
 .up .up-src .up-check{white-space:normal;align-items:flex-start;line-height:1.45}
@@ -61,18 +56,14 @@
 .up .up-src .up-check[data-tone="fail"]{color:var(--red)}
 /* a vendor whose list failed links its page, under the failure, in line with its words */
 .up .up-src .up-fix{display:block;margin:2px 0 0 22px;font-size:12.5px}
-/* Both tables share one grid (Sources.tsx, GRID), whose fixed columns take 732px: from 1200px wide the details
-   column keeps at least 176px of the card. A narrower window sizes each table by its words, so the details never
+/* Both tables share one grid (Sources.tsx, GRID), whose fixed columns take 692px: from 1200px wide the details
+   column keeps at least 216px of the card. A narrower window sizes each table by its words, so the details never
    shrink to nothing under their neighbours and the table never scrolls sideways. */
 @media (min-width:1200px){.up .up-src .dtbl{table-layout:fixed}}
 @media (min-width:768px) and (max-width:1199px){.up .up-src .dtbl col{width:auto !important}}
-/* Check now is wider than its 96px column's padded box: it keeps to the column's right edge and takes the room it
-   lacks from the padding on its left, so it lines up with the heading's (.up-ends) and the table never scrolls sideways. */
-@media (min-width:768px){.up .up-src .dtbl td.r > .dtbl-v{display:flex;justify-content:flex-end}}
 @media (max-width:767px){
-  /* A section's title, how often and its state stack at the left; its switch and Check now stay at the right. */
+  /* A section's title, how often and its state stack at the left; its Check now and menu stay at the right. */
   .up .up-h{align-items:flex-start}
   .up .up-hl{flex-direction:column;align-items:flex-start;gap:2px}
   .up .up-hl h3,.up .up-hl > .muted{white-space:nowrap}
-  .up .up-ends{display:flex;gap:8px}
 }

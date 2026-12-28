@@ -22,13 +22,14 @@ import {
 } from 'react';
 import { type ApiCheck, ApiError } from '../api/client';
 import type { ApiObject, ObjectKind, Principal } from '../api/types';
-import { asReview, describeChange } from '../lib/describeChange';
+import { asReview, describeChange, namesIn } from '../lib/describeChange';
 import { dateShort } from '../lib/format';
 import { deleteObject, editRole, getObject, headerProblem, isNoChange, NAME, rebase, specKey, writeObject } from '../lib/objects';
 import { can, useOptionalSession, useSession } from '../session/session';
 import { guardNavigation } from '../shell/route';
 import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
+import type { EntityKind } from './EntityLink';
 import { copyText } from './copyByField';
 import { ConfirmDialog, Term } from './form';
 import { type FormContext, Holds, type Problem, type Problems } from './formContext';
@@ -118,7 +119,9 @@ const revertHelp = (kind: string, name: string) =>
   `A revert undoes an object's newest change from the change history. After a delete, bobr revert ${kind} ${name} on the CLI brings it back.`;
 
 // A review is the dry run's answer for one draft: key says which draft and name, so an edit makes it stale.
-interface Review<S> { key: string; draft: S; lines: string[]; notice?: ReactNode; warnings: ApiCheck[] }
+// names are the vendors and models the save names: the lines mix them with ids, values and fields, and only a name
+// is in the text face.
+interface Review<S> { key: string; draft: S; lines: string[]; names: ReadonlyMap<string, EntityKind>; notice?: ReactNode; warnings: ApiCheck[] }
 interface Note { tone: 'err' | 'muted'; text: string; checks?: ApiCheck[]; more?: string[] }
 // shown: the part draws the line under itself (a key-value row), so the field is not marked with it again.
 interface FieldError { field: string; message: string; shown?: boolean }
@@ -613,7 +616,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       const after = res.change ? res.change.after : res.object.spec;
       const words = attempt(() => p.describe?.(stored, at.draft), undefined);
       const lines = words?.length ? words : attempt(() => asReview(describeChange(kind, stored ?? null, after)), [] as string[]);
-      setReview({ key: at.key, draft: at.draft, lines, notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
+      setReview({ key: at.key, draft: at.draft, lines, names: attempt(() => namesIn(stored ?? null, after), new Map<string, EntityKind>()), notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
       setStep('review');
     } catch (err) {
       failed(err);
@@ -980,7 +983,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
               </p>
               <div className="fsec-body">
                 <ul className="oe-lines">
-                  {(review.lines.length ? review.lines : ['Nothing in its settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
+                  {(review.lines.length ? review.lines : ['Nothing in its settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} names={review.names} links={false} /></li>)}
                 </ul>
                 {p.extra && (
                   <div className="oe-extra">

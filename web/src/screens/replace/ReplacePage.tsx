@@ -175,7 +175,9 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
         <p className="note">
           <Icon name="info" size={14} />
           <span>
-            <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
+            {/* The models and the vendors are names; the id a vendor knows the model by is an id, in the code font. */}
+            <ChangeLine links={false} names={new Map<string, EntityKind>([[to, 'model'], [from[0], 'model'], ...[...renamed, address.vendor ?? ''].map((v): [string, EntityKind] => [v, 'vendor'])])}
+              text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
               renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}${
               address.vendor && address.vendorModel ? `, and calls it ${mono(address.vendorModel)} at ${mono(address.vendor)}` : ''}.`} />
           </span>
@@ -221,7 +223,7 @@ const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'bud
 // alone, for a name two rows of the table share (an operation and its variant): the row's checkbox then says which.
 function PlaceName({ r, said }: { r: Place; said?: string }) {
   const name = r.kind === 'settings' ? <a className="ent" href={href('settings')}>{r.name}</a>
-    : LINKED.has(r.kind) ? <EntityLink kind={r.kind as EntityKind} name={r.name} /> : <span className="mono">{r.name}</span>;
+    : LINKED.has(r.kind) ? <EntityLink kind={r.kind as EntityKind} name={r.name} /> : <>{r.name}</>;
   return said ? <>{name}<span className="sr">, {said}</span></> : name;
 }
 
@@ -268,7 +270,7 @@ function Follows({ ops }: { ops: string[] }) {
 function PlacesNow({ name, titled }: { name: string; titled?: boolean }) {
   const refs = useReferences('model', name);
   // With two or more old models, each one's places go under its name.
-  const head = titled && <h4 className="rp-mh">Used by <span className="mono">{name}</span></h4>;
+  const head = titled && <h4 className="rp-mh">Used by {name}</h4>;
   let body: ReactNode = <p className="rp-wait">Reading where it is named...</p>;
   if (refs.error !== undefined) {
     body = (
@@ -304,7 +306,7 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
   const columns: Column<FactRow>[] = [
     { key: 'fact', header: <span className="sr">Fact</span>, label: 'Fact', width: '24%', cut: false, cell: (row) => row.label },
     ...models.map((m, i): Column<FactRow> => ({
-      key: `m${i}`, header: <span className="mono">{m.name}</span>, label: m.name, phone: 'line', phoneLabel: true,
+      key: `m${i}`, header: m.name, label: m.name, phone: 'line', phoneLabel: true,
       cell: (row) => (
         <span className="rp-val">
           <ChangeLine text={row.values[i]} />
@@ -319,6 +321,13 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
 // FOLLOWS is the note Replace gives a family that follows the catalog's latest model: "family swift follows
 // acme/swift: the catalog may move its current model again" (internal/modelops/replace.go).
 const FOLLOWS = /^family (\S+) follows (\S+): /;
+
+// noteNames says which parts of a follow note are names: the family is one, and what it follows is a catalog identity,
+// an id, which stays in the code font. Every other note holds only names, so it needs no map.
+const noteNames = (m: string): Map<string, EntityKind> | undefined => {
+  const f = FOLLOWS.exec(m);
+  return f ? new Map([[f[1], 'family']]) : undefined;
+};
 
 // placeNote is a note that starts with a place's id ("operation/agents.plan#/settings/model: ...") with the place
 // named as its row names it: "`agents.plan`, its model: ...". A note on a block no row lists, such as one whose
@@ -347,7 +356,7 @@ function Warnings({ result }: { result?: ReplaceResult }) {
             <Icon name="warn" size={14} />
             <div>
               <h4>{title}</h4>
-              <ul>{list.map((w, j) => <li key={j}><ChangeLine text={!w.message ? w.name.replace(/_/g, ' ')
+              <ul>{list.map((w, j) => <li key={j}><ChangeLine links={false} names={i === 0 ? undefined : noteNames(w.message ?? '')} text={!w.message ? w.name.replace(/_/g, ' ')
                 : i === 0 ? mismatchText(w.message) : placeNote(w.message, result!.refs)} /></li>)}</ul>
             </div>
           </section>
