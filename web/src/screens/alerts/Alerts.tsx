@@ -161,8 +161,7 @@ export function Alerts({ openName }: { openName?: string }) {
   const toolbar = none ? undefined : (
     <>
       <Toolbar label="Alerts" filters={status === 'all' ? 0 : 1} onClear={clearAll}
-        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-        summary={narrowed ? `${count(shown.length)} of ${tools.counts}` : tools.counts} onSummary={() => navigate(hrefOf())}>
+        end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* Each option counts the rows the search and the filters leave it. Pending is the amber mark's word. */}
         <Segmented<StatusFilter> className="al-status pk-hide" label="Filter by status" value={status} onChange={(f) => navigate(hrefOf(openName, f))}
           options={STATUS_FILTERS.map((f) => ({

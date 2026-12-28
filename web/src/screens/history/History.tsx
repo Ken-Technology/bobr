@@ -195,7 +195,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   const scope = upstream ? 'Made by bobr' : 'All changes';
   const toolbar = (
     <Toolbar label="History" filters={upstream ? 1 : 0} onClear={() => navigate(href('history'))} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-      summary={`${scope} · ${tools.counts}`} onSummary={() => navigate(hrefWith())}>
+      summary={scope} onSummary={() => navigate(hrefWith())}>
       <Segmented className="pk-hide" label="Whose changes" value={upstream ? 'upstream' : 'all'}
         options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr', title: 'What bobr changed by itself, under the upstream rules' }]}
         onChange={(v) => {

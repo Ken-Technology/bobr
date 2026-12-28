@@ -3,10 +3,10 @@
 
 /* A list's toolbar (ui/Toolbar.tsx) and its search field (ui/SearchField.tsx). The row wraps: a search error
    and the filter chips (ui/FilterBuilder.tsx, which styles its own parts) take a line of their own under
-   the controls. Beside an open peek, under any ancestor marked data-peek, only the search stays: the parts
-   with the class pk-hide are gone and the summary line under the search says what the list holds. That is for
-   the list side only: nothing inside a panel folds, the peek's own or a sheet, a drawer or a floating peek drawn
-   inside the marked part. */
+   the controls. Beside an open peek, under any ancestor marked data-peek, the search stays, with the Filters
+   button when the row folds: the parts with the class pk-hide are gone and the summary line under the search
+   says what they are set to. That is for the list side only: nothing inside a panel folds, the peek's own or a
+   sheet, a drawer or a floating peek drawn inside the marked part. */
 .tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;padding:10px 14px 10px 20px;min-width:0}
 /* Each part is in a box of its own, which the toolbar moves into the one order every list has. The box takes no
    room: what the part drew is laid out as the row's own. */
@@ -76,10 +76,21 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 .srch-keys{padding:0 10px 6px;font-size:12.5px;line-height:1.9;color:var(--muted)}
 .srch-more{margin:2px 0 0;padding:8px 10px 2px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--muted)}
 
-/* The Filters sheet of a phone's toolbar (below): each part under its name, the parts 18px apart. A part's box
-   is a row here, which wraps; the filter's chips take a line of their own under Add filter. The table's sort is
-   a row of pills, the one in use filled, with the arrow of its direction. */
-.tb-f,.tb-fn{display:none}
+/* A toolbar with a search folds where it has no room for its parts, on a phone (below) and beside an open peek
+   (Toolbar sets the class fold): the search, which takes the room, and the Filters button with the count of what
+   is set. Every other part is in the sheet the button opens, and is drawn by nothing until then (the filter's
+   chips are still counted from it). A switch between pages (Toolbar pageSwitch) is navigation and stays on the
+   page: its box takes a whole line over the search. A row that does not fold has no button. */
+.tb-f{display:none}
+.tb.fold > .tb-p:not([data-slot="search"]){display:none}
+.tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}
+.tb.fold > .tb-f{display:inline-flex;flex:none}
+.tb-fn{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-right:-4px;padding:0 5px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+/* The Filters sheet: each part under its name, the parts 18px apart. A part's box is a row here, which wraps; the
+   filter's chips take a line of their own under Add filter. The table's sort is a row of pills, the one in use
+   filled, with the arrow of its direction. On a wide screen the sheet holds a few controls, not a form: it is
+   half a sheet wide. */
+.panel.sht.tbs{width:min(440px,calc(100vw - 96px))}
 .tbs-in{display:flex;flex-direction:column;gap:18px;padding:16px 0 8px}
 .tbs-row{display:flex;flex-direction:column;gap:8px;min-width:0}
 .tbs-row:has(> .tb-p:empty){display:none}
@@ -95,21 +106,16 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
 .tbs-by:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .tbs-by .tbs-up{transform:rotate(180deg)}
 
-/* A phone's toolbar with a search is one row: the search, which takes the room, and the Filters button with the
-   count of what is set. Every other part is in the sheet the button opens, and is drawn by nothing until then
-   (the filter's chips are still counted from it). Each control is 36px high: a scope switch too, with 32px
-   segments in its 2px rim, and one wider than its line scrolls sideways inside itself. A toolbar with no search
-   wraps as a wide one does, in the same order. A switch between pages (Toolbar pageSwitch) is navigation and
-   stays on the page: its box takes a whole line over the search. */
+/* A phone's toolbar with a search is the folded row (above). Each control is 36px high: a scope switch too, with
+   32px segments in its 2px rim, and one wider than its line scrolls sideways inside itself. A toolbar with no
+   search wraps as a wide one does, in the same order. */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
   .tb > .tb-p > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tb > .tb-p > .srch{flex:1 1 0;min-width:0;max-width:none;height:36px}
   .tb.fold{flex-wrap:wrap}
-  .tb.fold > .tb-p:not([data-slot="search"]){display:none}
-  .tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}
-  .tb.fold > .tb-f{display:inline-flex;flex:none}
-  .tb-fn{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-right:-4px;padding:0 5px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+  /* the sheet is the phone's whole screen (sheet.css) */
+  .panel.sht.tbs{width:auto}
   .tb-r:empty{display:none}
   .tb .seg button{height:32px}
   /* the one height is 36px here, the search's: the wide screen's rule would hold a button at 30px */

@@ -296,7 +296,7 @@ describe("the project's own dashboards", () => {
     // The preview is the chart as it is stored: both measures.
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     expect(queries(calls).at(-1)!.measures).toEqual(['calls', 'error_rate', 'fallback_rate']);
-    expect(within(await preview.findByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0])).toEqual(['Error rate', 'Fallback rate']);
+    expect(within(await preview.findByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0])).toEqual(['Error rate', 'Fallback rate', 'Today so far']);
     // Another metric is another chart, and the sheet says what goes; back on the stored one, nothing does.
     await pick(user, sheet, 'Metric', 'Cost');
     expect(sheet.getByText('Saving makes this a chart of Cost alone: it no longer draws Fallback rate.')).toBeTruthy();
@@ -564,8 +564,10 @@ describe("the project's own dashboards", () => {
     const legends = () => screen.getAllByRole('list', { name: 'Legend' }).map((ul) => within(ul).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]));
     await renderSettled({ routes: withViews(shared('team', [line('P95 latency by model')])), hash: '#/dashboards/team' });
     const [alone] = legends();
-    expect(alone).toHaveLength(5);
+    // After the names and the count, the key of the dashed step: the day that still runs.
+    expect(alone).toHaveLength(6);
     expect(alone[4]).toMatch(/^\d+ others$/);
+    expect(alone[5]).toBe('Today so far');
     cleanup();
     await renderSettled({
       routes: withViews(shared('team', [
@@ -580,7 +582,7 @@ describe("the project's own dashboards", () => {
     expect(first).toEqual(alone);
     expect(last).toEqual(alone);
     // The support operations call two models: that chart has no rest to count, and takes none from the charts beside it.
-    expect(filtered).toEqual(['small-1', 'large-1']);
+    expect(filtered).toEqual(['small-1', 'large-1', 'Today so far']);
   });
 
   it("keep the other person's chart when two people change the project's dashboard at once", async () => {

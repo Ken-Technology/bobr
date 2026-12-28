@@ -4,9 +4,11 @@
 /* An agent's page: the kit's column (.content), its blocks 28px apart. */
 .agp{display:flex;flex-direction:column;gap:28px}
 /* three chart cards, then three cards of facts; one column under 1024px, where a third of the column is too
-   narrow for a chart. A card is as tall as what it holds: a short bar list or three facts are not stretched to
-   the tallest card of the row, which left them half empty. */
-.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+   narrow for a chart. The cards of a row are one height, the tallest's: a row of three ragged bottoms read as three
+   unrelated boxes. A short bar list keeps its rows at the top of its card, and a card of facts its buttons at its
+   foot, so what is left over is one band over the buttons and never a hole in the middle. In one column each card
+   is as tall as what it holds. */
+.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
 .agp .agp-block{display:flex;flex-direction:column;gap:10px;min-width:0}
 /* a card of facts, with its buttons under them */
 .agp .agp-card{display:flex;flex-direction:column;min-width:0}
@@ -22,8 +24,6 @@
 .agp .agp-may li > svg{flex:none;align-self:flex-start;margin-top:3px;color:var(--muted)}
 .agp .agp-dash{flex:none;width:14px;text-align:center;color:var(--faint)}
 .agp .agp-may-t{flex:1;min-width:0;color:var(--text)}
-/* a grant is written in running words ("sets tenant keys"): as a line of its own it starts with a capital */
-.agp .agp-may-t::first-letter{text-transform:uppercase}
 .agp .agp-may .off .agp-may-t{color:var(--muted)}
 /* the quota: what was spent, over the bar, over what the limit is */
 .agp .agp-quota{display:flex;flex-direction:column;gap:6px}
@@ -35,10 +35,4 @@
 }
 @media (max-width:767px){
   .agp{gap:20px}
-  /* On a phone the kit keeps a More button beside the title when the bar holds little else. This bar also has an
-     id and a state, which stand before the button and would take it to the next line with them. They take the
-     next line alone: the title has the first line less the icon (18px), the button (30px), their two gaps (10px
-     each) and 6px to spare, and a long name is cut there with an ellipsis. */
-  .agp-hd .hdr-bar > .title{flex:1 0 calc(100% - 74px);max-width:none}
-  .agp-hd .hdr-bar > :not(svg,.title,.acts){order:1}
 }

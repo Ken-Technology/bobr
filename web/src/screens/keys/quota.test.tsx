@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import type { Change, QuotaSetResult } from '../../api/types';
-import { atLimitWords, type Quota, QuotaCell, quotaText } from './quota';
+import { atLimitWords, type Quota, QuotaCell, quotaText, quotaTone } from './quota';
 import { describeQuota, quotaAction, quotaResult } from './QuotaDrawer';
 
 const q = (more: Partial<Quota> = {}): Quota => ({
@@ -46,15 +46,28 @@ describe('a quota in words', () => {
     expect(fill().className).toBe('mtr-fill fail');
     expect(bar().getAttribute('aria-valuetext')).toBe('140%');
     expect(container.querySelector('.qt-over')!.textContent).toBe('Blocking');
+    // Red is for a quota that refuses calls. One past its limit that lets them through is amber, as Home's budgets are.
     rerender(<QuotaCell q={q({ share: 1, spent_usd: 1000, at_limit: 'switch', switch_to: 'small-1' })} />);
     expect(container.querySelector('.qt-over')!.textContent).toBe('Switched to small-1');
+    expect([container.querySelector('.qt')!.className, fill().className]).toEqual(['qt warn', 'mtr-fill warn']);
     rerender(<QuotaCell q={q({ share: 2, spent_usd: 2000, at_limit: 'alert' })} />);
     expect(container.querySelector('.qt-over')!.textContent).toBe('Over, alerting only');
+    expect([container.querySelector('.qt')!.className, fill().className]).toEqual(['qt warn', 'mtr-fill warn']);
     // A tenant's quota is named by its tenant.
     rerender(<QuotaCell q={q({ caller: undefined, tenant: 'tenant-7', budget: 'quota.tenant.tenant-7' })} />);
     expect(bar().getAttribute('aria-label')).toBe('tenant-7 quota used');
     rerender(<QuotaCell />);
     expect(container.textContent).toBe('No quota');
+  });
+});
+
+describe('quotaTone', () => {
+  it('is red only for a quota that blocks calls, amber past the alert or over without blocking, else none', () => {
+    expect(quotaTone(q())).toBeUndefined();
+    expect(quotaTone(q({ share: 0.8 }))).toBe('warn');
+    expect(quotaTone(q({ share: 1 }))).toBe('fail');
+    expect(quotaTone(q({ share: 1.12, at_limit: 'alert' }))).toBe('warn');
+    expect(quotaTone(q({ share: 1.12, at_limit: 'switch', switch_to: 'small-1' }))).toBe('warn');
   });
 });
 

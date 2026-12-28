@@ -155,6 +155,8 @@ describe('dashboards', () => {
     expect(total('Wasted cost').querySelector('.dash-opens')!.getAttribute('title')).toBe('Opens the calls with a failed attempt');
     expect(total('Cost').querySelector('.dash-opens')).toBeNull();
     // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
+    // A legend of bars has no key of a dashed step: every entry is a link.
+    expect(legend('Cost')).toHaveLength(5);
     const links = legend('Cost').map((li) => within(li).getByRole('link'));
     expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
     expect(links[0].getAttribute('href')).toContain(`until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
@@ -348,7 +350,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Group by: Caller' })).toBeNull();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', '2 others', 'Today so far']);
     // The page's own filter comes after the agents' names.
     expect(total('Cost').getAttribute('href')).toContain(encodeURIComponent('caller:admin,pr-reviewer'));
   });
@@ -361,7 +363,7 @@ describe('dashboards', () => {
     expect(screen.getByRole('button', { name: 'Group by: Caller' })).toBeTruthy();
     expect(within(card('Cost').getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
       // Every caller, an agent or not: the card names the four that spent most and counts the rest.
-      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others']);
+      .toEqual(['pr-reviewer', 'ide-assist', 'dee@example.com', 'checkout-web', '6 others', 'Today so far']);
   });
 
   it('calls a caller an agent only where the callers are the agents: the menu\'s row, and a card split by caller', async () => {
