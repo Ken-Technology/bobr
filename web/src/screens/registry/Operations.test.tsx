@@ -322,6 +322,26 @@ describe('the operations list', () => {
     expect(cell('support.reply', 'p95').querySelector('.chip > svg')).toBeTruthy();
   });
 
+  it("counts an operation's calls made under a name it had: its row sums the rows of its names", async () => {
+    // support.draft was support.compose until today, and has had no call since.
+    const store = objects();
+    store.operation = store.operation.map((o) => (o.name === 'support.draft' ? { ...o, former_names: ['support.compose'] } : o));
+    const renamed: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: () => ({
+        body: {
+          columns: [], filters: [], source: 'rollup', approximate: false,
+          rows: [{ keys: ['support.reply'], values: [1204, 0.048, 4100, 142.33] }, { keys: ['support.compose'], values: [40, 0, 800, 1.25] }],
+          totals: { keys: [], values: [1244, 0.046, 4100, 143.58] },
+        },
+      }),
+    };
+    renderWithApp({ routes: [renamed, ...serve(store)], hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.draft' });
+    await waitFor(() => expect(mark('support.draft').getAttribute('aria-label')).toBe('Serving: 40 calls in the last 24 hours'));
+    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.draft', h))).toEqual(['40', '800\u00a0ms', '0%']);
+  });
+
   it('keeps the list when the last 24 hours cannot be read: the mark says so and the cells are empty', async () => {
     const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
     renderWithApp({ routes: [broken, ...serve(objects())], hash: '#/operations' });

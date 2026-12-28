@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ModelThinking } from '../../api/types';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
@@ -108,6 +108,22 @@ describe('model page', () => {
     expect(document.querySelector('.props')).toBeNull();
     // The catalog identity is the header's id: a chip beside the name that copies it.
     expect(within(document.querySelector('header.hdr .hdr-bar') as HTMLElement).getByRole('button', { name: 'Copy the id acme/swift-3' })).toBeTruthy();
+  });
+
+  it('counts the calls of the last 24 hours made under a name the model had: one question names them all', async () => {
+    // large-1 was large-0 until today: the calls before the rename are under that name.
+    const renamed: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/model',
+      reply: async (req) => {
+        const list = JSON.parse((await fixtureTransport(registry)(req)).body) as { name: string }[];
+        return { body: list.map((o) => (o.name === 'large-1' ? { ...o, former_names: ['large-0'] } : o)) };
+      },
+    };
+    const before = dayAsked.length;
+    await renderSettled({ routes: [renamed, dayOf([{ keys: ['large-1'], values: [4, 0.1] }, { keys: ['large-0'], values: [1200, 3] }]), ...all], hash: '#/models/large-1' });
+    expect(fact('Formerly')).toBe('large-0');
+    expect(fact('Last 24 hours')).toBe('1,204 calls, $3.10');
+    expect(dayAsked.slice(before).map((q) => q.where)).toEqual(['model:large-1,large-0']);
   });
 
   it('says a model with no call in the last 24 hours in numbers, not with a dash', async () => {

@@ -169,6 +169,32 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(cells[cells.length - 1].classList.contains('dtbl-aside')).toBe(true);
   });
 
+  it('says a change waits on a vendor whose mark has another reason: in the mark and beside the change', async () => {
+    // fake-c's operator key is held and its list check fails; a price change of its also waits for a person.
+    const waits: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/upstream/vendors',
+      reply: () => ({ body: { vendors: [
+        { vendor: 'fake-c', last_change_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), last_change_kind: 'price_change', last_change_state: 'open', last_change_title: 'fake-c changed a price' },
+        { vendor: 'fake-b', last_change_at: new Date(Date.now() - 42 * 60_000).toISOString(), last_change_kind: 'new_version', last_change_state: 'open', last_change_title: 'fake-b has a new version' },
+      ] } }),
+    };
+    await renderSettled({ routes: [waits, ...all], hash: '#/vendors' });
+    const last = (name: string) => rowOf(name).children[heads().indexOf('Last change')].querySelector('.vb-one') as HTMLElement;
+    // The reason after the name is the red one, and it opens the vendor.
+    expect([why('fake-c')?.textContent, why('fake-c')?.getAttribute('href')]).toEqual(['Account has no money', '#/vendors/fake-c']);
+    // So the wait is said where the change is, as its state, and the mark's words end on it.
+    expect(mark('fake-c').getAttribute('aria-label')).toMatch(/ Price change needs you, in the inbox\.$/);
+    expect(last('fake-c').textContent).toBe('Price change, 2\u00a0h\u00a0agoNeeds you');
+    const link = within(last('fake-c')).getByRole('link');
+    expect([link.textContent, link.getAttribute('aria-label'), link.getAttribute('href')])
+      .toEqual(['Price change, 2\u00a0h\u00a0ago', 'Price change, 2\u00a0h\u00a0ago: Needs you, open it in the inbox', '#/inbox?group=models&kind=price_change']);
+    // The link's name says the state, so the words beside it are not read a second time.
+    expect(last('fake-c').querySelector('.muted')?.getAttribute('aria-hidden')).toBe('true');
+    // Where the wait is the row's reason, it is said once, after the name.
+    expect(why('fake-b')?.textContent).toBe('New version needs you');
+    expect(last('fake-b').textContent).toBe('New version, 42\u00a0min\u00a0ago');
+  });
+
   it('keeps each cell to one line: the host beside the adapter, one privacy pill and how many more, a change that waits a link to the inbox', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const row = rowOf('fake-b');
