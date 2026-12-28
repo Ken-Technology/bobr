@@ -62,6 +62,10 @@ const when = (iso: string, i: Interval) => (i === 'hour' ? `${dateShort(iso)}, $
 // A dimension as a column's header: "cache_status" is "Cache status".
 const header = (by: string) => by[0].toUpperCase() + by.slice(1).replace(/_/g, ' ');
 
+// RAW_IDS are the dimensions whose keys are raw ids, no names: a session's id, a run's, and a vendor's own id for
+// a model. A bar list sets those in the code font, and every other key in the text face (docs/web.md, "A name").
+const RAW_IDS: ReadonlySet<string> = new Set(['session_id', 'run', 'vendor_model']);
+
 // words is how a comparison names the range and the window before it in the legend: ["Last 7 days", "Previous 7 days"].
 export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, words, selected, legend, links = true }: {
   chart: ChartDef;
@@ -116,8 +120,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   if (c.type === 'number' || !shape.by) return <p className={shape.total === null ? 'dash-num dash-none' : 'dash-num'}>{format(shape.total)}</p>;
   const by = shape.by;
   const rows = shape.rows.map((r) => ({ ...r, href: links ? drillFor(c, shape, scope, { key: r.key }) : undefined, title: opensFailed(c) }));
-  // A model's id is set in the code face, as the lists set it; "Others" is a word.
-  if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: by === 'model' && r.key !== OTHER }))} />;
+  // A row's name is a name, in the text face, a model's as an operation's or a vendor's: the bar list's rule. Only
+  // the keys of a dimension of raw ids say they are one; "Others" is a word.
+  if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: RAW_IDS.has(by) && r.key !== OTHER }))} />;
   return (
     <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
       { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href} title={r.title}>{r.label}</a> : r.label) },
