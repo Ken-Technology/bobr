@@ -41,6 +41,26 @@ describe('a list in a card', () => {
     expect(phoneOf(table)).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}');
   });
 
+  it('centres an empty state in the card\'s table: the empty row\'s own rule outranks the padding of a card\'s first cell', async () => {
+    const css = await sheet('datatable.css');
+    const EMPTY = '.dtbl tr.dtbl-empty > td:has(> .empty)';
+    const FIRST = '.card .dtbl td:first-child';
+    expect(css).toContain(`${EMPTY}{padding:0}`);
+    expect(css).toContain(`.card .dtbl th:first-child,${FIRST}{padding-left:16px}`);
+    // Both reach the one cell of an empty row in a card.
+    document.body.innerHTML = '<div class="card"><table class="dtbl"><tbody><tr class="dtbl-empty"><td id="cell"><div class="empty"></div></td></tr></tbody></table></div>';
+    expect([document.querySelector(EMPTY)?.id, document.querySelector(FIRST)?.id]).toEqual(['cell', 'cell']);
+    // The weight of a rule: its classes and pseudo-classes (:has weighs what it holds), then its tags. With the
+    // same weight the card's rule, which comes later, won: the state sat 8px right of the card's middle.
+    const weight = (sel: string) => [
+      (sel.replace(/:has\(/g, '(').match(/[.:][\w-]+/g) ?? []).length,
+      (sel.replace(/[.:][\w-]+/g, '').match(/[a-z]+/g) ?? []).length,
+    ];
+    expect([weight(EMPTY), weight(FIRST)]).toEqual([[3, 2], [3, 1]]);
+    // No screen repeats the fix for its own cards.
+    expect(await sheet('../screens/registry/registry.css')).not.toContain('.dtbl-empty');
+  });
+
   it('spaces the dot after the footer\'s count as a dot inside the footer\'s own words is spaced', async () => {
     // Two spaces of the footer's text, kept, and the footer's 12px gap taken back: no width of the kit's own.
     expect(await sheet('listbody.css')).toContain(
@@ -142,5 +162,30 @@ describe('an add button under or beside its fields', () => {
     // What is not the button: the picker and the line that says a name was refused.
     document.body.innerHTML = '<div class="secf"><div class="combo" id="picker"></div><button class="btn gh sm secf-add" id="add"></button><div class="field-err secf-err" id="err"></div></div>';
     expect([...document.querySelectorAll('.secf > :not(.secf-add)')].map((el) => el.id)).toEqual(['picker', 'err']);
+  });
+});
+
+describe('a name in running text', () => {
+  const RULE = ':where(p:not(.cc-t > p),.note,.empty-b,.oe-lines,.bulk-lines) .whole';
+  it('is one piece with the mark that ends it: it goes to the next line whole, and one longer than the line wraps inside', async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain(`${RULE}{display:inline-block;max-width:100%}`);
+    // Running text is a paragraph, a note, an empty state's words and the kit's lists of change lines. A cell, a
+    // header or a chip is a line that is cut: there the piece stays inline, so the line keeps its ellipsis.
+    document.body.innerHTML = [
+      '<p><span class="whole" id="in-p"></span></p>',
+      '<p class="note"><span><span class="whole" id="in-note"></span></span></p>',
+      '<ul class="oe-lines"><li><span class="whole" id="in-lines"></span></li></ul>',
+      '<table><tbody><tr><td><span class="whole" id="in-cell"></span></td></tr></tbody></table>',
+      '<div class="cc-t"><p><span class="whole" id="in-chart-title"></span></p></div>',
+      '<h1 class="title"><span class="whole" id="in-title"></span></h1>',
+    ].join('');
+    expect([...document.querySelectorAll(RULE)].map((el) => el.id)).toEqual(['in-p', 'in-note', 'in-lines']);
+    // The page title may break anywhere (PageHeader's two lines) and holds no piece: this rule is not its.
+    expect(css).toContain('.hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}');
+  });
+
+  it('is one piece in the inbox\'s own sentences, which are no paragraphs', async () => {
+    expect(await sheet('../screens/inbox/inbox.css')).toContain('.ib .whole{display:inline-block;max-width:100%}');
   });
 });

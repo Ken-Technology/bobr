@@ -211,9 +211,11 @@ describe('registry stylesheets', () => {
   });
 
   it("centres the empty state inside a card's table, as the kit's empty state is elsewhere", async () => {
-    // The kit pads a card's first cell 16px on the left, and that rule outranks its own for the empty row: a vendor
-    // no model routes to said so 8px right of its card's middle.
-    expect(await sheet('registry.css')).toContain('.rg .card .dtbl .dtbl-empty > td:has(> .empty){padding:0}');
+    // The kit pads a card's first cell 16px on the left, and that rule outranked its own for the empty row: a vendor
+    // no model routes to said so 8px right of its card's middle. The kit's own rule now outranks it in every
+    // card (styles/alignment.test.ts), so this screen has no rule of its own for it.
+    expect(await sheet('../../styles/datatable.css')).toContain('.dtbl tr.dtbl-empty > td:has(> .empty){padding:0}');
+    expect(await sheet('registry.css')).not.toContain('.dtbl-empty');
   });
 
   it('draws an unmet privacy check as an amber box', async () => {
