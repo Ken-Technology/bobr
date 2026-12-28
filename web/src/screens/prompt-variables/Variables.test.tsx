@@ -47,12 +47,29 @@ describe('Prompts > Variables', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps a row one line: beside an open peek Used by names one prompt and counts the rest', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables/product?label=latest' });
+    const product = (await screen.findByText('product', { selector: 'th a' })).closest('tr') as HTMLElement;
+    const used = product.querySelector('.pr-used') as HTMLElement;
+    expect([...used.children].map((c) => c.textContent)).toEqual(['onboarding/welcome v3', '+1']);
+    // The count says what it leaves out and opens the variable's peek, which lists every prompt, on the filter shown.
+    const more = within(used).getByRole('link', { name: '1 more: support/reply-system v3. Open product' });
+    expect(more.getAttribute('href')).toBe('#/prompt-variables/product?label=latest');
+    expect(more.getAttribute('title')).toBe('support/reply-system v3');
+    // A variable one prompt uses has no count.
+    const tone = screen.getByText('tone', { selector: 'th a' }).closest('tr') as HTMLElement;
+    expect([...tone.querySelector('.pr-used')!.children].map((c) => c.textContent)).toEqual(['billing/invoice-note v1']);
+  });
+
   it('lists every variable with the prompts that use it', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
-    expect(cellsOf('tone')).toEqual(['tone', 'optional', 'plain', 'billing/invoice-note v1', NONE]);
-    expect(cellsOf('product')).toEqual(['product', NONE, NONE, 'onboarding/welcome v3support/reply-system v3', 'The product the customer uses']);
+    // The columns are the prompt's page's and the editor's, in their order: the name, Required, Default, then what
+    // only this list has.
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Variable', 'Required', 'Default', 'Used by', 'Description']);
+    expect(cellsOf('tone')).toEqual(['tone', 'Optional', 'plain', 'billing/invoice-note v1', NONE]);
+    expect(cellsOf('product')).toEqual(['product', 'Required', NONE, 'onboarding/welcome v3support/reply-system v3', 'The product the customer uses']);
     const product = screen.getByText('product', { selector: 'th a' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
@@ -110,7 +127,7 @@ describe('Prompts > Variables', () => {
     });
     renderWithApp({ routes, hash: '#/prompt-variables' });
     await screen.findByText('tone', { selector: 'th a' });
-    expect(cellsOf('tone').slice(1, 3)).toEqual(['optional in 2 of 3', 'Differs']);
+    expect(cellsOf('tone').slice(1, 3)).toEqual(['Optional in 2 of 3', 'Differs']);
     // Which default each prompt gives is in the variable's peek, not in a tooltip.
     expect(screen.getByText('Differs').closest('td')!.querySelector('[title]')).toBeNull();
     expect(screen.getByText('bobr cannot read the variables of 1 prompt, so calls to it are refused:')).toBeTruthy();
@@ -219,7 +236,7 @@ describe('Prompts > Variables', () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
     expect([...screen.getByRole('table', { name: 'Prompts' }).querySelectorAll('th[scope="col"]')].map((s) => s.textContent)).toEqual(
-      ['Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'],
+      ['Status', 'Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 24 hours'],
     );
     const box = screen.getByRole('textbox', { name: 'Search prompts' });
     await user.type(box, 'label:production{Enter}');
@@ -264,9 +281,9 @@ describe('Prompts > Variables', () => {
   it('sorts by whether the prompts require a variable', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
-    await user.click(screen.getByRole('button', { name: 'Optional' }));
+    await user.click(screen.getByRole('button', { name: 'Required' }));
     expect(namesShown().at(0)).toBe('tone');
-    await user.click(screen.getByRole('button', { name: 'Optional' }));
+    await user.click(screen.getByRole('button', { name: 'Required' }));
     expect(namesShown().at(-1)).toBe('tone');
     await user.click(screen.getByRole('button', { name: 'Variable' }));
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
@@ -399,7 +416,7 @@ describe('Prompts > Variables', () => {
     expect(within(table).getAllByRole('rowheader')[0].classList.contains('mono')).toBe(true);
   });
 
-  it('keeps Used by and Description on a phone, puts Optional beside the name there, and leaves out a dash', async () => {
+  it('keeps Used by and Description on a phone, puts Required or Optional beside the name there, and leaves out a dash', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     const header = (name: RegExp) => screen.getByRole('columnheader', { name });
@@ -407,20 +424,21 @@ describe('Prompts > Variables', () => {
     expect(header(/Description/).classList.contains('hide-phone')).toBe(false);
     const product = screen.getByText('product', { selector: 'th a' }).closest('tr') as HTMLElement;
     expect(within(product).getByRole('link', { name: 'onboarding/welcome v3' }).closest('td')!.classList.contains('hide-phone')).toBe(false);
-    // product is required by every prompt that uses it: a faint dash, left out of a phone card.
-    expect(product.querySelector('.pv-req')!.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
-    expect(within(product).queryByText('required')).toBeNull();
+    // Every card says the word, so each has one shape: product is required by every prompt that uses it.
+    const required = within(product).getByText('Required', { selector: 'td .dtbl-v span' });
+    expect([required.className, required.closest('td')!.classList.contains('dtbl-aside')]).toEqual(['', true]);
     const tone = screen.getByText('tone', { selector: 'th a' }).closest('tr') as HTMLElement;
-    // Plain text, as a kind is in every list: a pill would read as a state.
-    const pill = within(tone).getByText('optional');
+    // Plain text, as a kind is in every list: a pill would read as a state. Optional is the quieter of the two.
+    const pill = within(tone).getByText('Optional', { selector: 'td .dtbl-v span' });
     expect(pill.className).toBe('muted');
     expect(pill.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     expect(within(tone).getByText(NONE, { selector: '.pv-nodesc' })).toBeTruthy();
     const css = await cssOf('variables.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.pv \.dtbl-aside \.dtbl-lbl\{display:none\}/);
-    expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-nodesc\)\{display:none\}/);
-    expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-req\)\{display:none\}/);
+    // The rule outweighs the kit's, which draws every labelled line (.dtbl:is(...) .dtbl-row > .dtbl-named:not(.dtbl-nil)).
+    expect(phone).toContain('.pv .dtbl .dtbl-row > td.dtbl-named:has(.pv-nodesc):not(.dtbl-nil){display:none}');
+    expect(phone).not.toContain('pv-req');
   });
 });
 

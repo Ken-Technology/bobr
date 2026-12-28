@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { declaredOrInferred, render, scanTemplate, usedIncludes, usedVariables } from './template';
+import { declaredOrInferred, needWord, render, scanTemplate, usedIncludes, usedVariables } from './template';
 import type { PromptSpec } from './types';
 
 interface Vector { name: string; template: string; variables: Record<string, unknown>; output: string }
@@ -75,6 +75,12 @@ describe('variables and includes of a spec', () => {
     expect(declaredOrInferred(declared)).toBe(declared.variables);
     // A chat prompt's are those of every message, each once.
     expect(declaredOrInferred(chat)).toEqual([{ name: 'customer', required: true }, { name: 'product', required: true }, { name: 'question', required: true }]);
+  });
+});
+
+describe('needWord', () => {
+  it('says Required unless the variable says it is not, the one word of every screen that lists variables', () => {
+    expect([needWord({}), needWord({ required: true }), needWord({ required: false })]).toEqual(['Required', 'Required', 'Optional']);
   });
 });
 

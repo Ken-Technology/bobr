@@ -3,13 +3,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { type ApiRequest, setTransport } from '../../api/client';
-import { fixtureTransport } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { SavedView } from '../analytics/analytics';
 import { viewFixtures } from '../analytics/fixtures';
 import type { DashboardChart } from './presets';
+import { ApiError } from '../../api/client';
+import { ViewRefused } from '../../ui/ViewPicker';
 import {
-  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced,
-  saveDashboard, shifted, type Stored, storedOf, Taken, takenElsewhere,
+  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, deleteView, Gone, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed,
+  replaced, saveDashboard, saveView, shifted, type Stored, storedOf, Taken, takenElsewhere,
 } from './store';
 
 const ME = 'ana@example.com';
@@ -116,12 +118,44 @@ describe("the project's own dashboards", () => {
     expect(stored).toEqual([]);
   });
 
-  it('say the server\'s own sentence when the person\'s dashboard is gone and the project has one of its name', async () => {
-    setTransport(fixtureTransport(viewFixtures([view('team', '', 'dashboard', [chart])])));
-    const refused = await deleteDashboard({ name: 'team', shared: false, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
-    // An Outdated, so the page reads its list again.
-    expect(refused).toBeInstanceOf(Outdated);
-    expect((refused as Error).message).toBe("view team is the project's shared view, not your own: send the delete with shared=true");
+  // The person's own Team is gone while the project has a Team. A server answers that delete 409 with a sentence
+  // that names shared=true, or 404: either way the delete is done, and nothing sends the person on to the project's.
+  const answers: [string, FixtureRoute[]][] = [
+    ['as the demo answers', []],
+    ['409', [{ method: 'DELETE', path: '/admin/v1/views/team', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: "view team is the project's shared view, not your own: send the delete with shared=true" } } }) }]],
+    ['404', [{ method: 'DELETE', path: '/admin/v1/views/team', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'view team not found' } } }) }]],
+  ];
+  it.each(answers)("say the person's own dashboard was already deleted when it is gone and the project has one of its name: %s", async (_, routes) => {
+    const stored = [view('team', '', 'dashboard', [chart])];
+    const sent: ApiRequest[] = [];
+    const send = fixtureTransport([...routes, ...viewFixtures(stored)]);
+    setTransport((req) => {
+      sent.push(req);
+      return send(req);
+    });
+    const refused = await deleteDashboard({ name: 'team', shared: false, updatedAt: '2026-11-23T00:00:00Z' }).catch((e: unknown) => e);
+    // A Gone, not an Outdated: there is nothing to look at and delete again.
+    expect(refused).toBeInstanceOf(Gone);
+    expect((refused as Error).message).toBe("Your dashboard Team was already deleted. The project's dashboard of that name is still there.");
+    // The list was read again to know it, and the project's dashboard was never asked for.
+    expect(sent.map((r) => [r.method, r.path, r.query.get('shared')])).toEqual([['DELETE', '/admin/v1/views/team', null], ['GET', '/admin/v1/views', null]]);
+    expect(stored).toHaveLength(1);
+  });
+
+  it('say a dashboard was already deleted when the server has none of the name (404), the project\'s or the person\'s own', async () => {
+    const stored = [view('mine', ME, 'traces')];
+    setTransport(fixtureTransport(viewFixtures(stored)));
+    const projects = await deleteDashboard({ name: 'team', shared: true, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
+    expect(projects).toBeInstanceOf(Gone);
+    expect((projects as Error).message).toBe('The dashboard Team was already deleted.');
+    const own = await deleteDashboard({ name: 'ops', shared: false, updatedAt: '2026-11-24T00:00:00Z' }).catch((e: unknown) => e);
+    expect(own).toBeInstanceOf(Gone);
+    expect((own as Error).message).toBe('Your dashboard Ops was already deleted.');
+    // A view of another page that took the name since is no dashboard: the server refuses the delete (409), and
+    // the dashboard is gone all the same. Their view stays.
+    const other = await deleteDashboard({ name: 'mine', shared: false, updatedAt: '2026-11-23T00:00:00Z' }).catch((e: unknown) => e);
+    expect(other).toBeInstanceOf(Gone);
+    expect(stored).toHaveLength(1);
   });
 
   it('move a chart to another place', () => {
@@ -130,6 +164,101 @@ describe("the project's own dashboards", () => {
     const list = ['a', 'b'];
     expect(moved(list, 0, 2)).toBe(list);
     expect(moved(list, -1, 0)).toBe(list);
+  });
+});
+
+describe("a page's saved views, written as a dashboard is", () => {
+  const query = { measures: ['calls'], where: 'status:error' };
+  // The views as a page read them, and the list the demo keeps: what the test changes there was stored since.
+  const open = (...views: SavedView[]) => {
+    const stored = [...views];
+    const sent: ApiRequest[] = [];
+    const send = fixtureTransport(viewFixtures(stored));
+    setTransport((req) => {
+      sent.push(req);
+      return send(req);
+    });
+    const writes = () => sent.filter((r) => r.method !== 'GET').map((r) => [r.method, r.path, r.query.toString(), r.body ? JSON.parse(r.body) : undefined]);
+    return { read: [...views], stored, sent, writes };
+  };
+
+  it('store a new view only when none has the name, a change only over the view that was read, and a replace over whatever is there', async () => {
+    const { read, stored, writes } = open(view('errs', ME, 'calls'));
+    await saveView({ name: 'fresh', shared: true, page: 'calls', query }, 'new', read);
+    await saveView({ name: 'errs', shared: false, page: 'calls', query }, 'changes', read);
+    await saveView({ name: 'errs', shared: false, page: 'calls', query }, 'replace', read);
+    // A save that does not say how asks the server first, by what the list holds: a change over a view in it, else a new one.
+    await saveView({ name: 'other', shared: false, page: 'calls', query }, undefined, read);
+    const errs = stored.find((v) => v.name === 'errs')!;
+    await saveView({ name: 'errs', shared: false, page: 'calls', query }, undefined, [errs]);
+    expect(writes()).toEqual([
+      ['PUT', '/admin/v1/views/fresh?shared=true', '', { page: 'calls', query, expected_absent: true }],
+      ['PUT', '/admin/v1/views/errs', '', { page: 'calls', query, expected_updated_at: '2026-11-24T00:00:00Z' }],
+      ['PUT', '/admin/v1/views/errs', '', { page: 'calls', query }],
+      ['PUT', '/admin/v1/views/other', '', { page: 'calls', query, expected_absent: true }],
+      ['PUT', '/admin/v1/views/errs', '', { page: 'calls', query, expected_updated_at: errs.updated_at }],
+    ]);
+  });
+
+  it('keep a view that was stored under a new name since the page read the list, and say what has the name', async () => {
+    const { read, stored } = open();
+    const theirs = { measures: ['calls'], where: 'vendor:fake-a' };
+    stored.push({ ...view('errs', '', 'calls'), query: theirs }, view('board', ME, 'dashboard', [chart]), view('costs', ME, 'analytics'));
+    // A view of this page: the server's refusal as it came, for the picker to say and to ask about.
+    const taken = await saveView({ name: 'errs', shared: true, page: 'calls', query }, 'new', read).catch((e: unknown) => e);
+    expect(taken).toBeInstanceOf(ApiError);
+    expect((taken as ApiError).status).toBe(409);
+    expect(stored[0].query).toEqual(theirs);
+    // A dashboard or another page's view: there is nothing here to replace, and the sentence says what it is.
+    const board = await saveView({ name: 'board', shared: false, page: 'calls', query }, 'new', read).catch((e: unknown) => e);
+    expect(board).toBeInstanceOf(ViewRefused);
+    expect((board as Error).message).toBe('Board is a dashboard now. Pick another name.');
+    const costs = await saveView({ name: 'costs', shared: false, page: 'traces', query: { measures: ['traces'] } }, 'new', read).catch((e: unknown) => e);
+    expect((costs as Error).message).toBe('Costs is a saved chart view now. Pick another name.');
+    expect(stored.map((v) => [v.name, v.page])).toEqual([['errs', 'calls'], ['board', 'dashboard'], ['costs', 'analytics']]);
+  });
+
+  it('keep a view that was stored again or deleted since it was read, and say which', async () => {
+    const { read, stored } = open(view('errs', ME, 'calls'), view('team', '', 'calls'));
+    stored[0] = { ...stored[0], query: { measures: ['calls'], where: 'vendor:fake-a' }, updated_at: '2026-11-24T00:05:00Z' };
+    const changed = await saveView({ name: 'errs', shared: false, page: 'calls', query }, 'changes', read).catch((e: unknown) => e);
+    expect(changed).toBeInstanceOf(ViewRefused);
+    expect((changed as Error).message).toBe('Someone changed the view Errs since this page read it. Save changes again to replace what it holds now, or save this page as a new view.');
+    expect(stored[0].query.where).toBe('vendor:fake-a');
+    const kept = await deleteView({ name: 'errs', shared: false, page: 'calls' }, read).catch((e: unknown) => e);
+    expect(kept).toBeInstanceOf(ViewRefused);
+    expect((kept as Error).message).toBe('Someone changed the view Errs since this page read it. Look at what it holds now, then delete it again.');
+    expect(stored).toHaveLength(2);
+    // Deleted since: a change does not make it again, and a delete is done.
+    stored.splice(1, 1);
+    const gone = await saveView({ name: 'team', shared: true, page: 'calls', query }, 'changes', read).catch((e: unknown) => e);
+    expect((gone as Error).message).toBe('The view Team was deleted since this page read it. Save this page as a new view to keep it.');
+    expect(await deleteView({ name: 'team', shared: true, page: 'calls' }, read)).toBe(false);
+    expect(stored.map((v) => v.name)).toEqual(['errs']);
+    // Read as it is now, it is deleted, and the delete says so.
+    expect(await deleteView({ name: 'errs', shared: false, page: 'calls' }, stored.slice())).toBe(true);
+    expect(stored).toEqual([]);
+  });
+
+  // The person's own view is gone while the project has one of its name: 409 with a sentence that names shared=true
+  // from one server, 404 from another. Neither sends the person on to the project's view.
+  const refusals: [string, FixtureRoute[]][] = [
+    ['as the demo answers', []],
+    ['409', [{ method: 'DELETE', path: '/admin/v1/views/errs', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: "view errs is the project's shared view, not your own: send the delete with shared=true" } } }) }]],
+    ['404', [{ method: 'DELETE', path: '/admin/v1/views/errs', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'view errs not found' } } }) }]],
+  ];
+  it.each(refusals)("take the person's own view that is gone as deleted, and never ask for the project's of its name: %s", async (_, routes) => {
+    const stored = [view('errs', '', 'calls')];
+    const sent: ApiRequest[] = [];
+    const send = fixtureTransport([...routes, ...viewFixtures(stored)]);
+    setTransport((req) => {
+      sent.push(req);
+      return send(req);
+    });
+    const read = [{ ...view('errs', ME, 'calls'), updated_at: '2026-11-23T00:00:00Z' }, ...stored];
+    expect(await deleteView({ name: 'errs', shared: false, page: 'calls' }, read)).toBe(false);
+    expect(sent.filter((r) => r.method === 'DELETE').map((r) => [r.path, r.query.toString()])).toEqual([['/admin/v1/views/errs', 'expected_updated_at=2026-11-23T00%3A00%3A00Z']]);
+    expect(stored).toHaveLength(1);
   });
 });
 
