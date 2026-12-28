@@ -51,7 +51,7 @@ export function judgeProblem(e: JudgeEdit): string | undefined {
 }
 
 // judgeEditWords is what e sets, in words for the set's title and the banner: ["max tokens to 400", "temperature to 0"].
-// named writes the model's name: as it is for the title, in backticks for the banner, which draws it in mono.
+// named writes the model's name: as it is for the title, in backticks for the banner, which draws it as a name, in the text face.
 export function judgeEditWords(e: JudgeEdit, named: (name: string) => string = (n) => n): string[] {
   const w: string[] = [];
   if (e.model !== null) w.push(`the model to ${named(e.model)}`);

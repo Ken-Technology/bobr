@@ -13,7 +13,7 @@ import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinki
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Chip } from '../../ui/Chip';
-import { callsHref, EntityLink } from '../../ui/EntityLink';
+import { callsHref, type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
@@ -313,7 +313,10 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
           <div>
             <p className="op-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
             {(u.reasons ?? []).length > 0 && (
-              <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
+              <ul>{(u.reasons ?? []).map((x, j) => (
+                // A reason starts with its vendor, a name; the adapter it may name after is an id, in the code font.
+                <li key={j}><ChangeLine text={reasonWords(x)} names={new Map<string, EntityKind>([[x.split(' ', 1)[0], 'vendor']])} links={false} /></li>
+              ))}</ul>
             )}
             {u.override && onEditOverride && (
               <Button size="xs" className="op-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</Button>
