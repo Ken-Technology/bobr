@@ -126,7 +126,7 @@ describe('operations: change model, more', () => {
     expect(names.filter((n) => n.startsWith('embed-1'))).toEqual([]);
   });
 
-  it('leaves a level the model has and an order its route has, and names the model in mono in the banner', async () => {
+  it('leaves a level the model has and an order its route has, and names the model in the text face in the banner', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const dialog = await open(user, ['agents.plan', 'support.classify'], 'Change model', 'Change model · 2 operations');
     await pickModel(user, dialog, 'large-1');
@@ -142,7 +142,7 @@ describe('operations: change model, more', () => {
     expect(within(dialog).queryByRole('heading', { name: 'Thinking levels the model lacks' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const done = await banner(/^Changed the model of 1 operation to large-1\.$/);
-    expect(within(done).getByText('large-1').classList.contains('mono')).toBe(true);
+    expect(within(done).getByText('large-1').className).toBe('nm');
   });
 
   it('sets one level on every ticked operation', async () => {

@@ -146,22 +146,38 @@ describe('models list', () => {
     }
   });
 
-  it('says under each price how it is kept', async () => {
+  it("says how each price is kept in the price's tooltip and to a screen reader, never on a second line", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('table', { name: 'Models' });
-    const keep = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price small')?.textContent;
+    const price = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price') as HTMLElement;
+    const keep = (name: string) => price(name).querySelector('small')?.textContent;
     expect(keep('large-1')).toBe('set by hand');
     expect(keep('mid-1')).toBe('partly set by hand');
     expect(keep('embed-1')).toBeUndefined();
+    expect(price('large-1').querySelector('small')?.className).toBe('sr');
+    expect(price('large-1').getAttribute('title')).toBe('Set by hand');
+    expect(price('mid-1').getAttribute('title')).toMatch(/\. Partly set by hand$/);
+    expect(price('embed-1').getAttribute('title')).toBeNull();
+  });
+
+  it('says a type of the address no model has as a chip, which the Filters count holds once, as the switch has no option for it', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=video' });
+    await screen.findByText('No models match');
+    expect(within(screen.getByRole('group', { name: 'Types' })).queryByRole('button', { pressed: true })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Remove filter: Type is video/i }));
+    await waitFor(() => expect(window.location.hash).toBe('#/models'));
+    expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
   });
 
   it('marks a copied price as not confirmed, on the list and in the bulk price drawer', async () => {
     const withCopied: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [...MODELS, model('small-1-1214', 1, COPIED)] }) };
     const { user } = renderWithApp({ routes: [withCopied, ...routes([])], hash: '#/models' });
     await screen.findByRole('table', { name: 'Models' });
-    const cell = screen.getByRole('link', { name: 'small-1-1214' }).closest('tr')!.querySelector('.mb-price') as HTMLElement;
-    expect(within(cell).getByText('Price not confirmed').getAttribute('title')).toBe(UNCONFIRMED_TEXT);
-    expect(cell.querySelector('small')).toBeNull();
+    // The warning is a pill after the model's name, on its line; the price cell holds the price alone.
+    const copied = screen.getByRole('link', { name: 'small-1-1214' }).closest('tr') as HTMLElement;
+    const pill = within(copied.querySelector('th.dtbl-title') as HTMLElement).getByText('Price not confirmed');
+    expect([pill.getAttribute('title'), pill.closest('.dtbl-after') !== null]).toEqual([UNCONFIRMED_TEXT, true]);
+    expect(copied.querySelector('.mb-price small')).toBeNull();
     await tick(user, 'large-1', 'small-1-1214');
     await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
     const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 2 models' });

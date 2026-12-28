@@ -59,7 +59,7 @@ describe('inbox stylesheet', () => {
   });
 
   it("leaves a count on the switch to the kit (Segmented's count), and a tab's count to the shell", () => {
-    expect(css).not.toMatch(/\.ib-n\b|\.seg\b/);
+    expect(css.replace(/\.panel\.ib-fs \.seg\{[^}]*\}/, '')).not.toMatch(/\.ib-n\b|\.seg\b/); // but for the wrap in the sheet
     expect(css).not.toMatch(/\.tab\b/);
   });
 
@@ -76,9 +76,15 @@ describe('inbox stylesheet', () => {
     expect(css).not.toMatch(/clip-path|\.sr\b/);
   });
 
+  it('cuts no label on a phone: its three tabs fit the screen, and the groups wrap in the Filters sheet', () => {
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.ib header\.hdr \.hdr-bar > \.sec-tabs\{gap:10px;padding-right:6px\}/);
+    expect(css).toMatch(/\.panel\.ib-fs \.seg\{flex-wrap:wrap;border-radius:18px;overflow:visible\}/);
+  });
+
   it('starts every rule with a class of its own, or the dialog and the drawer its parts are drawn in', () => {
     const selectors = (css.match(/[^{}]+(?=\{)/g) ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter((s) => s && !s.startsWith('@'));
-    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
+    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.dlg\.ib-fix |\.bulk-dr \.ib-|\.panel\.ib-fs )/.test(s))).toEqual([]);
     expect(css).not.toMatch(/\.(chip|si|tb|srch|fbld|fchip|lbody|toast|pop|hc)\b/);
   });
 });

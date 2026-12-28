@@ -1,12 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { ApiError, type ApiRequest } from '../../api/client';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { PHONE } from '../../lib/usePhone';
 import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
@@ -165,6 +166,47 @@ describe('inbox', () => {
     await user.click(within(chips).getByRole('button', { name: /Quality/ }));
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
     expect(within(table()).getAllByRole('row')).toHaveLength(5);
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === PHONE, addEventListener: () => undefined, removeEventListener: () => undefined })));
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('has one button over the list, Filters, whose sheet holds the groups and Add filter, each applied as it changes', async () => {
+      const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+      await screen.findByRole('table', { name: 'Inbox' });
+      const bar = screen.getByRole('toolbar', { name: 'Inbox' });
+      expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Filters']);
+      expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
+      await user.click(within(bar).getByRole('button', { name: 'Filters' }));
+      const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+      const show = within(sheet).getByRole('group', { name: 'Show' });
+      expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(
+        ['All 13', 'Models 5', 'Vendors 2', 'Spend 1', 'Quality 4', 'Config 1']);
+      expect(within(sheet).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+      expect(within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Clear filters' }).disabled).toBe(true);
+      await user.click(within(show).getByRole('button', { name: /^Quality/ }));
+      await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
+      // The sheet stays open over the list it just narrowed, and the button counts the group.
+      expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
+      expect(within(table()).getAllByRole('row')).toHaveLength(5);
+      expect(bar.querySelector('button')!.getAttribute('aria-label')).toBe('Filters, 1 set');
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(location.hash).toBe('#/inbox'));
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('counts a group and a kind the address holds', async () => {
+      renderWithApp({ hash: '#/inbox?group=models&kind=price_change', routes: inboxRoutes() });
+      await screen.findByRole('table', { name: 'Inbox' });
+      const button = within(screen.getByRole('toolbar', { name: 'Inbox' })).getByRole('button', { name: 'Filters, 2 set' });
+      expect(button.textContent).toBe('Filters2');
+    });
   });
 
   it('builds the inbox address with the state, group and kind that are not the defaults', () => {
@@ -593,14 +635,15 @@ describe('inbox', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Apply' }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText("Each item's first action, as one change in history with one undo.")).toBeTruthy();
-    // One line per item it carries out, as the item's own dialog says it, its names in mono.
+    // One line per item it carries out, as the item's own dialog says it: a vendor's id in the code font, a name in the text face.
     const [nimbus, large] = [NEW_MODEL, PRICE].map((t) => inboxItems(new Date()).find((it) => it.title === t)!);
     const lines = [...drawer.querySelectorAll('.ib-picks > li')];
     expect(lines.map((li) => li.textContent)).toEqual([actSentence(nimbus, 'add_model'), actSentence(large, 'apply_price')]);
     expect(lines[0].textContent).toMatch(/^bobr adds fake-a\/nimbus-2 as a model, routed to fake-a\./);
-    expect([...lines[0].querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['fake-a/nimbus-2', 'fake-a']);
+    expect([...lines[0].querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['fake-a/nimbus-2']);
     expect(within(drawer).getByText(/^Left out, since their first action is not one Apply carries out:/).textContent)
       .toBe('Left out, since their first action is not one Apply carries out: fake-a-monthly.');
+    expect(drawer.querySelector('.ib-skip .mono')).toBeNull();
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByRole('button', { name: 'Apply 2 changes' });
     expect(manyCalls(calls)[0].query.get('dry_run')).toBe('true');

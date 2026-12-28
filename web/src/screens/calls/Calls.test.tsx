@@ -1281,6 +1281,8 @@ describe('calls: the toolbar', () => {
     expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
     expect(within(bar()).getByRole('button', { name: 'All calls · Last 24 hours' })).toBeTruthy();
     expect(screen.queryByText(/Gone/)).toBeNull();
+    // This page never had such a view, so it does not say one was deleted.
+    expect(screen.queryByText(/was deleted/)).toBeNull();
     // A name only another page's view has is not a view of this list either.
     window.location.hash = '#/calls?view=costs';
     await waitFor(() => expect(window.location.hash).toBe('#/calls'));
@@ -1442,6 +1444,58 @@ describe('calls: the toolbar', () => {
     // The list is read again: no view is open, and the list stays as it was.
     await waitFor(() => expect(hashQuery().get('view')).toBeNull());
     expect(hashQuery().get('q')).toBe('status:error tier:1');
+    // The picker said it: no second line says it again.
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThanOrEqual(3));
+    await act(async () => undefined);
+    expect(screen.queryByText('The view errors was deleted.')).toBeNull();
+  });
+
+  it('lets go of a view saved here and deleted elsewhere when the list is read again, with one line, and keeps the filters', async () => {
+    const views = [kept('slow', '', 'latency:>5000')];
+    const kit = viewFixtures(views);
+    const list = kit.find((r) => r.method === 'GET')!;
+    // gone is a view someone deletes just before the list is next read.
+    let gone: string | undefined;
+    const raced: FixtureRoute = { ...list, reply: (req, m) => {
+      views.splice(0, views.length, ...views.filter((v) => v.name !== gone));
+      return list.reply(req, m);
+    } };
+    const { user, calls } = renderWithApp({ routes: [...routes, raced, ...kit], hash: '#/calls?q=status%3Aerror&range=7d' });
+    await rowOf(/support\.reply/);
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    const saveAs = async (button: string, name: string) => {
+      await user.click(within(await openViews(user, button)).getByRole('button', { name: 'Save current as a view' }));
+      const form = await screen.findByRole('form', { name: 'Save view' });
+      await user.type(within(form).getByRole('textbox', { name: 'Name' }), name);
+      await user.click(within(form).getByRole('button', { name: 'Save' }));
+    };
+    // The person saves the page as a view of their own, which opens it, and the list read after the save holds it.
+    const read = viewReads(calls);
+    await saveAs('View: All calls, changed', 'Errors');
+    expect(await within(bar()).findByRole('button', { name: 'View: Errors' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls?q=status%3Aerror&range=7d&view=errors');
+    await waitFor(() => expect(viewReads(calls)).toBeGreaterThan(read));
+    await act(async () => undefined);
+    expect(hashQuery().get('view')).toBe('errors');
+    // It is deleted in another tab. The page reads the list again when the person deletes another view here.
+    views.splice(views.findIndex((v) => v.name === 'errors'), 1);
+    const menu = await openViews(user, 'View: Errors');
+    await user.click(within(menu).getByRole('button', { name: 'Delete Slow' }));
+    await user.click(within(menu).getByRole('button', { name: 'Delete' }));
+    // The address lets go of the name in place; the filter and the range stay as they are, and one line says why.
+    await waitFor(() => expect(window.location.hash).toBe('#/calls?q=status%3Aerror&range=7d'));
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(await toasts().findByText('The view errors was deleted.')).toBeTruthy();
+    expect(toasts().getAllByText(/The view errors was/)).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    // A view deleted before the list was read after its save: that read does not hold it, and it is let go the same way.
+    gone = 'errors-2';
+    await saveAs('View: All calls, changed', 'Errors 2');
+    expect(await toasts().findByText('Saved the view errors-2.')).toBeTruthy();
+    expect(await toasts().findByText('The view errors-2 was deleted.')).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe('#/calls?q=status%3Aerror&range=7d'));
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(views).toEqual([]);
   });
 
   it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {

@@ -34,6 +34,7 @@ const foot = () => document.querySelector('.lbody-foot [role="status"]')?.textCo
 const emptyOf = (title: string) => screen.getByText(title).closest('.empty') as HTMLElement;
 
 describe('vendor list: the header, the toolbar and the table', () => {
+  afterEach(() => vi.useRealTimers());
   it('has one button in the header, New vendor, filled and with the plus every create button has', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const buttons = [...document.querySelectorAll('header.hdr .acts button')];
@@ -90,12 +91,35 @@ describe('vendor list: the header, the toolbar and the table', () => {
     // A tenant's own key at fake-a has no money: the row says so. Its new model also waits, which Last change says.
     expect(mark('fake-a').getAttribute('data-tone')).toBe('warn');
     expect(why('fake-a')?.textContent).toBe('1 tenant key has no money');
-    // fake-b's new version waits for a person: amber, and the reason is the Last change cell's "Needs you".
+    // fake-b's new version waits for a person: amber, and the row says so once, after the name, where every reason
+    // is: words that open the inbox on that kind, and nothing run into the change's time.
     expect([mark('fake-b').getAttribute('data-tone'), mark('fake-b').getAttribute('aria-label')]).toEqual(['warn', 'New version needs you, in the inbox.']);
-    expect(why('fake-b')).toBeNull();
+    expect([why('fake-b')?.textContent, why('fake-b')?.getAttribute('href')]).toEqual(['New version needs you', '#/inbox?group=models&kind=new_version']);
+    expect(rowOf('fake-b').textContent).not.toContain('Needs you');
+    // fake-a's mark says both states; the worse one is the reason in the row.
+    expect(mark('fake-a').getAttribute('aria-label')).toBe('1 tenant key has no money: their calls skip this vendor. New model needs you, in the inbox.');
     expect(why('fake-j')).toBeNull();
     const tones = ['fake-a', 'fake-b', 'fake-c', 'fake-j'].map((n) => mark(n).getAttribute('data-tone'));
     expect(tones).not.toContain('ok');
+  });
+
+  it('reads the holds again every 30 seconds: a hold that ended since the page opened takes the red away, and a new one shows', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/upstream/vendors', reply: () => ({ body: { vendors: [] } }) };
+    const soon = new Date(Date.now() + 5 * 60_000).toISOString();
+    const held = (vendor: string) => ({ project: 'demo', vendor, key_id: '', reason: 'billing', held_until: soon, set_at: new Date().toISOString() });
+    let holds = [held('fake-a')];
+    const load: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ body: { members: [], holds, circuits: [] } }) };
+    await renderSettled({ routes: [quiet, load, ...all], hash: '#/vendors' });
+    expect([mark('fake-a').getAttribute('data-tone'), why('fake-a')?.textContent]).toEqual(['fail', 'Account has no money']);
+    expect(mark('fake-b').getAttribute('data-tone')).toBe('ok');
+    holds = [held('fake-b')];
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await waitFor(() => expect(mark('fake-a').getAttribute('data-tone')).toBe('ok'));
+    expect(why('fake-a')).toBeNull();
+    expect([mark('fake-b').getAttribute('data-tone'), why('fake-b')?.textContent]).toEqual(['fail', 'Account has no money']);
   });
 
   it('is green for a vendor whose check worked and that nothing waits on', async () => {
@@ -118,7 +142,8 @@ describe('vendor list: the header, the toolbar and the table', () => {
   it('draws a vendor name as a plain link and the adapter as plain text in the secondary tone, and keeps the seven columns', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const link = screen.getByRole('link', { name: 'fake-b' });
-    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link', '#/vendors/fake-b']);
+    // dtbl-n is the table's own mark of a name with a reason after it: fake-b's new version waits for a person.
+    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link dtbl-n', '#/vendors/fake-b']);
     expect(link.closest('th')?.querySelector('.mono')).toBeNull();
     // A kind is plain text, as on every list: no chip.
     const kind = within(rowOf('fake-j')).getByText('mapped');
@@ -144,7 +169,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(cells[cells.length - 1].classList.contains('dtbl-aside')).toBe(true);
   });
 
-  it('keeps each cell to one line: the host beside the adapter, one privacy pill and how many more, Needs you beside its change', async () => {
+  it('keeps each cell to one line: the host beside the adapter, one privacy pill and how many more, a change that waits a link to the inbox', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const row = rowOf('fake-b');
     // Nothing is stacked under another value.
@@ -165,11 +190,12 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(key.textContent).toBe('fake-b-key+1');
     expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 extra header');
     expect(key.getAttribute('title')).toBe('Key from secret fake-b-key. 1 extra header.');
-    // Needs you is plain text, a link to the inbox, after the change on its line: the row's mark carries the amber.
-    const needs = within(row).getByRole('link', { name: 'Needs you' });
+    // A change that waits is plain text, a link to the inbox, alone on its line: the row's mark and the words after
+    // the name say that it waits.
+    const needs = within(row).getByRole('link', { name: 'New version, 42 min ago: Needs you, open it in the inbox' });
     expect(needs.className).toBe('ent');
     expect(needs.getAttribute('href')).toMatch(/^#\/inbox\?/);
-    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42 min agoNeeds you');
+    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42 min ago');
   });
 
   it('says a vendor with nothing declared, no key and no change in one muted line each', async () => {

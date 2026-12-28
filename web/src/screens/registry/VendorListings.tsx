@@ -76,7 +76,7 @@ const columns: Column<Listed>[] = [
   { key: 'price', header: 'Price at the vendor', cell: (l) => (l.price ? priceText([l.price]) : <span className="muted">Not known</span>) },
   { key: 'context', header: 'Context', align: 'right', hidePhone: true, cell: (l) => (l.context_window ? tokens(l.context_window) : '-') },
   { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },
-  { key: 'state', header: 'State', cell: (l) => <StatusMark value={l.status} word /> },
+  { key: 'state', header: 'State', cell: (l) => <span className="rg-st"><StatusMark value={l.status} word /></span> },
 ];
 
 // notListedText says why bobr does not list a vendor's models. Where the server's reason names catalog.list, it

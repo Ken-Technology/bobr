@@ -34,7 +34,7 @@ async function open(user: UserEvent, dialogName: string, to: string): Promise<HT
 
 
 // The name each reviewed object is listed under, in order.
-const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .mono')?.textContent);
+const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .nm')?.textContent);
 
 describe('Rename from an object page', () => {
   it('renames an operation and opens it under its new name, on the same tab', async () => {

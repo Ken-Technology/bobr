@@ -46,12 +46,13 @@ function limitText(c: NonNullable<InboxItem['changes']>[number]): string {
   return `${f.words} ${f.value(c.before)} -> ${f.value(c.after)}${f.unit ?? ''}`;
 }
 
-// A sentence is words and names; a name is drawn in mono in the dialog.
-type Part = string | { name: string };
+// A sentence is words, names among them, and a vendor's own id for a model: the id alone is in the code font, as in
+// the item's sentence (Sentence.tsx).
+type Part = string | { id: string };
 
 function parts(it: InboxItem, action: ActName): Part[] {
-  const model = { name: modelOf(it) };
-  const vendor: Part = it.vendor ? { name: it.vendor } : 'its vendor';
+  const model = modelOf(it);
+  const vendor = it.vendor ?? 'its vendor';
   const bills: Part[] = ['Calls to ', model, ' at ', vendor, ` bill ${price(it.price_after)} from now on, in place of ${price(it.price_before)}`];
   switch (action) {
     case 'apply_price':
@@ -59,7 +60,7 @@ function parts(it: InboxItem, action: ActName): Part[] {
     case 'follow_price':
       return [...bills, ', and the catalog keeps the price current from then on, as your rule for price changes says.'];
     case 'add_model': {
-      const added = { name: addedOf(it) };
+      const added: Part = it.vendor_model ? { id: it.vendor_model } : addedOf(it);
       return [
         'bobr adds ', added,
         ...(it.kind === 'new_version'
@@ -81,12 +82,12 @@ function parts(it: InboxItem, action: ActName): Part[] {
 
 // actSentence is the dialog's sentence as plain text.
 export function actSentence(it: InboxItem, action: ActName): string {
-  return parts(it, action).map((p) => (typeof p === 'string' ? p : p.name)).join('');
+  return parts(it, action).map((p) => (typeof p === 'string' ? p : p.id)).join('');
 }
 
-// ActText is the dialog's sentence, each name in mono.
+// ActText is the dialog's sentence, a vendor's id in the code font.
 export function ActText({ item, action }: { item: InboxItem; action: ActName }) {
-  return <>{parts(item, action).map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.name}</span>))}</>;
+  return <>{parts(item, action).map((p, i) => (typeof p === 'string' ? p : <span key={i} className="mono">{p.id}</span>))}</>;
 }
 
 // label is the button's words, and its dialog's confirm: Add model only beside Review switch.

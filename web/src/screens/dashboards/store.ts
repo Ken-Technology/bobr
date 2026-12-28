@@ -190,6 +190,16 @@ export type Deleted = components['schemas']['ViewDeleted'];
 // the person asked for. The message says so, and that the project's dashboard of the name stays when it has one.
 export class Gone extends Error {}
 
+// goneWords is that message, for the dashboard s that views, the list as it is read now, holds no more. It is also
+// what a page says when a sheet open over s has to close. The person's own that is gone while the project has one
+// of its name is said as that: the project's dashboard is another one.
+export function goneWords(s: Pick<Stored, 'name' | 'shared'>, views: SavedView[]): string {
+  const label = viewWords(s.name);
+  if (s.shared) return `The dashboard ${label} was already deleted.`;
+  const projects = views.some((v) => v.page === 'dashboard' && v.name === s.name && v.owner === '');
+  return `Your dashboard ${label} was already deleted.${projects ? " The project's dashboard of that name is still there." : ''}`;
+}
+
 // deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
 // dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
 // Outdated, so a delete never takes a chart with it that the page did not show.
@@ -215,8 +225,7 @@ export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { upd
   if (status === 409 && named.some((v) => (v.owner === '') === s.shared)) {
     throw new Outdated(`Someone changed the dashboard ${label} since this page read it. Look at what it holds now, then delete it again.`);
   }
-  if (s.shared) throw new Gone(`The dashboard ${label} was already deleted.`);
-  throw new Gone(`Your dashboard ${label} was already deleted.${named.some((v) => v.owner === '') ? " The project's dashboard of that name is still there." : ''}`);
+  throw new Gone(goneWords(s, views));
 }
 
 // The saved views of a list or of a chart open large (pages calls, traces and analytics) are written as a
@@ -227,6 +236,10 @@ type ViewPage = Exclude<SavedView['page'], 'dashboard'>;
 // own, so a view with an owner is theirs.
 const listed = (views: SavedView[], v: { name: string; shared: boolean }): SavedView | undefined =>
   views.find((x) => x.name === v.name && (x.owner === '') === v.shared);
+
+// ViewGone is the refusal of Save changes over a view that was deleted since the page read it. The picker says
+// its sentence as any other ViewRefused; a page that names the view in its address lets go of the name.
+export class ViewGone extends ViewRefused {}
 
 // saveView stores a page's view the way ViewPicker says the person asked, and answers it as stored. read is the
 // page's own views as it last read them.
@@ -260,7 +273,7 @@ export async function saveView(
     }
     throw refusal;
   }
-  if (now?.page !== v.page) throw new ViewRefused(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
+  if (now?.page !== v.page) throw new ViewGone(`The view ${label} was deleted since this page read it. Save this page as a new view to keep it.`);
   throw new ViewRefused(`Someone changed the view ${label} since this page read it. Save changes again to replace what it holds now, or save this page as a new view.`);
 }
 

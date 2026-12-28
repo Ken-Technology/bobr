@@ -11,8 +11,10 @@
 .fm .fm-note.field-err{color:var(--red)}
 .fm .card-h h2 .mono{font-weight:500}
 
-/* the list is the kit's table. The word a reader sees in place of the Follow switch */
+/* the list is the kit's table. The word a reader sees in place of the Follow switch on the family's page; in a
+   list row it is the cell's value, in the cell's own tone */
 .fm .fm-follow{color:var(--text-2)}
+.fm .dtbl .fm-follow{color:inherit}
 
 /* the family page's header: the state as its mark and its words */
 .fm .fm-state{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
@@ -21,6 +23,8 @@
 .fm .fm-now{padding:0 16px 8px}
 .fm .fm-now > dd{white-space:normal}
 .fm .fm-now .seg{vertical-align:middle}
+/* the label of a row whose value is a switch is on the switch's middle line */
+.fm .fm-now > dt:has(+ dd .seg){display:flex;align-items:center}
 .fm .fm-sub{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 .fm .fm-ids{display:flex;flex-wrap:wrap;gap:4px 12px}
 .fm .fm-wait{display:inline-flex;align-items:center;gap:6px}
@@ -44,16 +48,22 @@
 /* the write dialogs (the kit's Dialog, drawn outside .fm): the list inside the amber note */
 .dlg.fm-dlg .fm-levels{margin:6px 0 0;padding-left:18px}
 
-/* on a phone the family page's cards are tighter, and a list row's mark sits on its name's line: the Follow
-   switch at the row's end makes that line as high as the switch */
+/* on a phone the family page's cards are tighter, and a list row's mark sits on its name's line */
 @media (max-width:767px){
   .fm .fm-page-hdr .tabs{display:none}
   .fm .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .fm .fm-note{padding:4px 14px 14px}
-  .fm .fm-state-w{display:none}
   .fm .fm-now{padding:0 14px 6px}
   .fm .fm-line{padding:0 14px 4px}
   .fm .fm-before{padding:0 14px 14px}
   .fm .fm-more{padding:8px 14px 12px}
-  .fm .dtbl .dtbl-row:has(> .dtbl-aside .seg) > .dtbl-ic{height:36px}
+  /* a list row's mark sits on its name's line: the menu at the row's end makes that line as high as its button */
+  .fm .dtbl .dtbl-row:has(> .dtbl-aside .more) > .dtbl-ic{height:30px}
+}
+
+/* No gutter before the status mark: the list of families has no bulk action, so no checkbox, and its rows open on the mark at the
+   row's inset, the name 10px after it. The kit keeps a checkbox's room before the mark on every list of the page
+   (styles/listbody.css), with a rule this one has to outrank: so the list's own class and the cell's stand twice. */
+@media (min-width:768px){
+  .fm .fm-list.fm-list > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic.dtbl-ic:first-child{width:42px;min-width:42px;padding-left:20px !important;padding-right:6px !important}
 }

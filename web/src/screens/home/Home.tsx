@@ -3,8 +3,8 @@
 
 // Home: what needs a decision, what a new project still has to set up, the last 24 hours in four tiles, and
 // four short tables (agents, operations, traces, budgets), each with a link to its whole list. The row's
-// requests are sent first, then the tiles' and the tables'; the inbox items are the sidebar's read. The page is
-// the kit's 1064px column.
+// requests are sent first, then the tiles' and the tables'; the inbox items are the sidebar's read, and one more
+// when something that fails now is not among them (NeedsYou.tsx). The page is the kit's 1064px column.
 import { type ReactElement, useEffect, useRef } from 'react';
 import { useStored } from '../../lib/stored';
 import { can, useSession } from '../../session/session';
@@ -12,12 +12,11 @@ import { useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Checklist } from '../../ui/Checklist';
 import { toast } from '../../ui/Toast';
-import { useInboxFirst } from '../inbox/count';
 import { QUICKSTART } from './links';
-import { NeedsYou } from './NeedsYou';
+import { NeedsYou, useNeedsYou } from './NeedsYou';
 import { useStartReads } from './Start';
 import { stepsOf } from './steps';
-import { Summary, useSummaryReads } from './Summary';
+import { nothingToList, Summary, type SummaryReads, useSummaryReads } from './Summary';
 import { callsOf } from './summary';
 import { Today } from './Today';
 
@@ -35,7 +34,7 @@ export function Home(): ReactElement {
   const [hidden, setHidden] = useStored<boolean>(`bobr-home-start:${s.principal?.project ?? ''}`, false);
   const admin = can(s, 'admin');
   const start = useStartReads(!hidden, admin);
-  const inbox = useInboxFirst();
+  const needs = useNeedsYou();
   const sum = useSummaryReads(admin, now);
 
   // Home reads again when the person comes back to it: the tab shows again, or the window takes the focus after
@@ -98,10 +97,15 @@ export function Home(): ReactElement {
   // The card "Send your first call" opens the sheet until the first call; after it the card leads to the calls,
   // and this link beside the day's numbers is Home's way to the sheet. It is also the way once the row is hidden.
   // It waits for what tells it whether a call was sent (the row, or the tiles when the row is hidden), so it is
-  // drawn once, with its words.
+  // drawn once, with its words. With the row hidden and nothing to list, the block of a new project holds the page's
+  // filled "Send your first call": the link would open the same sheet, so it is left out, and with no call in the
+  // tiles it waits for the lists to say which it is.
   const inRow = !hidden && (!start.settled || steps.some((x) => x.key === 'call' && !x.done));
   const sent = folded || callsOf(sum.tiles.data) > 0;
-  const send = inRow || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
+  const lists: SummaryReads = { admin, now, keys: start.keys, budgets: start.budgets, callers: sum.callers, operations: sum.operations, traces: sum.traces };
+  const nothing = nothingToList(lists);
+  const inBlock = hidden && (nothing ?? !sent);
+  const send = inRow || inBlock || (!folded && sum.tiles.loading && !sum.tiles.data) ? undefined : { label: sent ? 'Send another call' : 'Send a call', href: QUICKSTART };
 
   // The ledger the row read holds no call: the day's tiles then say "No calls yet", not only that the day had none.
   const noCall = steps.some((x) => x.key === 'call' && !x.done);
@@ -110,20 +114,16 @@ export function Home(): ReactElement {
     setHidden(true);
     toast({ message: 'Hid Get started.', action: { label: 'Undo', run: () => setHidden(false) } });
   };
-  const items = inbox.data?.items ?? [];
 
   return (
     <div className="hm">
       <SectionHeader tab="home" />
       <div className="scroll">
         <div className="content">
-          {inbox.data && items.length > 0 && (
-            <NeedsYou items={items} open={inbox.data.counts.open} canChange={can(s, 'change')} reload={inbox.reload} />
-          )}
+          {needs.items.length > 0 && <NeedsYou {...needs} canChange={can(s, 'change')} />}
           {steps.length > 0 && !allDone && <Checklist title="Get started" steps={steps} onDismiss={dismiss} folded={folded} />}
           <Today q={sum.tiles} send={send} never={noCall} />
-          <Summary admin={admin} now={now} keys={start.keys} budgets={start.budgets} callers={sum.callers} operations={sum.operations} traces={sum.traces}
-            started={!hidden && !allDone} />
+          <Summary {...lists} started={!hidden && !allDone} />
         </div>
       </div>
     </div>

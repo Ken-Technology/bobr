@@ -96,7 +96,7 @@ const USE: Partial<Record<string, string>> = {
 // keeps the server's field, capitalised.
 export function howUsed(r: Reference): ReactNode {
   const variant = /^variant (\S+) /.exec(r.field)?.[1];
-  const of = (words: string) => (variant ? <>{words} in variant <span className="mono">{variant}</span></> : words);
+  const of = (words: string) => (variant ? <>{words} in variant <span className="nm">{variant}</span></> : words);
   switch (r.role) {
     case 'model':
       if (r.kind === 'group') return 'default for its operations';
@@ -105,7 +105,7 @@ export function howUsed(r: Reference): ReactNode {
     case 'prompt_binding': return of(r.path.endsWith('/prompt/label') ? 'picks its prompt by it' : 'starts its calls from it');
     case 'judge_model': return r.field === 'panel' ? 'has it on its panel' : 'judges with it';
     case 'route': return `routes to it in tier ${r.field.replace(/^route tier /, '')}`;
-    case 'alert_channel': return <>notifies channel <span className="mono">{r.field.replace(/^notify channel /, '')}</span></>;
+    case 'alert_channel': return <>notifies channel <span className="nm">{r.field.replace(/^notify channel /, '')}</span></>;
   }
   const words = USE[r.role];
   return words ? of(words) : cap(r.field);

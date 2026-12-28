@@ -51,7 +51,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { deleteView, saveView } from '../dashboards/store';
+import { deleteView, saveView, ViewGone } from '../dashboards/store';
 import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewQuery } from './list';
@@ -267,12 +267,23 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const open = p.view === undefined ? undefined : saved.find((v) => v.name === p.view && v.owner === me) ?? saved.find((v) => v.name === p.view && v.owner === '');
   // A name in the address that no saved view of this page has (a link to a deleted view, a mistyped one) is
   // not an open view: the page shows the default one, and the address loses the name in place, so Back does
-  // not return to it. The views have to have answered first; one saved here is open before they list it.
-  const savedHere = useRef<string | undefined>(undefined);
-  const unknown = p.view !== undefined && !open && views.data !== undefined && !views.loading && p.view !== savedHere.current;
+  // not return to it. The views have to have answered first.
+  // had is the view this page had under a name: one a list it read held, or one saved here, with the list as it
+  // was then (before). A view saved here is open before a list holds it, but only until the list is read again:
+  // from then on the list decides, so a view deleted elsewhere since does not stay in the address. When the name
+  // of a view the page had is let go, one line says the view was deleted; the filters stay as they are.
+  const had = useRef<{ name: string; before?: ViewList } | undefined>(undefined);
+  if (open) had.current = { name: open.name };
+  const known = had.current?.name === p.view;
+  const unknown = p.view !== undefined && !open && views.data !== undefined && !views.loading && !(known && had.current?.before === views.data);
   const view = unknown ? undefined : p.view;
+  const letGo = () => replaceHash(listHref({ ...listParams(query), view: undefined }));
   useEffect(() => {
-    if (unknown) replaceHash(listHref({ ...listParams(query), view: undefined }));
+    if (!unknown) return;
+    letGo();
+    if (!known) return;
+    had.current = undefined;
+    toast(`The view ${p.view} was deleted.`);
   }, [unknown, query]);
   // Changed since its view was opened: the list is not the one the view opens. With no view open the view
   // is the default one, every trace of the last 24 hours, newest first.
@@ -429,8 +440,12 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
         // deleted unseen; refused, the list is read again.
         onSave={async (name, shared, how) => {
-          await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).finally(views.reload);
-          savedHere.current = name;
+          await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).catch((e: unknown) => {
+            // The open view is gone and the picker says so: the address lets go of it here, with no second line.
+            if (e instanceof ViewGone && name === p.view) letGo();
+            throw e;
+          }).finally(views.reload);
+          had.current = { name, before: views.data };
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}

@@ -31,19 +31,15 @@
 /* an agent's client: its icon, then its words */
 .hm-client{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .hm-client > svg{flex:none;color:var(--muted)}
-/* a tile is a link to its chart: the chevron that says so shows on a wide screen as it does on a phone, where no
-   pointer rests on a tile to bring it out */
-.hm-blk a .go{opacity:1}
 @media (max-width:1151px){
   .hm-grid{grid-template-columns:minmax(0,1fr)}
 }
 /* A table is as wide as its card: the name takes the room the other columns leave (never under 120px) and is
-   cut, as the kit's table does beside a peek, and the other cells stay on one line. A number at the right keeps
-   20px clear of the words before it: a brief table's 12px between two cells lets "Claude Code" run into "973". */
+   cut, as the kit's table does beside a peek, and the other cells stay on one line. The gutter that keeps a number
+   at the right clear of the words before it is the kit's, for every brief table (styles/datatable.css). */
 @media (min-width:768px){
   .hm-grid .dtbl td{white-space:nowrap}
   .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hm-grid .dtbl :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}
 }
 
 /* A budget's use: the bar across the cell, and under it one line: the percent, then the amounts. A budget's row is

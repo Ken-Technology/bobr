@@ -120,7 +120,7 @@ describe('operations: renaming a group', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const done = await toastNow();
     expect(done.textContent).toContain('Renamed the group agents to planning.');
-    expect(within(done).getByText('planning').className).toContain('mono');
+    expect(within(done).getByText('planning').className).toBe('nm');
     expect(within(done).getByRole('button', { name: /^Undo all/ })).toBeTruthy();
     // The filter follows the new name and keeps the rest, so the group stays on screen.
     await waitFor(() => expect(location.hash).toBe('#/operations?group=planning&type=chat&q=plan'));

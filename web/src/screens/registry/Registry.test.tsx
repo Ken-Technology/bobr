@@ -144,6 +144,9 @@ describe('registry', () => {
     expect(row.querySelectorAll('dd')).toHaveLength(1);
     expect(row.textContent).toBe('Promptsupport/reply-system@productionfrom group support');
     expect(row.querySelectorAll('wbr')).toHaveLength(2);
+    // The prompt's name is a name, in the text face; only the label or version after the @ is in the code font.
+    expect(within(row).getByRole('link', { name: 'support/reply-system' }).closest('.mono')).toBeNull();
+    expect([...row.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['@production']);
     const from = row.querySelector('dd > .rg-from') as HTMLElement;
     expect(within(from).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });
@@ -549,7 +552,9 @@ describe('registry: screens', () => {
   // shows left out; listPrice is the price it shows; routeOf is its route, the vendor tags of each tier.
   const cellsOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('th, td')]
     .filter((c) => !c.classList.contains('dtbl-ck') && !c.classList.contains('dtbl-ic')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
+  // listTitle is the tooltip of that price: the exact prices, where they come from and how they are kept.
   const listPrice = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price > span')!;
+  const listTitle = (name: string) => listPrice(name).parentElement!.getAttribute('title');
   const routeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('.rv-tier')]
     .map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent));
 
@@ -698,12 +703,13 @@ describe('registry: screens', () => {
     // over-1's own price bills no call: every route vendor bills its own.
     expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50');
     expect(cellsOf('over-1')[3]).toBe('$2.00 to $3.00');
-    expect(listPrice('over-1').getAttribute('title')).toBe("Every route vendor bills its own price, not the model's");
+    // The tooltip ends with how the price is kept, which was a line under the price.
+    expect(listTitle('over-1')).toBe("Every route vendor bills its own price, not the model's. Set by hand");
     // The cents hide mid-1's digits, so its title has the exact prices too.
-    expect(listPrice('mid-1').getAttribute('title'))
-      .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices");
-    expect(listPrice('large-1').getAttribute('title')).toBeNull();
-    expect(listPrice('bare-1').getAttribute('title')).toBeNull();
+    expect(listTitle('mid-1'))
+      .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices. Set by hand");
+    expect(listTitle('large-1')).toBe('Set by hand');
+    expect(listTitle('bare-1')).toBeNull();
   });
 
   // A phone has no Out column and no tooltip: its one sentence holds both prices, rounded as the columns round them.
@@ -823,6 +829,7 @@ describe('registry: screens', () => {
     expect(listPrice('mix-1').textContent).toBe('$1.00');
     expect(cellsOf('mix-1')[3]).toBe('$2.00');
     expect(listPrice('mix-1').parentElement!.querySelector('small')?.textContent).toBe('Included at some vendors');
+    expect(listTitle('mix-1')).toBe("The model has no price of its own: its route vendors' prices. Included at some vendors. Set by hand");
     expect(routeOf('mix-1')).toEqual([['fake-a'], ['fake-b']]);
   });
 
@@ -837,7 +844,7 @@ describe('registry: screens', () => {
     await screen.findByRole('link', { name: 'pic-1' });
     expect(listPrice('pic-1').textContent).toBe('$1.00');
     expect(cellsOf('pic-1')[3]).toBe('$2.00');
-    expect(listPrice('pic-1').getAttribute('title')).toBe('$1.00 in, $2.00 out per 1M tokens; $0.002 per image');
+    expect(listTitle('pic-1')).toBe('$1.00 in, $2.00 out per 1M tokens; $0.002 per image. Set by hand');
   });
 
   // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.
@@ -975,10 +982,12 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply' });
     const link = await screen.findByRole('link', { name: 'swift' });
     expect(link.getAttribute('href')).toBe('#/families/swift');
-    expect(link.closest('.model')?.textContent).toBe('Family swift, on swift-2');
+    // The Model card's lines: the model the family runs now, the family the operation names, and the route's vendors.
+    const lines = [...link.closest('dl')!.querySelectorAll('.rg-kvr')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]);
+    expect(lines).toEqual([['Model', 'swift-2'], ['Family', 'swift'], ['Vendors', 'fake-a']]);
+    expect(link.className).toBe('chip ol');
     expect(screen.getByRole('link', { name: 'swift-2' }).getAttribute('href')).toBe('#/models/swift-2');
     expect(screen.queryByText('This model is not in the registry.')).toBeNull();
-    expect(screen.getByText(/^Served by/).textContent).toBe('Served by fake-a');
     expect([...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent)).toEqual(['None', 'Minimal', 'Medium', 'Max']);
 
     cleanup();
@@ -1239,7 +1248,7 @@ describe('registry: editing', () => {
     expect((await screen.findAllByRole('link', { name: 'large-1' })).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.reply' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change privacy and picks' })).toBeNull();
   });
 
   it('creates an operation in a form: checks the name first, then writes with expected version 0 and no note', async () => {

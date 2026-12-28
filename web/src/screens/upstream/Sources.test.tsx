@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { headerProblem } from '../../lib/objects';
@@ -160,7 +161,7 @@ describe('where bobr looks', () => {
     const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
     expect(within(md).getByText('Every 6 hours')).toBeTruthy();
     expect(within(md).getByRole('button', { name: 'Check models.dev now' })).toBeTruthy();
-    expect(within(within(catalogs).getByText('OpenRouter').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
+    expect(within(within(catalogs).getByText('OpenRouter').closest('tr') as HTMLElement).queryByRole('button', { name: /^Check/ })).toBeNull();
     expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
     // A file source goes by its catalog_source object's name, in mono like every object's name; a built-in one by its label.
     expect(within(catalogs).getByText('demo').classList.contains('mono')).toBe(true);
@@ -274,7 +275,7 @@ describe('where bobr looks', () => {
     await waitFor(() => expect(inboxReads(calls)).toBe(before + 1));
   });
 
-  it('has no button for a source that is running now, and says so', async () => {
+  it('has no Check now for a source that is running now, and says so', async () => {
     const running: FixtureRoute = {
       method: 'GET', path: '/admin/v1/catalog/sources',
       reply: () => ({ body: { sources: sources().map((s) => (s.name === 'modelsdev' ? { ...s, last_status: 'running' as const } : s)) } }),
@@ -286,7 +287,7 @@ describe('where bobr looks', () => {
     // A check that runs draws the kit's running mark, not the empty ring of a source never checked.
     expect(within(md).getByText('Checking now').closest('.up-check')!.getAttribute('data-tone')).toBe('run');
     expect(sourceState({ ...named('modelsdev'), last_status: 'running' }, NOW)).toEqual({ text: 'Checking now', tone: 'run' });
-    expect(within(md).queryByRole('button')).toBeNull();
+    expect(within(md).queryByRole('button', { name: /^Check/ })).toBeNull();
     expect(within(within(catalogs).getByText('LiteLLM').closest('tr') as HTMLElement).getByRole('button', { name: 'Check LiteLLM now' })).toBeTruthy();
   });
 
@@ -339,46 +340,55 @@ describe('where bobr looks', () => {
     expect(within(a).queryByRole('link', { name: 'Open the vendor page' })).toBeNull();
   });
 
-  it('lays both tables on one grid, so Last check, the switches and Check now line up', async () => {
+  it('lays both tables on one grid, so Last check and what a row does line up', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
     const lists = screen.getByRole('table', { name: 'Vendor lists' });
     const widths = (t: HTMLElement) => [...t.querySelectorAll('col')].map((c) => (c as HTMLElement).style.width);
-    expect(widths(catalogs)).toEqual(['180px', '', '120px', '240px', '96px', '96px']);
+    expect(widths(catalogs)).toEqual(['180px', '', '120px', '240px', '152px']);
     expect(widths(lists)).toEqual(widths(catalogs));
     expect(lists.querySelectorAll('.none')).toHaveLength(0); // a column that does not apply is blank, not a dash
   });
 });
 
 describe('turning a source on or off', () => {
+  const rowOf = (name: string) =>
+    within(screen.getByRole('table', { name: 'Catalog sources' })).getByText(name).closest('tr') as HTMLElement;
+  // pick opens the menu named after a source ("models.dev", "the vendors' lists") and presses its one item.
+  const pick = async (user: UserEvent, source: string, item: string) => {
+    await user.click(await screen.findByRole('button', { name: `More for ${source}` }));
+    const menu = screen.getByRole('menu', { name: `More for ${source}` });
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([item]);
+    await user.click(within(menu).getByRole('menuitem', { name: item }));
+  };
+
   it('turns models.dev off after asking, with the note, and says so', async () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
-    const sw = within(catalogs).getByRole('switch', { name: 'models.dev on' });
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-    await user.click(sw);
+    await pick(user, 'models.dev', 'Turn off');
     const dlg = await screen.findByRole('dialog', { name: 'Turn off models.dev?' });
     expect(within(dlg).getByText(/^bobr stops fetching models\.dev for every project on this server\./)).toBeTruthy();
     await user.type(within(dlg).getByRole('textbox', { name: 'Note (optional)' }), 'prices come from our own file now');
     await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
     expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Turned off models.dev.')).toBeTruthy();
-    // The card's line is for what a check found: a switch says nothing there.
+    // The card's line is for what a check found: a turned source says nothing there.
     expect(document.querySelector('.up-said')!.textContent).toBe('');
     const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/modelsdev')!;
     expect(JSON.parse(put.body!)).toEqual({ enabled: false });
     expect(put.headers['X-Bobr-Reason']).toBe('prices come from our own file now');
     await waitFor(() => {
-      const row = within(screen.getByRole('table', { name: 'Catalog sources' })).getByText('models.dev').closest('tr') as HTMLElement;
-      expect(within(row).getByRole('switch', { name: 'models.dev on' }).getAttribute('aria-checked')).toBe('false');
-      expect(within(row.querySelector('.up-swt') as HTMLElement).getByText('Off')).toBeTruthy();
-      expect(within(row).queryByRole('button', { name: 'Check models.dev now' })).toBeNull();
+      // The row's status says it is off, and there is nothing to check.
+      expect(rowOf('models.dev').querySelector('.up-check')!.textContent).toBe('Off');
+      expect(within(rowOf('models.dev')).queryByRole('button', { name: 'Check models.dev now' })).toBeNull();
     });
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Its menu now turns it on again.
+    await user.click(within(rowOf('models.dev')).getByRole('button', { name: 'More for models.dev' }));
+    expect(screen.getByRole('menuitem').textContent).toBe('Turn on');
   });
 
   it('says what turning OpenRouter on does, and sends no note when none is given', async () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    await user.click(await screen.findByRole('switch', { name: 'OpenRouter on' }));
+    await pick(user, 'OpenRouter', 'Turn on');
     const dlg = await screen.findByRole('dialog', { name: 'Turn on OpenRouter?' });
     expect(within(dlg).getByText(/Read OpenRouter's terms first/)).toBeTruthy();
     await user.click(within(dlg).getByRole('button', { name: 'Turn on' }));
@@ -388,52 +398,48 @@ describe('turning a source on or off', () => {
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();
   });
 
-  it('reads each switch as a switch: On or Off beside it, before Check now, under a Checks head', async () => {
+  it("has no live switch: a source's menu ends its row after Check now, and its status says it is off", async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
-    expect(within(catalogs).getByRole('columnheader', { name: 'Checks' })).toBeTruthy();
-    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
-    const sw = within(md).getByRole('switch', { name: 'models.dev on' });
-    expect(within(sw.closest('.up-swt') as HTMLElement).getByText('On')).toBeTruthy();
-    expect(md.textContent!.indexOf('On')).toBeLessThan(md.textContent!.indexOf('Check now'));
-    // The heading's switch, with its words, comes before the vendors' Check now.
-    const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
-    expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check now'));
-    const ends = head.querySelector('.up-ends') as HTMLElement;
-    expect(within(ends).getByRole('switch', { name: "Your vendors' lists on" })).toBeTruthy();
-    expect(within(ends).getByRole('button', { name: 'Check every vendor now' })).toBeTruthy();
-    expect(within(md).getByRole('button', { name: 'Check models.dev now' }).closest('td')!.classList.contains('dtbl-aside')).toBe(true);
-    const seed = within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement;
-    expect(within(seed).getByText('Runs once').className).toBe('muted up-nw');
-    expect(within(seed).queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(within(catalogs).queryByRole('columnheader', { name: 'Checks' })).toBeNull();
+    const buttons = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(buttons(rowOf('models.dev'))).toEqual(['Check models.dev now', 'More for models.dev']);
+    expect(rowOf('OpenRouter').querySelector('.up-check')!.textContent).toBe('Off');
+    expect(buttons(rowOf('OpenRouter'))).toEqual(['More for OpenRouter']);
+    // On a phone what a row does stands at the end of its first line.
+    expect(rowOf('models.dev').querySelector('.up-acts')!.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+    // The heading of the vendors' lists holds theirs, in the same order.
+    const head = screen.getByRole('heading', { name: "Your vendors' lists" }).closest('.up-h') as HTMLElement;
+    expect(buttons(head)).toEqual(['Check every vendor now', "More for the vendors' lists"]);
   });
 
-  it("puts the vendors' switch in its heading, and cancel writes nothing", async () => {
+  it("turns the vendors' lists from their heading's menu, and cancel writes nothing", async () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const sw = await screen.findByRole('switch', { name: "Your vendors' lists on" });
-    expect(sw.closest('.up-h')).toBeTruthy();
-    await user.click(sw);
+    await pick(user, "the vendors' lists", 'Turn off');
     const dlg = await screen.findByRole('dialog', { name: "Turn off the vendors' lists?" });
     await user.click(within(dlg).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
-  it('has no switch for the snapshot', async () => {
+  it('has no menu for the snapshot, which loads once', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
-    expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('switch')).toBeNull();
+    await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(rowOf('Built-in snapshot')).queryByRole('button')).toBeNull();
+    expect(within(rowOf('Built-in snapshot')).getByText('Once')).toBeTruthy();
   });
 
-  it('draws no switch at all for a caller the server says may not change sources', async () => {
+  it('draws no menu at all for a caller the server says may not change sources', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ editable: false }), ...registry] });
-    await screen.findByRole('table', { name: 'Catalog sources' });
-    expect(screen.queryByRole('switch')).toBeNull();
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(catalogs.closest('.card') as HTMLElement).queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(within(rowOf('models.dev')).getByRole('button', { name: 'Check models.dev now' })).toBeTruthy();
   });
 
   it('refuses a note no header can carry, and writes nothing', async () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    await pick(user, 'LiteLLM', 'Turn off');
     const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
     const note = 'é'.repeat(501); // 1,002 bytes, over the 1,000 a header holds
     await user.click(within(dlg).getByRole('textbox', { name: 'Note (optional)' }));
@@ -450,7 +456,7 @@ describe('turning a source on or off', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'catalog sources are set in the catalog admin project, demo' } } }),
     };
     const { user } = renderWithApp({ hash: '#/upstream', routes: [refuse, ...sourceRoutes(), ...registry] });
-    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    await pick(user, 'LiteLLM', 'Turn off');
     const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
     await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
     expect((await within(dlg).findByRole('alert')).textContent).toBe('catalog sources are set in the catalog admin project, demo');

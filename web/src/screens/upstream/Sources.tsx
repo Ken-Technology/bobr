@@ -3,7 +3,7 @@
 
 // SourcesCard is "Where bobr looks": each vendor's own model list and the public catalogs, with their last check,
 // and a sync of one source, of every vendor, or of everything. An admin of the catalog admin project turns a source
-// on or off with its switch.
+// on or off from its row's menu.
 import { type ReactElement, useState } from 'react';
 import { api } from '../../api/client';
 import { count } from '../../lib/format';
@@ -13,8 +13,9 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
-import { ConfirmDialog, Switch } from '../../ui/form';
+import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { useReloadInbox } from '../inbox/count';
@@ -63,7 +64,7 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
     }
   };
 
-  // turning is the source whose switch was clicked and the state it would go to; the dialog asks before the write.
+  // turning is the source whose Turn on or Turn off was picked and the state it would go to; the dialog asks before the write.
   const [turning, setTurning] = useState<{ source: Source; on: boolean }>();
   const [sending, setSending] = useState(false);
   const [turnError, setTurnError] = useState<string>();
@@ -80,7 +81,7 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
     setTurnError(undefined);
     try {
       await api.send('PUT', `${SOURCES}/${encodeURIComponent(turning.source.name)}`, { enabled: turning.on }, { reason: note || undefined });
-      // The card's line is for what a check found: a switch is a write, and says so in a toast as every write does.
+      // The card's line is for what a check found: turning a source is a write, and says so in a toast as every write does.
       setSaid(undefined);
       toast(switchedText(turning.source, turning.on));
       closeTurn();
@@ -91,24 +92,32 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
       setSending(false);
     }
   };
-  // onOff is a source's switch: only where the server says the caller may change it, never for the snapshot, which
-  // loads once into an empty catalog. Beside it its state reads On or Off, so it reads as a switch and not as the
-  // label of a button near it; its name for a screen reader names the source.
-  const onOff = (s: Source) => s.editable && s.kind !== 'seed' && (
-    <Switch className="up-swt" aria-label={`${sourceLabel(s)} on`} label={s.enabled ? 'On' : 'Off'} checked={s.enabled}
-      onChange={(on) => setTurning({ source: s, on })} />
+  // acts is what can be done with a source, at the end of its row or of the vendors' heading: Check now, then its menu,
+  // which turns it on or off. The menu is only where the server says the caller may change the source, never for the
+  // snapshot, which loads once into an empty catalog. Whether it is on is the row's status to say.
+  const mayTurn = (s: Source) => s.editable && s.kind !== 'seed';
+  const acts = (s: Source, checkLabel: string) => (
+    <span className="up-acts">
+      {canCheck && checkable(s) && (
+        <Button size="sm" variant="ghost" held={held} aria-label={checkLabel} onClick={() => check(s.name)}>{label(s.name, 'Check now')}</Button>
+      )}
+      {mayTurn(s) && (
+        <MoreMenu label={`More for ${switchName(s)}`}
+          items={[{ key: 'turn', label: s.enabled ? 'Turn off' : 'Turn on', run: () => setTurning({ source: s, on: !s.enabled }) }]} />
+      )}
+    </span>
   );
 
   const all = list.data?.sources ?? [];
   const vendors = all.find((s) => s.kind === 'vendors');
   const catalogs = all.filter((s) => s.kind !== 'vendors');
 
-  // GRID is the columns both tables share, so Last check, the switches and Check now line up across the card: name
-  // 180px, details the rest, how often 120px, last check 240px, then the switch and the button 96px each. A column
+  // GRID is the columns both tables share, so Last check and what a row does line up across the card: name 180px,
+  // details the rest, how often 120px, last check 240px, then Check now and the menu in one column of 152px. A column
   // that does not apply to a table is blank, and a phone leaves it out.
-  const hasSwitch = catalogs.some((s) => s.editable);
+  const ACTS = '152px';
+  const hasActs = canCheck || catalogs.some(mayTurn);
   const blank = <T,>(key: string, width: string): Column<T> => ({ key, header: '', width, hidePhone: true, cell: () => false });
-  const ends = <T,>(): Column<T>[] => [...(hasSwitch ? [blank<T>('on', '96px')] : []), ...(canCheck ? [blank<T>('check', '96px')] : [])];
 
   const vendorCols: Column<VendorList>[] = [
     { key: 'vendor', header: 'Vendor', width: '180px', cell: (v) => <EntityLink kind="vendor" name={v.vendor} preview={false} /> },
@@ -124,7 +133,7 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
         return <>{lastCheck(st)}<a className="link up-fix" href={entityHref('vendor', v.vendor)}>Open the vendor page</a></>;
       },
     },
-    ...ends<VendorList>(),
+    ...(hasActs ? [blank<VendorList>('acts', ACTS)] : []),
   ];
   const sourceCols: Column<Source>[] = [
     {
@@ -138,19 +147,10 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
     { key: 'every', header: 'How often', width: '120px', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
     { key: 'last', header: 'Last check', width: '240px', phoneLabel: false, cell: (s) => lastCheck(sourceState(s)) },
   ];
-  // The switch comes before Check now, under its own head, so neither reads as the other's label.
-  // The snapshot has no switch: it loads once, and its cell says so.
-  if (hasSwitch) {
-    sourceCols.push({ key: 'on', header: 'Checks', width: '96px', cell: (s) => (s.kind === 'seed' ? <span className="muted up-nw">Runs once</span> : onOff(s)) });
-  }
-  if (canCheck) {
+  if (hasActs) {
     sourceCols.push({
-      key: 'check', header: '', align: 'right', width: '96px', phoneAside: true,
-      cell: (s) => checkable(s) && (
-        <Button size="sm" variant="ghost" held={held} aria-label={`Check ${sourceLabel(s)} now`} onClick={() => check(s.name)}>
-          {label(s.name, 'Check now')}
-        </Button>
-      ),
+      key: 'acts', header: '', label: 'Actions', align: 'right', width: ACTS, phoneAside: true,
+      cell: (s) => (canCheck && checkable(s)) || mayTurn(s) ? acts(s, `Check ${sourceLabel(s)} now`) : false,
     });
   }
 
@@ -173,13 +173,8 @@ export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVend
               {/* The run as a whole: off, never run or failed says why every row below is stale. */}
               {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
             </div>
-            {/* Over the tables' Checks and button columns, so the switch and Check now line up with each source's. */}
-            <div className="up-ends">
-              {vendors && onOff(vendors)}
-              {canCheck && vendors && checkable(vendors) && (
-                <Button size="sm" variant="ghost" held={held} aria-label="Check every vendor now" onClick={() => check('vendors')}>{label('vendors', 'Check now')}</Button>
-              )}
-            </div>
+            {/* At the card's right edge, so its Check now and menu line up with each source's. */}
+            {vendors && acts(vendors, 'Check every vendor now')}
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
             empty={noVendors ? (
