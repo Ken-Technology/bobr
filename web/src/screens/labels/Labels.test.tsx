@@ -455,7 +455,7 @@ describe('labels', () => {
   const queueRow = async (rubric: string) => (await within(await screen.findByRole('table', { name: 'Label queues' })).findByRole('rowheader', { name: rubric })).closest('tr') as HTMLElement;
   const cellOf = (r: HTMLElement, label: string) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === label)!;
 
-  // The graders found the rows gave no way forward: no status, no progress and no action. A row now leads with
+  // The rows gave no way forward: no status, no progress and no action. A row now leads with
   // its status mark, says how many of its answers are labelled, and ends with Label.
   it('lists the queues in a table: the status mark, the rubric, labelled of total, what is left and a Label action', async () => {
     renderWithApp({ routes: labelRoutes(), hash: '#/labels' });

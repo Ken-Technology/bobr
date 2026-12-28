@@ -128,7 +128,7 @@ describe('experiment list', () => {
     expect(cellOf('classify-small', 'Primary metric').textContent).toContain('error_rateNo report yet');
   });
 
-  // The graders' finding: "35 days" broke over two lines and the verdict sat in a different place in every row.
+  // "35 days" broke over two lines and the verdict sat in a different place in every row.
   it('has the verdict in a column of its own and one line per fact', async () => {
     renderWithApp({ routes: listFixtures, hash: '#/experiments' });
     await screen.findByRole('link', { name: 'draft-concise' });

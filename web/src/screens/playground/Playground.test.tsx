@@ -293,7 +293,7 @@ describe('playground', () => {
     expect(pick.selectedOptions[0].text).toBe('No example to fill from');
   });
 
-  // The audit found it: Run went ahead with required variables empty, and every column answered with a refusal.
+  // Run went ahead with required variables empty, and every column answered with a refusal.
   it('asks for the required variables before it runs', async () => {
     const { user, calls } = await opened(playgroundFixtures());
     await user.click(button('Run'));
@@ -423,7 +423,7 @@ describe('playground', () => {
     expect(stored).not.toHaveBeenCalled();
   });
 
-  // The graders' finding: the answer was below the fold of one stacked form. Its place is there from the start, beside
+  // The answer was below the fold of one stacked form. Its place is there from the start, beside
   // what the column sends (playground.css), and says what fills it.
   it("keeps each column's output in its place before, during and after a run", async () => {
     let release: (() => void) | undefined;
@@ -448,7 +448,7 @@ describe('playground', () => {
     expect(out(1).textContent).not.toContain('Running');
   });
 
-  // The graders' finding: one gray line in a blank half card. The output's place holds the kit's small empty state,
+  // An output with nothing yet was one gray line in a blank half card. The output's place holds the kit's small empty state,
   // which the stylesheet centres in it: an icon, a title, one sentence, and the shortcut that runs.
   it("draws an output that has nothing yet as the kit's empty state, with the Run shortcut", async () => {
     await opened(playgroundFixtures());
@@ -526,7 +526,7 @@ describe('playground', () => {
     expect(runs(calls)).toHaveLength(0);
   });
 
-  // The graders' finding: with No operation picked, Model read "the operation's" as a value and the three under it
+  // With No operation picked, Model read "the operation's" as a value and the three under it
   // as placeholders. An unset field says what it takes the same way in all four: in the placeholder's tone, and of
   // the operation only when the column has one.
   const unset = (col: HTMLElement) => {

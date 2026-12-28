@@ -478,8 +478,8 @@ describe('judges list on the toolbar', () => {
 
 describe('judge page header', () => {
   // Every record page's header reads the same: the name, its version as the outlined chip, its state, then the
-  // actions with the outline buttons first and the page's one filled button last. The graders found the judge's
-  // filled button down in the body, and its state before its version.
+  // actions with the outline buttons first and the page's one filled button last. The judge's filled
+  // button was down in the body, and its state before its version.
   it("heads the page as the kit's header does: the version chip, then the state, then the actions with the filled one last", async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     await screen.findByRole('heading', { name: 'The numbers' });
@@ -903,7 +903,7 @@ describe('judge page', () => {
     expect(css).toMatch(/\.jg \.jt-go > \.jg-run\{flex-basis:100%;order:1;margin:0;text-align:right\}/);
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const lead = await screen.findByRole('heading', { name: /^Not trusted yet: / });
-    // Its only children keep a word joined by a hyphen on one line: the graders saw it break inside "held-out".
+    // Its only children keep a word joined by a hyphen on one line: it broke inside "held-out".
     expect([...lead.children].map((c) => [c.className, c.textContent])).toEqual([['jt-nw', 'held-out']]);
     expect(lead.closest('section')!.querySelector('.jt-ic')!.className).toBe('jt-ic warn');
   });
