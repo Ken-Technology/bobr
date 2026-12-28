@@ -985,10 +985,12 @@ func TestViewsSharedViewDeletedAtThePersonalAddress(t *testing.T) {
 	}
 }
 
-// A caller's own view that shadowed the project's shared one of the name, deleted since a page read it, is gone:
-// the page's second DELETE with the updated_at it read answers 404, and its PUT answers that the view was deleted
-// since it was read. Neither says the view is the project's, which would send the page on to delete or replace the
-// shared one under the same name. The shared view's own updated_at still gets that sentence.
+// A caller's own view that shadowed the project's shared one of the name, deleted since a page read it: the page's
+// second DELETE and its PUT with the updated_at it read answer 409 with a sentence that says the caller's own view
+// was deleted or the project's changed, and to read again. The server cannot tell the two apart: both find no view
+// of the caller's and a shared one with another updated_at. Neither says the view is the project's, which would
+// send the page on to delete or replace the shared one under the same name. The shared view's own updated_at still
+// gets that sentence.
 func TestViewsOwnViewDeletedBesideTheSharedOne(t *testing.T) {
 	srv := servertest.Start(t)
 	ana, changer := viewsKey(t, srv, "ana", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
@@ -1006,14 +1008,15 @@ func TestViewsOwnViewDeletedBesideTheSharedOne(t *testing.T) {
 		t.Fatalf("DELETE ana's own: %d %s", resp.StatusCode, body)
 	}
 	// The other tab still shows it, and deletes or saves it with the updated_at it read.
+	const either = "Your own view board was deleted, or the project's view board changed since it was read. Read it again."
 	resp, body := viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/board"+expected(own.UpdatedAt), "")
-	wantError(t, resp, body, http.StatusNotFound, "not_found", "view board not found")
+	wantError(t, resp, body, http.StatusConflict, "conflict", either)
 	at, err := json.Marshal(own.UpdatedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp, body = viewsAs(t, srv, ana, "PUT", "/admin/v1/views/board", plain+`,"expected_updated_at":`+string(at)+`}`)
-	wantError(t, resp, body, http.StatusConflict, "conflict", "view board was deleted since it was read")
+	wantError(t, resp, body, http.StatusConflict, "conflict", either)
 	// The view GET answers at ana's address now is the project's, and its updated_at says so.
 	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/board", ""); !reflect.DeepEqual(got, shared) {
 		t.Fatalf("GET at ana's address after the delete: %+v, want the shared view %+v", got, shared)
@@ -1027,6 +1030,98 @@ func TestViewsOwnViewDeletedBesideTheSharedOne(t *testing.T) {
 	wantError(t, resp, body, http.StatusConflict, "conflict", "view board is the project's shared view, not your own: send the write with shared=true")
 	if stored, err := srv.Store.ListViews(context.Background(), "demo", "ana"); err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], shared) {
 		t.Fatalf("after the refused deletes and writes: %+v %v, want only the shared view as stored", stored, err)
+	}
+}
+
+// The project's shared view, read at the address without shared and saved by a teammate since: the caller's PUT and
+// DELETE there with the updated_at they read answer 409 and say to read it again. Before, the PUT said the view was
+// deleted and the DELETE answered 404, while GET at that address still answered the view. bobr view save and the MCP
+// tool view_save print the server's sentence, and nothing is written or deleted.
+func TestViewsSharedViewChangedSinceItWasReadAtThePersonalAddress(t *testing.T) {
+	srv := servertest.Start(t)
+	ana, changer := viewsKey(t, srv, "ana", core.RoleRead), viewsKey(t, srv, "changer", core.RoleChange)
+	const either = "Your own view board was deleted, or the project's view board changed since it was read. Read it again."
+	const plain = `{"page":"analytics","query":{"measures":["calls"]}`
+	viewDo(t, srv, changer, "PUT", "/admin/v1/views/board?shared=true", plain+`}`)
+	// The CLI reads the view with view show, at the personal address: it answers the project's.
+	var shown core.View
+	if err := json.Unmarshal([]byte(srv.MustCLI(t, "view", "show", "board", "--json")), &shown); err != nil || shown.Owner != "" {
+		t.Fatalf("view show board: %v %+v, want the shared view", err, shown)
+	}
+	read := viewDo(t, srv, ana, "GET", "/admin/v1/views/board", "")
+	if read.Owner != "" || !read.UpdatedAt.Equal(shown.UpdatedAt) {
+		t.Fatalf("GET at ana's address: %+v, want the shared view the CLI read", read)
+	}
+	// A teammate saves the shared view.
+	saved := viewDo(t, srv, changer, "PUT", "/admin/v1/views/board?shared=true", `{"page":"analytics","query":{"measures":["errors"]}}`)
+	if saved.UpdatedAt.Equal(read.UpdatedAt) {
+		t.Fatalf("the teammate's save kept the updated_at %v", saved.UpdatedAt)
+	}
+
+	at, err := json.Marshal(read.UpdatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readAt := read.UpdatedAt.Format(time.RFC3339Nano)
+	resp, body := viewsAs(t, srv, ana, "PUT", "/admin/v1/views/board", plain+`,"expected_updated_at":`+string(at)+`}`)
+	wantError(t, resp, body, http.StatusConflict, "conflict", either)
+	resp, body = viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/board?expected_updated_at="+url.QueryEscape(readAt), "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", either)
+	// GET there still answers the view, as the teammate saved it.
+	if got := viewDo(t, srv, ana, "GET", "/admin/v1/views/board", ""); !reflect.DeepEqual(got, saved) {
+		t.Fatalf("GET at ana's address after the refusals: %+v, want the shared view as saved %+v", got, saved)
+	}
+	// The CLI and the MCP tool print the server's sentence.
+	out, errOut, code := srv.CLI(t, "view", "save", "board", "--measure", "calls", "--expected-updated-at", readAt)
+	if code != cli.ExitAPI || !strings.Contains(out+errOut, either) {
+		t.Fatalf("view save at the personal address: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+	res := mcpTool(t, srv, "view_save", map[string]any{"name": "board", "measure": "calls", "expected-updated-at": readAt})
+	if res["isError"] != true || !strings.Contains(mcpText(res), either) {
+		t.Fatalf("the MCP tool view_save at the personal address answered %v", res)
+	}
+	for _, owner := range []string{"ana", "admin"} {
+		if stored, err := srv.Store.ListViews(context.Background(), "demo", owner); err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], saved) {
+			t.Fatalf("after the refused writes and deletes, %s sees %+v %v, want only the shared view as saved", owner, stored, err)
+		}
+	}
+	// Read again, as the sentence says, the write is told the view is the project's, and with shared it goes through.
+	resp, body = viewsAs(t, srv, ana, "DELETE", "/admin/v1/views/board?expected_updated_at="+url.QueryEscape(saved.UpdatedAt.Format(time.RFC3339Nano)), "")
+	wantError(t, resp, body, http.StatusConflict, "conflict", "view board is the project's shared view, not your own: send the delete with shared=true")
+	if resp, body := viewsAs(t, srv, changer, "DELETE", "/admin/v1/views/board?shared=true&expected_updated_at="+url.QueryEscape(saved.UpdatedAt.Format(time.RFC3339Nano)), ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE with shared=true and the updated_at read again: %d %s", resp.StatusCode, body)
+	}
+}
+
+// A caller's own view under a preset's name, deleted since a page read it: the page's second DELETE with the
+// updated_at it read answers 404, as for any view of the caller's own that is gone, so a client treats it as
+// deleted already. Before, it answered 403 "presets cannot be deleted", which is the answer to a delete that names
+// no updated_at: that one read nothing, and the only view of the name is the preset.
+func TestViewsOwnViewUnderAPresetNameDeletedSinceItWasRead(t *testing.T) {
+	srv := servertest.Start(t)
+	ana := viewsKey(t, srv, "ana", core.RoleRead)
+	const path = "/admin/v1/views/cost-by-operation"
+	own := viewDo(t, srv, ana, "PUT", path, `{"page":"analytics","query":{"measures":["errors"]}}`)
+	if own.Owner != "ana" {
+		t.Fatalf("ana's own view under the preset's name: %+v", own)
+	}
+	expected := "?expected_updated_at=" + url.QueryEscape(own.UpdatedAt.Format(time.RFC3339Nano))
+	// One tab deletes it.
+	if resp, body := viewsAs(t, srv, ana, "DELETE", path+expected, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE ana's own: %d %s", resp.StatusCode, body)
+	}
+	// The other tab still shows it, and deletes it with the updated_at it read.
+	resp, body := viewsAs(t, srv, ana, "DELETE", path+expected, "")
+	wantError(t, resp, body, http.StatusNotFound, "not_found", "view cost-by-operation not found")
+	// A delete that names no updated_at is told what the name is now: the preset.
+	resp, body = viewsAs(t, srv, ana, "DELETE", path, "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+	// The preset's own address answers 403 with or without one, as before.
+	changer := viewsKey(t, srv, "changer", core.RoleChange)
+	resp, body = viewsAs(t, srv, changer, "DELETE", path+expected+"&shared=true", "")
+	wantError(t, resp, body, http.StatusForbidden, "forbidden", "presets cannot be deleted")
+	if got := viewDo(t, srv, ana, "GET", path, ""); got.Owner != "" || got.UpdatedBy != "bobr" {
+		t.Fatalf("GET after the deletes: %+v, want the preset", got)
 	}
 }
 

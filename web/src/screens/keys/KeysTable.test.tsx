@@ -244,10 +244,10 @@ describe('agents, API keys and people', () => {
       .toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
   });
 
-  it("opens the kit's card of an agent from a name: its quota's amounts under the bar and its last failure with its time, read when it opens", async () => {
+  it("opens the kit's card of an agent from a name: its quota's amounts under the bar and its last failed attempt with its time, read when it opens", async () => {
     const failed: FixtureRoute = {
       method: 'GET', path: '/admin/v1/calls',
-      reply: (req) => ({ body: { next_cursor: '', calls: req.query.get('q') === 'caller:support-bot' && req.query.get('status') === 'error'
+      reply: (req) => ({ body: { next_cursor: '', calls: req.query.get('q') === 'caller:support-bot -status:ok'
         ? [{ id: 'r1', call_id: 'c1', caller: 'support-bot', status: 'error', error_kind: 'rate_limited', vendor: 'fake-a', attempt: 1, started_at: '2026-12-15T09:00:00Z' }] : [] } }),
     };
     const { calls } = await renderSettled({ routes: [failed, ...routes()], hash: '#/agents' });
@@ -256,26 +256,30 @@ describe('agents, API keys and people', () => {
     fireEvent.mouseEnter(within(row('support-bot')).getByRole('link', { name: 'support-bot' }));
     const card = await screen.findByRole('dialog', { name: 'Agent support-bot' });
     const rows = () => Object.fromEntries([...card.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
-    await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} 3\u00a0h\u00a0ago`));
-    // What failed is the link to that call, and the time keeps to one line.
-    expect(within(card).getByRole('link', { name: errorWords('rate_limited') }).getAttribute('href')).toBe('#/calls/c1');
+    // It is the kit's line: worded as an attempt, since the call list holds a row an attempt, with the vendor it
+    // failed on, and the link opens the attempt's call.
+    await waitFor(() => expect(rows()['Last failed attempt']).toBe(`${errorWords('rate_limited')} on fake-a 3\u00a0h\u00a0ago`));
+    expect(within(card).getByRole('link', { name: `${errorWords('rate_limited')} on fake-a` }).getAttribute('href')).toBe('#/calls/c1');
+    // The time keeps to one line, in a part of its own: a card as narrow as this one would break it between the
+    // number and "ago".
+    expect(card.querySelector('time')!.closest('.hc-pair > span')).toBeTruthy();
     // The quota is the kit's bar over the amounts the row's percent stands for.
     expect(within(card).getByRole('meter', { name: 'support-bot quota used' }).className).toBe('mtr sm');
     expect(rows()['Monthly quota']).toMatch(/^\$[\d,.]+ of \$3,000\.00/);
     // What the row's own cells say is not said again: no chip of calls, spend or errors, no client and no role.
     expect(card.querySelector('.hc-chips')).toBeNull();
-    expect(Object.keys(rows())).toEqual(['Monthly quota', 'Last failure']);
-    // One read of the caller's newest failed call of the 24 hours the cards count.
+    expect(Object.keys(rows())).toEqual(['Monthly quota', 'Last failed attempt']);
+    // One read of the caller's newest attempts that did not answer, of the 24 hours the cards count.
     expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => Object.fromEntries(c.query)))
-      .toEqual([{ q: 'caller:support-bot', status: 'error', since: '2026-12-14T12:00:00.000Z', limit: '1' }]);
+      .toEqual([{ q: 'caller:support-bot -status:ok', since: '2026-12-14T12:00:00.000Z', limit: '5' }]);
     // The screen draws no card of its own: the one card of an agent is the kit's (ui/EntityLink.tsx's AgentCard).
     expect(await cssOf('keys.css')).not.toMatch(/\.ky-c[tq]\b/);
     cleanup();
-    // A key with no quota and no failed call has the one row, which says so.
+    // A key with no quota and no failed attempt has the one row, which says so.
     await renderSettled({ routes: [failed, ...routes()], hash: '#/agents' });
     fireEvent.mouseEnter(within(row('ci-deploy')).getByRole('link', { name: 'ci-deploy' }));
     const other = await screen.findByRole('dialog', { name: 'Agent ci-deploy' });
-    await waitFor(() => expect(other.textContent).toContain('Last failureNone in 24 hours'));
+    await waitFor(() => expect(other.textContent).toContain('Last failed attemptNone in 24 hours'));
     expect(other.querySelector('[role="meter"]')).toBeNull();
   });
 

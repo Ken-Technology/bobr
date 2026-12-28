@@ -171,10 +171,13 @@ func TestViewsStoreSharedViewReadAsOwn(t *testing.T) {
 	}
 }
 
-// An owner's view that shadowed the project's shared one of the name and was deleted since it was read is gone, not
-// "the project's": a delete with the updated_at read of it is not found, and a write says it was deleted. Only the
-// updated_at of the shared view, which a read at the owner's address answers once the owner has none, gets the
-// sentence that names shared=true. So a page that still shows the deleted view is never told to delete the project's.
+// An owner's view that shadowed the project's shared one of the name and was deleted since it was read: a delete or
+// a write with the updated_at read of it finds no view of the owner's and a shared one with another updated_at.
+// That is also what a reader of the shared view at the owner's address finds once the shared view was written
+// again, and the store cannot tell the two apart, so both get one conflict whose sentence covers both and sends
+// the caller to read again. Only the updated_at the shared view has now, which a read at the owner's address
+// answers once the owner has none, gets the sentence that names shared=true. So a page that still shows the deleted
+// view is never told to delete the project's.
 func TestViewsStoreOwnViewDeletedBesideShared(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()
@@ -199,13 +202,14 @@ func TestViewsStoreOwnViewDeletedBesideShared(t *testing.T) {
 		}
 	}
 	// Her other tab still holds it, and sends the updated_at it read.
-	if _, err := st.TakeView(ctx, "views-o1", "ana", "board", &own.UpdatedAt); !errors.Is(err, core.ErrNotFound) || err.Error() != "view board not found" {
-		t.Fatalf("a second delete of ana's own with the updated_at read of it: %v, want not found", err)
+	const either = "Your own view board was deleted, or the project's view board changed since it was read. Read it again."
+	if _, err := st.TakeView(ctx, "views-o1", "ana", "board", &own.UpdatedAt); !errors.Is(err, core.ErrConflict) || err.Error() != either {
+		t.Fatalf("a second delete of ana's own with the updated_at read of it: %v, want a conflict: %s", err, either)
 	}
 	next := own
 	next.UpdatedAt = at.Add(2 * time.Hour)
-	if err := st.PutViewIfUnchanged(ctx, next, own.UpdatedAt); !errors.Is(err, core.ErrConflict) || err.Error() != "view board was deleted since it was read" {
-		t.Fatalf("a write to ana's own with the updated_at read of it: %v, want a conflict: deleted since it was read", err)
+	if err := st.PutViewIfUnchanged(ctx, next, own.UpdatedAt); !errors.Is(err, core.ErrConflict) || err.Error() != either {
+		t.Fatalf("a write to ana's own with the updated_at read of it: %v, want a conflict: %s", err, either)
 	}
 	onlyShared("the refused delete and write")
 	// The shared view's updated_at is what a read at ana's address answers now: that one is the project's.
@@ -222,4 +226,55 @@ func TestViewsStoreOwnViewDeletedBesideShared(t *testing.T) {
 		t.Fatalf("a delete of ana's own with no updated_at: %v, want a conflict", err)
 	}
 	onlyShared("every refused delete and write")
+}
+
+// The project's shared view, read at an owner's address who has none of the name, and written again by someone
+// else since: the owner's write and delete with the updated_at they read are conflicts, and neither says the view
+// was deleted or is not found, which it is not: a read at that address still answers it. The sentence covers this
+// reading and the other one the store cannot tell from it, a view of the owner's own deleted since.
+func TestViewsStoreSharedViewChangedSinceReadAsOwn(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
+	shared := core.View{Project: "views-c1", Owner: "", Name: "board", Page: "analytics",
+		Query: core.QuerySpec{Measures: []string{"calls"}}, UpdatedAt: at, UpdatedBy: "bo"}
+	if err := st.PutView(ctx, shared); err != nil {
+		t.Fatal(err)
+	}
+	// Ana reads it at her address (updated_at at); then a teammate saves the shared view.
+	saved := shared
+	saved.Query, saved.UpdatedAt = core.QuerySpec{Measures: []string{"errors"}}, at.Add(time.Hour)
+	if err := st.PutViewIfUnchanged(ctx, saved, at); err != nil {
+		t.Fatal(err)
+	}
+	const either = "Your own view board was deleted, or the project's view board changed since it was read. Read it again."
+	own := shared
+	own.Owner, own.UpdatedAt, own.UpdatedBy = "ana", at.Add(2*time.Hour), "ana"
+	if err := st.PutViewIfUnchanged(ctx, own, at); !errors.Is(err, core.ErrConflict) || err.Error() != either {
+		t.Fatalf("a write at ana's address with the updated_at the shared view had: %v, want a conflict: %s", err, either)
+	}
+	if _, err := st.TakeView(ctx, "views-c1", "ana", "board", &at); !errors.Is(err, core.ErrConflict) || err.Error() != either {
+		t.Fatalf("a delete at ana's address with the updated_at the shared view had: %v, want a conflict: %s", err, either)
+	}
+	if vs, err := st.ListViews(ctx, "views-c1", "ana"); err != nil || len(vs) != 1 || !reflect.DeepEqual(vs[0], saved) {
+		t.Fatalf("after the refused write and delete: %+v %v, want only the shared view as saved", vs, err)
+	}
+	// At the shared address the same updated_at is a view written since, in the words that always said so.
+	const changed = "view board was changed by another write since it was read"
+	if err := st.PutViewIfUnchanged(ctx, shared, at); !errors.Is(err, core.ErrConflict) || err.Error() != changed {
+		t.Fatalf("a write at the shared address with the old updated_at: %v, want a conflict: %s", err, changed)
+	}
+	if _, err := st.TakeView(ctx, "views-c1", "", "board", &at); !errors.Is(err, core.ErrConflict) || err.Error() != changed {
+		t.Fatalf("a delete at the shared address with the old updated_at: %v, want a conflict: %s", err, changed)
+	}
+	// With no shared view of the name the owner's view that is gone was deleted, and a delete finds nothing.
+	if err := st.DeleteView(ctx, "views-c1", "", "board"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutViewIfUnchanged(ctx, own, at); !errors.Is(err, core.ErrConflict) || err.Error() != "view board was deleted since it was read" {
+		t.Fatalf("a write to a view of ana's own that is gone, no shared one: %v", err)
+	}
+	if _, err := st.TakeView(ctx, "views-c1", "ana", "board", &at); !errors.Is(err, core.ErrNotFound) || err.Error() != "view board not found" {
+		t.Fatalf("a delete of a view of ana's own that is gone, no shared one: %v, want not found", err)
+	}
 }

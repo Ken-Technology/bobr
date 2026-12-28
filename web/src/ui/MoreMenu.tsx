@@ -10,9 +10,9 @@
 // reader meets it. Its reason says why: as its tooltip, and as its description on the page. When any row has an
 // icon, a row without one is indented by an icon's width, so the labels line up. Styled by styles/menu.css.
 //
-// In a page header's actions (ui/kit.tsx's PageHeader) the menu is the bar's own: on a phone, when the bar folds
-// its plain buttons away, their rows are listed here first, before the menu's own, so the bar has one More and
-// not two. HeaderFolds is how the header hands them over; anywhere else the menu holds its items alone.
+// Straight in a page header's actions (ui/kit.tsx's PageHeader) the menu is the bar's own: on a phone, when the
+// bar folds its plain buttons away, their rows are listed here first, before the menu's own, so the bar has one
+// More and not two. HeaderFolds is how the header hands them over; anywhere else the menu holds its items alone.
 import { createContext, type KeyboardEvent, type ReactElement, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import '../styles/menu.css';
 import { Icon, IconButton, type IconName } from './kit';
@@ -24,9 +24,10 @@ export interface MoreItem {
 }
 
 // HeaderFolds is what a page header says to the menus drawn in its actions: the rows of the buttons its bar
-// folded away (none while the bar draws them), and host, the one menu that lists them, the first in the bar.
-// A menu there marks itself data-hdr, which is how the header tells a menu that can take its rows from one the
-// page drew by hand.
+// folded away (none while the bar draws them), and host, the one menu that lists them, the first the page put
+// straight in the actions. A menu under a header marks itself data-hdr, which is how the header tells a menu
+// that can take its rows from one the page drew by hand. Only the host lists the rows: the menu of a sheet, a
+// popover or a dialog opened from the bar hears the header too, is never its host, and holds its own rows alone.
 export const HeaderFolds = createContext<{ items: MoreItem[]; host: Element | null } | undefined>(undefined);
 
 export function MoreMenu({ items: own, label = 'More', placement = 'down' }: { items: MoreItem[]; label?: string; placement?: 'down' | 'up' }): ReactElement {

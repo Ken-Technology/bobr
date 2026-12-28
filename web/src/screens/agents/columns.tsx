@@ -162,7 +162,7 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
 
 // AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus the kit's card of an
 // agent (ui/EntityLink.tsx's AgentCard), the one every list that names an agent opens: its quota as what it spent
-// of its limit with the bar, and its last failure of the 24 hours every card counts, with its time. What the row's
+// of its limit with the bar, and its last failed attempt of the 24 hours every card counts, with its time, under the names a renamed key had. What the row's
 // own cells say (its state, the client, the role, the calls, the spend, the error rate) is not said again. state,
 // rate, now, former and quota are no longer drawn: the card reads what it shows itself, when it opens.
 export function AgentLink({ row }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date; former?: string[]; quota?: Quota }): ReactElement {

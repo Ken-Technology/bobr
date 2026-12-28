@@ -48,7 +48,7 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
-import { ViewPicker, viewWords } from '../../ui/ViewPicker';
+import { useOpenView, ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { deleteView, saveView, ViewGone } from '../dashboards/store';
@@ -264,27 +264,20 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const views = useApi<ViewList>('/admin/v1/views');
   const everyPage = views.data?.views ?? [];
   const saved = everyPage.filter((v) => v.page === 'traces');
-  const open = p.view === undefined ? undefined : saved.find((v) => v.name === p.view && v.owner === me) ?? saved.find((v) => v.name === p.view && v.owner === '');
   // A name in the address that no saved view of this page has (a link to a deleted view, a mistyped one) is
   // not an open view: the page shows the default one, and the address loses the name in place, so Back does
   // not return to it. The views have to have answered first.
-  // had is the view this page had under a name: one a list it read held, or one saved here, with the list as it
-  // was then (before). A view saved here is open before a list holds it, but only until the list is read again:
-  // from then on the list decides, so a view deleted elsewhere since does not stay in the address. When the name
-  // of a view the page had is let go, one line says the view was deleted; the filters stay as they are.
-  const had = useRef<{ name: string; before?: ViewList } | undefined>(undefined);
-  if (open) had.current = { name: open.name };
-  const known = had.current?.name === p.view;
-  const unknown = p.view !== undefined && !open && views.data !== undefined && !views.loading && !(known && had.current?.before === views.data);
-  const view = unknown ? undefined : p.view;
+  // The open view is remembered by its owner and its name (useOpenView), so a list read again that holds no view
+  // under the name, or only the other owner's (the person's own deleted elsewhere while the project has one of
+  // its name), does not put another view in its place: the name is let go, one line says why, and the filters
+  // stay as they are.
   const letGo = () => replaceHash(listHref({ ...listParams(query), view: undefined }));
-  useEffect(() => {
-    if (!unknown) return;
-    letGo();
-    if (!known) return;
-    had.current = undefined;
-    toast(`The view ${p.view} was deleted.`);
-  }, [unknown, query]);
+  const held = useOpenView({
+    name: p.view, list: views.data, settled: !views.loading, letGo,
+    found: p.view === undefined ? undefined : saved.find((v) => v.name === p.view && v.owner === me) ?? saved.find((v) => v.name === p.view && v.owner === ''),
+  });
+  const open = held.view;
+  const view = held.name;
   // Changed since its view was opened: the list is not the one the view opens. With no view open the view
   // is the default one, every trace of the last 24 hours, newest first.
   const dirty = view === undefined ? listKey(own) !== listKey({}) : !!open && listKey(own) !== listKey(viewParams(open, own));
@@ -428,7 +421,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       summary={`${viewName} · ${range.label}`} onSummary={() => navigate(listHref(own))}>
       <ScopeSwitch value="traces" />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
-        current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
+        current={view} currentOwner={held.owner} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
@@ -443,20 +436,21 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // write says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
         // deleted unseen; refused, the list is read again.
         onSave={async (name, shared, how) => {
-          await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).catch((e: unknown) => {
+          held.saved(await saveView({ name, shared, page: 'traces', query: viewQuery(own) }, how, saved).catch((e: unknown) => {
             // The open view is gone and the picker says so: the address lets go of it here, with no second line.
             if (e instanceof ViewGone && name === p.view) letGo();
             throw e;
-          }).finally(views.reload);
-          had.current = { name, before: views.data };
+          }).finally(views.reload));
           toast(`Saved the view ${name}.`);
           go({ view: name });
         }}
         onDelete={async (name, shared) => {
           const deleted = await deleteView({ name, shared, page: 'traces' }, saved).finally(views.reload);
           toast(deleted ? `Deleted the view ${name}.` : `The view ${name} was already deleted.`);
-          // A name in both groups is open as the person's own.
-          if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
+          // Only the open view takes its name with it: the other one of that name leaves it open.
+          if (name !== view || shared !== (held.owner === '')) return;
+          held.forget();
+          go({ view: undefined });
         }} />
       <RangeChip label="Time range" value={range.value} options={range.options}
         onCustom={(since, until) => go({ range: undefined, since, until })}

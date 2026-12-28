@@ -841,12 +841,12 @@ describe("an agent's page", () => {
     // The card is the kit's card of an agent, drawn on the body: the one every list that names an agent opens.
     const tip = await screen.findByRole('dialog', { name: 'Agent support-bot' });
     // What the row says (its state's icon, the client, the calls, the spend) is not said again: the card has its
-    // quota and its last failure.
+    // quota and its last failed attempt.
     expect(within(tip).queryByText('Idle: last used 1 h ago')).toBeNull();
     expect(within(tip).queryByText('Claude Code')).toBeNull();
     expect(within(tip).queryByText(/ calls, 7 days$/)).toBeNull();
     expect(within(tip).getByText('Monthly quota')).toBeTruthy();
-    expect(within(tip).getByText('Last failure')).toBeTruthy();
+    expect(within(tip).getByText('Last failed attempt')).toBeTruthy();
     expect(within(tip).getByRole('meter', { name: 'support-bot quota used' })).toBeTruthy();
     expect(within(tip).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')]).filter(([text]) => text?.startsWith('Open') || text?.startsWith('Calls'))).toEqual([
       ['Open agent', '#/agents/support-bot'], ['Calls, last 24 hours', '#/calls'],

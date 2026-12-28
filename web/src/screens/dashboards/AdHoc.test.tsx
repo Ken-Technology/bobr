@@ -291,6 +291,67 @@ describe('a chart the address describes', () => {
     expect(screen.queryByText('The view Weekly was deleted.')).toBeNull();
   });
 
+  // The open view is remembered by its owner and its name (ui/ViewPicker's useOpenView, as on Calls and Traces).
+  // A list read again that holds only the other owner's view under the name lets go of the name: no Save changes
+  // lands on a view the person did not open.
+  const rereadByDelete = async (user: User, button: string) => {
+    const menu = await openViews(user, button);
+    await user.click(menu.getByRole('button', { name: 'Delete Team' }));
+    await user.click(await menu.findByRole('button', { name: 'Delete' }));
+    return menu;
+  };
+  const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+
+  it("never saves changes over the project's view after the person's own view of that name is gone: the chart lets go of the name with one line", async () => {
+    const views = [chartView('weekly', 'ana@example.com', 'model'), chartView('weekly', '', 'operation', '2026-11-19T08:00:00Z'), chartView('team', '', 'vendor')];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?where=vendor%3Afake-a&measure=cost_usd&by=vendor&view=weekly' });
+    // The person's own Weekly is deleted in another tab. This page reads the list again when a view is deleted here.
+    views.splice(0, 1);
+    const menu = await rereadByDelete(user, 'View: Weekly, changed');
+    expect(await toasts().findByText('Your own view Weekly was deleted.')).toBeTruthy();
+    expect(toasts().getAllByText(/view Weekly was/)).toHaveLength(1);
+    // The address lets go of the name in place: the chart, its grouping and the filter stay.
+    expect(location.hash).toBe('#/dashboards?where=vendor%3Afake-a&measure=cost_usd&by=vendor');
+    expect(await screen.findByRole('complementary', { name: 'Cost by vendor' })).toBeTruthy();
+    // No view is open: the project's Weekly is a row like any other, and nothing offers to save over it.
+    expect(tools().getByRole('button', { name: 'Views' })).toBeTruthy();
+    expect(menu.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(menu.getByRole('button', { name: 'Weekly' }).getAttribute('aria-current')).toBeNull();
+    // What is left is a save as a new view, which stores only where no view is.
+    await user.click(menu.getByRole('button', { name: 'Save current as a view' }));
+    const form = within(await screen.findByRole('form', { name: 'Save view' }));
+    await user.type(form.getByRole('textbox', { name: 'Name' }), 'Weekly');
+    await user.click(form.getByRole('button', { name: 'Save' }));
+    expect(await toasts().findByText('Saved the view Weekly.')).toBeTruthy();
+    const puts = writes(sent).filter((w) => w[0] === 'PUT');
+    expect(puts).toEqual([['PUT', '/admin/v1/views/weekly', { page: 'analytics', query: { measures: ['cost_usd'], by: ['vendor'], where: 'vendor:fake-a', window: '7d' }, expected_absent: true }]]);
+    // The project's view was never written, and holds what it held.
+    expect(views.find((v) => v.name === 'weekly' && v.owner === '')!.query.by).toEqual(['operation']);
+  });
+
+  it("lets go of the project's view too when the person's own of that name was made since: Save changes never lands on the one they did not open", async () => {
+    const views = [chartView('weekly', '', 'operation', '2026-11-19T08:00:00Z'), chartView('team', '', 'vendor')];
+    const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=vendor&view=weekly' });
+    // The person saves a view of their own named Weekly in another tab.
+    views.push(chartView('weekly', 'ana@example.com', 'model', '2026-11-24T10:00:00Z'));
+    const menu = await rereadByDelete(user, 'View: Weekly, changed');
+    expect(await toasts().findByText("Your own view Weekly now opens in place of the project's.")).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards?measure=cost_usd&by=vendor');
+    expect(menu.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(writes(sent).filter((w) => w[0] === 'PUT')).toEqual([]);
+    expect(views.find((v) => v.owner === 'ana@example.com')!.query.by).toEqual(['model']);
+  });
+
+  it('lets go of a view this chart had when the list read again holds none of its name, with one line', async () => {
+    const views = [chartView('weekly', 'ana@example.com', 'model'), chartView('team', '', 'vendor')];
+    const { user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=model&view=weekly' });
+    views.splice(0, 1);
+    await rereadByDelete(user, 'View: Weekly');
+    expect(await toasts().findByText('The view Weekly was deleted.')).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards?measure=cost_usd&by=model');
+    expect(await screen.findByRole('complementary', { name: 'Cost by model' })).toBeTruthy();
+  });
+
   it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
     const views = [chartView('weekly', 'ana@example.com', 'model'), chartView('weekly', '', 'operation', '2026-11-19T08:00:00Z'), chartView('team', '', 'vendor')];
     const { calls: sent, user } = await renderSettled({ routes: over(views), hash: '#/dashboards?measure=cost_usd&by=model&view=weekly' });

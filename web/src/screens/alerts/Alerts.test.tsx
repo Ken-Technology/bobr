@@ -698,9 +698,9 @@ describe('alert panel', () => {
     expect(tip.querySelector('.d')!.textContent).toBe(`${dateShort('2026-11-25T11:00:00Z')}, ${timeOfDay('2026-11-25T11:00:00Z').slice(0, 5)}`);
     expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['fake-a62%', 'fake-b2.0%']);
     expect(chart.querySelector('line.ch-hair')).toBeTruthy();
-    // The running hour says so, and lists only the vendor that has calls in it.
+    // The running hour says so, with how far it has run (it is 12:20), and lists only the vendor that has calls in it.
     fireEvent.pointerMove(hit, { clientX: 240 });
-    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${dateShort('2026-11-25T12:00:00Z')}, ${timeOfDay('2026-11-25T12:00:00Z').slice(0, 5)}, so far`);
+    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`This hour so far, ${timeOfDay('2026-11-25T12:20:00Z').slice(0, 5)}`);
     // The same hour a day earlier reads as its own day.
     fireEvent.pointerMove(hit, { clientX: 0 });
     expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${dateShort('2026-11-24T12:00:00Z')}, ${timeOfDay('2026-11-24T12:00:00Z').slice(0, 5)}`);

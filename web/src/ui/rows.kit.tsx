@@ -17,15 +17,15 @@ import { STATUS_TONES, statusOf } from './status';
 import { StatusIcon, StatusMark } from './StatusIcon';
 
 const ADDED: IconName[] = ['home', 'clock', 'coin', 'columns', 'filter', 'expand', 'terminal', 'grid', 'search', 'check-circle', 'x-circle', 'dash-circle', 'spinner'];
-// The icons the first screens wished for, and the ones the rebuilt screens asked for.
+// The icons of a trace's page, then a link out, a row that opens, a warning, a tool call, tokens, rows and the inbox.
 const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace', 'ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
-// The icons the planners of the page tasks named.
+// The icons of the pages: a connection, code, JSON, a pointer, a key's rights, the way back, a channel, the web.
 const PAGES: IconName[] = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
-// The icons the screens of the design wave asked for.
+// A pencil, for what a person changed.
 const ASKED: IconName[] = ['pencil'];
-// The icons the second grading asked for: a suite (a list of checks, not the passed mark's check in a circle) and
-// an experiment (a split, not the Evals flask).
-const GRADED: IconName[] = ['suite', 'experiment'];
+// A suite (a list of checks, not the passed mark's check in a circle) and an experiment (a split, not the Evals
+// flask).
+const EVALS: IconName[] = ['suite', 'experiment'];
 // Every status string a screen gets from the API, grouped as status.ts reads them.
 const STATUSES: [string, string[]][] = [
   ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
@@ -591,7 +591,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {[...ADDED, ...WISHED, ...PAGES, ...ASKED, ...GRADED].map((name) => (
+        {[...ADDED, ...WISHED, ...PAGES, ...ASKED, ...EVALS].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

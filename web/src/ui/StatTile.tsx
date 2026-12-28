@@ -23,17 +23,20 @@ function digits(value: string): number {
 // is never cut silently: a long one is drawn smaller, then wraps at a space, and one that still does not fit
 // ends in an ellipsis; the value's tooltip always holds it whole. tone colors the value itself, for a number that
 // is itself the news: fail is red (a saving that is a loss), warn amber and ok green; with none it is the text's.
-export function StatTile({ label, value, tone, delta, hint, note, href, loading }: {
+// noteTitle is the note's tooltip: a second fact about what the link holds, which then needs no line of its own
+// ("587 calls with a failed attempt" over "2.6% before"). It is in the tile's name too, and is said only with a note.
+export function StatTile({ label, value, tone, delta, hint, note, noteTitle, href, loading }: {
   label: string;
   value: string;
   tone?: 'ok' | 'warn' | 'fail';
   delta?: { text: string; tone?: 'ok' | 'fail' | 'neutral' };
   hint?: string;
   note?: string;
+  noteTitle?: string;
   href?: string;
   loading?: boolean;
 }): ReactElement {
-  const name = loading ? `${label}, loading` : [label, value, delta?.text, hint, note].filter(Boolean).join(', ');
+  const name = loading ? `${label}, loading` : [label, value, delta?.text, hint, note, note && noteTitle].filter(Boolean).join(', ');
   const body = (
     <>
       <span className="tile-l">
@@ -47,7 +50,7 @@ export function StatTile({ label, value, tone, delta, hint, note, href, loading 
           {hint}
         </span>
       )}
-      {!loading && note && <span className="tile-d">{note}</span>}
+      {!loading && note && <span className="tile-d" title={noteTitle || undefined}>{note}</span>}
     </>
   );
   // Not "empty": that class is the kit's empty state, which centers what it holds.

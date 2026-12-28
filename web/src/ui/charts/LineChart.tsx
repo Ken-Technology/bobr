@@ -3,8 +3,11 @@
 
 // LineChart is the app's line plot: one line per series over the buckets, in the series colors, with the
 // legend under it (swatches, names and, when a series has one, its value). A missing value is a gap, and a
-// value with a gap on both sides a dot. A threshold is a dashed red line across. A last bucket still open
-// (today, this hour) is joined by a dashed segment, so its part of a bucket does not read as a drop. A
+// value with a gap on both sides a dot. A threshold is a dashed red line across. A last bucket that still runs
+// (today, this hour) is joined by a dashed segment, and the line's solid part and its area end at the bucket
+// before it, so its part of a bucket does not read as a drop: by the caller's say (open), or by the chart's own
+// where it is given the time its values were read at (now). The legend names the step ("Today so far"), alone with
+// legend "running", and the reading says how far the bucket has run ("Today so far, 00:30"). A
 // series with tone compare is dashed in the muted gray, and one with fill has a faint area under it.
 // A click on a point calls onPoint with its series (the selected one, else the line nearest the pointer) and
 // its bucket; on a touch screen the first tap shows the bucket and a second tap there clicks it.
