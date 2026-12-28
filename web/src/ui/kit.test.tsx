@@ -11,6 +11,8 @@ import { Section } from './form';
 import { Chip } from './Chip';
 import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Status, Tabs } from './kit';
 import { MoreMenu } from './MoreMenu';
+import { Popover } from './Popover';
+import { Sheet } from './Sheet';
 import { StatusIcon, StatusMark } from './StatusIcon';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
@@ -1097,6 +1099,68 @@ describe('kit', () => {
       // With no plain button beside the menu nothing would vanish, so the icon is still the step.
       const bare = render(<PageHeader icon="ops" title="support.reply" actions={<>{menu}<Button variant="primary" icon="plus">New version</Button></>} />);
       expect(barOf(bare.container).getAttribute('data-acts')).toBe('icons');
+    });
+
+    it("keeps its folded buttons out of the menu of a sheet opened from the bar, however often the bar is drawn", async () => {
+      onPhone();
+      lay(['more', 'icons']);
+      const press = vi.fn();
+      const user = userEvent.setup();
+      // A page's editor is drawn where its button is, in the bar's actions (a sheet has no portal), and has a
+      // More of its own. It is no menu of the bar: the bar keeps its More, and the sheet's lists its own rows.
+      const page = (open: boolean) => (
+        <PageHeader icon="scale" title="helpful" actions={(
+          <>
+            <Button>Edit judge</Button>
+            {open && (
+              <div className="host">
+                <Sheet title="Judge helpful" onClose={() => {}} more={<MoreMenu items={[{ key: 'copy', label: 'Copy as JSON', run: () => {} }]} />}>
+                  <input aria-label="Name" />
+                </Sheet>
+              </div>
+            )}
+            <Button onClick={press}>Calibrate</Button>
+            <Button variant="primary">Label 11 more</Button>
+          </>
+        )} />
+      );
+      const { container, rerender } = render(page(false));
+      expect(barOf(container).getAttribute('data-acts')).toBe('more');
+      rerender(page(true));
+      // The page reads itself again while the sheet is open, and the bar is drawn again.
+      rerender(page(true));
+      const sheet = screen.getByRole('dialog', { name: 'Judge helpful' });
+      await user.click(within(sheet).getByRole('button', { name: 'More' }));
+      expect(within(sheet).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Copy as JSON']);
+      expect(press).not.toHaveBeenCalled();
+      const bar = barOf(container);
+      expect(bar.getAttribute('data-acts')).toBe('more');
+      const own = bar.querySelector<HTMLElement>(':scope > .acts > .hdr-more')!;
+      expect(own).toBeTruthy();
+      await user.click(within(own).getByRole('button', { name: 'More' }));
+      expect(within(own).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Edit judge', 'Calibrate']);
+    });
+
+    it("counts only a menu straight in the actions as the bar's: one inside a popover there is the popover's", async () => {
+      onPhone();
+      lay(['more', 'icons']);
+      const user = userEvent.setup();
+      const { container } = render(<PageHeader icon="ops" title="Operations" actions={(
+        <>
+          <Button>New group</Button>
+          <Popover label="Views" role="dialog" open onOpenChange={() => {}} button={(b) => <Button {...b}>Views</Button>}>
+            {() => <MoreMenu label="More for the view" items={[{ key: 'del', label: 'Delete the view', run: () => {} }]} />}
+          </Popover>
+          <Button variant="primary" icon="plus">New operation</Button>
+        </>
+      )} />);
+      const bar = barOf(container);
+      expect(bar.getAttribute('data-acts')).toBe('more');
+      await user.click(screen.getByRole('button', { name: 'More for the view' }));
+      expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Delete the view']);
+      const own = bar.querySelector<HTMLElement>(':scope > .acts > .hdr-more')!;
+      await user.click(within(own).getByRole('button', { name: 'More' }));
+      expect(within(own).getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['New group']);
     });
 
     it('measures nothing on a wide screen', () => {

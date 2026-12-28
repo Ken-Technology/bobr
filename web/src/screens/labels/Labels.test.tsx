@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled, renderWithApp } from '../../test/render';
@@ -564,6 +564,48 @@ describe('labels', () => {
     expect(screen.getByRole('button', { name: 'New rubric' }).classList.contains('sm')).toBe(true);
     await user.click(screen.getByRole('button', { name: 'New rubric' }));
     expect(await screen.findByRole('dialog', { name: /^New rubric/ })).toBeTruthy();
+  });
+
+  it("on a phone, keeps New rubric in the header's More and out of the new rubric's own More when the screen turns", async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    // jsdom lays nothing out and has no ResizeObserver: here the actions share the title's line only once the bar
+    // folded its plain button, and turned() tells every watcher that its box changed.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('.hdr-bar > .title')) return new DOMRect(44, 10, 90, 24);
+      if (this.matches('.hdr-bar > .acts')) return new DOMRect(150, this.parentElement!.hasAttribute('data-acts') ? 6 : 42, 200, 32);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    const watchers: ResizeObserverCallback[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) {
+        watchers.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    const turned = () => act(() => watchers.forEach((cb) => cb([], {} as ResizeObserver)));
+    try {
+      const { user } = renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+      await screen.findByRole('link', { name: 'Start labelling' });
+      const bar = document.querySelector<HTMLElement>('header.hdr .hdr-bar')!;
+      await waitFor(() => expect(bar.getAttribute('data-acts')).toBe('more'));
+      const own = () => bar.querySelector<HTMLElement>(':scope > .acts > .hdr-more');
+      const labels = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((r) => r.querySelector('.more-t > span')!.textContent);
+      await user.click(within(own()!).getByRole('button', { name: 'More' }));
+      expect(labels(own()!)).toEqual(['New rubric']);
+      await user.click(within(own()!).getByRole('menuitem', { name: 'New rubric' }));
+      const sheet = await screen.findByRole('dialog', { name: /^New rubric/ });
+      turned();
+      await user.click(within(sheet).getByRole('button', { name: 'More' }));
+      expect(labels(sheet)).toEqual(['Copy as JSON']);
+      expect(bar.getAttribute('data-acts')).toBe('more');
+      expect(own()).toBeTruthy();
+      expect(screen.getAllByRole('dialog', { name: /^New rubric/ })).toEqual([sheet]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it('keeps New rubric on the list: a labeling session has no filled button in its header', async () => {
