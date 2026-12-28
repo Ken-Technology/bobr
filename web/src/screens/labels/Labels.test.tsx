@@ -686,6 +686,8 @@ describe('labels', () => {
     const violet = [...css.matchAll(/([^{}]+)\{[^}]*--violet[^}]*\}/g)].map((m) => m[1].trim());
     expect(violet).toEqual(['.lb-row.lb-current', '.lb-choice.on,.lb-code.on']);
     expect(css).toMatch(/\.lb-bar i\{[^}]*background:var\(--text\)/);
+    // The Enter key on the filled Next is in the button's own ink, which reads on the fill in both themes.
+    expect(css).toMatch(/\.lb-foot \.btn\.pri \.kbd\{[^}]*color:inherit\}/);
   });
 
   it('lights Evals in the sidebar', async () => {
