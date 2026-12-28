@@ -108,7 +108,9 @@ describe("what binds a prompt, in a list's cell", () => {
     const rule = (selector: string) => sheet.split('\n').find((l) => l.startsWith(`${selector}{`))?.slice(selector.length) ?? '';
     // It wraps, so the least it asks for is its widest tag, is one line high and is not seen.
     expect(rule('.pr .pr-fit-size')).toBe('{display:flex;flex-wrap:wrap;gap:4px;height:22px;overflow:hidden;visibility:hidden}');
-    expect(rule('.pr .pr-fit-size > .chip::after')).toBe('{content:attr(data-w)}');
+    expect(rule('.pr .pr-fit-size > [data-w]::after')).toBe('{content:attr(data-w)}');
+    // The one tag left beside the count gives way, so its words can be cut.
+    expect(rule('.pr .pr-fit > .pr-one > :first-child')).toBe('{flex:0 1 auto;min-width:0}');
     // The row lies over it and never wraps.
     expect(rule('.pr .pr-fit > .pr-used')).toBe('{position:absolute;inset:0;display:flex;flex-wrap:nowrap}');
   });

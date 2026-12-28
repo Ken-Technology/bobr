@@ -275,9 +275,11 @@ describe("a page's saved views, written as a dashboard is", () => {
     expect(stored).toHaveLength(2);
     // A view no list holds is deleted already, which is what the person asked for: still nothing is sent.
     expect(await deleteView({ name: 'team', shared: true, page: 'calls' }, read)).toBe(false);
-    // Another page's view of the name is not this page's to delete: it stays, and for this page the view is gone.
+    // Another page's view of the name is not this page's to delete, also when the list handed over holds it: it
+    // stays, and for this page the view is gone.
     stored.push(view('board', ME, 'analytics'));
     expect(await deleteView({ name: 'board', shared: false, page: 'calls' }, read)).toBe(false);
+    expect(await deleteView({ name: 'board', shared: false, page: 'calls' }, stored.slice())).toBe(false);
     expect(writes()).toEqual([]);
     expect(stored).toHaveLength(3);
   });

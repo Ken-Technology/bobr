@@ -32,24 +32,26 @@ export function Bound({ name, bindings, shown = 2, fit }: { name: string; bindin
   // One tag per name: a prompt one operation binds at two labels is named once.
   const own = [...new Map(bindings.map((b) => [bindingText(b), b])).values()];
   const most = Math.min(shown, own.length);
-  // room is the row's width as it was last measured, and how many tags fit it: every change of the width starts
-  // again from the most, and a row whose last part reaches past its end draws one tag fewer, until one is left.
+  // room is the row's width as it was last measured, and how many of these tags (of) fit it: a change of the width
+  // or of the tags starts again from the most, and a row whose last part reaches past its end draws one tag fewer,
+  // until one is left.
   const row = useRef<HTMLSpanElement>(null);
-  const [room, setRoom] = useState<{ width: number; n: number }>();
-  const n = fit && room ? Math.max(1, Math.min(room.n, most)) : most;
+  const of = own.map(bindingText).join('\n');
+  const [room, setRoom] = useState<{ width: number; n: number; of: string }>();
+  const n = fit && room?.of === of ? Math.max(1, Math.min(room.n, most)) : most;
   useLayoutEffect(() => {
     const el = row.current;
     if (!fit || !el || typeof ResizeObserver === 'undefined') return;
     // Drawn before the browser paints the new width, so no tag is seen past the end of its cell.
-    const seen = new ResizeObserver(() => flushSync(() => setRoom((was) => (was?.width === el.clientWidth ? was : { width: el.clientWidth, n: most }))));
+    const seen = new ResizeObserver(() => flushSync(() => setRoom((was) => (was?.width === el.clientWidth && was.of === of ? was : { width: el.clientWidth, n: most, of }))));
     seen.observe(el);
     return () => seen.disconnect();
-  }, [fit, most]);
+  }, [fit, most, of]);
   useLayoutEffect(() => {
     const el = row.current;
     const last = el?.lastElementChild as HTMLElement | null | undefined;
     if (!fit || !el || !last || n <= 1) return;
-    if (last.offsetLeft + last.offsetWidth > el.clientWidth) setRoom({ width: el.clientWidth, n: n - 1 });
+    if (last.offsetLeft + last.offsetWidth > el.clientWidth) setRoom({ width: el.clientWidth, n: n - 1, of });
   });
   const rest = own.slice(n).map(bindingText);
   // In a row that fits, a tag's words are a part of their own, which an ellipsis can cut (the one tag left, pr-one).

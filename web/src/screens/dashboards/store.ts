@@ -286,11 +286,12 @@ export async function saveView(
 // that view: stored again since, it stays (409) and a ViewRefused says so. As in deleteDashboard, a view the server
 // has none of (404) is gone, and a refusal reads the list again, where what the list holds decides: the person's
 // own view that is gone while the project has one of its name is gone, and nothing here asks for the project's.
-// A view of that name and group the list read does not hold was never read, as in saveView: there is no updated_at
-// to name, and a delete by name alone would take a view nobody here has seen. Nothing is sent. The list is read
-// again and decides the same way: a view it holds now stays, with a ViewRefused, and one it does not hold is gone.
+// A view of that name and group the list read does not hold, of this page, was never read, as in saveView: there is
+// no updated_at to name, and a delete by name alone would take a view nobody here has seen, or another page's.
+// Nothing is sent. The list is read again and decides the same way: a view it holds now stays, with a ViewRefused,
+// and one it does not hold is gone.
 export async function deleteView(v: { name: string; shared: boolean; page: ViewPage }, read: SavedView[]): Promise<boolean> {
-  const was = listed(read, v);
+  const was = listed(read.filter((x) => x.page === v.page), v);
   if (was) {
     try {
       await api.send<Deleted>('DELETE', pathOf({ name: v.name, shared: false }), undefined, {
