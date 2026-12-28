@@ -35,7 +35,7 @@ const RUBRICS = '/admin/v1/objects/rubric';
 // the popover holds a loading box; a list that cannot be read (failed) says why in its place, with "Try again"
 // (retry).
 function Choices({ choices, failed, retry, empty, act, close }: {
-  choices?: Choice[]; failed?: unknown; retry(): void; empty: string; act(name: string): Promise<string>; close(): void;
+  choices?: Choice[]; failed?: unknown; retry(): void; empty: ReactNode; act(name: string): Promise<string>; close(): void;
 }) {
   const [state, setState] = useState<{ busy?: boolean; error?: unknown }>({});
   const run = async (name: string) => {
@@ -77,7 +77,8 @@ function DatasetPick({ subject, traceIds, name, close }: { subject: Subject; tra
   };
   return (
     <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close}
-      empty={`No ${subject} datasets yet: bobr dataset create <name> --subject ${subject}`} />
+      // The flag and its value stay on one line: the popover is narrow, and "--" alone at a line's end reads as a dash.
+      empty={<>No {subject} datasets yet: bobr dataset create &lt;name&gt; <span className="ev-flag">--subject {subject}</span></>} />
   );
 }
 

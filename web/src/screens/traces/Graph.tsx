@@ -13,7 +13,9 @@
 // opened at. A plain wheel scrolls, as it does over any box.
 // A node starts with its status mark, as a row of the tree does, then the icon of its kind, from the tree's own
 // map (kindIcon), so a step has one icon in both views. The mark alone says that a step failed: the box and its
-// numbers take no red. A failing edge is red, and drawn over the others, so its line shows on a rail they share.
+// numbers take no red. A failing edge is red where its path is its own: on a rail it shares with a passing edge
+// of the same step only the branch to the step that failed is red, and the trunk stays neutral, so no passing
+// branch reads as failing.
 // A node says what the tree's row of its step says: with the trace's detail at hand (detail), its name and its
 // cost are read by the tree's own rowOf, so a step that went through bobr is named by its span and its model,
 // and a step's cost holds the steps under it, in both views. A click, or Enter or Space on a focused node, opens
@@ -346,9 +348,14 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
               </marker>
             ))}
           </defs>
-          {/* The failing edges are drawn last: on a rail several edges share, the red one is the line seen. */}
+          {/* A failing edge that shares its rail with a passing one is two lines: the whole of it in the neutral
+              ink (its trunk), and over it the part that is its own, in red with the red arrow. Failing lines are
+              drawn last, so the red is the line seen where two lie on each other. */}
+          {layout.edges.map((e, i) => e.own && (
+            <path key={`t${i}`} d={e.path} strokeWidth={e.width} className="graph-trunk graph-elbow" />
+          ))}
           {[false, true].map((failing) => layout.edges.map((e, i) => e.failing === failing && (
-            <path key={i} d={e.path} strokeWidth={e.width} data-from={e.from} data-to={e.to} markerEnd={`url(#${arrow}${e.failing ? 'f' : ''})`}
+            <path key={i} d={e.own ?? e.path} strokeWidth={e.width} data-from={e.from} data-to={e.to} markerEnd={`url(#${arrow}${e.failing ? 'f' : ''})`}
               className={['graph-edge', e.kind === 'next' && 'graph-edge-next', e.failing && 'graph-fail', e.arc && 'graph-arc', e.points && 'graph-elbow'].filter(Boolean).join(' ')} />
           )))}
           {layout.edges.map((e, i) => e.count > 1 && (

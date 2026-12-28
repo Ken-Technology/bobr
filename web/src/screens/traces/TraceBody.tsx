@@ -9,7 +9,8 @@
 // folds and the pick, which every view shares. focus is the address's ?span=<id>: it picks the step whose
 // span id, call node id or call id is <id> and opens the folds that hide it. On a phone the column gives way
 // to a step picker ("Step 3 of 6", previous and next, and the steps as its menu), so the picked step is the
-// first thing on the screen. Escape closes that menu before it closes anything around the trace.
+// first thing on the screen; there a trace with a failed step opens on that step. Why the trace failed is the
+// body's first line, in both shapes. Escape closes that menu before it closes anything around the trace.
 // The tree is one tab stop. Up and Down move between its rows, Home and End go to the first and the last,
 // Left folds the steps under a row or goes to its parent, Right unfolds them or goes to the first of them,
 // and Enter picks the row. On a "more" row Enter, Space and Right show the steps it holds back, and the focus
@@ -22,11 +23,12 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { copyText } from '../../ui/copyByField';
 import { Chip } from '../../ui/Chip';
 import { Term } from '../../ui/form';
 import { Icon, IconButton, Segmented } from '../../ui/kit';
-import { StatusMark } from '../../ui/StatusIcon';
+import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import type { StepTab } from '../calls/CallParts';
 import '../calls/calls.css';
@@ -70,13 +72,14 @@ export function TraceFlag({ label, help, icon, tone }: { label: string; help: st
 }
 
 // TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the
-// summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Each is an amber
-// chip (TraceFlag), not a line of the page. Nothing for a trace that is whole and summarised.
+// summary job has not reached it yet, or the trace was cut at the most steps the project keeps. Each is a chip
+// (TraceFlag), not a line of the page. A summary that is on its way is work in progress, not a warning, so its
+// chip is plain; a trace that was cut is amber. Nothing for a trace that is whole and summarised.
 export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
   if (!t.stale && !t.truncated) return null;
   return (
     <>
-      {t.stale && <TraceFlag tone="warn" icon="warn" label="Summary pending" help="Summary not built yet; numbers may still change" />}
+      {t.stale && <TraceFlag label="Summary pending" help="Summary not built yet; numbers may still change" />}
       {t.truncated && <TraceFlag tone="warn" label={`First ${count(t.spans)} steps`} help={`Only the first ${count(t.spans)} steps are kept`} />}
     </>
   );
@@ -213,7 +216,18 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   onOpenStep(id: string): void; // the graph opened a run
   notes?: ReactNode; // what to know about the trace (TraceNotes), after the steps' title: the trace beside its list
 }): ReactElement {
-  const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? stepOf(detail, focus)?.folds : []));
+  // A phone shows one step at a time, so a trace with a failed step opens on it there: the first of the steps
+  // that failed (the server lists the deepest first), which is the one the line over the picker names. A wide
+  // screen has the whole tree in view, with that step marked, and opens on the first step.
+  const phone = usePhone();
+  const failedStep = useMemo(() => {
+    for (const f of detail.failing ?? []) {
+      const at = stepOf(detail, f.id);
+      if (at) return at;
+    }
+    return null;
+  }, [detail]);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? stepOf(detail, focus)?.folds : phone ? failedStep?.folds : []));
   // The rows the person folded away with the Left key: each hides the steps under it.
   const [shut, setShut] = useState<Set<string>>(() => new Set());
   const [picked, setPicked] = useState<Selection>(() => (focus ? stepOf(detail, focus)?.sel ?? null : null));
@@ -231,7 +245,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const rows = useMemo(() => shown(all, shut), [all, shut]);
   const around = useMemo(() => aroundOf(detail), [detail]);
   const first = all[0];
-  const sel = picked ?? (first ? selectionOf(first) : null);
+  const sel = picked ?? (phone && failedStep ? failedStep.sel : first ? selectionOf(first) : null);
   const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
   // A trace still running often has no root span stored yet (a root is exported last): the tree's
   // first root stands in for it, so scores and comments on the trace still show on a step and can be added.
@@ -359,7 +373,15 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const list = all.filter((i): i is StepItem => i.kind !== 'more');
   const n = item ? list.indexOf(item) : -1;
   const row = item && rowOf(item);
-  const why = whyOf(detail);
+  // Why the trace failed is the first thing the body says: the sentence in the text's own tone after a red mark,
+  // over the steps' title on a wide screen and over the step picker on a phone (top).
+  const reason = whyOf(detail);
+  const why = (top?: boolean) => reason && (
+    <p className={top ? 'trb-why top' : 'trb-why'}>
+      <StatusIcon tone="fail" size={14} aria-hidden="true" title={undefined} />
+      <span>{reason}</span>
+    </p>
+  );
   // The graph needs two steps, counted as the callers count them.
   const graph = detail.spans.length + detail.calls.length >= 2;
   const views = VIEWS.filter((v) => (v.value !== 'steps' || totals) && (v.value !== 'graph' || graph));
@@ -376,11 +398,13 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
     <FeedbackLists traceId={traceId}>
       <div className={`traces-page trb${whole ? ' all' : ''}${menu ? ' picking' : ''}`}>
         {/* On a phone the steps are a menu, so what the wide screen says over them is said here, over the step. */}
+        {why(true)}
         {notes && <div className="trb-notes top">{notes}</div>}
-        {why && <p className="trb-why top">{why}</p>}
         {!whole && row && (
           <div className="trb-pick">
-            <button ref={picker} type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
+            {/* The step's name is whole, on two lines when it needs them; a longer one is cut there and whole in the tooltip. */}
+            <button ref={picker} type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} title={row.model ? `${row.name} ${row.model}` : row.name}
+              onClick={() => setMenu(!menu)}>
               <StatusMark {...stepStatus(row, more?.below)} />
               <b><StepName row={row} /></b>
               <small>{`Step ${count(n + 1)} of ${count(list.length)}`}</small>
@@ -390,7 +414,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
             <IconButton icon="chev" label="Next step" disabled={n >= list.length - 1} onClick={() => pick(list[n + 1])} />
           </div>
         )}
-        <div className="trb-steps" id={stepsId}>{head}{why && <p className="trb-why">{why}</p>}{steps}</div>
+        <div className="trb-steps" id={stepsId}>{why()}{head}{steps}</div>
         {!whole && step && (
           <section ref={box} className="trb-detail" aria-label="Step">
             <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} />

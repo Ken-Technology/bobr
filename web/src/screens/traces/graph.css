@@ -14,8 +14,9 @@
 .traces-page .graph-svg{display:block;flex:none;margin:0 auto}
 
 /* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo. An elbow's corners
-   are round, and so are its joins */
-.traces-page .graph-edge{fill:none;stroke:var(--faint);stroke-linejoin:round}
+   are round, and so are its joins. A failing edge on a rail that passing edges share is red from where it leaves
+   them (Graph.tsx): the trunk under it is a neutral edge like the rest */
+.traces-page :is(.graph-edge,.graph-trunk){fill:none;stroke:var(--faint);stroke-linejoin:round}
 .traces-page .graph-edge-next{stroke-dasharray:5 4}
 .traces-page .graph-edge.graph-fail{stroke:var(--red-dot)}
 .traces-page .graph-arrow{fill:var(--faint)}

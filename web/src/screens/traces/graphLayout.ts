@@ -8,6 +8,8 @@
 // edge to a step that is not the first under it) is an elbow: straight runs with rounded corners, down one
 // rail at the left of the drawing, every edge of a node on that node's one rail. A run never crosses a box:
 // a rail is left of every box, and a run across the drawing stays in the gap between two layers.
+// A rail is a trunk its node's edges share. A failing edge on it says which part of its path is its own (own),
+// so the drawing reddens the branch to the step that failed and not the trunk the passing branches leave by.
 import type { components } from '../../api/schema';
 
 export type TraceGraph = components['schemas']['TraceGraph'];
@@ -33,6 +35,10 @@ export type PlacedEdge = {
   // upright; none for a curve.
   points?: Point[];
   path: string; // SVG path data
+  // A failing elbow whose rail a passing edge of the same node shares: the end of its path that is its own, from
+  // where the last passing edge leaves the rail (or from the rail's turn to its target, when one goes on past
+  // it). That part is drawn red; the rail the passing branches share stays neutral. None for any other edge.
+  own?: string;
   label: Point; // where the count label goes
   width: number; // 1 to 4
 };
@@ -64,6 +70,21 @@ function elbowPath(p: Point[]): string {
   }
   const end = p[p.length - 1];
   return `${d} L ${end.x} ${end.y}`;
+}
+
+// ownOf is the end of a failing elbow that no passing elbow of its node shares, as path data; undefined when
+// none shares its rail, so the whole edge is its own. rail is the index of the elbow's first corner on the rail
+// (the next corner is where it leaves the rail), and shared is how far down the rail the passing elbows go.
+// When one goes as far as this edge or further, its own part starts after the corner that leaves the rail,
+// past that corner's round; else it starts on the rail, where the last passing edge left it.
+function ownOf(p: Point[], rail: number, shared: number | undefined): string | undefined {
+  if (shared === undefined) return undefined;
+  const [turn, next] = [p[rail + 1], p[rail + 2]];
+  if (shared < turn.y) return elbowPath([{ x: turn.x, y: shared }, ...p.slice(rail + 1)]);
+  const len = Math.hypot(next.x - turn.x, next.y - turn.y);
+  const k = Math.min(ROUND, (turn.y - p[rail].y) / 2, len / 2);
+  const start = { x: r(turn.x + ((next.x - turn.x) / len) * k), y: r(turn.y + ((next.y - turn.y) / len) * k) };
+  return elbowPath([start, ...p.slice(rail + 2)]);
 }
 
 // elbowLabel is where an elbow's count goes: the middle of its last level run, the one that reaches its target.
@@ -172,6 +193,8 @@ export function layoutGraph(g: TraceGraph): Layout {
   const rail = new Map<number, number>();
   const firstOf = layers.map((list) => list[0]);
   let minX = 0, maxX = full;
+  // railAt is, for an elbow, the index of its first corner on the rail and how far down the rail it goes.
+  const railAt = new Map<number, { at: number; end: number }>();
   const shapes = edges.map((_, k): Shape => {
     const [u, w] = [from[k], to[k]];
     if (!arc[k] && layer[w] - layer[u] > 1) {
@@ -185,6 +208,7 @@ export function layoutGraph(g: TraceGraph): Layout {
       const into = firstOf[layer[w]] === w
         ? [{ x, y: ys[w] + NODE_H / 2 }, { x: xs[w], y: ys[w] + NODE_H / 2 }]
         : [{ x, y: ys[w] - TURN }, { x: xs[w] + PORT, y: ys[w] - TURN }, { x: xs[w] + PORT, y: ys[w] }];
+      railAt.set(k, { at: out.length - 1, end: into[0].y });
       return { points: [...out, ...into] };
     }
     return { curve: curveOf(k, u, w) };
@@ -217,7 +241,11 @@ export function layoutGraph(g: TraceGraph): Layout {
       const base = { from: e.from, to: e.to, kind: e.kind, count: e.count, back: e.back, failing: e.failing, arc: arc[k], width: edgeWidth(e.count, maxCount) };
       if ('points' in shape) {
         const points = shape.points.map(move);
-        return { ...base, points, path: elbowPath(points), label: elbowLabel(points) };
+        // How far down the rail the passing elbows of the same node go, at most as far as this one.
+        const here = railAt.get(k)!;
+        const passing = e.failing ? edges.flatMap((o, j) => (j !== k && !o.failing && from[j] === from[k] && railAt.has(j) ? [Math.min(railAt.get(j)!.end, here.end)] : [])) : [];
+        const own = ownOf(points, here.at, passing.length ? Math.max(...passing) : undefined);
+        return { ...base, points, path: elbowPath(points), ...(own && { own }), label: elbowLabel(points) };
       }
       const c = shape.curve.map(move) as Curve;
       return { ...base, path: `M ${c[0].x} ${c[0].y} C ${c[1].x} ${c[1].y}, ${c[2].x} ${c[2].y}, ${c[3].x} ${c[3].y}`, label: mid(c) };

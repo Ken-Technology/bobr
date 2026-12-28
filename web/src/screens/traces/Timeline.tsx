@@ -5,8 +5,9 @@
 // start to its last end, in start order. A span merged with its call node ("through bobr") is one
 // bar, as in the tree; nothing folds. Pressing a bar selects its step, as a tree row does. A row starts
 // with the step's status, the mark its tree row carries, and names the step as that row does: a model step
-// with the model it called. A row is indented by the step's depth in the tree, as the tree's row is (the same
-// step and cap, traces.css), so a step under another reads as its child and not as its sibling.
+// with the model it called. The bar of a step that failed is red (the row's class failed, traces.css), so it is
+// found on the axis among the others. A row is indented by the step's depth in the tree, as the tree's row is
+// (the same step and cap, traces.css), so a step under another reads as its child and not as its sibling.
 import { type CSSProperties, useMemo } from 'react';
 import { duration } from '../../lib/format';
 import { StatusMark } from '../../ui/StatusIcon';
