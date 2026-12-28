@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What a change of an object's settings changed, as a diff: each field that differs at its own place
-// ("route › fake-b › weight") with its old line and its new one, and everything the change left alone in one
-// closed fold. It is the kit's diff of settings: the history's peek draws a change with it, and any screen that
-// shows what a save changed can. (screens/prompts/Diff.tsx is another thing: two texts side by side in an editor.)
-// Styled by styles/changediff.css.
+// ("route › fake-b › weight"), then what happened to it, a line a value. A value that changed is one line, its old
+// value first and quiet, then its new one ("0.64 → 0.8"). A field the change added is marked "+" and one it removed
+// "−", and a field that holds fields is a line for each of them, every line with its own mark. Everything the
+// change left alone is one closed fold under it. It is the kit's diff of settings: the history's peek draws a
+// change with it, and any screen that shows what a save changed can. (screens/prompts/Diff.tsx is another thing:
+// two texts side by side in an editor.) Styled by styles/changediff.css.
 import type { ReactElement } from 'react';
 import { howMany } from '../lib/changeSets';
 import { specKey } from '../lib/objects';
@@ -123,14 +125,63 @@ export function diffOf(before: unknown, after: unknown): Diff {
   return { fields, same, unchanged: leaves(same) };
 }
 
-// Line is one side of a field: its mark, the side in a word for a screen reader, then the value as a person reads it.
-function Line({ side, value }: { side: 'Before' | 'After'; value: unknown }): ReactElement {
-  const Tag = side === 'Before' ? 'del' : 'ins';
+// DiffLine is one line of a field. With no mark it holds both sides: the value changed. "+" holds what was added
+// (after) and "−" what was removed (before). key is the line's place under the field, empty for the field itself.
+export interface DiffLine { mark: '' | '+' | '−'; key: string[]; before?: unknown; after?: unknown }
+
+const words = (v: unknown): v is unknown[] => Array.isArray(v) && v.every(plain);
+// short is a value one line holds beside another: a word, a number, a list of plain words. Not a text of several
+// lines, and not a value that holds fields.
+const short = (v: unknown) => (plain(v) && !(typeof v === 'string' && v.includes('\n'))) || words(v);
+// apart: two lists of plain words that share none. diffOf hands a list's two sides as the words it lost and the
+// ones it gained, which are not an old value and a new one.
+const apart = (a: unknown, b: unknown) => words(a) && words(b) && !a.some((x) => b.includes(x));
+
+// rows is a value as the lines it takes: a field for each field it holds, down to plain values and lists of plain
+// words. A part of a list is named by its place in it, counted from 1.
+function rows(v: unknown, key: string[]): { key: string[]; value: unknown }[] {
+  if (isObj(v) && Object.keys(v).length) return Object.entries(v).flatMap(([k, x]) => rows(x, [...key, k]));
+  if (Array.isArray(v) && v.length && !words(v)) return v.flatMap((x, i) => rows(x, [...key, String(i + 1)]));
+  return [{ key, value: v }];
+}
+
+// fieldLines are the lines of one field that differs. A value that changed is one line, its old value then its
+// new one. A field the change added is marked "+" and one it removed "−", and a field that holds fields is a line
+// for each of them, every line with its own mark: one mark over a box of lines says nothing about the second.
+export function fieldLines(f: FieldDiff): DiffLine[] {
+  const had = 'before' in f;
+  const has = 'after' in f;
+  if (had && has && short(f.before) && short(f.after) && !apart(f.before, f.after)) return [{ mark: '', key: [], before: f.before, after: f.after }];
+  return [
+    ...(had ? rows(f.before, []).map(({ key, value }): DiffLine => ({ mark: '−', key, before: value })) : []),
+    ...(has ? rows(f.after, []).map(({ key, value }): DiffLine => ({ mark: '+', key, after: value })) : []),
+  ];
+}
+
+const text = (v: unknown) => valueLine(v, Infinity);
+
+// Line draws one line. The sides are named in a word for a screen reader; the mark and the arrow are for the eye.
+function Line({ l }: { l: DiffLine }): ReactElement {
+  if (l.mark === '') {
+    return (
+      <div className="cdiff-l">
+        <span className="cdiff-v cdiff-both">
+          <del><span className="sr">Before: </span>{text(l.before)}</del>
+          <span className="cdiff-to" aria-hidden="true"> → </span>
+          <ins><span className="sr">After: </span>{text(l.after)}</ins>
+        </span>
+      </div>
+    );
+  }
+  const added = l.mark === '+';
+  const Tag = added ? 'ins' : 'del';
+  const said = <span className="sr">{added ? 'Added: ' : 'Removed: '}</span>;
+  const keyed = l.key.length > 0;
   return (
-    <Tag>
-      <span className="cdiff-sign" aria-hidden="true">{side === 'Before' ? '−' : '+'}</span>
-      <span className="sr">{side}: </span>
-      {plain(value) || (Array.isArray(value) && value.every(plain)) ? <span className="cdiff-v">{valueLine(value, Infinity)}</span> : <ValueRows value={value} />}
+    <Tag className="cdiff-l">
+      <span className="cdiff-m" aria-hidden="true">{l.mark}</span>
+      {keyed && <span className="cdiff-k">{said}{l.key.join(' › ')}</span>}
+      <span className={keyed ? 'cdiff-v' : 'cdiff-v cdiff-wide'}>{!keyed && said}{text(added ? l.after : l.before)}</span>
     </Tag>
   );
 }
@@ -146,10 +197,7 @@ export function ChangeDiff({ before, after }: { before: unknown; after: unknown 
             {d.fields.map((f) => (
               <div key={f.path.join('\n')} className="cdiff-f">
                 <dt>{f.path.join(' › ')}</dt>
-                <dd>
-                  {'before' in f && <Line side="Before" value={f.before} />}
-                  {'after' in f && <Line side="After" value={f.after} />}
-                </dd>
+                <dd>{fieldLines(f).map((l, i) => <Line key={i} l={l} />)}</dd>
               </div>
             ))}
           </dl>

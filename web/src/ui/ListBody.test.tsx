@@ -1,6 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import type * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -40,6 +41,46 @@ describe('ListBody', () => {
     expect(container.querySelectorAll('.lbody-skr')).toHaveLength(3);
     expect(screen.getByRole('status', { name: 'Loading' })).toBeTruthy();
     expect(container.querySelector('.lbody-sk.compact')).not.toBeNull();
+  });
+
+  it('shapes the skeleton by what leads the rows of its list: the box, the status, both or neither', async () => {
+    interface Row { name: string }
+    const name: Column<Row> = { key: 'name', header: 'Name', cell: (r) => r.name };
+    const status: Column<Row> = { key: 'status', header: '', icon: true, cell: () => null };
+    const table = (columns: Column<Row>[], boxes: boolean) => (
+      <DataTable label="Traces" rows={[]} columns={columns} rowKey={(r) => r.name} {...(boxes ? { selected: new Set<string>(), onSelect: () => undefined } : {})} />
+    );
+    // lead is the skeleton's mark and whether it draws the status dot.
+    const lead = (ui: React.ReactElement) => {
+      const { container, unmount } = render(ui);
+      const sk = container.querySelector('.lbody-sk')!;
+      const out = [sk.getAttribute('data-lead'), sk.querySelectorAll('.lbody-b.dot').length > 0];
+      unmount();
+      return out;
+    };
+    // The list's own table says it, as the page hands it over: nothing is asked of the page.
+    expect(lead(<ListBody loading rows={2}>{table([status, name], true)}</ListBody>)).toEqual(['both', true]);
+    expect(lead(<ListBody loading rows={2}>{table([status, name], false)}</ListBody>)).toEqual(['icon', true]);
+    expect(lead(<ListBody loading rows={2}>{table([name], true)}</ListBody>)).toEqual(['box', false]);
+    expect(lead(<ListBody loading rows={2}>{table([name], false)}</ListBody>)).toEqual(['none', false]);
+    // Beside other things, and inside a fragment.
+    expect(lead(<ListBody loading rows={2}><p>Above</p><>{table([name], false)}</></ListBody>)).toEqual(['none', false]);
+    // A list whose table a part of the page draws says what leads its rows itself.
+    expect(lead(<ListBody loading rows={2} lead={{ icon: true }}>{ROWS}</ListBody>)).toEqual(['icon', true]);
+    expect(lead(<ListBody loading rows={2} lead={{}}>{table([status, name], true)}</ListBody>)).toEqual(['none', false]);
+    // A list that says nothing keeps the shape most lists have: room for the box, then the status.
+    expect(lead(<ListBody loading rows={2}>{ROWS}</ListBody>)).toEqual([null, true]);
+    const css = await sheet();
+    const at = css.indexOf('@media (min-width:768px)');
+    const wide = css.slice(at, css.indexOf('@media (max-width:767px)', at));
+    const sk = '.lbody:not(.panel *,.card *) > .lbody-sk';
+    // The name is where the row's name will be: 76px in with both, 46px with one of them, 20px with neither.
+    expect(wide).toContain(`${sk} > .lbody-skr{padding-left:44px}`);
+    expect(wide).toContain(`${sk}[data-lead="icon"] > .lbody-skr,${sk}[data-lead="none"] > .lbody-skr{padding-left:20px}`);
+    expect(wide).toContain(`${sk}[data-lead="icon"] .lbody-b.dot{margin-right:0}`);
+    expect(wide).toContain(`${sk}[data-lead="box"] > .lbody-skr{padding-left:46px}`);
+    // A phone row with neither starts at the card's edge, as its row does.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.lbody-sk[data-lead="none"] > .lbody-skr{padding-left:16px}');
   });
 
   it('shapes a skeleton row like a table row: a 36px header band, 44px rows, and two lines on a phone', async () => {

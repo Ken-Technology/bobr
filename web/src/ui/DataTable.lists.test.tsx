@@ -92,7 +92,12 @@ describe('the columns of a list', () => {
     expect(css).not.toContain('padding-left:40px');
     expect(css).not.toContain('padding-left:44px !important');
     expect(css).not.toContain('padding-left:76px');
-    expect(css).not.toMatch(/\.dtbl-ic:first-child\{/);
+    // A status that stands first keeps the list's edge and nothing after its icon, whatever gutters a screen sets
+    // between its columns: its column is 36px, the icon's 16px after the edge's 20px, and the name is 46px in. A
+    // screen's own width for that column (it was 66px on one, the room of a box that is not there) loses to it.
+    expect(css).toContain(`${list} > .dtbl-ic:first-child{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}`);
+    expect(css).toContain('.lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief,.can-sel) > colgroup > .dtbl-iccol{width:36px !important}');
+    expect(css).not.toMatch(/\.dtbl-ic:first-child\{[^}]*padding-left:44px/);
     expect(css).not.toMatch(/:first-child:not\(\.dtbl-ck,\.dtbl-ic\)/);
     // The table's own first cell starts 20px in, whatever it is (datatable.css), and its status column is as
     // narrow as its icon.
@@ -119,6 +124,10 @@ describe('the columns of a list', () => {
     const css = wide(await sheet('listbody.css'));
     expect(css).toContain('.lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}');
     expect(css).toContain('.lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}');
+    // That is a list with a checkbox and a status. A list that has only one of them, or neither, starts its
+    // skeleton where its own rows start (ListBody reads what leads them): the rows do not shift when they load.
+    expect(css).toContain('.lbody:not(.panel *,.card *) > .lbody-sk[data-lead="icon"] > .lbody-skr,.lbody:not(.panel *,.card *) > .lbody-sk[data-lead="none"] > .lbody-skr{padding-left:20px}');
+    expect(css).toContain('.lbody:not(.panel *,.card *) > .lbody-sk[data-lead="box"] > .lbody-skr{padding-left:46px}');
   });
 });
 

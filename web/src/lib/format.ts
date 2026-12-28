@@ -14,6 +14,13 @@ const sig4Plain = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 }
 const sig4Signed = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, signDisplay: 'exceptZero' });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// byDecimals keeps the formatter of each precision a column asked for: a column draws one for every row.
+const byDecimals = new Map<number, Intl.NumberFormat>();
+
+// NB is the space between a number and its unit, and between the parts of "28 min ago": a no-break space, so a
+// line never ends after the number ("(was 10" over "s)") or before "ago". It is drawn as a space is.
+const NB = '\u00a0';
+
 function signed(n: number, body: string): string {
   return (n < 0 ? '-' : '') + body;
 }
@@ -23,10 +30,37 @@ function signed(n: number, body: string): string {
 // "$0.000022", "$0.000010"; 0 is "$0.00". The bound holds for the value as two significant digits round it, so
 // $0.009999 is "$0.01", as $0.01 is. A price per 1M tokens or per unit is priceUsd's (lib/objects.ts), which keeps
 // the decimals it was set with.
-export function money(usd: number): string {
+// decimals is for an amount in a column of amounts, which share one precision (costDecimals says which): the
+// amount has exactly that many decimals, "$0.0300" over "$0.0042". An amount those decimals would round to
+// nothing keeps its own two significant digits: a cost never reads as zero.
+export function money(usd: number, decimals?: number): string {
   const a = Math.abs(usd);
+  if (decimals !== undefined) {
+    let to = byDecimals.get(decimals);
+    if (!to) byDecimals.set(decimals, (to = fixed(decimals)));
+    const body = to.format(a);
+    if (a === 0 || /[1-9]/.test(body)) return signed(usd, '$' + body);
+  }
   const small = a > 0 && Number(usdSmall.format(a).replace(/,/g, '')) < 0.01;
   return signed(usd, '$' + (small ? usdSmall : usd2).format(a));
+}
+
+// MOST_DECIMALS is the most decimals a column of amounts shares: one stray amount of a millionth of a cent does
+// not widen every row.
+const MOST_DECIMALS = 6;
+
+// costDecimals is how many decimals the amounts of one column share, for money's second argument: two, cents,
+// unless an amount is under a cent, and then as many as the smallest such amount's two significant digits take
+// ("$0.0042" is four), six at most. So every row of a column of costs has the same precision, and the digits
+// line up at the column's right edge.
+export function costDecimals(amounts: readonly number[]): number {
+  let most = 2;
+  for (const usd of amounts) {
+    const text = usdSmall.format(Math.abs(usd));
+    if (usd === 0 || Number(text.replace(/,/g, '')) >= 0.01) continue;
+    most = Math.max(most, text.length - text.indexOf('.') - 1);
+  }
+  return Math.min(most, MOST_DECIMALS);
 }
 
 // count is "1,204".
@@ -111,10 +145,10 @@ const MINUS = '\u2212';
 // fraction written as a percent: 0.084 is "+8.4%", -0.02 is "\u22122.0%". unit pts is the difference of two shares,
 // each a fraction as percent takes it, in points: 0.021 is "+2.1 pts". unit s is the difference of two times, in
 // milliseconds as duration takes them, in seconds: -400 is "\u22120.4 s". A change that rounds to nothing has no
-// sign: "0.0%", "0.0 pts", "0.0 s".
+// sign: "0.0%", "0.0 pts", "0.0 s". The space before the unit is a no-break space, as a duration's is.
 export function delta(change: number, unit?: 'pts' | 's'): string {
   const v = Math.round(unit === 's' ? change / 100 : change * 1000) / 10;
-  const tail = unit === undefined ? '%' : ` ${unit}`;
+  const tail = unit === undefined ? '%' : `${NB}${unit}`;
   if (v === 0) return `0.0${tail}`;
   return (v > 0 ? '+' : MINUS) + Math.abs(v).toFixed(1) + tail;
 }
@@ -126,11 +160,12 @@ export function percent(fraction: number): string {
   return (Math.abs(p) < 9.95 ? p.toFixed(1) : count(Math.round(p))) + '%';
 }
 
-// duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s".
+// duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s". The space between the number and its
+// unit is a no-break space, so the two never part at the end of a line: "(was 10 s)" stays whole in a sentence.
 export function duration(ms: number): string {
-  if (Math.round(ms) < 1000) return `${Math.round(ms)} ms`;
+  if (Math.round(ms) < 1000) return `${Math.round(ms)}${NB}ms`;
   const s = ms / 1000;
-  return s < 9.95 ? `${s.toFixed(1)} s` : `${Math.round(s)} s`;
+  return s < 9.95 ? `${s.toFixed(1)}${NB}s` : `${Math.round(s)}${NB}s`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -184,12 +219,13 @@ export function utcWhen(iso: string, now: Date): string {
   return new Date(iso).toISOString().slice(0, 10) === now.toISOString().slice(0, 10) ? utcTime(iso) : utcStamp(iso);
 }
 
-// ago is "just now", "3 min ago", "2 h ago", and from a day back the date, "Nov 20".
+// ago is "just now", "3 min ago", "2 h ago", and from a day back the date, "Nov 20". The number, its unit and
+// "ago" are joined by no-break spaces: "28 min ago" is never "28 min" over "ago" in a narrow card.
 export function ago(iso: string, now: Date = new Date()): string {
   const s = (now.getTime() - new Date(iso).getTime()) / 1000;
   if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}${NB}min${NB}ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}${NB}h${NB}ago`;
   return dateShort(iso);
 }
 

@@ -104,7 +104,9 @@ const DRY_RUN_BEHALF = 'Checked from the app';
 const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
 export const NO_BEHALF = 'Name the person or issue this change is for: a change key has to.';
-export const BEHALF_HINT = 'The person or issue you make this change for, such as OPS-142.';
+// The example id has a word joiner after its hyphen: it draws nothing, and a line never breaks inside "OPS-142"
+// (a browser may break after a hyphen, and did in a 380px dialog).
+export const BEHALF_HINT = 'The person or issue you make this change for, such as OPS-\u2060142.';
 const BEHALF_HEADER = 'X-Bobr-On-Behalf-Of';
 // changedText is what the Delete confirm says of an object that was changed since the editor read it, and is at
 // version now: what the next press of its button does. The words of the Delete on an object's own page.

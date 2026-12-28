@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { costDecimals } from '../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
+import { Icon } from './Icon';
 import { statusOf } from './status';
 
 describe('Chip', () => {
@@ -126,11 +128,34 @@ describe('the measure chips', () => {
     expect([chip.title, chip.textContent]).toEqual(['1 token', '1 token']);
   });
 
-  it('writes a cost as money with no icon, red when it is the row\'s problem', () => {
-    const { rerender } = render(<CostChip usd={0.0042} />);
-    expect(screen.getByText('$0.0042').className).toBe('chip');
-    expect(screen.getByText('$0.0042').querySelector('svg')).toBeNull();
+  it('writes a cost as money after the cost icon, as a duration has its clock, red when it is the row\'s problem', () => {
+    // paths is an icon as the page draws it, to tell one icon from another.
+    const paths = (name: 'coin' | 'clock') => {
+      const { container, unmount } = render(<Icon name={name} size={12} />);
+      const html = container.querySelector('svg')!.innerHTML;
+      unmount();
+      return html;
+    };
+    const [coin, clock] = [paths('coin'), paths('clock')];
+    expect(coin).not.toBe(clock);
+    const { rerender } = render(<><CostChip usd={0.0042} /><DurationChip ms={820} /></>);
+    const chip = screen.getByText('$0.0042');
+    expect(chip.className).toBe('chip');
+    // The icon is the kit's coin, 12px, before the amount: a measure chip says what it measures.
+    const icon = chip.firstElementChild!;
+    expect([icon.tagName, icon.getAttribute('class'), icon.innerHTML]).toEqual(['svg', 'i s12', coin]);
+    expect(screen.getByText('820 ms').firstElementChild!.innerHTML).toBe(clock);
     rerender(<CostChip usd={18.5} fail />);
     expect(screen.getByText('$18.50').className).toBe('chip fail');
+    expect(screen.getByText('$18.50').querySelector('svg')).not.toBeNull();
+  });
+
+  it('writes the costs of a column at one precision when told the column\'s decimals', () => {
+    // A column says how many decimals its amounts share (costDecimals in lib/format.ts): with an amount under a
+    // cent in it, every chip has that amount's decimals, so the digits line up at the column's right edge.
+    const usd = [0.03, 0.0042, 0.012];
+    const digits = costDecimals(usd);
+    render(<>{usd.map((v) => <CostChip key={v} usd={v} digits={digits} />)}<CostChip usd={0.03} /></>);
+    expect([...document.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['$0.0300', '$0.0042', '$0.0120', '$0.03']);
   });
 });

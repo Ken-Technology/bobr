@@ -244,6 +244,23 @@ describe('HoverCard', () => {
     expect(card.querySelector('.hc-rows, .hc-f, .hc-chips, .hc-l')).toBeNull();
   });
 
+  it('wraps a long title to two lines before it is cut, and holds the whole of it in its tooltip', async () => {
+    const long = 'support-bot monthly quota for the checkout assistant in the west region';
+    render(<><HoverCard title={long} icon="budget" /><HoverCard title={<><b>large-1</b> v3</>} label="Model large-1" /></>);
+    const name = screen.getByRole('group', { name: long }).querySelector('.hc-h > b')!;
+    expect([name.textContent, name.getAttribute('title')]).toEqual([long, long]);
+    // A title that is not text has no words to put in a tooltip: the page that drew it says them.
+    expect(screen.getByRole('group', { name: 'Model large-1' }).querySelector('.hc-h > b')!.hasAttribute('title')).toBe(false);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/hovercard.css`, 'utf8');
+    // Two lines, then an ellipsis; a long word (an id, a name with no space) breaks rather than leave the card.
+    expect(css).toContain('.hc-h > b{min-width:0;font-size:13.5px;font-weight:600;line-height:1.35;color:var(--text);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere}');
+    expect(css).not.toMatch(/\.hc-h > b\{[^}]*white-space:nowrap/);
+    // The tile and what stands at the right keep to the title's first line.
+    expect(css).toContain('.hc-h{display:flex;align-items:flex-start;gap:8px;min-width:0}');
+  });
+
   it('draws the mock\'s card: 320px, the kind\'s tile, the foot ruled off with its second link at the right', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };

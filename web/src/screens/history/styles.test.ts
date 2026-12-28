@@ -23,7 +23,7 @@ describe('history stylesheet', () => {
 
   it('sets no color of its own: no violet, red, amber or green, only the text tokens and the code font', () => {
     expect(css).not.toMatch(/violet|--red|--amber|--green|#[0-9a-f]{3,8}\b/i);
-    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--mono', '--muted']);
+    expect([...new Set([...css.matchAll(/var\((--[a-z-]+)\)/g)].map((m) => m[1]))].sort()).toEqual(['--line', '--muted']);
   });
 
   it("draws the actor's badge as a ring, never the kit's filled disc, which is the color of a selection", () => {
@@ -38,17 +38,14 @@ describe('history stylesheet', () => {
     expect(css.replace(/@media[\s\S]*/, '')).not.toMatch(/\.hs-(line|obj|by)[^{}]*\{[^}]*max-width:\d/);
   });
 
-  it("gives the icon's column the kit's 66px where the table is laid out by its columns' widths", () => {
-    expect(css).toMatch(/@media \(min-width:768px\)\{[\s\S]*\.hs \.peek-layout:not\(\[data-peek\]\) \.dtbl \.dtbl-iccol\{width:66px\}/);
+  it("leaves the icon's column to the kit: no width of its own, which kept the room of a tick box the list does not have", () => {
+    // The kit's list puts a status that stands first at the list's edge, in 36px (styles/listbody.css), also in a
+    // table laid out by its columns' widths, as this one is.
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/\.dtbl-iccol/);
   });
 
-  it('draws a changed field as its old value, quiet, then its new one, and marks an added or a removed line', () => {
-    // Quiet, never struck: a line through a value reads as an error. No red and no green: those say failing and passing.
-    expect(css).toMatch(/\.hs \.hs-diff del\{color:var\(--muted\);text-decoration:none\}/);
-    expect(css).toMatch(/\.hs \.hs-diff ins\{text-decoration:none\}/);
-    // A box of lines is one grid: the marks in a column, the keys in the next, so the values start at one x.
-    expect(css).toMatch(/\.hs \.hs-diff-f > dd\{display:grid;grid-template-columns:auto fit-content\(55%\) minmax\(0,1fr\);align-items:baseline;/);
-    expect(css).toMatch(/\.hs \.hs-diff-l\{display:contents\}/);
+  it("draws the fields a change changed with the kit's ChangeDiff: no diff rules of its own", () => {
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/hs-diff|cdiff/);
   });
 
   it('lets the object and who made the change wrap in the peek', () => {

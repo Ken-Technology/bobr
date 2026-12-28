@@ -29,32 +29,16 @@
 .hs .hs-peek .kv{margin-bottom:8px}
 .hs .hs-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;overflow-wrap:anywhere}
 .hs .hs-peek .bulk-rv{margin-top:8px}
-/* the fields a change changed (ChangedFields.tsx): a field's place, then a box of its lines. The box is one grid: the
-   marks in the first column, the keys under the field in the next, so the values of its lines start at one x. A
-   value that changed is one line across the box, the old value quiet and the new one in the text color. Quiet, never
-   struck, and never red or green: a line through a value reads as an error, and those colors say failing and
-   passing. */
-.hs .hs-diff{display:flex;flex-direction:column;gap:12px;margin:0}
-.hs .hs-diff-f > dt{margin-bottom:4px;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-.hs .hs-diff-f > dd{display:grid;grid-template-columns:auto fit-content(55%) minmax(0,1fr);align-items:baseline;gap:4px 8px;margin:0;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.5}
-.hs .hs-diff-l{display:contents}
-.hs .hs-diff del{color:var(--muted);text-decoration:none}
-.hs .hs-diff ins{text-decoration:none}
-.hs .hs-diff-m{font-family:var(--mono);color:var(--muted);user-select:none}
-.hs .hs-diff-k{min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-.hs .hs-diff-v{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.hs .hs-diff-both{grid-column:1 / -1}
-.hs .hs-diff-wide{grid-column:2 / -1}
-.hs .hs-diff-to{color:var(--muted)}
+/* the fields a change changed are the kit's ChangeDiff (styles/changediff.css): this sheet draws none of it */
 .hs .hs-side:not(:last-child){margin-bottom:10px}
 @media (min-width:768px){
   /* The columns' own widths lay the table out, so the change, which has none, takes the rest of the row. Under
      940px the columns would be too narrow to read: the list's box scrolls sideways, as the kit's lists do. Beside
      an open change the kit drops columns and gives the change the rest by itself. */
   .hs .peek-layout:not([data-peek]) .dtbl{table-layout:fixed;min-width:940px}
-  /* The icon's column is the one the kit's list gives a leading icon with no tick box before it: 44px in, the icon,
-     6px, then the name's own 10px. */
-  .hs .peek-layout:not([data-peek]) .dtbl .dtbl-iccol{width:66px}
+  /* The icon's column is the kit's (styles/listbody.css): a status that stands first is at the list's edge, in
+     36px, and the sentence 10px after it. This sheet sets no width for it: 66px here kept the room of a tick box
+     the list does not have. */
 }
 @media (max-width:767px){
   /* A phone row is two lines: the object and who made the change share the second, each cut to its part of it. */

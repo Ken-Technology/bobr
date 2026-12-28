@@ -162,7 +162,7 @@ describe('Settings > History', () => {
     // One diff of the fields the change changed: the field's place, then its old value and its new one on one line,
     // and no Before and After apart.
     const fields = within(panel).getByRole('heading', { name: 'Changed fields' }).closest('section') as HTMLElement;
-    expect(fields.querySelector('.hs-diff')!.textContent).toBe('price › inputBefore: 0.2 → After: 0.25');
+    expect(fields.querySelector('.cdiff')!.textContent).toBe('price › inputBefore: 0.2 → After: 0.25');
     expect(within(panel).queryByRole('heading', { name: /^(Before|After)$/ })).toBeNull();
     expect(within(panel).getByText('3 of 3')).toBeTruthy();
     expect((within(panel).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
@@ -172,8 +172,8 @@ describe('Settings > History', () => {
     expect(await peek('Move 2 operations to search')).toBeTruthy();
   });
 
-  // The kit's list gives a leading icon 66px on a list with no tick boxes: 44px in, then 6px before the name's
-  // own 10px. The column takes that width from the stylesheet, so the icon never runs into the sentence.
+  // The kit's list puts a leading icon with no tick box before it at the list's edge, in 36px, and the name 10px
+  // after it. The column takes that width from the kit's stylesheet, so the icon never runs into the sentence.
   it('gives the leading icon the room the other lists give one: the column sets no narrower width of its own', async () => {
     await renderSettled({ routes: routes(), hash: '#/history' });
     const table = await screen.findByRole('table', { name: 'Changes' });
