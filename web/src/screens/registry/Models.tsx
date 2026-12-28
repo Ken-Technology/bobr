@@ -307,8 +307,9 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
   );
   // A model is added from its catalog page (Add to project), so the page's one filled button goes there, with the
-  // plus every create button has and the words every list's has: New model. A project with no model has it in the empty state, so the header does not offer
-  // it a second time: it comes to the header with the first model, as on the Traces list.
+  // plus every create button has and the words every list's has: New model. A project with no model has it in the
+  // empty state, so the header does not offer it a second time: it comes to the header with the first model, as on
+  // the Traces list.
   return (
     <>
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
