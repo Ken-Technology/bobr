@@ -9,13 +9,14 @@ import '../styles/chip.css';
 // its own, which no status string says: an alert that is muted tells nobody, whatever its state is.
 type Tone = StatusTone | 'running' | 'muted';
 
-// GLYPH is each tone's mark on a 16px grid: a check, a cross, a dash, a slash, and for muted a bell with a line
-// through it. A running or empty icon has none.
+// GLYPH is each tone's mark on a 16px grid: a check, a cross, a dash, a slash, for muted a bell with a line
+// through it, and for none a short dash in its ring. A running icon has none.
 const GLYPH: Partial<Record<Tone, string>> = {
   ok: 'M11.3 5.5 6.8 10.1 4.7 8',
   fail: 'm5.5 5.5 5 5M10.5 5.5l-5 5',
   warn: 'M5.1 8h5.8',
   off: 'M5.9 10.1 10.1 5.9',
+  none: 'M5.6 8h4.8',
   muted: 'M5.4 10.1h5.2M6.2 10.1V7.7a1.8 1.8 0 0 1 3.6 0v2.4M4.6 11.6l6.8-7.2',
 };
 
@@ -28,8 +29,9 @@ const cls = (size: Size, className?: string) => ['si', size === 14 && 's14', siz
 const glyphOf = (tone: Tone) => GLYPH[tone] && <svg viewBox="0 0 16 16" aria-hidden="true"><path d={GLYPH[tone]} /></svg>;
 
 // StatusIcon is the state of a row or an object as an icon: a filled circle with a check (ok), a cross (fail), a
-// dash (warn), a slash (off: revoked, paused, disabled) or a crossed bell (muted, grey), a spinning ring (run) or an
-// empty ring (none). label is
+// dash (warn), a slash (off: revoked, paused, disabled) or a crossed bell (muted, grey), a spinning ring (run) or a
+// quiet ring with a short grey dash in it (none: undecided, a draft, no status; an empty ring beside a row's
+// checkbox read as a radio button). label is
 // the state in a word: its accessible name and its tooltip; word is the same, so statusOf's answer spreads in:
 // <StatusIcon {...statusOf(span.status, { ended })} />. size 16 is a row's, 14 a tight line's and 20 a header's.
 // The tone and the word of a status string come from statusOf (ui/status.ts), never from a screen. The glyph is

@@ -28,9 +28,9 @@ const BUDGETS = [
   object('budget', 'quiet-cap', { limit: 3 }),
 ];
 
-function routes(over: { alerts?: FixtureRoute['reply']; budgets?: FixtureRoute['reply'] } = {}): FixtureRoute[] {
+function routes(over: { alerts?: FixtureRoute['reply']; budgets?: FixtureRoute['reply']; settings?: object } = {}): FixtureRoute[] {
   return [
-    { method: 'GET', path: '/admin/v1/objects/settings/project', reply: () => ({ body: object('settings', 'project', { observability: { channels: CHANNELS } }) }) },
+    { method: 'GET', path: '/admin/v1/objects/settings/project', reply: () => ({ body: object('settings', 'project', { ...over.settings, observability: { channels: CHANNELS, ...(over.settings as { observability?: object } | undefined)?.observability } }) }) },
     { method: 'GET', path: '/admin/v1/otel/status', reply: () => ({ body: { exporters: [] } }) },
     { method: 'GET', path: '/admin/v1/objects/alert', reply: over.alerts ?? (() => ({ body: ALERTS })) },
     { method: 'GET', path: '/admin/v1/objects/budget', reply: over.budgets ?? (() => ({ body: BUDGETS })) },
@@ -64,6 +64,46 @@ describe('channels: used by', () => {
     const pager = used(await row('pager'));
     expect((await within(pager).findByText('Not used')).className).toBe('muted');
     expect(within(pager).queryByRole('link')).toBeNull();
+  });
+
+  // The settings send to a channel too: health notifications, and the four Notify lists of the project settings.
+  // A channel only they name is used, and deleting it would silence them.
+  it('names what the project settings send to a channel: health notifications and the four Notify lists', async () => {
+    const none = () => ({ body: [] });
+    renderWithApp({
+      routes: routes({
+        alerts: none, budgets: none,
+        settings: {
+          observability: { health_channel: 'pager' },
+          cache_notify: ['team-slack'], ab: { notify: ['team-slack'] }, batch: { notify: ['team-slack', 'ops-hook'] }, catalog: { notify: ['team-slack'] },
+        },
+      }),
+      hash: '#/channels',
+    });
+    const pager = used(await row('pager'));
+    const health = await within(pager).findByText('Health notifications');
+    expect(within(pager).queryByText('Not used')).toBeNull();
+    // Health notifications are picked on this page, in the line under the list: the tag is no link.
+    expect(health.closest('.chip')!.className).toBe('chip ol');
+    expect(health.closest('a')).toBeNull();
+    // A Notify list is a field of Settings > General: its tag links there, in the order the page has them.
+    const slack = within(used(await row('team-slack'))).getAllByRole('link');
+    expect(slack.map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['Experiment results', '#/settings', 'chip ol'], ['Batch jobs', '#/settings', 'chip ol'],
+      ['Catalog notices', '#/settings', 'chip ol'], ['Cache alerts', '#/settings', 'chip ol'],
+    ]);
+    expect(within(used(await row('ops-hook'))).getAllByRole('link').map((a) => a.textContent)).toEqual(['Batch jobs']);
+  });
+
+  it('names the settings after the alerts and the budgets of a channel', async () => {
+    renderWithApp({ routes: routes({ settings: { observability: { health_channel: 'ops-hook' }, cache_notify: ['ops-hook'] } }), hash: '#/channels' });
+    const hook = used(await row('ops-hook'));
+    await within(hook).findByRole('link', { name: /error-rate/ });
+    expect([...hook.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual([
+      'error-rate', 'legacy-errors', 'slow-replies', 'vendor-cap', 'Health notifications', 'Cache alerts',
+    ]);
+    // A channel nothing names is still not used.
+    expect(await within(used(await row('pager'))).findByText('Not used')).toBeTruthy();
   });
 
   it('does not say Not used of a channel while a list cannot be read', async () => {

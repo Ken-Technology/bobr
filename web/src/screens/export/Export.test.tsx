@@ -50,12 +50,14 @@ describe('Settings > Export', () => {
 
   it('counts what the registry holds and is the Settings tab before History', async () => {
     renderWithApp({ routes: [exportRoute()], hash: '#/export' });
-    // The kit's rows of a key and a value: a kind in words, then how many the registry holds. No table of the
-    // page's own.
+    // A grid of labelled numbers across the card: a kind in words over how many the registry holds, each pair a
+    // cell of its own. No table of the page's own.
     const kinds = (await screen.findByText('Operations')).closest('dl') as HTMLElement;
-    expect(kinds.className).toBe('kv plain ex-kinds');
+    expect(kinds.className).toBe('ex-kinds');
+    expect(kinds.getAttribute('aria-label')).toBe('What the file holds');
     const rows = [...kinds.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
     expect(rows).toEqual([['Project settings', '1'], ['Vendors', '1'], ['Operations', '2']]);
+    expect([...kinds.children].map((c) => [c.tagName, c.className, c.children.length])).toEqual([['DIV', 'ex-kind', 2], ['DIV', 'ex-kind', 2], ['DIV', 'ex-kind', 2]]);
     expect(document.querySelector('.ex table')).toBeNull();
     expect(screen.getByText(/Every object of this project as one YAML file/)).toBeTruthy();
     expect(screen.getByText('API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.')).toBeTruthy();
@@ -154,6 +156,17 @@ describe('Settings > Export', () => {
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/export.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).not.toMatch(/ex-err|ex-act|--red|\btd\b|\btr\b/);
+  });
+
+  it('lays the counts out across the width of the card, as many columns as fit, never one narrow column', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/export.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.ex \.ex-kinds\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(124px,1fr\)\);/);
+    expect(css).not.toMatch(/\.ex-kinds[^{]*\{[^}]*max-width/);
+    // A count is a plain number in tabular figures, under its label.
+    expect(css).toMatch(/\.ex \.ex-kind > dd\{[^}]*font-variant-numeric:tabular-nums/);
   });
 
   it('offers a retry when the counts cannot be read', async () => {

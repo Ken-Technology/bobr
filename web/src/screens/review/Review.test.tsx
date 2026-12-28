@@ -934,7 +934,9 @@ describe('review screen', () => {
   it("shows only one source's guard items with a line that says so, between the toolbar and the list", async () => {
     const { calls } = renderWithApp({ hash: '#/review?source=demo', routes: reviewRoutes() });
     await findItem('demo:size');
-    expect(listAsks(calls).map((c) => c.query.get('source'))).toEqual(['demo']);
+    // The page asks for its source's items. The shell asks for the whole queue, for the Review tab's number, which
+    // the page leaves to it while it shows one source (shell/counts.tsx useTabCount skip).
+    expect(listAsks(calls).map((c) => c.query.get('source')).filter(Boolean)).toEqual(['demo']);
     const line = screen.getByText(/Showing only the guard items of source/);
     expect(line.textContent).toBe('Showing only the guard items of source demo. Show all');
     expect(line.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Review' }));

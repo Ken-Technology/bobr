@@ -95,6 +95,10 @@ export const ICONS = {
   play: '<path d="M7 4v16l13-8z"/>',
   // What a person changed by hand: the mark of a change in the history, an Edit button.
   pencil: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 7.5 3 3"/>',
+  // What the second grading asked for. A suite is a list of checks: a check in a circle is how a passed status
+  // looks. An experiment is a split, one half against the other: the flask is the Evals section's.
+  suite: '<path d="m3 7 2 2 4-4"/><path d="M13 7h8"/><path d="m3 16 2 2 4-4"/><path d="M13 16h8"/>',
+  experiment: '<path d="M8 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3"/><path d="M16 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3"/><path d="M12 4v16"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;
