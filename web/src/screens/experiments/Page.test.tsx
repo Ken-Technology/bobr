@@ -66,6 +66,8 @@ const replays = (calls: ApiRequest[]) => posts(calls).filter((c) => c.path.endsW
 // markOf is the tone of the status mark a word stands beside, and factsOf the header's facts as a person reads them.
 const markOf = (word: HTMLElement) => word.closest('.si-w')?.getAttribute('data-tone');
 const factsOf = () => [...document.querySelectorAll('.hdr-facts > *')].map((f) => f.textContent!);
+// factChip finds a chip of the header's line of facts by all it says: its grey label and its value are two parts.
+const factChip = (text: string) => (_: string, el: Element | null) => !!el?.matches('.hdr-facts .chip') && el.textContent === text;
 
 describe('experiment page', () => {
   it('shows the header', async () => {
@@ -83,6 +85,10 @@ describe('experiment page', () => {
     expect(tag.className.split(' ')).toContain('chip');
     expect(tag.closest('.hdr-facts')).toBeTruthy();
     expect(factsOf()).toEqual(expect.arrayContaining(['Control default', 'Split by unit', 'Shipped default']));
+    // A fact is the tinted chip, what it is in grey before its value, as on an operation's page. Only the chip that
+    // links to a record is ringed, with its icon.
+    expect([...document.querySelectorAll('.hdr-facts .chip')].map((c) => [c.textContent, c.tagName, c.classList.contains('ol'), c.querySelector('.faint')?.textContent ?? null]))
+      .toEqual([['support.draft', 'A', true, null], ['Control default', 'SPAN', false, 'Control'], ['Split by unit', 'SPAN', false, 'Split by'], ['Shipped default', 'SPAN', false, 'Shipped']]);
     // The state is said once, in the header, in a word beside its mark; no chip says it again.
     const said = within(header).getByText('Concluded').closest('.si-w') as HTMLElement;
     expect(said.getAttribute('data-tone')).toBe(statusOf('concluded').tone);
@@ -130,8 +136,11 @@ describe('experiment page', () => {
 
   it('names the one phase of an experiment as a fact, with no switch of one', async () => {
     open('#/experiments/reply-thinking');
-    await waitFor(() => expect(factsOf().at(-1)).toMatch(/^Phase 1, \w+ \d+ to nowComputed /));
-    expect(document.querySelector('.hdr-facts .exp-phase > .chip')!.textContent).toMatch(/^Phase 1, \w+ \d+ to now$/);
+    await waitFor(() => expect(factsOf().at(-1)).toMatch(/^Phase 1 \w+ \d+ to nowComputed /));
+    const phase = document.querySelector('.hdr-facts .exp-phase > .chip')!;
+    expect(phase.textContent).toMatch(/^Phase 1 \w+ \d+ to now$/);
+    // It is a fact as the others of the line are: tinted, the phase in grey before when it ran.
+    expect([phase.className, phase.querySelector('.faint')!.textContent]).toEqual(['chip', 'Phase 1']);
     expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
     // Nothing floats between the cards.
     await screen.findByRole('heading', { name: 'Split check' });
@@ -614,7 +623,7 @@ describe('experiment page', () => {
 
     // A concluded experiment is not edited.
     open('#/experiments/draft-concise', [signedInAs('change')]);
-    expect(await screen.findByText('Shipped default')).toBeTruthy();
+    expect(await screen.findByText(factChip('Shipped default'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
@@ -640,7 +649,7 @@ describe('experiment page', () => {
   it('leaves no empty actions box on a concluded experiment', async () => {
     open('#/experiments/draft-concise', [signedInAs('change')]);
     const header = (await screen.findByRole('heading', { level: 1, name: 'draft-concise' })).closest('header') as HTMLElement;
-    await screen.findByText('Shipped default');
+    await screen.findByText(factChip('Shipped default'));
     expect(header.querySelector('.acts')).toBeNull();
   });
 
@@ -879,7 +888,7 @@ describe('experiment page', () => {
     };
     const { calls } = open('#/experiments/reply-long', [signedInAs('admin'), draft]);
     expect(await screen.findByText('Not started yet')).toBeTruthy();
-    expect(screen.getByText('Split by tenant')).toBeTruthy();
+    expect(screen.getByText(factChip('Split by tenant'))).toBeTruthy();
     expect(screen.getByText('Draft').closest('.si-w')).toBeTruthy();
     expect(document.body.textContent).toContain("Start sends support.reply's live calls to its variants at the shares you pick.");
     expect(screen.queryByText(/bobr ab start/)).toBeNull();
