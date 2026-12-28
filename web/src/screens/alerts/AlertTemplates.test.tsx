@@ -56,6 +56,9 @@ async function setNumber(user: UserEvent, input: HTMLElement, text: string) {
   await user.type(input, text);
 }
 
+// readBack is the line that reads the rule back, with plain spaces: it ties a value to its unit with a no-break space.
+const readBack = (drawer: HTMLElement) => drawer.querySelector('.al-live')!.textContent!.replaceAll('\u00a0', ' ');
+
 describe('a new alert from a template', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -122,7 +125,7 @@ describe('a new alert from a template', () => {
 
     await setNumber(user, d.getByRole('spinbutton', { name: 'Value' }), '5');
     expect(d.getByText('Cost is over $5.00 in the last 60 minutes')).toBeTruthy();
-    expect(drawer.querySelector('.al-live')!.textContent).toBe('Cost is over $5.00 in the last 60 minutes, across the whole project. Checked every minute.');
+    expect(readBack(drawer)).toBe('Cost is over $5.00 in the last 60 minutes, across the whole project. Checked every minute.');
     // The preview, beside the form: the last hours and the line at $5.00, and the values as a table for a screen reader.
     const preview = within(d.getByRole('complementary', { name: 'Preview' }));
     expect(preview.getByRole('heading', { name: 'Preview' })).toBeTruthy();
@@ -271,7 +274,7 @@ describe('a new alert from a template', () => {
   it('the vendor template counts errors for each vendor, over 5 minutes, so its chart has no line', async () => {
     renderWithApp({ routes: routes(), hash: '#/alerts?new=vendor' });
     const drawer = await sheet();
-    expect(drawer.querySelector('.al-live')!.textContent).toBe('Errors are over 10 in the last 5 minutes, across the whole project, for each vendor. Checked every minute.');
+    expect(readBack(drawer)).toBe('Errors are over 10 in the last 5 minutes, across the whole project, for each vendor. Checked every minute.');
     expect(await within(drawer).findByText('Each point is an hour of errors and the rule counts 5 minutes, so the chart has no threshold line.')).toBeTruthy();
   });
 

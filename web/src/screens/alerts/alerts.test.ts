@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filterRows, readListText } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, firedRuns, firedWords, formatValue, inStatus, lastChange,
+  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, countWords, firedRuns, firedWords, formatValue, inStatus, lastChange,
   lastHourOpen, measureTitle, minutesOf, minutesWords, scopeOf, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord,
   STATUS_FILTERS, STATUS_SENTENCE, type StatusFilter, statusFilter, valueText, valueTone, windowWords, worstState,
 } from './alerts';
@@ -166,6 +166,12 @@ describe('the chart', () => {
     expect(chartQuery(spec({ measure: 'trace_error_rate' }), NOW).measures).toEqual(['trace_error_rate', 'traces']);
     expect(chartQuery(spec({ measure: 'tool_error_rate' }), NOW).measures).toEqual(['tool_error_rate', 'spans']);
     expect(chartQuery(spec({ measure: 'spans' }), NOW).measures).toEqual(['spans']);
+  });
+
+  it('words what the minimum counts: calls, or the traces or the spans of a measure of theirs', () => {
+    expect([countWords('error_rate'), countWords('trace_error_rate'), countWords('tool_error_rate'), countWords('')]).toEqual(['calls', 'traces', 'spans', 'calls']);
+    expect([countWords('calls', 1), countWords('trace_cost_usd', 1), countWords('spans', 1), countWords('spans', 2), countWords('calls', 0)])
+      .toEqual(['call', 'trace', 'span', 'spans', 'calls']);
   });
 
   it('starts on the hour, so only the current hour is cut short', () => {
@@ -363,11 +369,11 @@ describe('firedRuns', () => {
     ]);
   });
 
-  it('reads every comparison, and an hour with no value ends a run', () => {
-    // Under: the peak is the lowest value.
+  it('reads every comparison, and an hour with no row as 0, as the rule does', () => {
+    // Under: the peak is the lowest value. The hour with no row reads 0, which is under 1: the run goes on through it.
     expect(firedRuns([line('', [3, 0, 0.5, 4, null, 0])], HOURS, { op: '<', value: 1 })).toEqual([
       { key: '', from: 1, to: 2, peak: 0, peakAt: 1 },
-      { key: '', from: 5, to: 5, peak: 0, peakAt: 5 },
+      { key: '', from: 4, to: 5, peak: 0, peakAt: 4 },
     ]);
     expect(firedRuns([line('', [1, 2, 1, 1, 1, 1])], HOURS, { op: '>=', value: 2 })).toHaveLength(1);
     expect(firedRuns([line('', [1, 2, 1, 1, 1, 1])], HOURS, { op: '>', value: 2 })).toEqual([]);
@@ -395,6 +401,33 @@ describe('firedRuns', () => {
     ]);
     // Lines that came with no calls are read by their values alone.
     expect(firedRuns([line('', [1, 0, 0, 0, 0, 0])], HOURS, { op: '>', value: 0.05 }, HOURS.length, 20)).toHaveLength(1);
+  });
+
+  it('reads an hour with no row as the server does: value 0 and no calls', () => {
+    const counted = (values: (number | null)[], calls: number[], key = '') => ({ key, values, calls });
+    // A rate has no value in an hour with no calls. With a minimum of 0 the rule decides there, on 0: under a
+    // threshold it holds, over one it does not.
+    const quiet = counted([0.5, null, null, 0.5, 0.1, null], [40, 0, 0, 40, 40, 0]);
+    expect(firedRuns([quiet], HOURS, { op: '<', value: 0.2 }, HOURS.length, 0)).toEqual([
+      { key: '', from: 1, to: 2, peak: 0, peakAt: 1 }, { key: '', from: 4, to: 5, peak: 0, peakAt: 5 },
+    ]);
+    expect(firedRuns([quiet], HOURS, { op: '>', value: 0.2 }, HOURS.length, 0)).toEqual([
+      { key: '', from: 0, to: 0, peak: 0.5, peakAt: 0 }, { key: '', from: 3, to: 3, peak: 0.5, peakAt: 3 },
+    ]);
+    // With a minimum over 0 that hour has fewer calls: nothing is decided, and a run goes on through it.
+    expect(firedRuns([quiet], HOURS, { op: '>', value: 0.2 }, HOURS.length, 20)).toEqual([{ key: '', from: 0, to: 3, peak: 0.5, peakAt: 0 }]);
+    expect(firedRuns([line('', [0.5, null, 0.5, 0.1, 0.1, 0.1])], HOURS, { op: '>', value: 0.2 }, HOURS.length, 20)).toEqual([{ key: '', from: 0, to: 2, peak: 0.5, peakAt: 0 }]);
+    // A row with no value (a rate nothing of that hour counts toward) decides nothing, at any minimum.
+    const gap = counted([0.5, null, 0.5, 0.1, 0.1, 0.1], [40, 40, 40, 40, 40, 40]);
+    expect(firedRuns([gap], HOURS, { op: '>', value: 0.2 }, HOURS.length, 0)).toEqual([{ key: '', from: 0, to: 2, peak: 0.5, peakAt: 0 }]);
+    expect(firedRuns([gap], HOURS, { op: '<', value: 0.2 }, HOURS.length, 0)).toEqual([{ key: '', from: 3, to: 5, peak: 0.1, peakAt: 3 }]);
+    // Split by a key, a series with no row is read only while it is not ok: its 0 keeps a run going or ends it, and
+    // starts none. A sum's hour with no row is the same hour, though the chart draws it as 0.
+    const a = counted([0.5, null, null, 0.1, null, null], [40, 0, 0, 40, 0, 0], 'fake-a');
+    expect(firedRuns([a], HOURS, { op: '<', value: 0.2 }, HOURS.length, 0, true)).toEqual([{ key: 'fake-a', from: 3, to: 5, peak: 0, peakAt: 4 }]);
+    expect(firedRuns([a], HOURS, { op: '>', value: 0.2 }, HOURS.length, 0, true)).toEqual([{ key: 'fake-a', from: 0, to: 0, peak: 0.5, peakAt: 0 }]);
+    const sum = counted([0, 0, 3, 30, 0, 0], [0, 0, 3, 30, 0, 0], 'fake-b');
+    expect(firedRuns([sum], HOURS, { op: '<', value: 5 }, HOURS.length, 0, true)).toEqual([{ key: 'fake-b', from: 2, to: 2, peak: 3, peakAt: 2 }]);
   });
 
   it('leaves out the hours past last: an hour still running holds only part of a sum', () => {

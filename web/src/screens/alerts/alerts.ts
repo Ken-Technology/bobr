@@ -358,6 +358,13 @@ export function iso(ms: number): string {
 // measure of theirs, as the server counts them (AlertGrain in internal/analytics).
 export const countOf = (measure: string): string => traceMeasure(measure)?.grain ?? 'calls';
 
+// countWords is what a rule's minimum counts, as a person reads it: "calls", or "traces" or "spans" for a measure of
+// theirs. With n it agrees with the number: "1 trace", "20 traces".
+export function countWords(measure: string, n?: number): string {
+  const many = countOf(measure);
+  return n === 1 ? many.slice(0, -1) : many;
+}
+
 // chartQuery is the panel's one query: the alert's measure, filter and by, by hour, from the start of
 // the hour 24 hours ago until now. Starting on the hour keeps the first hour whole, so only the last,
 // the current one, is cut short. It asks as the server checks the rule (alertQuery in internal/alerts): the
@@ -438,13 +445,21 @@ const HOLDS: Record<string, (v: number, t: number) => boolean> = {
 export interface FiredRun { key: string; from: number; to: number; peak: number; peakAt: number }
 
 // firedRuns reads the chart's lines against the condition: each unbroken run of hours a series' value holds it in
-// is one time the rule would have fired, in the order of the lines and then of the hours. An hour with no value
-// ends a run. last is how many of the hours count: one fewer while the last hour still runs and the measure adds
-// up, as that hour holds only part of its sum. minCalls is the rule's minimum of calls: in an hour with fewer the
-// server decides nothing (Next in internal/alerts/state.go), so that hour starts no run and ends none. A line that
-// came with no calls is read by its values alone. It reads the hours the chart draws, so a rule that counts a
-// shorter window or holds for a time may fire more or less often.
-export function firedRuns(lines: Line[], hours: string[], condition: { op: string; value: number }, last: number = hours.length, minCalls = 0): FiredRun[] {
+// is one time the rule would have fired, in the order of the lines and then of the hours. last is how many of the
+// hours count: one fewer while the last hour still runs and the measure adds up, as that hour holds only part of
+// its sum. It reads an hour as the server reads a pass (internal/alerts: readings.of, Next):
+// - minCalls is the rule's minimum of calls: in an hour with fewer the server decides nothing, so that hour starts
+//   no run and ends none.
+// - An hour with no row (no calls, where the answer counts them; else no value) reads as value 0 and calls 0. It
+//   is under any minimum over 0, so nothing is decided; with a minimum of 0 the rule decides on 0: "under 5%"
+//   holds there, "over 5%" does not.
+// - split is whether the rule has a by. Then a series with no row is read only while it is not ok, so that it can
+//   resolve: its 0 keeps a run going or ends it, and starts none.
+// - A row with no value (a rate nothing of that hour counts toward) decides nothing.
+// A line that came with no calls is read by its values alone, a missing one as no row. It reads the hours the
+// chart draws, so a rule that counts a shorter window or holds for a time may fire more or less often.
+export function firedRuns(lines: Line[], hours: string[], condition: { op: string; value: number }, last: number = hours.length, minCalls = 0,
+  split = false): FiredRun[] {
   const holds = Object.hasOwn(HOLDS, condition.op) ? HOLDS[condition.op] : undefined;
   if (!holds) return [];
   const under = condition.op.startsWith('<');
@@ -452,9 +467,12 @@ export function firedRuns(lines: Line[], hours: string[], condition: { op: strin
   for (const line of lines) {
     let run: FiredRun | undefined;
     for (let i = 0; i < Math.min(last, hours.length); i++) {
-      if (line.calls && (line.calls[i] ?? 0) < minCalls) continue;
-      const v = line.values[i] ?? null;
-      if (v === null || !holds(v, condition.value)) {
+      const read = line.values[i] ?? null;
+      const noRow = line.calls ? !((line.calls[i] ?? 0) > 0) : read === null;
+      if ((line.calls ? (line.calls[i] ?? 0) : noRow ? 0 : minCalls) < minCalls) continue;
+      if (noRow ? split && !run : read === null || !Number.isFinite(read)) continue;
+      const v = noRow ? 0 : read!;
+      if (!holds(v, condition.value)) {
         run = undefined;
         continue;
       }

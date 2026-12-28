@@ -64,7 +64,13 @@ describe('dashboards', () => {
     ]);
     const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
     expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
-    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
+    // Every tile of the row has the same lines: the number, its change, and a note. The note is the value of the
+    // window before, and for the error rate what its link lists.
+    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before, [\d,]+ before$/);
+    expect(tiles[1].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \$[\d,]+\.\d\d before$/);
+    expect(tiles[2].getAttribute('aria-label')).toMatch(/, vs the 7 days before, [\d,]+ calls with a failed attempt$/);
+    expect(tiles[3].getAttribute('aria-label')).toMatch(/, vs the 7 days before, \d+\.\d\u00a0s before$/);
+    expect(tiles.map((t) => t.querySelectorAll('.tile-d').length)).toEqual([2, 2, 2, 2]);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     // The error rate counts the calls that ended failed or refused. Its link lists every call with an attempt that
     // failed, as the call list filters attempts: the tile says how many that is, counted for the link's own filter
@@ -112,12 +118,17 @@ describe('dashboards', () => {
   it('draws a grouped dashboard: each card split by the grouping, its total a link to the calls, its expand to the chart opened large', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens' });
     expect(cards()).toEqual(['Cost', 'Cost by model', 'Tokens', 'Cost per call', 'Reasoning tokens', 'Wasted cost']);
-    // One question per shape of answer: the keys of the grouping over time, the models over the range, and every
-    // call over time on each grain.
+    // One question per answer it needs: the keys of the grouping over time (whose sums the charts over every call
+    // read too), the models over the range, and every call over time on the calls grain, for cost per call.
     expect(queries(calls).map((q) => [q.grain, q.by, q.interval, q.order, q.compare])).toEqual([
       [undefined, ['operation'], 'day', '-cost_usd', undefined], [undefined, ['model'], undefined, '-cost_usd', undefined],
-      [undefined, undefined, 'day', '-cost_usd', undefined], ['calls', undefined, 'day', '-cost_usd', undefined],
+      ['calls', undefined, 'day', '-cost_usd', undefined],
     ]);
+    expect(queries(calls)[0].measures).toEqual(['cost_usd', 'reasoning_tokens', 'input_tokens', 'output_tokens', 'wasted_cost_usd']);
+    // The charts over every call draw one line, or the two parts of a bar, from the answer split by operation.
+    expect(card('Wasted cost').getByText('Per day')).toBeTruthy();
+    expect(box('Wasted cost').querySelector('.ch-legend')).toBeNull();
+    expect([...box('Tokens').querySelectorAll('.ch-legend li')].map((l) => l.textContent!.split(',')[0])).toEqual(expect.arrayContaining(['Input tokens', 'Output tokens']));
     expect(card('Cost').getByText('By operation, per day')).toBeTruthy();
     // The parts of a sum are stacked bars: each day's bar is the day's spend, a part per key. Every such card names
     // the top 4 and counts the rest, whatever its measure: the legends are equally long, and a key that is zero
@@ -191,7 +202,7 @@ describe('dashboards', () => {
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');
     expect(await screen.findByRole('button', { name: 'Group by: Vendor' })).toBeTruthy();
     // The charts that are the parts of a sum follow the grouping; the models' list and the trends stay as they are.
-    expect(queries(calls).slice(-4).map((q) => q.by)).toEqual([['vendor'], ['model'], undefined, undefined]);
+    expect(queries(calls).slice(-3).map((q) => q.by)).toEqual([['vendor'], ['model'], undefined]);
     expect(card('Cost by model').getByText('By model, in this range')).toBeTruthy();
     expect(card('Cost').getByText('By vendor, per day')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Group by: Vendor' }));
@@ -224,7 +235,7 @@ describe('dashboards', () => {
     expect(queries(calls).map((q) => [q.since, q.until, q.interval])).toEqual([
       ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'], ['2026-11-10T00:00:00Z', '2026-11-12T00:00:00Z', 'hour'],
     ]);
-    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before$/);
+    expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before, [\d,]+ before$/);
   });
 
   it('offers the last hour and a custom range in the range chip: a window of the address, or From and To as a fixed one', async () => {
@@ -267,7 +278,7 @@ describe('dashboards', () => {
     await user.click(card('Calls').getByRole('button', { name: 'Try again' }));
     expect(await card('Calls').findByRole('list', { name: 'Legend' })).toBeTruthy();
     expect(queries(calls).length).toBe(asked + 2);
-    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
+    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before, [\d,]+ before$/);
   });
 
   it('says once when the server refuses the filter, and clears it', async () => {

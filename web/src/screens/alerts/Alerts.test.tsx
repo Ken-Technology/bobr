@@ -190,9 +190,9 @@ describe('alerts table', () => {
     expect(time.querySelectorAll('svg')).toHaveLength(1);
     expect(latency.querySelector('.al-value')!.textContent).toBe('3.4\u00a0s');
     expect(latency.textContent).not.toContain('series');
-    // Inbox only is no record: a chip with the same outline, and no link.
-    expect(within(latency).getByText('Inbox only').className).toBe('chip ol');
-    expect(within(latency).getByText('Inbox only').closest('a')).toBeNull();
+    // Inbox only is no record: plain words in the secondary tone, with no outline, no icon and no link.
+    expect(within(latency).getByText('Inbox only').className).toBe('al-inbox');
+    expect(within(latency).getByText('Inbox only').closest('a, .chip')).toBeNull();
     // Any other filter shows as written, the one part in the code font, after the word filter.
     const written = within(rowOf(t, 'bad-filter')).getByText('operation:');
     expect(written.className).toBe('mono al-scope-f');
@@ -227,7 +227,7 @@ describe('alerts table', () => {
     expect(scopeOf('legacy-check').className).toBe(scopeOf('support-errors').className);
   });
 
-  it('draws each channel as the tag of a record, its type in the tooltip, and Inbox only with the inbox', async () => {
+  it('draws each channel as the tag of a record, its type in the tooltip, and Inbox only as plain words', async () => {
     renderWithApp({ routes: [SETTINGS, ...routes()], hash: '#/alerts' });
     const t = await table();
     const row = rowOf(t, 'support-errors');
@@ -242,7 +242,8 @@ describe('alerts table', () => {
     const drawn = (channel: string) => within(row).getByText(channel).closest('a')!.querySelector('svg')!.innerHTML;
     expect(drawn('ops-hook')).not.toBe(drawn('pager'));
     for (const channel of ['ops-hook', 'pager']) expect(within(row).getByText(channel).closest('a')!.className).toBe('chip ol');
-    expect(within(rowOf(t, 'shop-latency')).getByText('Inbox only').querySelector('svg')).not.toBeNull();
+    // Only a link to a record is outlined: "Inbox only" is neither a tag nor a chip.
+    expect(rowOf(t, 'shop-latency').querySelector('.chips')!.innerHTML).toBe('<span class="al-inbox">Inbox only</span>');
     // One channel, or none, has nothing to fold.
     expect(rowOf(t, 'shop-latency').querySelector('.al-rest')).toBeNull();
   });
@@ -1209,6 +1210,16 @@ describe('alert panel', () => {
     expect(await navigator.clipboard.readText()).toBe(location.href);
     expect(location.href).toContain('#/alerts/support-errors?state=firing');
     await waitFor(() => expect(toasts()).toEqual(['Copied the link.']));
+  });
+
+  it('names the minimum by what it counts: the traces or the spans of an alert on a measure of theirs', async () => {
+    const tools: AlertStatus = { name: 'tool-errors', version: 1, states: [], spec: { measure: 'tool_error_rate', window: '10m', condition: { op: '>', value: 0.1 }, min_calls: 5 } };
+    const traces: AlertStatus = { name: 'trace-errors', version: 1, states: [], spec: { measure: 'trace_error_rate', window: '10m', condition: { op: '>', value: 0.1 } } };
+    const keys = (p: ReturnType<typeof within>) => [...p.getByLabelText('Details').querySelectorAll('dt')].map((k) => `${k.textContent}: ${k.nextElementSibling!.textContent}`);
+    renderWithApp({ routes: routes({ list: [tools, traces] }), hash: '#/alerts/tool-errors' });
+    expect(keys(await panel('tool-errors'))).toContain('Minimum spans: 5');
+    window.location.hash = '#/alerts/trace-errors';
+    expect(keys(await panel('trace-errors'))).toContain('Minimum traces: 20');
   });
 
   it('a muted alert reads its state, Muted and its severity on one line, none of them a pill', async () => {
