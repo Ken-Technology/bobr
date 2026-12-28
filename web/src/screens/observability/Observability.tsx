@@ -52,13 +52,15 @@ export function Observability({ tab, query }: { tab?: string; query?: URLSearchP
       <SectionHeader
         tab="observability"
         tabs={<Tabs className="sec-tabs" role="navigation" aria-label="Observability" value={value} tabs={TABS} />}
-        // The page's one Save: Discard and Save changes stand here while the trace link is changed, as on Settings >
-        // General. Neither is filled: New exporter is the page's filled button. When the two go, after a press on
-        // either, the focus goes to the trace link's field (useTraceLink).
-        actions={admin && loaded && value === 'exporters' && (link.dirty || !none) && (
+        // The page's one Save, as on Settings > General: Save changes stands here for an admin, off until the trace
+        // link is changed, so the page says how the field is saved before anything is typed; Discard stands beside
+        // it while the link is changed. Neither is filled: New exporter is the page's filled button. Off, Save
+        // changes keeps the focus a press left on it (the kit's held), so the focus never falls to the page's body;
+        // when Discard goes, the focus goes to the trace link's field (useTraceLink).
+        actions={admin && loaded && value === 'exporters' && (
           <>
             {link.dirty && <Button onClick={link.discard}>Discard</Button>}
-            {link.dirty && <Button onClick={link.save}>Save changes</Button>}
+            <Button held={!link.dirty} title={link.dirty ? undefined : 'Nothing changed yet.'} onClick={link.save}>Save changes</Button>
             {!none && <Button variant="primary" icon="plus" onClick={() => setEdit({})}>New exporter</Button>}
           </>
         )}

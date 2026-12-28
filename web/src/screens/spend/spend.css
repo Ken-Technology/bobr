@@ -12,13 +12,15 @@
 .spend .sp-month{display:inline-flex;align-items:center;gap:2px;flex:none}
 .spend .sp-back svg{transform:scaleX(-1)}
 
-/* stats */
-.spend .spend-stats{display:flex;align-items:flex-start;gap:40px;margin-bottom:20px;flex-wrap:wrap}
-.spend .stat .lb{font-size:13px;color:var(--muted)}
-.spend .stat .big{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
-.spend .stat .mid{font-size:20px;font-weight:500;letter-spacing:-.01em;line-height:1.2;margin-top:2px;color:var(--text-2)}
-.spend .stat .dl{font-size:13px;color:var(--muted);margin-top:4px}
-.spend .stat .dl b{font-weight:500;color:var(--text)}
+/* the month's figures: the kit's stat tiles (ui/StatTile.tsx), three in a row from a tablet up and the kit's two
+   columns on a phone, where a third tile, alone on its line, is as wide as the two over it */
+.spend .spend-stats{margin-bottom:20px}
+@media (min-width:768px){
+  .spend .spend-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:767px){
+  .spend .spend-stats > :last-child:nth-child(odd){grid-column:1 / -1}
+}
 .spend .spend-num{color:inherit}
 .spend .spend-num:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .spend .spend-unpriced{display:flex;align-items:center;gap:6px;margin:-8px 0 20px;font-size:13px;color:var(--muted)}
@@ -29,10 +31,13 @@
 /* budgets near a limit, under the month's figures: a row each, as a row of the Budgets list reads (the rows sit in
    .bud for its bar, its scope and its window): the state's mark first, the name, what it counts, its window with
    when it starts again, its bar with what it spent and why that matters, and its type; then a link to that list.
-   A long name takes a second line only after a dot or a hyphen */
+   A long name takes a second line only after a dot or a hyphen. Over the rows, a line of headers on the rows' own
+   columns, as a table's head is drawn: small, muted, on the well */
 .spend .sp-near{margin-bottom:16px}
 .spend .sp-near-list{display:block}
-.spend .sp-near-row{display:grid;grid-template-columns:16px minmax(0,1.6fr) minmax(0,1fr) 100px minmax(0,312px) 54px;gap:12px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.spend .sp-near-row,.spend .sp-near-head{display:grid;grid-template-columns:16px minmax(0,1.6fr) minmax(0,1fr) 100px minmax(0,312px) 54px;gap:12px;align-items:center;padding:8px 16px;border-top:1px solid var(--line)}
+.spend .sp-near-row{min-height:52px;font-size:13.5px}
+.spend .sp-near-head{min-height:36px;padding-block:0;background:var(--well);font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
 .spend .sp-near-name{overflow:hidden;text-overflow:ellipsis}
 .spend .sp-near-row .bud-scope{width:auto}
 .spend .sp-near-row .bud-used{width:auto;min-width:0}
@@ -52,8 +57,9 @@
    starts where the card's rows do, 16px in: the kit's footer does that in a card (styles/listbody.css) */
 .spend .sp-bd{border-radius:0 0 10px 10px}
 .spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* the button's padding hangs over the column's edges, so its icon ends where the header's word does */
-.spend .sp-pick{margin-inline:-10px}
+/* the button that shows a key on the chart is a 28px square with its icon alone: its column has no header to read,
+   and the button's tooltip says what it does */
+.spend .sp-pick{width:28px;padding:0;justify-content:center}
 .spend .sp-pick-w{display:none}
 .spend .sp-pick[aria-pressed="true"]{color:var(--violet)}
 .spend .sp-bd .sp-on{background:var(--violet-row)}
@@ -68,17 +74,16 @@
 
 /* with less room the bar's line gives way first, as it does on the list */
 @media (min-width:768px) and (max-width:1279px){
-  .spend .sp-near-row{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 100px minmax(0,1.5fr) 54px}
+  .spend .sp-near-row,.spend .sp-near-head{grid-template-columns:16px minmax(0,1.3fr) minmax(0,1fr) 100px minmax(0,1.5fr) 54px}
 }
 
 @media (max-width:767px){
   /* the month's arrows are as tall as the toolbar's other controls here, 36px */
   .spend .sp-step{width:36px;height:36px}
-  .spend .spend-stats{gap:20px 28px}
-  .spend .stat .big{font-size:28px}
   /* a phone row is two lines: the name has the first line's room, the edge is the row's own, and the share is its
      number */
   .spend .sp-key{max-width:100%}
+  .spend .sp-pick{width:auto;padding:0 10px}
   .spend .sp-pick-w{display:inline}
   .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
   .spend .sp-bd .sp-on > :first-child{box-shadow:none}
@@ -90,6 +95,7 @@
   .spend .sp-by{order:1}
   /* the mark, the name and, at the line's end, the type, as a phone's row of the Budgets list; what it counts, its
      window and the bar under the name, a line each */
+  .spend .sp-near-head{display:none}
   .spend .sp-near-row{grid-template-columns:16px minmax(0,1fr) auto;gap:6px 10px;padding:10px 16px}
   .spend .sp-near-row > :is(.bud-scope,.bud-win,.bud-used){grid-column:2 / -1}
   .spend .sp-near-row > .bud-type{grid-area:1 / 3}

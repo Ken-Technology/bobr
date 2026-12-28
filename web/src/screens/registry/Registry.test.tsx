@@ -446,24 +446,27 @@ describe('registry: screens', () => {
     expect(within(drawer).getByRole('textbox', { name: 'Email or domain 1' }).className).toBe('input');
   });
 
-  it('says under the members what each role may do and how a person is added, from the edge of the card', async () => {
+  it('says in a Roles card under the members what each role may do, a row each, and in its footer how a person is added', async () => {
     const settings: Objects = { ...OBJECTS, settings: [obj('settings', 'project', { members: { 'ana@example.com': 'admin' } })] };
     renderWithApp({ routes: routes([], settings), hash: '#/access' });
     await screen.findByText('ana@example.com');
-    const lines = [...document.querySelectorAll('.rg-foot > p')].map((p) => p.textContent);
-    expect(lines).toEqual([
-      "Read sees every screen except API keys, People and an agent's page, captured text included, and changes nothing.",
-      'Change also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.',
-      'Admin also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.',
-      'To add a person, an admin presses Edit and enters an email, or @ and a domain for everyone there, with a role.',
-      'API keys and connected agents are under Agents > API keys.',
+    const card = screen.getByRole('heading', { level: 2, name: 'Roles' }).closest('.card') as HTMLElement;
+    // A row per role: the role as the members list and the form name it, then one sentence.
+    expect([...card.querySelectorAll('.rg-role')].map((r) => [r.querySelector('dt')!.textContent, r.querySelector('dd')!.textContent])).toEqual([
+      ['Read', "Sees every screen except API keys, People and an agent's page, captured text included, and changes nothing."],
+      ['Change', 'Also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.'],
+      ['Admin', 'Also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.'],
     ]);
-    // In no card, and with no gutter of a card's own.
-    expect(document.querySelector('.rg-foot')!.closest('.card')).toBeNull();
-    const fsName: string = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-    expect(/\.rg \.rg-foot\{[^}]*\}/.exec(fs.readFileSync(`${dir}/access.css`, 'utf8'))![0]).not.toContain('padding');
+    // The note is the card's footer, its last child: no paragraph stands loose under the cards.
+    expect(card.lastElementChild!.className).toBe('rg-roles-foot');
+    expect(card.lastElementChild!.textContent).toBe(
+      'To add a person, an admin presses Edit and enters an email, or @ and a domain for everyone there, with a role. API keys and connected agents are under Agents > API keys.');
+    expect([...document.querySelectorAll('.rg-stack > *')].map((c) => c.className)).toEqual(['card', 'card']);
+    expect([...document.querySelectorAll('.rg-stack .card-h h2')].map((h) => h.textContent)).toEqual(['Members', 'Roles']);
+    // The page adds no way to add a person: the header's Edit is the one button, and it is not the filled one.
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getAllByRole('button').filter((b) => /Edit|Add/.test(b.textContent ?? '')).map((b) => [b.textContent, b.classList.contains('pri')])).toEqual([['Edit', false]]);
+    expect(within(card).queryByRole('button')).toBeNull();
   });
 
   it('shows no Edit on Settings > Access below admin', async () => {

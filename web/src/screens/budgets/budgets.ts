@@ -148,6 +148,14 @@ export function fillTone(used: number, at: number[], blocking = true, state?: Bu
   return used >= Math.min(...at) ? 'warn' : '';
 }
 
+// barTone is the color of a budget's bar on the Budgets list, the Spend overview and the budget's page: past its
+// first alert mark the warning color, and over its limit the failing one whether or not the budget blocks, so a
+// budget over its limit never looks like one that only passed an alert mark. The mark beside the bar still says
+// whether it blocks.
+export function barTone(used: number, at: number[], state?: BudgetLevel): '' | 'warn' | 'fail' {
+  return fillTone(used, at, true, state);
+}
+
 // ShownState is a budget's or a bucket's state as the app shows it. The server's exhausted and over read blocking
 // for a budget that blocks and over for any other; counting (its window being counted again) reads catching up.
 export type ShownState = 'blocking' | 'over' | 'alert' | 'counting' | 'ok';

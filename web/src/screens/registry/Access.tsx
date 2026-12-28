@@ -4,7 +4,8 @@
 // Settings > Access > Members and roles, #/access: who signs in to the project and with which role. Keys and
 // agents are under Agents. Edit opens the project settings sheet (ProjectForm.tsx): the members and what only
 // admins may change. With no member yet, the empty list's Add members is that button, filled, and the header draws
-// no Edit beside it.
+// no Edit beside it. Under the members, the Roles card: a row per role with what it may do, and as its footer how a
+// person is added and where the keys are.
 import { useState } from 'react';
 import type { SettingsSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
@@ -29,9 +30,9 @@ const SSO_LATER = 'This server signs in with API keys only. The members list app
 // ROLES is what each role may do, a sentence each, in the words of docs/surfaces/app.md ("Roles"): each includes the
 // one before it.
 const ROLES: [role: string, may: string][] = [
-  ['read', 'sees every screen except API keys, People and an agent\'s page, captured text included, and changes nothing.'],
-  ['change', 'also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.'],
-  ['admin', 'also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.'],
+  ['read', 'Sees every screen except API keys, People and an agent\'s page, captured text included, and changes nothing.'],
+  ['change', 'Also edits operations, groups, overrides, models, families, prompts, experiments, evals and alerts, and reverts their changes.'],
+  ['admin', 'Also edits vendors, budgets, quotas, project settings, members, upstream rules, exporters, channels, tenant keys and API keys.'],
 ];
 
 const ROLE_DOCS = {
@@ -79,12 +80,23 @@ export function AccessPage({ r }: { r: Registry }) {
                 )
             )}
           </Card>
-          {/* The lines under the card start at its edge: they are the page's, in no card. */}
-          <div className="rg-foot">
-            {ROLES.map(([role, may]) => <p key={role}><b>{ROLE_LABEL[role]}</b> {may}</p>)}
-            <p>To add a person, an admin presses {members.length || keyOnly ? 'Edit' : 'Add members'} and enters an email, or @ and a domain for everyone there, with a role.</p>
-            <p>API keys and connected agents are under <a className="link" href={href('keys')}>Agents &gt; API keys</a>.</p>
-          </div>
+          {/* What each role may do, a row each: the role, then its sentence. The card's footer says how a person
+              is added and where the keys are. */}
+          <Card>
+            <CardHeader title="Roles" />
+            <dl className="rg-roles">
+              {ROLES.map(([role, may]) => (
+                <div key={role} className="rg-role">
+                  <dt>{ROLE_LABEL[role]}</dt>
+                  <dd>{may}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="rg-roles-foot">
+              To add a person, an admin presses {members.length || keyOnly ? 'Edit' : 'Add members'} and enters an email, or @ and a domain for everyone there, with a role.
+              {' '}API keys and connected agents are under <a className="link" href={href('keys')}>Agents &gt; API keys</a>.
+            </p>
+          </Card>
         </div>
       </div>
     );

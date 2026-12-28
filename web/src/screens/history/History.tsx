@@ -181,13 +181,14 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
     // sentence draws the objects it names in the text face, of every kind (entryNames), and links none: the row itself
     // is the link. Any other part in backticks (an id, a value, a field) is in the code font. Beside an open change the
-    // object's and the maker's columns are gone, so the table's second line (twoLine, under) names both.
+    // object's and the maker's columns are gone, so the table's second line (twoLine, under) names both, the maker
+    // after "by": a name alone after an object read as a second object.
     { key: 'change', header: 'Change', keep: true, hideable: false, maxWidth: 'none',
       cell: (e) => {
         const first = e.set ? e.set.title : linesOf(e.c)[0];
         return <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} names={entryNames(e.c)} links={false} />}</span>;
       },
-      under: (e) => `${e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · ${who(e).actor}`,
+      under: (e) => `${e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · by ${who(e).actor}`,
       after: (e) => {
         const rest = e.set ? 0 : linesOf(e.c).length - 1;
         return rest > 0 ? <Chip size="sm" title={`${howMany(rest, 'more change')} in this save`}>+{count(rest)}</Chip> : null;

@@ -557,7 +557,11 @@ describe('tenants', () => {
     expect(header.querySelector('.hdr-bar')?.textContent?.split('acme')).toHaveLength(2);
     await waitFor(() => expect(header.querySelector('.si-w')?.textContent).toBe('Active: 60 calls in 30 days'));
     expect((header.querySelector('.si-w') as HTMLElement).dataset.tone).toBe('ok');
-    expect([...header.querySelectorAll('.hdr-facts .chip')].map((c) => c.textContent)).toEqual(['1 key', '0 stored picks', '0 overrides']);
+    // How many keys, picks and overrides it has is each section's own count: the header repeats none of them, and
+    // with no privacy requirement and no quota it has no line of facts at all.
+    expect(header.querySelector('.hdr-facts')).toBeNull();
+    expect(header.textContent).not.toMatch(/\d (key|stored pick|override)/);
+    expect([...document.querySelectorAll('.tn-secs .fsec-h')].map((h) => h.textContent)).toEqual(['Keys1', 'Stored picks0', 'Overrides that apply0', 'Spend, 30 days']);
 
     // The spend of the last 30 days in tiles; the first two open the tenant's calls.
     const tiles = document.querySelector('.tiles') as HTMLElement;
@@ -669,6 +673,25 @@ describe('tenants', () => {
     expect(await screen.findByRole('heading', { name: 'a/b' })).toBeTruthy();
     await waitFor(() => expect(gets(calls, '/admin/v1/tenants/a%2Fb/keys')).toHaveLength(1));
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
+  });
+
+  it("shows the command that sets a key, for a tenant with none, in the kit's code block with its copy button", async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/tenants/a%2Fb' });
+    const note = await screen.findByText(/^No live keys\./);
+    expect(note.textContent).toBe("No live keys. Set one from a terminal, with the vendor's name in place of <vendor>:");
+    // No command is written inside the sentence: it is the kit's snippet, named, under it.
+    expect(note.querySelector('code')).toBeNull();
+    const block = screen.getByRole('group', { name: 'Set a key' });
+    expect(block.className).toBe('snip');
+    expect(note.nextElementSibling).toBe(block);
+    // The tenant is in the command, written as a shell takes it.
+    expect(block.querySelector('.snip-code')!.textContent).toBe('bobr tenant-key set a/b <vendor> --value -');
+    const copy = within(block).getByRole('button', { name: 'Copy code' });
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => { written.push(t); return Promise.resolve(); } } });
+    await user.click(copy);
+    expect(written).toEqual(['bobr tenant-key set a/b <vendor> --value -']);
+    expect(await within(block).findByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
   it('moves what a narrow window has no room for in the keys to a line under the key, and nothing on a phone', async () => {
@@ -826,6 +849,9 @@ describe('tenants', () => {
     expect(pickRow(/^group/).querySelector('.tn-stale')).toBeNull();
     // The model is the chip the calls table draws one with.
     expect(within(pickRow(/^operation/)).getByRole('link', { name: 'alt-1' }).className).toBe('chip ol');
+    // What a pick applies to: the kind in grey words, the name in the color of the text, as a scope of the Budgets list.
+    expect([...table('Stored picks').querySelectorAll('.tn-k')].map((k) => k.textContent).sort()).toEqual(['group', 'operation']);
+    expect(pickRow(/^operation/).querySelector('.tn-k')!.nextElementSibling!.tagName).toBe('A');
     expect(pickMark(/^group/)).toEqual(['none', 'Not checked']);
     // The picks are the kit's short table too, and a phone row keeps its model and who set it on a second line.
     expect(table('Stored picks').className.split(' ').slice(0, 3)).toEqual(['dtbl', 'brief', 'two']);

@@ -40,7 +40,7 @@ import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
-  amount, type Badge, badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts,
+  amount, type Badge, badge, barTone, blockedCallers, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, scopeParts,
   scopeWords, SHOWN, type ShownState, shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, unit, usedText, windowLines,
 } from './budgets';
 import { useMedia } from '../registry/useMedia';
@@ -53,6 +53,9 @@ const FILTERS: Filter[] = ['all', ...SHOWN];
 
 // TYPE_WORD is what a budget does when spent, as the Type column, its filter and the budget's page write it.
 export const TYPE_WORD: Record<Badge, string> = { hard: 'Hard', soft: 'Soft', observe: 'Observe' };
+// TYPE_HELP is the Type header's help: a sentence for each kind.
+export const TYPE_HELP = 'Hard refuses calls until the window starts over, or runs them on a cheaper model when it names one. '
+  + 'Soft moves calls to the next vendor of their route and, with none left, lets them through and alerts. Observe counts and alerts, and never changes a call.';
 const WINDOW_WORD: Record<string, string> = { day: 'Day', week: 'Week', month: 'Month', total: 'Total' };
 const METRIC_WORD: Record<string, string> = { usd: 'Dollars', tokens: 'Tokens', calls: 'Calls' };
 
@@ -145,8 +148,9 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: (b) => <Scope spec={b.spec} /> },
     { key: 'window', header: 'Window', phone: 'line', phoneLabel: false, cell: (b) => <Window b={b} /> },
     { key: 'used', header: <>Used<MeterKey /></>, label: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
-    // What it does when spent is a kind of budget: plain words in the secondary tone, as a type column is.
-    { key: 'type', header: 'Type', phone: 'end', cell: (b) => <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span> },
+    // What it does when spent is a kind of budget: plain words in the secondary tone, as a type column is. The
+    // header's help mark says what each kind does.
+    { key: 'type', header: 'Type', help: TYPE_HELP, phone: 'end', cell: (b) => <span className="bud-type">{TYPE_WORD[badge(b.spec)]}</span> },
   ];
   const fits = columns.filter((c) => !(c.key === 'type' && noType) && !(c.key === 'window' && noWindow) && !(c.key === 'scope' && noScope));
   const cols = useColumns('budgets', fits);
@@ -190,7 +194,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
           <Section fold defaultOpen={false} className="bud-states" title="What the marks and the bars mean">
             <ul>
               {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
-              <li className="bud-foot">A tick on a bar marks where the budget alerts, and the bar is tinted past the first one.</li>
+              <li className="bud-foot">A tick on a bar marks where the budget alerts. The bar is amber past the first one, and red once the budget is over its limit.</li>
               {shown.some((b) => b.used > 1) && <li>A bar past its limit stands for all that was used, and a darker mark shows where the limit was passed.</li>}
             </ul>
           </Section>
@@ -261,7 +265,7 @@ export function Window({ b }: { b: Pick<BudgetStatus, 'spec' | 'resets_at'> }) {
 export function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
   const out = b.forecast?.runs_out_at;
-  const why = [out && `Runs out ${dateShort(out)}`, who.length > 0 && `Blocks calls from ${who.join(' and ')}`].filter(Boolean).join('. ');
+  const why = [out && `Runs out ${dateShort(out)}`, who.length > 0 && `Blocks ${who.join(' and ')}`].filter(Boolean).join('. ');
   return (
     <span className="bud-used">
       <Meter b={b} />
@@ -274,8 +278,8 @@ export function Used({ b }: { b: BudgetStatus }) {
 }
 
 // BudgetBar is a used share as the kit's Meter, with a tick at each alert mark. The row's mark says the state, so
-// the bar says it only where it happens: past the first alert mark, amber, and red once a budget that blocks is
-// spent (tone, from fillTone). The kit's meter tints only the part past the mark (markTone).
+// the bar says it only where it happens: past the first alert mark, amber, and red once the budget is over its
+// limit (tone, from barTone). The kit's meter tints only the part past the mark (markTone).
 // A bar past its limit shows it, which is the kit's too (Meter's limit): the bar then stands for all that was
 // used, the limit is a mark of its own as far in from the end as the budget is over, and the alert marks move in
 // with it. limit is the limit in words ("$5.00"), for that mark's tooltip. With pct the percent is written beside
@@ -301,7 +305,7 @@ export function BudgetBar({ used, at, label, tone, titled, pct, limit }: {
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
   const m = b.spec.metric;
-  return <BudgetBar used={b.used} at={at} label={`${b.name} used`} tone={fillTone(b.used, at, blocks(b.spec), b.state)} titled pct limit={`${amount(m, b.limit)}${unit(m)}`} />;
+  return <BudgetBar used={b.used} at={at} label={`${b.name} used`} tone={barTone(b.used, at, b.state)} titled pct limit={`${amount(m, b.limit)}${unit(m)}`} />;
 }
 
 // SCOPE_PAGE is the kind of page a scope's names open. A caller has none and opens its calls this month instead; a payer opens nothing.

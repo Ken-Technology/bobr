@@ -153,6 +153,9 @@ describe('Settings > History', () => {
     expect(entry('Move 2 operations to search').getAttribute('aria-current')).toBe('true');
     const facts = within(panel).getByLabelText('About this change set');
     expect(facts.textContent).toBe('Made byANana@example.comWhenDec 15, 10:00:00 UTCChanges2 changesNotetidy groups');
+    // The panel says the time once, in that row: its bar holds the set's place in the list and no second time.
+    expect(panel.querySelector('.pk-meta')).toBeNull();
+    expect(panel.querySelector('.pk-head')!.textContent).not.toMatch(/ago|Dec 15/);
     expect(within(panel).getByText('2 of 3')).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(location.hash).toBe('#/history');
@@ -166,6 +169,10 @@ describe('Settings > History', () => {
     const panel = await peek('model small-1');
     expect(within(panel).getByLabelText('About this change').textContent)
       .toBe('Objectmodel small-1Made byBObo@example.comWhenDec 15, 10:00:00 UTCVersion5Notenew price');
+    // The panel says the time once, in that row: its bar has no second time.
+    expect(panel.querySelector('.pk-meta')).toBeNull();
+    expect(panel.querySelector('.pk-head')!.textContent).not.toMatch(/ago|Dec 15/);
+    expect(panel.textContent!.match(/Dec 15, 10:00/g)).toHaveLength(1);
     expect(within(within(panel).getByRole('list', { name: 'What changed' })).getByText(REVERT_LINE)).toBeTruthy();
     // One diff of the fields the change changed: the field's place, then its old value and its new one on one line,
     // and no Before and After apart.
@@ -243,8 +250,8 @@ describe('Settings > History', () => {
     const line = (row: HTMLElement) => row.querySelector('.dtbl-under')?.textContent;
     await user.click(entry(REVERT_LINE).querySelector('a.dtbl-link') as HTMLElement);
     await peek('model small-1');
-    expect(line(entry(REVERT_LINE))).toBe('model small-1 · bo@example.com');
-    expect(line(entry('Move 2 operations to search'))).toBe('2 changes · ana@example.com');
+    expect(line(entry(REVERT_LINE))).toBe('model small-1 · by bo@example.com');
+    expect(line(entry('Move 2 operations to search'))).toBe('2 changes · by ana@example.com');
     // It is text of the row's own link: no link inside it.
     expect(entry(REVERT_LINE).querySelector('a.dtbl-link a')).toBeNull();
   });

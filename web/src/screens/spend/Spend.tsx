@@ -31,6 +31,7 @@ import { Button, Card, CardHeader, Icon, IconButton, Segmented } from '../../ui/
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { fromAddress, toAddress } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
+import { StatTile } from '../../ui/StatTile';
 import { Toolbar } from '../../ui/Toolbar';
 import { adhocHref } from '../dashboards/adhoc';
 import { DEFAULT_RANGE } from '../dashboards/address';
@@ -234,9 +235,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   // The same days of last month, "on Oct 1–23", or the whole month, "in October". The month before may
   // be shorter: on Dec 31 its same days end on Nov 30.
   const when = today ? `on ${sameDays(prevMonth, today)}` : `in ${prevMonth.name}`;
-  const against = prevSame > 0
-    ? <><b>{deltaText(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
-    : <>Nothing spent {when}</>;
+  const failedCalls = callsLink(month.start, month.end, { ...filters, status: 'error' });
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
   const wasted = sum(cur, (r) => r.wasted_cost_usd ?? 0);
@@ -253,35 +252,17 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
 
   return (
     <>
-      <div className="spend-stats">
-        <div className="stat">
-          <div className="lb">{isCurrent ? 'Spent this month' : `Spent in ${month.long}`}</div>
-          <div className="big"><a className="spend-num" href={monthLink}>{money(total)}</a></div>
-          <div className="dl">{against}</div>
-        </div>
-        {isCurrent ? (
-          <div className="stat">
-            <div className="lb">Projected for {month.name}</div>
-            <div className="mid">{projected}</div>
-            <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
-          </div>
-        ) : (
-          <div className="stat">
-            <div className="lb">Calls</div>
-            <div className="mid">{count(calls)}</div>
-            <div className="dl">
-              <a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>
-                {failed(sum(cur, (r) => r.errors))}
-              </a>
-            </div>
-          </div>
-        )}
+      {/* The month's figures are the kit's stat tiles. A tile with calls behind its number is the link to them: the
+          month's calls, or the ones with a failed attempt, which the tile's last line counts. */}
+      <div className="tiles spend-stats">
+        <StatTile label={isCurrent ? 'Spent this month' : `Spent in ${month.long}`} value={money(total)} href={monthLink}
+          delta={prevSame > 0 ? { text: deltaText(total / prevSame - 1) } : undefined}
+          hint={prevSame > 0 ? `against ${money(prevSame)} ${when}` : `Nothing spent ${when}`} />
+        {isCurrent
+          ? <StatTile label={`Projected for ${month.name}`} value={projected} hint={`${prevMonth.name} closed at ${money(prevTotal)}`} />
+          : <StatTile label="Calls" value={count(calls)} href={failedCalls} note={failed(sum(cur, (r) => r.errors))} />}
         {hasWasted && (
-          <div className="stat">
-            <div className="lb">Spent on failed attempts</div>
-            <div className="mid"><a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>{money(wasted)}</a></div>
-            {total > 0 && <div className="dl">{percent(wasted / total)} of spend</div>}
-          </div>
+          <StatTile label="Spent on failed attempts" value={money(wasted)} href={failedCalls} hint={total > 0 ? `${percent(wasted / total)} of spend` : undefined} />
         )}
       </div>
       {unpriced > 0 && (
@@ -421,9 +402,11 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
         const c = changeText(t.cost, before.get(t.key) ?? 0);
         return c.exact ? <span className="sp-chg" title={c.exact}>{c.text}</span> : c.text;
       } },
-    // The button that shows a key on the daily chart has a column of its own, so the header says what the icon does.
+    // The button that shows a key on the daily chart has a column of its own: the kit's small ghost button with its
+    // icon alone, named and with a tooltip that says what it does. The column's header is for a screen reader and
+    // the columns menu; drawn, a word over an icon read as a column of data.
     // A phone row has no header: there the button says it itself (sp-pick's words).
-    { key: 'chart', header: 'Chart', align: 'right', width: '80px', phone: 'line', phoneLabel: false,
+    { key: 'chart', header: <span className="sr">Chart</span>, label: 'Chart', align: 'right', width: '60px', phone: 'line', phoneLabel: false,
       cell: (t) => (plain(t) ? <span /> : (
         <Button size="sm" variant="ghost" icon="chart" className="sp-pick" aria-label={`Show ${t.key} on the chart`} title={`Show ${t.key} on the chart`}
           aria-pressed={t.key === selected} onClick={() => onKey(t.key)}><span className="sp-pick-w">Chart</span></Button>

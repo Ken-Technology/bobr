@@ -242,7 +242,7 @@ describe('spend', () => {
     expect(screen.getByText('7.5% of spend')).toBeTruthy();                 // 30 of 400
     expect(screen.getByText('4 calls had no price and count as $0.')).toBeTruthy();
     // What failed attempts cost opens those calls; unpriced calls have no filter of their own, so they stay words.
-    expect(screen.getByRole('link', { name: '$30.00' }).getAttribute('href')).toBe('#/calls?status=error&since=2026-11-01&until=2026-12-01');
+    expect(screen.getByRole('link', { name: 'Spent on failed attempts, $30.00, 7.5% of spend' }).getAttribute('href')).toBe('#/calls?status=error&since=2026-11-01&until=2026-12-01');
     expect(screen.getByText('4 calls had no price and count as $0.').closest('a')).toBeNull();
   });
 
@@ -301,7 +301,7 @@ describe('spend', () => {
     const last = [...document.querySelectorAll('.sp-daily table tbody tr')].at(-1)!;
     expect([...last.children].map((c) => c.textContent)).toEqual(['Nov 23', '', '$0.00']);
     // The page's own numbers are as they were: the month's total counts the days that ended.
-    expect(screen.getByRole('link', { name: '$300.00' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Spent this month, \$300\.00/ })).toBeTruthy();
   });
 
   it("sets the chart in the kit's chart card: a subtitle, expand, and the legend under the plot", async () => {
@@ -351,6 +351,11 @@ describe('spend', () => {
     expect(rows.map((r) => r.querySelector('.mtr-cap') !== null)).toEqual([true, false, false]);
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
+    // Over the rows, the headers of the Budgets list on the same columns, the bar's with the kit's key to its marks.
+    const head = card.querySelector('.sp-near-head') as HTMLElement;
+    expect([...head.children].map((h) => h.textContent)).toEqual(['', 'Budget', 'Scope', 'Window', 'Used', 'Type']);
+    expect([...head.querySelectorAll('.mtr-key > i')].map((k) => [k.className, k.getAttribute('data-word')])).toEqual([['mtr-ka', 'alert'], ['mtr-kl', 'limit']]);
+    expect(head.nextElementSibling).toBe(rows[0]);
     // The row ends with what the budget does when it is spent, in the list's words.
     expect(rows.map((r) => r.lastElementChild!.className)).toEqual(['bud-type', 'bud-type', 'bud-type']);
     expect(rows.map((r) => r.lastElementChild!.textContent)).toEqual(['Soft', 'Hard', 'Observe']);
@@ -371,8 +376,8 @@ describe('spend', () => {
     renderWithApp({ routes: [spend, one], hash: '#/spend' });
     const card = (await screen.findByRole('heading', { name: 'Near a limit' })).closest('.card') as HTMLElement;
     const row = card.querySelector('.sp-near-row') as HTMLElement;
-    expect(row.querySelector('.bud-line > .bud-why')!.textContent).toBe('Blocks calls from ana@example.com');
-    expect(row.querySelector('.bud-line')!.getAttribute('title')).toContain('Blocks calls from ana@example.com.');
+    expect(row.querySelector('.bud-line > .bud-why')!.textContent).toBe('Blocks ana@example.com');
+    expect(row.querySelector('.bud-line')!.getAttribute('title')).toContain('Blocks ana@example.com.');
     expect(row.querySelector('.bud-type')!.textContent).toBe('Hard');
   });
 
@@ -408,8 +413,8 @@ describe('spend', () => {
   it('projects nothing on the 1st, when no day of the month has ended', async () => {
     vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
     renderWithApp({ routes: [spend], hash: '#/spend' });
-    const stat = (await screen.findByText('Projected for November')).closest('.stat')!;
-    expect(stat.querySelector('.mid')!.textContent).toBe(NONE);
+    const stat = (await screen.findByText('Projected for November')).closest('.tile')!;
+    expect(stat.querySelector('.tile-v')!.textContent).toBe(NONE);
   });
 
   it('keeps a caller in the chart heading as words: a caller has no page', async () => {
@@ -418,9 +423,34 @@ describe('spend', () => {
     expect(screen.queryByRole('link', { name: 'checkout-web' })).toBeNull();
   });
 
-  it('tops the figures on one line and fills the share bars grey', async () => {
+  it("draws the month's figures as the kit's stat tiles, the ones with calls behind them as links to those calls", async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    const tiles = document.querySelector('.spend-stats') as HTMLElement;
+    expect(tiles.className).toBe('tiles spend-stats');
+    expect([...tiles.children].map((t) => [t.className, t.tagName, t.querySelector('.tile-l')!.textContent, t.querySelector('.tile-v')!.textContent, t.querySelector('.tile-d')?.textContent])).toEqual([
+      ['tile', 'A', 'Spent this month', '$500.00', '+117.4%against $230.00 on Oct 1\u201323'],
+      ['tile', 'DIV', 'Projected for November', '$477.27', 'October closed at $530.00'],
+    ]);
+    // The change is the tile's own, in the weight of a change and no color: more spend is neither good nor bad.
+    expect(tiles.querySelector('.tile-d b')!.className).toBe('');
+    // The month's tile opens the month's calls, and is named by all it says.
+    const month = within(tiles).getByRole('link', { name: 'Spent this month, $500.00, +117.4%, against $230.00 on Oct 1\u201323' });
+    expect(month.getAttribute('href')).toBe('#/calls?since=2026-11-01&until=2026-12-01');
+    // No figure is bare text in the page's own sizes.
+    expect(document.querySelector('.spend .stat, .spend .big, .spend .mid')).toBeNull();
+
+    // A past month has its calls in the second tile, which opens the ones with a failed attempt and counts them.
+    cleanup();
+    renderWithApp({ routes: [spend], hash: '#/spend?month=2026-10' });
+    await screen.findByText('Spent in October 2026');
+    const calls = screen.getByRole('link', { name: /^Calls, [\d,]+, [\d,]+ failed attempts?$/ });
+    expect(calls.className).toBe('tile');
+    expect(calls.getAttribute('href')).toBe('#/calls?status=error&since=2026-10-01&until=2026-11-01');
+  });
+
+  it('fills the share bars grey', async () => {
     const css = await cssOf('spend.css');
-    expect(css).toMatch(/\.spend \.spend-stats\{[^}]*align-items:flex-start/);
     const bar = css.match(/\.spend \.sp-bar i\{([^}]*)\}/)![1];
     expect(bar).toContain('background:var(--text-2)');
     expect(bar).not.toContain('--violet');
@@ -442,8 +472,8 @@ describe('spend', () => {
     renderWithApp({ routes: [fellBack], hash: '#/spend?month=2026-10&by=vendor' });
 
     await screen.findByText('Spent in October 2026');
-    const tile = screen.getAllByText('Calls').map((e) => e.closest('.stat')).find((e) => e !== null)!;
-    expect(tile.querySelector('.mid')!.textContent).toBe('1');               // not 2, the sum of the rows
+    const tile = screen.getAllByText('Calls').map((e) => e.closest('.tile')).find((e) => e !== null)!;
+    expect(tile.querySelector('.tile-v')!.textContent).toBe('1');            // not 2, the sum of the rows
     expect(screen.getByText('1 call had no price and counts as $0.')).toBeTruthy();
     expect(rowOf(screen.getByRole('button', { name: 'Show fake-a on the chart' })).textContent).toContain('$0.0000040');
   });
@@ -455,10 +485,9 @@ describe('spend', () => {
       reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-10') ? [{ ...row('support', '2026-10-04', 20, 7), errors: 3 }] : [] } }),
     };
     renderWithApp({ routes: [failing], hash: '#/spend?month=2026-10&group=support' });
-    const link = await screen.findByRole('link', { name: '3 failed attempts' });
+    const link = await screen.findByRole('link', { name: 'Calls, 7, 3 failed attempts' });
     expect(link.getAttribute('href')).toBe('#/calls?group=support&status=error&since=2026-10-01&until=2026-11-01');
-    expect(screen.getByText('Nothing spent in September')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '$20.00' }).getAttribute('href')).toBe('#/calls?group=support&since=2026-10-01&until=2026-11-01');
+    expect(screen.getByRole('link', { name: 'Spent in October 2026, $20.00, Nothing spent in September' }).getAttribute('href')).toBe('#/calls?group=support&since=2026-10-01&until=2026-11-01');
   });
 
   it("opens a day's calls from the chart, of the selected key", async () => {
@@ -594,7 +623,7 @@ describe('spend', () => {
     };
     renderWithApp({ routes: [down], hash: '#/spend' });
     expect(await screen.findByText(/against \$200\.00 on Oct 1\u201323/)).toBeTruthy();
-    expect(screen.getByText('\u221250.0%', { selector: '.dl b' })).toBeTruthy();
+    expect(screen.getByText('\u221250.0%', { selector: '.tile-d b' })).toBeTruthy();
     const tr = rowOf(screen.getByRole('link', { name: 'support' }));
     expect(valueOf(tr, 4)).toBe('\u221250.0%');
     expect(document.body.textContent).not.toContain('-50.0%');
@@ -638,7 +667,7 @@ describe('spend', () => {
       reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [{ ...row('support', '2026-11-02', 300), wasted_cost_usd: 30, unpriced_calls: 0 }] : [] } }),
     };
     renderWithApp({ routes: [failing], hash: '#/spend?group=support' });
-    const link = await screen.findByRole('link', { name: '$30.00' });
+    const link = await screen.findByRole('link', { name: 'Spent on failed attempts, $30.00, 10% of spend' });
     expect(link.getAttribute('href')).toBe('#/calls?group=support&status=error&since=2026-11-01&until=2026-12-01');
   });
 
@@ -744,6 +773,9 @@ describe('spend', () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
     const table = await screen.findByRole('table', { name: 'Spend by group' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Group', 'Calls', 'Spend', 'Share', 'vs Oct', 'Chart']);
+    // The last column's header is for a screen reader and the columns menu: no word is drawn over its buttons.
+    const chart = within(table).getByRole('columnheader', { name: 'Chart' });
+    expect([...chart.querySelectorAll('*')].filter((e) => e.textContent === 'Chart' && !e.children.length).map((e) => e.className)).toEqual(['sr']);
     // The name is the kit's text link, in the row's title cell, with all of it in its tooltip.
     const name = within(table).getByRole('link', { name: 'support' });
     expect([name.className, name.getAttribute('href'), name.getAttribute('title')]).toEqual(['ent sp-key', '#/operations?group=support', 'support']);
@@ -756,6 +788,10 @@ describe('spend', () => {
     expect(tr.querySelector('.chip')).toBeNull();
     const pick = screen.getByRole('button', { name: 'Show support on the chart' });
     expect(pick.getAttribute('aria-pressed')).toBe('false');
+    // It is the kit's small ghost button with its icon alone: named, with a tooltip that says what it does, and a
+    // 28px square by the sheet (jsdom lays nothing out).
+    expect([pick.className, pick.getAttribute('title'), pick.querySelector('svg') !== null]).toEqual(['btn gh sm sp-pick', 'Show support on the chart', true]);
+    expect(await cssOf('spend.css')).toMatch(/\.spend \.sp-pick\{width:28px;padding:0;justify-content:center\}/);
     expect(tr.classList.contains('sp-on')).toBe(false);
     await user.click(pick);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Show support on the chart' }).getAttribute('aria-pressed')).toBe('true'));

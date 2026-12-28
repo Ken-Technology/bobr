@@ -99,6 +99,18 @@ describe('alerts stylesheet', () => {
     expect(phone).toMatch(/\.al \.al-sent \.sel-in\{width:auto\}/);
   });
 
+  it('breaks the rule on a phone after the comparison, so the value and the window share the second line', () => {
+    const phone = form.slice(form.indexOf('@media (max-width:767px)'));
+    // The words before the comparison and its select take the first line whole: the window is never alone under it.
+    expect(phone).toContain('.al .al-cond > .al-grp{flex:0 0 100%}');
+    expect(form.slice(0, form.indexOf('@media (max-width:767px)'))).not.toContain('.al .al-cond > .al-grp');
+  });
+
+  it("leaves the Metric switch on a phone to the kit, which keeps it one row that scrolls sideways: no grid of its own", () => {
+    expect(form).not.toMatch(/\.al \.al-metric\{[^}]*display:grid/);
+    expect(form).not.toContain('grid-template-columns:repeat(3');
+  });
+
   it('colors with the tokens only', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
     expect(form).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
