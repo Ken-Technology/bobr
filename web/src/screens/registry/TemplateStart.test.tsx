@@ -4,7 +4,7 @@
 // The template step by itself: a sheet named for the new thing, the question and its line, the cards (one of them
 // off, with its reason), and no filled button. The three editors that open on it are tested where they live.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TemplateStart } from './TemplateStart';
 
@@ -36,6 +36,31 @@ describe('TemplateStart', () => {
     expect(within(own).getAllByRole('button').map((b) => [b.querySelector('b')?.textContent, b.querySelector('small')?.textContent]))
       .toEqual([['Empty operation', 'Name it and pick everything yourself.']]);
     expect(within(own).getByRole('button', { name: 'Empty operation' })).toBeTruthy();
+  });
+
+  it('draws the icon of the new thing in a square beside the question, as a card draws its own, when it is given one', () => {
+    const none = draw();
+    expect(none.sheet.querySelector('.stf-intro .tcard-kind')).toBeNull();
+    cleanup();
+    render(
+      <TemplateStart title="New operation" icon="ops" question="What should it do?" lede="A template fills the form." templates={TEMPLATES}
+        onPick={vi.fn()} scratch="Empty operation" onScratch={vi.fn()} onClose={vi.fn()} />,
+    );
+    const intro = screen.getByRole('heading', { level: 3, name: 'What should it do?' }).closest('.stf-intro')!;
+    // The square is the first thing of the line, for the eye only: the heading names the step.
+    expect([intro.firstElementChild!.className, intro.firstElementChild!.querySelector('svg')?.getAttribute('aria-hidden')]).toEqual(['tcard-kind', 'true']);
+    expect(intro.textContent).toBe('What should it do?A template fills the form.');
+  });
+
+  it('gives the cards the room the design gives them: a wider sheet, and two template cards of 320px beside the empty one', async () => {
+    const { sheet } = draw();
+    expect(sheet.classList.contains('stf-sheet')).toBe(true);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+    // 1040px is the kit's wider sheet (styles/sheet.css, a sheet with a preview). Two cards of 320px and their 10px
+    // gap are 650px; the empty form's card has what is left, and never less than 220px.
+    expect(css).toContain('@media (min-width:768px){ .panel.sht.stf-sheet{width:min(1040px,calc(100vw - 96px))} .stf .tpl{grid-template-columns:minmax(0,650px) minmax(220px,1fr)} }');
   });
 
   it('draws a template the project cannot use off, with the reason in place of its hint, and does not pick it', async () => {

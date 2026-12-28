@@ -2,15 +2,27 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The template step of a new operation, suite or budget (TemplateStart.tsx): the question and its line over the
-   cards, and the room under the sheet's bar that a form's first section brings itself. The cards are the kit's
-   TemplateGrid and are styled there: every rule here starts at a class of this file's own. */
+   cards, beside the new thing's icon in the square a card's icon has (the kit's .tcard-kind), and the room under
+   the sheet's bar that a form's first section brings itself. The cards are the kit's TemplateGrid and are styled
+   there. */
 .stf{display:flex;flex-direction:column;gap:22px;padding-top:22px}
+.stf-intro{display:flex;align-items:center;gap:12px;min-width:0}
 .stf-q{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em;line-height:1.3}
-.stf-d{max-width:64ch;margin:2px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.stf-d{margin:2px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+/* The step's sheet is the kit's wider one, 1040px, the width of a sheet with a preview (styles/sheet.css): the two
+   template cards of a row are then 320px each, as the design draws them, so most of their lines are one line. Two
+   cards and their 10px gap are 650px; the empty form's card has what is left, and never less than 220px. A phone's
+   sheet covers the screen and stacks the two groups (the kit's rules). */
+@media (min-width:768px){
+  .panel.sht.stf-sheet{width:min(1040px,calc(100vw - 96px))}
+  .stf .tpl{grid-template-columns:minmax(0,650px) minmax(220px,1fr)}
+}
 /* The empty form's card (the kit's scratch card, a button) rests as every card does, with the same surface and edge:
    the kit outlines it in the strong line, which reads as the picked card. Under the pointer and picked it is the
    kit's: its rules for those name the card's state and so outrank this one. */
 .stf button.scratch{align-items:flex-start;background:var(--surface);box-shadow:var(--sh-card)}
 @media (max-width:767px){
   .stf{gap:18px;padding-top:18px}
+  /* the lines beside the square are three or more here: it stands at their top */
+  .stf-intro{align-items:flex-start}
 }
