@@ -38,7 +38,7 @@ const (
 	predictPlanRows    = 1000  // a variant's plans read to find one a row ran under
 	predictAlertGap    = 0.10  // achieved this far below predicted raises cache.below_prediction
 	predictAlertCalls  = 200   // ... on at least this many calls
-	predictJobEvery    = 10 * time.Minute
+	predictJobEvery    = time.Hour
 )
 
 // predictErrSkip marks a failure of one operation that is not the store's: it is logged and the operation skipped.
@@ -89,7 +89,7 @@ func NewReporter(st core.Store, reg interface {
 // Bind keeps the built API, so Refresh reads the notifier as a.Parts().Notifier when it raises.
 func (r *Reporter) Bind(a *api.API) { r.bound.Store(a) }
 
-// Job is cache.predict: every 10 minutes, in one process at a time.
+// Job is cache.predict: every hour, in one process at a time.
 func (r *Reporter) Job() api.Job {
 	return api.Job{Name: "cache.predict", Every: predictJobEvery, Run: func(ctx context.Context, a *api.API) error {
 		var n core.Notifier
