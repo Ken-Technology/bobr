@@ -135,13 +135,15 @@ func TestSummariesBefore1210AreRebuiltInBatches(t *testing.T) {
 	}
 }
 
-// A database that held no trace when it was migrated has nothing to read: the scan is done at once, and a summary
-// written later is never marked by it.
+// A database that held no trace when it was migrated has no scan stored: the one pass each server start makes
+// (ScanTraceSummaries) reads the summaries written since, each with the root_status the job gave it, marks none of
+// them and is done.
 func TestSummaryScanIsDoneOnAFreshDatabase(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	conn, st := migratedTo(ctx, t, 100000)
-	if _, err := conn.Exec(ctx, `INSERT INTO traces (project, trace_id, started_at, ended_at) VALUES ('demo', 'later', now(), now())`); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO traces (project, trace_id, started_at, ended_at, root_status)
+		VALUES ('demo', 'later', now(), now(), 'ok')`); err != nil {
 		t.Fatal(err)
 	}
 	if done, err := st.ScanTraceSummaries(ctx, 1000); err != nil || !done {
