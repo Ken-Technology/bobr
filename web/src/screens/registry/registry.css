@@ -85,7 +85,10 @@
 /* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
 .rg .rg-upn{margin:0 0 16px}
 .rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
-.rg .rg-upn :is(.nm,.ent){white-space:nowrap}
+/* A name or an id in the line stays whole, with the mark that ends it: a hyphen is a place a line may break, and a
+   phone read "large-" over "1". An inline block goes to the next line as one piece; one longer than the line still
+   breaks inside it (the note's overflow-wrap). */
+.rg .rg-whole{display:inline-block;max-width:100%}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}

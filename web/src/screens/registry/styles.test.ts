@@ -141,6 +141,16 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.rg-upr');
   });
 
+  it("keeps a name of a model's upstream line whole: it wraps as one piece, never at its hyphen", async () => {
+    const css = await sheet('registry.css');
+    // "large-" over "1" on a phone: a hyphen is a place a line may break. An inline block goes to the next line
+    // whole, and one longer than the line still breaks inside it (the note's overflow-wrap), so nothing runs out.
+    expect(css).toContain('.rg .rg-whole{display:inline-block;max-width:100%}');
+    // Never nowrap: a name may be longer than a phone's line, and it must still wrap inside the note then.
+    expect(css).not.toMatch(/\.rg \.rg-upn :is\(\.nm,\.ent\)\{white-space:nowrap\}/);
+    expect(css).not.toMatch(/\.rg \.rg-whole\{[^}]*white-space:nowrap/);
+  });
+
   // A model page's header ends in its More menu and Edit, at the right of a phone. The menu opens leftward from its
   // button, as the kit's does everywhere: a rule that opened it rightward would end it past the right edge.
   it("leaves a header's More menu to open as the kit's does on a phone", async () => {
