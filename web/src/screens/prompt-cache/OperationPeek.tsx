@@ -162,7 +162,11 @@ function Levers({ operation, plans, many }: { operation: string; plans: Read<Cac
   const rows = active.flatMap((p) => p.levers.map((l, i): LeverRow => ({ ...l, variant: p.variant, at: `${p.id}:${i}` })));
   return (
     <DataTable brief label="Levers" rows={rows} columns={LEVER_COLUMNS} rowKey={(l) => l.at}
-      groupBy={named ? (l) => `Variant ${l.variant}` : undefined} empty={<p className="pc-none">No lever tried yet</p>} />
+      groupBy={named ? (l) => `Variant ${l.variant}` : undefined} empty={(
+        <EmptyState className="sm" icon="layers" title="No lever tried yet" link={PLAN_DOCS}>
+          The plan in force names no lever. Each lever bobr's planner tries shows here with its read share and its saving a day.
+        </EmptyState>
+      )} />
   );
 }
 
