@@ -6,7 +6,7 @@
 // above it holds which form is open, in the address: its header has "New exporter", and its tab says Exporters, so
 // the card repeats no title. With no exporter the card is the empty state, whose New exporter is then the page's
 // filled button.
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -248,6 +248,7 @@ export interface TraceLinkDraft {
   save(): void; // checks the link, then asks for a note in a small dialog
   discard(): void;
   dialog: ReactNode; // that dialog, while it is open
+  field?: RefObject<HTMLInputElement | null>; // the field's input, which takes the focus when the header's two buttons go
 }
 
 // useTraceLink holds the draft. Save checks the link and opens a small dialog that takes a note, as the save of
@@ -256,36 +257,67 @@ export function useTraceLink(o: Obs): TraceLinkDraft {
   const current = o.obs.trace_url ?? '';
   const [url, setUrl] = useState(current);
   const [error, setError] = useState<string>();
-  const [asking, setAsking] = useState(false);
-  // The field takes the stored link when the settings load, and again when a save (here or someone else's) changes it.
-  useEffect(() => setUrl(current), [current]);
+  // asking is the link the open dialog asks about: the one it was opened with, whatever the settings do under it.
+  const [asking, setAsking] = useState<string>();
+  // settled says a press of the person's own ended the edit: Discard, or a save that went through. It holds until
+  // the header's two buttons are gone, or the field is changed again.
+  const settled = useRef(false);
+  // The field takes the stored link when the settings load, and again when a save (here or someone else's) changes
+  // it, unless the person changed the field and has not settled it: a reload after a conflict leaves what they
+  // typed, and the header's Discard is the way to the stored link. seen is the stored link the field was last
+  // compared with.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    if (settled.current || url.trim() === seen || url.trim() === current) setUrl(current);
+  }
   const value = url.trim();
+  const dirty = value !== current;
+  // The header draws Discard and Save changes only while the link is changed. A press on either ends that, and the
+  // button that held the focus leaves the page: the focus then goes to the field the two were about, and is never
+  // left on the page's body. A focus that is somewhere by then (Enter in the field gets it back from the dialog)
+  // stays where it is.
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (dirty || asking !== undefined || !settled.current) return;
+    settled.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body) field.current?.focus();
+  }, [dirty, asking]);
   return {
     url,
     error,
-    dirty: value !== current,
+    dirty,
+    field,
     set: (next) => {
+      settled.current = false;
       setUrl(next);
       setError(undefined);
     },
     save: () => {
       const problem = traceUrlProblem(value);
       setError(problem);
-      if (!problem) setAsking(true);
+      if (!problem) setAsking(value);
     },
     discard: () => {
+      settled.current = true;
       setUrl(current);
       setError(undefined);
     },
-    dialog: asking && <SaveTraceLink o={o} url={value} onClose={() => setAsking(false)} />,
+    dialog: asking !== undefined && (
+      <SaveTraceLink o={o} url={asking} onClose={() => setAsking(undefined)} onSaved={() => {
+        settled.current = true;
+      }} />
+    ),
   };
 }
 
 // SaveTraceLink asks before the trace link is saved, and takes the note. It lives only while it is open, so each
 // ask starts with no refusal of the last one.
-function SaveTraceLink({ o, url, onClose }: { o: Obs; url: string; onClose(): void }) {
+function SaveTraceLink({ o, url, onClose, onSaved }: { o: Obs; url: string; onClose(): void; onSaved(): void }) {
   const [noteError, setNoteError] = useState<string>();
   const w = useWrite(o, () => {
+    onSaved();
     onClose();
     toast('Saved the trace link.');
   });
@@ -318,7 +350,7 @@ function TraceLink({ o, link }: { o: Obs; link?: TraceLinkDraft }) {
       {link ? (
         <form className="obs-cb obs-top" onSubmit={submit} noValidate>
           <Field layout="left" label="Trace link" hint={hint} error={link.error}>
-            <input className="input mono" value={link.url} autoComplete="off" spellCheck={false} onChange={(e) => link.set(e.target.value)} />
+            <input ref={link.field} className="input mono" value={link.url} autoComplete="off" spellCheck={false} onChange={(e) => link.set(e.target.value)} />
           </Field>
         </form>
       ) : (

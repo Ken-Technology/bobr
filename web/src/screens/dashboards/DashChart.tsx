@@ -105,8 +105,9 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
     const Plot = stacked ? BarChart : LineChart;
     return (
       <Plot label={c.title} height={height} series={series} buckets={buckets} format={format} axis={(v) => axisText(v, shape.unit)}
-        tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)}
-        legend={legend ?? (shape.by !== undefined || series.length > 1)} selected={selected} links={links}
+        tick={(b) => tick(b, scope.interval)} when={(b) => when(b, scope.interval)} open={lastOpen(buckets, scope.until, scope.interval, now)} now={now}
+        // A chart with no names to draw still says what its dashed step, or its lighter bar, is: the day that runs.
+        legend={(legend ?? (shape.by !== undefined || series.length > 1)) || 'running'} selected={selected} links={links}
         tooltipHref={(p) => drillFor(c, shape, scope, { bucket: p.bucket })}
         tooltipLabel={() => (traceMeasure(measures[0] ?? '') ? 'View traces' : listsFailed(measures[0] ?? '') ? `View ${FAILED_CALLS}` : 'View calls')}
         onPoint={links ? (key, bucket) => navigate(drillFor(c, shape, scope, { key, bucket })) : undefined} />

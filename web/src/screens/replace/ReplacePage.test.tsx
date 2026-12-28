@@ -130,6 +130,39 @@ const bands = () => [...table('').querySelectorAll('.dtbl-band')].map((b) => b.t
 const box = (t: HTMLElement, row: string) => within(t).getByRole('checkbox', { name: `Select ${row}` }) as HTMLInputElement;
 
 describe('Replace page', () => {
+  it('says the calls of every listed operation, asked by name: none past the 50 with the most calls is blank', async () => {
+    // 52 operations run on large-1. The analytics query answers 50 rows at most and folds the rest into one.
+    const places = Array.from({ length: 52 }, (_, i) => at(`operation/batch.step-${String(i + 1).padStart(2, '0')}#/settings/model`));
+    const all = places.map((p, i) => ({ keys: [p.name], values: [1000 - i, 0, 900, 1] }));
+    const asked: string[][] = [];
+    const open: (() => void)[] = [];
+    const day: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req) => {
+        const where = (JSON.parse(req.body!) as { where?: string }).where;
+        const names = where?.replace(/^operation:/, '').split(',');
+        asked.push(names ?? []);
+        const rows = names ? all.filter((r) => names.includes(r.keys[0])) : [...all.slice(0, 50), { keys: ['_other'], values: [1899, 0, 900, 2] }];
+        return new Promise((resolve) => open.push(() => resolve({ body: { columns: [], filters: [], source: 'rollup', approximate: false, rows, totals: { keys: [], values: [] } } })));
+      },
+    };
+    await renderSettled({ hash: '#/replace?from=large-1&to=small-2', routes: [server(places).route, day, ...registry] });
+    await screen.findByRole('button', { name: 'Apply 52 changes' });
+    // said is what the Calls cell of an operation's row says.
+    const said = (n: number) => box(table('Operations'), places[n - 1].name).closest('tr')!.lastElementChild!.querySelector('.dtbl-v')?.textContent;
+    // The first question is out: every cell says so, none is blank.
+    expect(asked.map((names) => names.length)).toEqual([50]);
+    expect([said(1), said(50), said(51), said(52)]).toEqual(['Loading', 'Loading', 'Loading', 'Loading']);
+    await act(async () => open[0]());
+    // Its 50 have their numbers; the second question went out after the first was answered, and its 2 still load.
+    await waitFor(() => expect(asked.map((names) => names.length)).toEqual([50, 2]));
+    expect([said(1), said(50), said(51), said(52)]).toEqual(['1,000', '951', 'Loading', 'Loading']);
+    await act(async () => open[1]());
+    await waitFor(() => expect([said(51), said(52)]).toEqual(['950', '949']));
+    // Each operation was asked for once, by name.
+    expect(asked.flat().sort()).toEqual(places.map((p) => p.name).sort());
+  });
+
   it('lists every place from a dry run under the Models tab, and previews the ones it ticks', async () => {
     const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, BUDGET, JUDGE]);
     const nav = screen.getByRole('navigation', { name: 'Sections' });

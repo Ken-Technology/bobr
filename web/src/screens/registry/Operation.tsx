@@ -552,7 +552,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   const canEdit = can(session, editRole('operation'));
   const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
-  const day = useOpUse(o && name);
+  const day = useOpUse(o && name, o?.former_names);
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
