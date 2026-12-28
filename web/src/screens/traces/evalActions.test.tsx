@@ -185,7 +185,7 @@ describe('eval actions', () => {
     // The sentence is the chip's description, and the keyboard reaches it: the chip is a tab stop that shows it.
     const word = chip.closest<HTMLElement>('.term')!;
     const tip = document.getElementById(word.getAttribute('aria-describedby')!)!;
-    expect([tip.getAttribute('role'), tip.textContent]).toEqual(['tooltip', 'Sensitive trace: no dataset or label keeps its text']);
+    expect([tip.getAttribute('role'), tip.textContent]).toEqual(['tooltip', 'This trace is sensitive, so no dataset or label keeps its text.']);
     expect(tip.hidden).toBe(true);
     expect(word.tabIndex).toBe(0);
     word.focus();
@@ -203,7 +203,7 @@ describe('eval actions', () => {
     const chip = await screen.findByText('Sensitive', { selector: '.chip' });
     expect(chip.closest('header')).toBe(screen.getByRole('heading', { name: 'sess-42' }).closest('header'));
     expect(document.getElementById(chip.closest('.term')!.getAttribute('aria-describedby')!)!.textContent)
-      .toBe('Sensitive session: no dataset or label keeps its text');
+      .toBe('This session is sensitive, so no dataset or label keeps its text.');
     for (const name of ['Add session to dataset', 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 

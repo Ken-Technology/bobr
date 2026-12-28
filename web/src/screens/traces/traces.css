@@ -14,7 +14,6 @@
    too (TraceFlag): the one line between the header and the steps */
 .traces-page .tv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .traces-page .tv-meta-at{margin:0 6px;white-space:nowrap}
-.traces-page .tv-meta-k{display:inline-flex;align-items:baseline;gap:6px;min-width:0;margin-right:6px}
 /* a chip that says a sentence when asked is the kit's Term around the kit's chip: the chip is the word, so it
    takes no dotted line under it, and the focus ring follows the chip's corners */
 .tv-flag{display:inline-flex}
@@ -147,14 +146,8 @@
    The group is one part of the tags' line and wraps as one; its tags keep their focus rings */
 .sd .sd-tags > .tv-fell{display:inline-flex;align-items:center;gap:4px;overflow:visible}
 .sd .tv-fell > .i{flex:none;color:var(--muted)}
-/* the trace's id in the peek's bar is its first letters, so when it started and whose it is stay in view; the
-   whole id is what a press copies */
-.trp .trp-id{max-width:96px}
 /* the peek's body is one column, the steps and the step, which take all of it */
 .trp-col{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-/* the trace's session, its user and when it started are three facts of the bar: the kit's peek lays each out as a
-   part of the bar's own line, so a full bar drops them one at a time, the last first, and a phone gives them lines
-   of their own (styles/peek.css). The time is last, so it goes first: the row beside the peek says it. */
 .trb-steps > :not(.trb-head,.trb-why){flex:1;min-height:0;overflow:auto}
 /* the picked step scrolls in its own box. The box has no padding, so the tabs that stay at its top draw their
    hairline from edge to edge; the step's parts are padded instead. The tabs take the peek's own surface. */

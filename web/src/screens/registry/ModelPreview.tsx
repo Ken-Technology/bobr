@@ -15,7 +15,7 @@
 import { Fragment } from 'react';
 import type { ModelSpec } from '../../api/types';
 import { howMany } from '../../lib/changeSets';
-import { count, duration } from '../../lib/format';
+import { count, duration, totalDecimals } from '../../lib/format';
 import { Chip, CostChip } from '../../ui/Chip';
 import { callsHref, EntityLink, entityHref } from '../../ui/EntityLink';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
@@ -67,7 +67,7 @@ export function ModelCard({ r, name, note }: { r: Pick<Registry, 'models'>; name
   const chips = day.data === undefined || folded ? undefined : n === 0 ? <Chip title={`No calls ${inRange}`}>No calls</Chip> : (
     <>
       <Chip title={`Calls ${inRange}`}>{howMany(n, 'call')}</Chip>
-      {cost != null && <CostChip usd={cost} title={`What they cost ${inRange}`} />}
+      {cost != null && <CostChip usd={cost} digits={totalDecimals([cost])} title={`What they cost ${inRange}`} />}
       {p95 != null && <Chip icon="clock" title={`The p95 of a call's time ${inRange}`}>{duration(p95)} p95</Chip>}
     </>
   );

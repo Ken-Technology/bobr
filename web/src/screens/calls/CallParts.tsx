@@ -11,6 +11,7 @@
 // MessageCard's and prints what was sent, with its own keys and nothing around it; nothing here indents JSON.
 import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { count } from '../../lib/format';
+import { EntityLink } from '../../ui/EntityLink';
 import { ButtonTabs, Section } from '../../ui/form';
 import { Icon, IconButton, IdChip, type IconName, Segmented } from '../../ui/kit';
 import { MessageCard } from '../../ui/MessageCard';
@@ -63,6 +64,14 @@ export interface StepHeld {
   lead?: ReactNode;
 }
 export const StepHolder = createContext<StepHeld | null>(null);
+
+// AttemptModel is what an attempt ran on, said once: the vendor's own name for the model, the whole of it the
+// vendor's link, where that name starts with the vendor ("fake-a/large-1"), else the vendor's link and the name after
+// it. The attempts of an open call and of a trace's step are written with it.
+export function AttemptModel({ vendor, model }: { vendor?: string; model?: string }): ReactElement {
+  if (vendor && model?.startsWith(`${vendor}/`)) return <EntityLink kind="vendor" name={vendor} mono>{model}</EntityLink>;
+  return <>{vendor && <EntityLink kind="vendor" name={vendor} />}{model && <span className="mono muted">{model}</span>}</>;
+}
 
 // StepFrame is one step: with header, its kind's icon (kind says it in words, as the icon's tooltip), its name,
 // its id (cut to its first letters by its box; the copy is whole) and the caller's actions; then its measures
