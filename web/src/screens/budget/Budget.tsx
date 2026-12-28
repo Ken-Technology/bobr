@@ -22,6 +22,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { termOf } from '../../ui/filter';
 import { Section } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { MeterKey } from '../../ui/Meter';
 import { SearchField } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
 import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, dayIn, fillTone, scopeParts, ticks, usedText, usedWord } from '../budgets/budgets';
@@ -300,7 +301,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
       </div>
       <div className="bdt-sum-used">
         {/* Dollars are spent; calls and tokens are used. */}
-        <div className="lb">{usedWord(m)}</div>
+        <div className="lb">{usedWord(m)}<MeterKey /></div>
         <div className="big">{amountOf(m, st.spent)}</div>
         {/* The bar and its line are the side's foot: beside the last fact when the facts make the left side the taller. */}
         <div className="bdt-sum-foot">

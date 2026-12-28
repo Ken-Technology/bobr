@@ -252,12 +252,14 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;overflow-wrap:anywhere;font-family:var(--sans);font-size:12.5px;font-weight:400;letter-spacing:normal;font-variant-numeric:normal;color:var(--muted)}
   /* A label and its value are a line of their own, in two columns: the label at the left, muted, in a column of
-     124px, and the value in the rest, so the values of a card start at one x and none runs into the next label.
+     124px, and the value in the rest, at its end: the card's right edge, where the first line's end value is, so
+     no value starts mid-row, in line with nothing, and none runs into the next label.
      The label is a name in the text font, whatever its cell's is (a mono column, a total in bold), and it sits on
      the first line of text of a value that takes several. A label wider than its column wraps inside it ("Against
      the 7 days before"): on one line it ran under its value. A cell that says what it is by itself (a chip, a
      status mark: phoneLabel false) stays in the line of such cells. Not in a brief table's one-line row. */
   .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}
+  .dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil):not(.dtbl-inl):not(:has([role="meter"])) > .dtbl-v{justify-self:end;text-align:right}
   /* A column that says phoneInline (dtbl-inl) gives that line up: its cell rides in the line of chips under the
      name, its label before its value ("Vendor fake-a"), 5px apart, closer than two cells of the line are, and
      centred on it as the chips of the line are (a value with an icon or a chip has no baseline of its text to sit

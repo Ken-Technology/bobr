@@ -16,11 +16,14 @@
 .si[data-tone="off"]{background:var(--faint)}
 /* muted is grey as what is off is, told by its glyph: red, amber and green say failing, warning and passing */
 .si[data-tone="muted"]{background:var(--faint)}
-.si[data-tone="run"],.si[data-tone="running"]{background:transparent;border:2px solid var(--track);border-top-color:var(--green);animation:si-spin 900ms linear infinite}
-/* none is neutral (undecided, a draft, no status): a ring with a short dash in it, both grey. The ring alone read
-   as a radio button beside a row's checkbox. */
-.si[data-tone="none"]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line-strong)}
-.si[data-tone="none"] svg{stroke:var(--muted)}
+/* running is a green ring, as strong on the page as the discs beside it, with one quarter of it light: the
+   quarter that turns. On the track's grey the ring was a quarter of an arc and three of nothing. */
+.si[data-tone="run"],.si[data-tone="running"]{background:transparent;border:2px solid var(--green);border-right-color:color-mix(in srgb,var(--green) 28%,transparent);animation:si-spin 900ms linear infinite}
+/* none is neutral (undecided, a draft, no status): a grey ring of eight dashes, as large as a disc, with nothing
+   in it. A whole ring read as a radio button beside a row's checkbox, and a ring with a dash in it as the
+   warning's mark without its fill. */
+.si[data-tone="none"]{background:transparent}
+.si[data-tone="none"] svg{stroke:var(--muted);stroke-dasharray:2.2 3.494}
 @keyframes si-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){
   .si[data-tone="run"],.si[data-tone="running"]{animation:none}

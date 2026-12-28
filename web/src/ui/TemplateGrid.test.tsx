@@ -148,7 +148,12 @@ describe('TemplateGrid', () => {
     // cards beside them, and read as the picked one. The card's own rules now say where its text sits and how its
     // icon's tile is drawn, and nothing about its edge, its fill or its hover: those are every card's.
     const own = [...css.matchAll(/([^{}]*\.tcard\.scratch[^{}]*)\{([^}]*)\}/g)].filter((m) => !m[1].includes('.on'));
-    expect(own.map((m) => `${m[1].trim()}{${m[2]}}`)).toEqual(['.tcard.scratch{align-items:center}', '.tcard.scratch .tcard-kind{background:transparent}']);
+    // Its icon is level with the icons of the cards beside it: the card starts its parts at the top, as every
+    // card does (centred in the card's least height, the icon stood 6px lower, and 10px with its hint). A label
+    // with no hint under it sits beside the middle of the icon, in a box as tall as the icon.
+    expect(own.map((m) => `${m[1].trim()}{${m[2]}}`)).toEqual(['.tcard.scratch .tcard-t{justify-content:center;min-height:36px}', '.tcard.scratch .tcard-kind{background:transparent}']);
+    expect(/\.tcard\{([^}]*)\}/.exec(css)![1]).toContain('align-items:flex-start');
+    expect(/\.tcard-kind\{([^}]*)\}/.exec(css)![1]).toContain('height:36px');
     expect(css).toContain('.tcard{display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:76px;padding:14px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);');
     expect(css).toContain('.tcard:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}');
     // No card of the grid is outlined in the color of an input's outline at rest.

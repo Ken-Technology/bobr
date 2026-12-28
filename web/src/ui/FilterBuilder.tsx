@@ -238,7 +238,8 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
           const to = e.relatedTarget;
           if (open && to instanceof Node && !wrap.current?.contains(to)) shut();
         }}>
-          <button ref={button} type="button" className="btn gh" aria-haspopup="dialog" aria-expanded={open}
+          {/* title: the button is its icon alone where a toolbar has no room for its words (toolbar.css) */}
+          <button ref={button} type="button" className="btn gh" aria-haspopup="dialog" aria-expanded={open} title={label}
             onClick={() => {
               if (open) return shut();
               setText(startOf(field));

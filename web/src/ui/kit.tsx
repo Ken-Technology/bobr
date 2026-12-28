@@ -128,6 +128,12 @@ export function CardHeader({ title, icon, children, className, ...rest }: { titl
 // It is one tab stop, the option that is on (the first when none is): the left and right arrows, Home and End
 // move the focus between options and pick nothing, and Enter or Space picks. A switch of six options is then
 // one Tab on the way through a toolbar, not six.
+// Under SegmentedAsSelect it is a compact select instead, for a place with no room for its options side by side:
+// the option that is on with its count and a chevron, as wide as its words, over the browser's own select, which
+// holds every option ("Firing (2)") and is named by label. An option whose label is no text is its title there.
+// It keeps the caller's class, and never hides with the parts a peek folds away (class pk-hide).
+export const SegmentedAsSelect = createContext(false);
+
 export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, size = 'md', className, ...rest }: {
   value: T;
   options: { value: T; label: ReactNode; title?: string; count?: number }[];
@@ -136,6 +142,7 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
   label: string;
   size?: 'md' | 'sm';
 } & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>) {
+  const asSelect = useContext(SegmentedAsSelect);
   const row = useRef<HTMLDivElement>(null);
   const more = useSideScroll(row, 'button.on', value);
   // The stop is the option with the focus while the focus is in the switch (an arrow moved it there), so Tab
@@ -153,6 +160,19 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
     if (at < 0 || to < 0 || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
     all[Math.min(to, all.length - 1)].focus();
+  }
+  if (asSelect) {
+    const words = (o: { value: T; label: ReactNode; title?: string }) => (typeof o.label === 'string' || typeof o.label === 'number' ? String(o.label) : o.title ?? o.value);
+    const on = options.find((o) => o.value === value);
+    return (
+      <span className={cx('seg-sel', className)} title={on?.title}>
+        <span className="seg-sel-v">{on && words(on)}{on?.count !== undefined && <>{' '}<span className="seg-n">{n(on.count)}</span></>}</span>
+        <Icon name="chev" size={14} />
+        <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>
+          {options.map((o) => <option key={o.value} value={o.value}>{o.count === undefined ? words(o) : `${words(o)} (${n(o.count)})`}</option>)}
+        </select>
+      </span>
+    );
   }
   return (
     <div {...box} ref={row} className={cx('seg', iconOnly && 'ic', size === 'sm' ? 'seg-sm' : 'seg-md', className)} role="group" aria-label={label} data-more={more} onKeyDown={keys}
