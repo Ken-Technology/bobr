@@ -110,6 +110,9 @@
 .btn.out:hover,.btn.out[aria-haspopup][aria-expanded="true"]{background:var(--hover)}
 .btn.pri{background:var(--fill);color:var(--on-fill)}
 .btn.pri:hover{background:var(--fill-hover)}
+/* a key hint in a filled button (Enter on Next) is drawn in the button's own text color, its edge a share of it:
+   the muted grey of a key cap is not readable on the fill */
+.btn.pri .kbd{border-color:color-mix(in srgb,currentColor 40%,transparent);color:inherit}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover,.btn.gh[aria-haspopup][aria-expanded="true"]{background:var(--hover);color:var(--text)}
 /* danger (Button variant="danger"): a ghost button for an action that takes something away for good (Revoke), in the
@@ -238,6 +241,10 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   header.hdr .hdr-bar > .tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent);mask-image:linear-gradient(to left,#000 calc(100% - var(--fade-start,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-start,32px)/2),transparent)}
   header.hdr .hdr-bar > .tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent);mask-image:linear-gradient(to right,transparent,rgba(0,0,0,.35) calc(var(--fade-start,32px)/2),#000 var(--fade-start,32px),#000 calc(100% - var(--fade-end,32px)),rgba(0,0,0,.35) calc(100% - var(--fade-end,32px)/2),transparent)}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+  /* The bar's 8px at the right is an icon button's: its glyph then ends 16px in, where the page's content ends.
+     A button with a box (the filled one, an outline one) ends there itself: actions that end in one keep 8px
+     more, so the button's edge is the edge of the card under the header. */
+  .hdr-bar > .acts:has(> .btn:is(.pri,.out):last-child){margin-right:8px}
   /* The title gives way before the actions leave its line. When the bar decides what fits on a line the title
      counts as its own width, or as half the bar when it is longer: its width is guessed from the length of its
      text (--title-ch, set by PageHeader; a letter of the 600 title is about .55em), and a guess too wide is held
@@ -250,6 +257,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
      the bar and the title counts as 4em at most when the bar decides what fits, then takes what the line has
      left. So it is never cut to less than a few letters, and a button too wide for that keeps its own line. */
   .hdr-bar[data-title="tight"] > .title{flex-basis:min(calc(var(--title-ch,12) * .55em),4em)}
+  /* A title its line still cuts takes a second line before the ellipsis (PageHeader marks the bar): a name with
+     no space in it breaks where the line ends, and only one longer than two lines is cut. */
+  .hdr-bar[data-lines="2"] > .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
   /* The status keeps its word while it fits on the title's line, and is drawn without it in a bar PageHeader
      marked data-word="off": those rules name the status icon, which is chip.css's, so they are in kit-more.css. */
   /* Actions that would leave the title's line, or cut the title, fold (PageHeader measures and marks the bar).
@@ -316,7 +326,8 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .me-btn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:40px;margin-left:-6px;padding:0 6px;border:0;border-radius:8px;background:transparent;text-align:left;transition:background-color 150ms var(--ease)}
 .me-btn:hover,.me-btn[aria-expanded="true"]{background:var(--hover)}
 .empty-t{margin:0;color:var(--text);font-size:15px;font-weight:600;letter-spacing:-.005em}
-.empty-b{max-width:400px;margin:0;font-size:13.5px}
+/* the sentence is balanced over its lines, so one short word is never left alone on the last ("an SDK.") */
+.empty-b{max-width:400px;margin:0;font-size:13.5px;text-wrap:balance}
 .ph-t{flex:1;min-width:0;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* the person menu */

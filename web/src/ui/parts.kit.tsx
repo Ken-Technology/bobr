@@ -40,11 +40,11 @@ const MORE = [
 ];
 
 // Headers are three page headers, each in a frame as wide as its place: at a phone's width the icon stays, the
-// actions share the title's line and a long title is cut.
+// actions share the title's line and a long title takes a second line before it is cut.
 function Headers() {
   return (
     <div className="kit-row">
-      <It grow note="a long title: it is cut with an ellipsis, and the More button stays on its line">
+      <It grow note="a long title: on a phone it wraps to a second line before it is cut with an ellipsis, and the More button stays beside its first line; a wide screen keeps one line">
         <div className="kit-frame">
           <PageHeader icon="bot" title="claude-code-ana-example-com-workstation" actions={<MoreMenu items={MORE} />} />
         </div>
@@ -318,7 +318,7 @@ function Marks() {
 }
 
 export const kit: { title: string; render(): ReactNode }[] = [
-  { title: 'PageHeader on a phone: the icon is drawn, the actions stay on the title\'s line and a long title is cut', render: () => <Headers /> },
+  { title: 'PageHeader on a phone: the icon is drawn, the actions stay on the title\'s line and a long title takes two lines before it is cut', render: () => <Headers /> },
   { title: 'Sheet on a phone: the outline button that only closes is not drawn, so the title fits one line', render: () => <SheetBar /> },
   { title: 'RadioCards as pills', render: () => <Pills /> },
   { title: 'MoreMenu: a row without an icon is indented to match the rows with one', render: () => <Menus /> },

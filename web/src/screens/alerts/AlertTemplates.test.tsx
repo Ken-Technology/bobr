@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import type { AlertSpec, AlertStatus } from './alerts';
-import { LEAVES, newHref, TEMPLATES, templateOf } from './templates';
+import { newHref, TEMPLATES, templateOf } from './templates';
 
 const NOW = new Date('2026-11-25T12:00:00Z');
 
@@ -170,11 +170,13 @@ describe('a new alert from a template', () => {
     // The page has no filled button: Cancel is the one button of its header.
     expect(document.querySelector('.hdr .btn.pri')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
-    // The one card that leaves for another page ends its line in the arrow of a link that does; no other card has it.
-    const lines = group.getAllByRole('button').map((b) => b.querySelector('small')!.textContent!);
-    expect(lines.filter((l) => l.endsWith(LEAVES))).toEqual([`Set on the budget itself. Opens Spend, Budgets ${LEAVES}`]);
-    expect(TEMPLATES.filter((t) => t.to).map((t) => t.hint.endsWith(LEAVES))).toEqual([true]);
-    expect(scratch.textContent).not.toContain(LEAVES);
+    // The one card that leaves for another page ends in the kit's arrow (TemplateGrid leaves), an icon and no
+    // character of the hint; no other card has it.
+    const leaving = group.getAllByRole('button').filter((b) => b.querySelector('.tcard-go svg'));
+    expect(leaving.map((b) => b.querySelector('small')!.textContent)).toEqual(['Set on the budget itself. Opens Spend, Budgets']);
+    expect(TEMPLATES.filter((t) => t.to).map((t) => t.title)).toEqual(['A budget near its limit']);
+    expect(document.querySelector('.tgrid')!.textContent).not.toContain('\u2192');
+    expect(scratch.querySelector('.tcard-go')).toBeNull();
     // Nothing is picked on this page, so no card says it is the current one: "Custom rule" has the templates' border.
     expect(document.querySelector('.tcard.on, .tcard[aria-current]')).toBeNull();
 

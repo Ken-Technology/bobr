@@ -333,7 +333,7 @@ describe('the words describeChange shares', () => {
 
   it('says a time in its largest whole unit', () => {
     expect([500, 1500, 30000, 90000, 120000, 3600000, 86400000, 172800000].map(timeSpan)).toEqual(
-      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '90\u00a0s', '2 min', '1 h', '1 day', '2 days'],
+      ['500\u00a0ms', '1.5\u00a0s', '30\u00a0s', '1\u00a0min 30\u00a0s', '2 min', '1 h', '1 day', '2 days'],
     );
   });
 });

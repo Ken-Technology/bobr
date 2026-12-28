@@ -13,8 +13,10 @@ import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type RowGroup, type Sort } from './DataTable';
 import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
+import { footOf } from './ListKeys';
 import { Meter } from './Meter';
 import { StatusIcon } from './StatusIcon';
+import { Toolbar } from './Toolbar';
 
 interface Run { id: string; name: string; state: 'ok' | 'fail' | 'warn'; model: string; ms: number; tokens: number; usd: number; steps: number; at: string }
 
@@ -91,6 +93,47 @@ const CALL_COLUMNS: Column<Call>[] = [
   { key: 'usd', header: 'Cost', align: 'right', cell: (c) => <CostChip usd={c.usd} digits={costDecimals(CALLS.map((x) => x.usd))} />, phoneLabel: false },
   { key: 'vendor', header: 'Vendor', cell: (c) => c.vendor, phoneInline: true },
   { key: 'caller', header: 'Caller', cell: (c) => c.caller, phoneInline: true },
+];
+
+// A call's card as the call list draws it: the caller rides on the first line after the name (phone 'first'),
+// and the second line, what answered and what it took, is held to one row (the table's phoneOneLine). The
+// duration and the cost are right-aligned columns, the cells that line never cuts.
+const ONE_LINE: Call[] = [
+  ...CALLS.slice(0, 2),
+  { id: 'c4', op: 'support.escalations.reply-with-order-history', state: 'ok', ms: 96_000, usd: 0.0412, vendor: 'fake-b-eu-central-dedicated', caller: 'ana@example.com', at: '2026-12-27T01:41:30Z' },
+];
+const ONE_LINE_COLUMNS: Column<Call>[] = [
+  CALL_COLUMNS[0], CALL_COLUMNS[1],
+  { key: 'caller', header: 'Caller', cell: (c) => c.caller, phone: 'first' },
+  CALL_COLUMNS[2],
+  { key: 'vendor', header: 'Vendor', cell: (c) => <a className="chip dtbl-tag" href={`#/vendors/${c.vendor}`}>{c.vendor}</a> },
+  { key: 'ms', header: 'Duration', align: 'right', cell: (c) => <DurationChip ms={c.ms} /> },
+  { key: 'usd', header: 'Cost', align: 'right', cell: (c) => <CostChip usd={c.usd} /> },
+];
+
+// A series of a chart's peek: a header longer than a phone card's 124px label column, and a row's menu in the
+// end cell of the first line.
+interface Series { name: string; now: string; before: string }
+const SERIES: Series[] = [
+  { name: 'support.reply', now: '$32.59', before: '$28.10' },
+  { name: 'docs.summarize', now: '$3.12', before: '$4.40' },
+];
+const SERIES_COLUMNS: Column<Series>[] = [
+  { key: 'name', header: 'Operation', cell: (r) => r.name },
+  { key: 'more', header: '', label: 'Actions', align: 'right', phone: 'end', cell: (r) => <IconButton icon="more" label={`Actions for ${r.name}`} /> },
+  { key: 'now', header: 'In the last 7 days', align: 'right', cell: (r) => r.now },
+  { key: 'before', header: 'Against the 7 days before', align: 'right', cell: (r) => r.before },
+];
+
+// An override in a card: a name and its scope, with no number at the row's end.
+interface Override { name: string; scope: string }
+const OVERRIDES: Override[] = [
+  { name: 'tenant-a.support.classify', scope: 'tenant-a, support.classify' },
+  { name: 'eu-only', scope: 'group support' },
+];
+const OVERRIDE_COLUMNS: Column<Override>[] = [
+  { key: 'name', header: 'Name', phone: 'title', cell: (o) => o.name },
+  { key: 'scope', header: 'Scope', phone: 'line', cell: (o) => <span className="muted">{o.scope}</span> },
 ];
 
 // A key in a list with a bar: the short facts ride in the second line, and the bar keeps the line of its own it
@@ -358,6 +401,16 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <DataTable rows={KEYS} columns={KEY_COLUMNS} rowKey={(k) => k.name} label="API keys" sort={{ key: 'usd', dir: 'desc' }} rowHref={(k) => `#/kit/table?key=${k.name}`} />
           </It>
         </div>
+        <div className="kit-row">
+          <It note="Column.phone 'first' and the table's phoneOneLine, as the call list has them: on a phone the caller rides on the first line after the name and is the part that is cut, and the second line never wraps: no cell shows a label, the duration and the cost (right-aligned columns) are whole, and the vendor's tag is cut inside its cell where the line is short. A wide screen draws the columns as always.">
+            <DataTable phoneOneLine rows={ONE_LINE} columns={ONE_LINE_COLUMNS} rowKey={(c) => c.id} label="Calls, a card of two lines" rowHref={(c) => `#/kit/table?call=${c.id}`} />
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="On a phone a header longer than the 124px label column wraps inside it (Against the 7 days before), and a button in the end cell does not make the first line taller than the name.">
+            <DataTable rows={SERIES} columns={SERIES_COLUMNS} rowKey={(r) => r.name} label="Series" />
+          </It>
+        </div>
       </>
     ),
   },
@@ -381,6 +434,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <DataTable brief twoLine rows={AGENTS.slice(0, 4)} columns={TWO_LINE_COLUMNS} rowKey={(a) => a.name} label="Agents, two lines on a phone" />
             </div>
             <small>brief with twoLine: rows that have no page of their own. The same table on a wide screen; on a phone each row keeps its second line, as a full list&apos;s row does: the name and the end cell, then the other cells with their labels (Client, Calls), also in a row with a pill after its name.</small>
+          </div>
+        </div>
+        <div className="kit-row">
+          <div className="kit-it grow">
+            <div className="card">
+              <DataTable brief rows={OVERRIDES} columns={OVERRIDE_COLUMNS} rowKey={(o) => o.name} label="Overrides that apply" />
+            </div>
+            <small>brief with no end cell: on a phone the scope starts the next line, under the name, where it has no room beside it (the first row); a row that fits stays one line of 44px (the second).</small>
           </div>
         </div>
       </>
@@ -617,6 +678,19 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="no total and nothing more to load: the rows with their word. footer is the page's part after the count: a count per state, a total">
             <ListBody label="Traces" count={4} footer="1 failed, 1 recovered">
               <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces" />
+            </ListBody>
+          </It>
+          <It note="in a card: the toolbar, the cells and the footer start at one x, 16px in; the dot after the count is spaced as the dots in the footer's own words">
+            <div className="card">
+              <Toolbar label="Traces in a card"><Segmented label="Show" value="all" options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} onChange={() => undefined} /></Toolbar>
+              <ListBody label="Traces" count={4} footer="2 agents · In the last 7 days">
+                <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces in a card" />
+              </ListBody>
+            </div>
+          </It>
+          <It note="ListKeys (footOf): a list with a row open in the peek beside it says the keys that walk it after the footer's words; not on a phone, where the peek lies over the list">
+            <ListBody label="Traces" count={4} footer={footOf('In the last 24 hours', true)}>
+              <DataTable rows={RUNS.slice(0, 2)} columns={BRIEF} rowKey={id} label="Traces with a row open" activeKey={RUNS[0].id} />
             </ListBody>
           </It>
           <It note="a later page failed: the rows stay, the footer says why and offers Try again">

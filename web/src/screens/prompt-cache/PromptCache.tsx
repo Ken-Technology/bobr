@@ -30,7 +30,7 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { sortOf, sortParam } from '../cache/data';
 import { CacheScope } from '../cache/Responses';
-import { footOf } from '../calls/ListKeys';
+import { footOf } from '../../ui/ListKeys';
 import { SendCall } from '../calls/SendCall';
 import { pcChips, pcDayLabel, pcGroups, pcNotBuilt, pcPts, pcRangeOf, pcWindow, TIERS } from './data';
 import { OperationPeek } from './OperationPeek';

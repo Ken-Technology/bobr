@@ -9,6 +9,7 @@ import { LayoutMenu } from './ColumnsMenu';
 import { type Column, DataTable, type Sort } from './DataTable';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
 import { Button, Segmented } from './kit';
+import { MenuChip } from './MenuChip';
 import { Popover } from './Popover';
 import { RangeChip } from './RangeChip';
 import { SearchField } from './SearchField';
@@ -195,7 +196,7 @@ describe('Toolbar', () => {
       { key: 'note', header: 'Note', cell: () => 'x' },
     ];
     // List is a list page as a screen builds it: the toolbar, then its table, both named Operations.
-    function List({ start = '', onClear, filters, pageSwitch }: { start?: string; onClear?(): void; filters?: number; pageSwitch?: boolean }) {
+    function List({ start = '', onClear, filters }: { start?: string; onClear?(): void; filters?: number }) {
       const [scope, setScope] = useState('all');
       const [range, setRange] = useState('24h');
       const [q, setQ] = useState('');
@@ -203,7 +204,7 @@ describe('Toolbar', () => {
       const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
       return (
         <div className="view">
-          <Toolbar label="Operations" onClear={onClear} filters={filters} pageSwitch={pageSwitch} end={<LayoutMenu density={density} onDensity={setDensity} />}>
+          <Toolbar label="Operations" onClear={onClear} filters={filters} end={<LayoutMenu density={density} onDensity={setDensity} />}>
             <RangeChip value={range} options={RANGES} onChange={setRange} />
             <Segmented label="Scope" value={scope} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={setScope} />
             <SearchField value={q} onChange={setQ} placeholder="Search operations" />
@@ -241,41 +242,92 @@ describe('Toolbar', () => {
       expect(screen.getByRole('button', { name: 'Filters, 1 set' }).textContent).toBe('Filters1');
     });
 
-    it('keeps a switch between pages on the page: a row of its own over the search, not in the Filters sheet and not counted', async () => {
+    // Bar is a bar with no search, as a dashboard's: one range, one Group by and one filter for what is under it.
+    function Bar({ start = '', phoneFold = true, onClear, filter = true }: { start?: string; phoneFold?: boolean; onClear?(): void; filter?: boolean }) {
+      const [range, setRange] = useState('24h');
+      const [by, setBy] = useState('model');
+      const [where, setWhere] = useState(start);
+      return (
+        <div className="view">
+          <Toolbar label="Dashboard" phoneFold={phoneFold} onClear={onClear}>
+            <RangeChip value={range} options={RANGES} onChange={setRange} />
+            <MenuChip label="Group by" value={by} options={[{ value: 'model', label: 'Model' }, { value: 'vendor', label: 'Vendor' }]} onChange={setBy} />
+            {filter && <FilterBuilder fields={FIELDS} value={where} onChange={setWhere} />}
+          </Toolbar>
+          <DataTable label="Top operations" rows={OPS} columns={COLUMNS} rowKey={(r) => r.name} />
+        </div>
+      );
+    }
+
+    it('folds a row with no search around its first part when asked (phoneFold): the range and Filters, the rest in the sheet', async () => {
       onPhone();
       const user = userEvent.setup();
-      render(<List pageSwitch start="status:failed" />);
-      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      render(<Bar start="status:failed model:large-1" />);
+      const tb = screen.getByRole('toolbar', { name: 'Dashboard' });
       expect(tb.className).toBe('tb fold');
-      // The switch, then the search and Filters; the parts of the sheet follow, drawn by nothing.
+      // The range, then Filters with the count of the filter's chips; the other parts follow, drawn by nothing.
       const row = () => [...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
-      expect(row()).toEqual(['pages', 'search', 'btn out tb-f', 'range', 'filter']);
-      expect(within(tb).getByRole('group', { name: 'Scope' })).not.toBeNull();
-      // It is drawn, the whole width of the toolbar, so the search starts the next line. The rule stands after
-      // the one that hides every part but the search, and weighs the same.
-      const phone = await look();
-      const hide = phone.indexOf('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
-      const show = phone.indexOf('.tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}');
+      expect(row()).toEqual(['range', 'btn out tb-f', 'filter', 'group']);
+      expect([...tb.querySelectorAll<HTMLElement>(':scope > .tb-k')].map((k) => k.dataset.slot)).toEqual(['range']);
+      // The part the row keeps is drawn: the rule stands after the one that hides every part but a search, and
+      // weighs the same.
+      const css = await look();
+      const hide = css.indexOf('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
+      const show = css.indexOf('.tb.fold > .tb-p.tb-k{display:contents}');
       expect(hide).toBeGreaterThan(-1);
       expect(show).toBeGreaterThan(hide);
-      // Which page is open is no filter: the count is the chip's alone.
-      await user.click(within(tb).getByRole('button', { name: 'Filters, 1 set' }));
+      await user.click(within(tb).getByRole('button', { name: 'Filters, 2 set' }));
       const sheet = screen.getByRole('dialog', { name: 'Filters' });
-      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Time range', 'Filters', 'Sort', 'Row height']);
-      expect(within(sheet).queryByRole('group', { name: 'Scope' })).toBeNull();
-      // Under the open sheet the switch is still the toolbar's first part.
-      expect(row()).toEqual(['pages', 'search', 'btn out tb-f']);
+      // The sheet holds the others, each applied as it changes; the range stays in the row, alone with the button.
+      expect(row()).toEqual(['range', 'btn out tb-f']);
+      expect(within(sheet).queryByRole('button', { name: /^Time range/ })).toBeNull();
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Filters']);
+      await user.click(within(sheet).getByRole('button', { name: 'Group by: Model' }));
+      await user.click(screen.getByRole('menuitemradio', { name: 'Vendor' }));
+      expect(within(sheet).getByRole('button', { name: 'Group by: Vendor' })).not.toBeNull();
+      // Clear filters presses the filter's own Clear all, as in a list's sheet.
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      expect(sheet.querySelectorAll('.fchip')).toHaveLength(0);
       await user.click(within(sheet).getByRole('button', { name: 'Done' }));
-      // A press on it is the page's to take, as on a wide screen.
-      await user.click(within(tb).getByRole('button', { name: 'Errors' }));
-      expect(within(tb).getByRole('button', { name: 'Errors' }).getAttribute('aria-pressed')).toBe('true');
+      expect(within(tb).getByRole('button', { name: 'Filters' }).textContent).toBe('Filters');
+      // The one table beside a bar is a chart's, not the bar's list: the sheet sorts a table only by its name.
+      expect(screen.getByRole('table', { name: 'Top operations' }).getAttribute('data-sort-in')).toBeNull();
     });
 
-    it('a switch between pages stands first on a wide screen, where a scope stands', () => {
-      render(<List pageSwitch start="status:failed" />);
+    it('folds only a phone\'s row, and only one that has more than the part it keeps', () => {
+      // A wide screen has the room: the row is whole, with or without the peek's mark beside it.
+      const wide = render(<div data-peek=""><Bar /></div>);
+      expect(screen.getByRole('toolbar', { name: 'Dashboard' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+      wide.unmount();
+      onPhone();
+      // Not asked, a phone's row with no search wraps.
+      const plain = render(<Bar phoneFold={false} />);
+      expect(screen.getByRole('toolbar', { name: 'Dashboard' }).className).toBe('tb');
+      plain.unmount();
+      // One part beside the one the row keeps is no sheet's worth: the two wrap.
+      const two = render(<Bar filter={false} />);
+      expect(screen.getByRole('toolbar', { name: 'Dashboard' }).className).toBe('tb');
+      expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
+      two.unmount();
+      // A row with a search folds around the search, asked or not.
+      render(
+        <Toolbar label="Operations" phoneFold>
+          <RangeChip value="24h" options={RANGES} onChange={() => undefined} />
+          <SearchField value="" onChange={() => undefined} placeholder="Search operations" />
+          <FilterBuilder fields={FIELDS} value="" onChange={() => undefined} />
+        </Toolbar>,
+      );
       const tb = screen.getByRole('toolbar', { name: 'Operations' });
-      expect(tb.className).toBe('tb');
-      expect([...tb.querySelectorAll<HTMLElement>(':scope > .tb-p')].map((p) => p.dataset.slot)).toEqual(['pages', 'range', 'search', 'filter']);
+      expect([...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['search', 'btn out tb-f', 'range', 'filter']);
+    });
+
+    it('has no switch between pages of its own: a switch is a scope, in the Filters sheet on a phone', async () => {
+      onPhone();
+      render(<List start="status:failed" />);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.querySelector('[data-slot="pages"]')).toBeNull();
+      expect(await look()).not.toContain('data-slot="pages"');
     });
 
     it('opens a sheet with every other part under its name, each applied as it changes, with Clear filters and Done', async () => {

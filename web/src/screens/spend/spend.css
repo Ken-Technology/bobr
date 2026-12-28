@@ -48,13 +48,8 @@
    kit's open row has. */
 .spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
 /* the list body ends the card: its footer and its last row keep inside the card's corners. The footer's count
-   starts where the card's rows do, 16px in: the kit's footer is drawn for a list at the page's edge, which starts
-   at 20px (on a phone it starts at 16px itself). The rule names no class of the kit's list body, which is the
-   kit's to style: the count is the first part of the body's last row */
+   starts where the card's rows do, 16px in: the kit's footer does that in a card (styles/listbody.css) */
 .spend .sp-bd{border-radius:0 0 10px 10px}
-@media (min-width:768px){
-  .spend .sp-bd > div > [role="status"]:first-child{margin-left:-4px}
-}
 .spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the button's padding hangs over the column's edges, so its icon ends where the header's word does */
 .spend .sp-pick{margin-inline:-10px}

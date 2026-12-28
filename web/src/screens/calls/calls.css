@@ -55,16 +55,11 @@
   /* a chip's cell shows no label on a phone, so one with no value would be a dash that says nothing: a failed
      call's line is its duration and its vendor */
   .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
-  /* A call's card is two lines, every card. The first: the operation, how the call ended, who called, and at
-     its end when it started. The caller is the part that gives way: it starts with no width and takes what the
-     line has left, so it is cut with an ellipsis and the name is not (the call's own page has all of it). The
-     second: what answered and what it took, and it never wraps. Its cells start with no width, so the row
-     keeps them on one line, and grow to what they hold and no further: the duration and the cost (the cells that are a chip alone) always whole, the model and the vendor
-     in what those leave. */
-  .dtbl .calls-by{flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:400;color:var(--muted)}
-  .calls-page .dtbl[aria-label="Calls"] .dtbl-row{column-gap:6px}
-  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside){flex:1 1 0;min-width:0;max-width:max-content;overflow:hidden;white-space:nowrap}
-  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-ic):not(.dtbl-aside):not(:has(> .dtbl-v > .calls-cell)){flex:none}
+  /* A call's card is two lines, every card, and both are the kit's (styles/datatable.css): the caller rides on
+     the first after the name and is the part that gives way (the column's phone 'first'), and the second, what
+     answered and what it took, never wraps (the table's phoneOneLine). A long caller is cut at the line's end
+     here, not at the 200px of its column on a wide screen. */
+  .dtbl .dtbl-first .calls-who{max-width:100%}
   /* a tag or a name longer than its share of the line is cut inside its own box, which stays whole */
   .calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap;max-width:100%}
   .calls-page .dtbl[aria-label="Calls"] .calls-cell > *{flex:0 1 auto;min-width:0;overflow:hidden}

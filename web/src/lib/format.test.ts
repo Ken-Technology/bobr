@@ -183,6 +183,21 @@ describe('format', () => {
     expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
   });
 
+  it('writes a duration of a minute or more in minutes and hours, never in hundreds of seconds', () => {
+    expect(duration(59_400)).toBe('59\u00a0s');
+    // 59.6 s rounds to the minute: never "60 s"
+    expect(duration(59_600)).toBe('1\u00a0min');
+    expect(duration(90_000)).toBe('1\u00a0min 30\u00a0s');
+    expect(duration(360_000)).toBe('6\u00a0min');
+    // from ten minutes up the seconds are gone, as a second's decimal is from ten seconds up
+    expect(duration(599_600)).toBe('10\u00a0min');
+    expect(duration(2_000_000)).toBe('33\u00a0min');
+    expect(duration(3_599_000)).toBe('1\u00a0h');
+    expect(duration(4_800_000)).toBe('1\u00a0h 20\u00a0min');
+    expect(duration(7_200_000)).toBe('2\u00a0h');
+    expect(duration(93_600_000)).toBe('26\u00a0h');
+  });
+
   it('writes times in local time', () => {
     const at = new Date(2026, 10, 23, 14, 3, 12).toISOString();
     expect(timeOfDay(at)).toBe('14:03:12');

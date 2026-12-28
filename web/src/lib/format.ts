@@ -160,12 +160,21 @@ export function percent(fraction: number): string {
   return (Math.abs(p) < 9.95 ? p.toFixed(1) : count(Math.round(p))) + '%';
 }
 
-// duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s". The space between the number and its
-// unit is a no-break space, so the two never part at the end of a line: "(was 10 s)" stays whole in a sentence.
+// duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s". From a minute up it is minutes and hours,
+// never hundreds of seconds: "1 min 30 s" and "6 min" under ten minutes, whole minutes from there, "33 min", and
+// from an hour up "1 h 20 min" and "2 h". The space between a number and its unit is a no-break space, so the two
+// never part at the end of a line: "(was 10 s)" stays whole in a sentence, and "1 min 30 s" breaks only between
+// its minutes and its seconds.
 export function duration(ms: number): string {
   if (Math.round(ms) < 1000) return `${Math.round(ms)}${NB}ms`;
   const s = ms / 1000;
-  return s < 9.95 ? `${s.toFixed(1)}${NB}s` : `${Math.round(s)}${NB}s`;
+  if (s < 9.95) return `${s.toFixed(1)}${NB}s`;
+  const secs = Math.round(s);
+  if (secs < 60) return `${secs}${NB}s`;
+  if (secs < 600) return secs % 60 === 0 ? `${secs / 60}${NB}min` : `${Math.floor(secs / 60)}${NB}min ${secs % 60}${NB}s`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}${NB}min`;
+  return mins % 60 === 0 ? `${mins / 60}${NB}h` : `${Math.floor(mins / 60)}${NB}h ${mins % 60}${NB}min`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

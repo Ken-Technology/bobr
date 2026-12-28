@@ -138,7 +138,11 @@ describe('the kit page\'s table group', () => {
 
   it('shows the footer with a known total, with what is loaded, with every row and the page\'s own part, and after a page that failed', () => {
     const { container } = draw('ListBody: the footer');
-    expect([...container.querySelectorAll('.lbody-foot [role="status"]')].map((s) => s.textContent)).toEqual(['4 of 12 traces in the last 24 hours', '30 loaded', '4 traces', '30 loaded']);
+    expect([...container.querySelectorAll('.lbody-foot [role="status"]')].map((s) => s.textContent)).toEqual([
+      '4 of 12 traces in the last 24 hours', '30 loaded', '4 traces',
+      // A list in a card, whose toolbar, cells and footer start at one 16px, and a footer with the list's key hint.
+      '4 traces', '4 traces', '30 loaded',
+    ]);
     expect(container.querySelector('.lbody-more')!.textContent).toBe('1 failed, 1 recovered');
     expect(screen.getByRole('button', { name: 'Load 4 more' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
@@ -158,10 +162,10 @@ describe('the kit page\'s table group', () => {
     const brief = draw('DataTable: brief, a short table in a card');
     expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();
     // Under it, the brief table that keeps a phone row's second line.
-    expect([...brief.container.querySelectorAll('.card table.dtbl')].map((t) => t.className)).toEqual(['dtbl brief click has-sort', 'dtbl brief two has-sort']);
+    expect([...brief.container.querySelectorAll('.card table.dtbl')].map((t) => t.className)).toEqual(['dtbl brief click has-sort', 'dtbl brief two has-sort', 'dtbl brief nohd']);
     // Each card has a row of the page to itself: two side by side were 482px each at 1280, narrower than the
     // table's five columns, and the table ran out of its card.
-    expect([...brief.container.querySelectorAll('.kit-row')].map((r) => r.querySelectorAll('.card').length)).toEqual([1, 1]);
+    expect([...brief.container.querySelectorAll('.kit-row')].map((r) => r.querySelectorAll('.card').length)).toEqual([1, 1, 1]);
     expect(screen.getByRole('table', { name: 'Agents, two lines on a phone' }).querySelectorAll('tbody tr')).toHaveLength(4);
     cleanup();
     const grouped = draw('DataTable: group rows with a count and an action');

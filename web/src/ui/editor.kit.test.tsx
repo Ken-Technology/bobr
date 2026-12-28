@@ -35,6 +35,7 @@ describe('the editor kit entries', () => {
   it('show the editor in each state, then the bulk toast', () => {
     expect(kit.map((k) => k.title.split(/[:.]/)[0] + (k.title.includes(':') ? `:${k.title.split(':')[1].split('.')[0]}` : ''))).toEqual([
       'Editor: a new record', 'Editor: an edit with a change', 'Editor: the review step', 'Editor with a preview: the split sheet',
+      'Editor whose form opens with a note: no rule between the note and the first section',
       "Editor: a stored object's place while it is read, and when the read failed", 'Bulk apply toast',
     ]);
   });

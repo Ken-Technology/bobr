@@ -301,6 +301,9 @@ export const HeaderRoot = createContext<{
 // half of the bar and takes what the line has left (data-title="tight"): it is cut, and the crumb line above
 // still holds the whole name. That comes before a step that only shares a second line. The title keeps 4em at
 // least; a button that does not fit beside that, and a row of several controls, keep a line of their own, whole.
+// A title still cut on its one line at the step the bar took wraps to a second line before it is cut
+// (data-lines="2" on the bar): "quota.tenant.tenant-a" is read whole in the room "quota.tenant.tena…" had, and
+// only a name longer than two lines ends in an ellipsis. The steps are always read with the title on one line.
 // On a phone the crumb line keeps its last two parts, the last link and the page's name, and folds the ones
 // before them (the project, the root, earlier crumbs) into one control at its start, named "Earlier pages",
 // which opens them as a menu of links in their order. A line of three parts or fewer folds nothing, and neither
@@ -320,8 +323,10 @@ type Acts = 'full' | 'more' | 'icons';
 interface Fold { label: string; off: boolean; why?: string }
 // Look is how a phone's bar is drawn: how its actions fold, whether its status is bare of its word, and whether
 // the title gave up its half of the bar.
-interface Look { acts: Acts; bare: boolean; tight: boolean }
+interface Look { acts: Acts; bare: boolean; tight: boolean; wrap?: boolean }
 const WHOLE: Look = { acts: 'full', bare: false, tight: false };
+// LINES is the bar's mark for a title that takes a second line (Look.wrap), for styles/kit.css.
+const LINES = 'data-lines';
 // MARKS are the bar's attributes that say its look, for styles/kit.css and styles/kit-more.css.
 const MARKS = ['data-acts', 'data-word', 'data-title'] as const;
 // mark writes a look on a bar, for a reading.
@@ -420,10 +425,14 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const t = h1.current;
     const worded = !!el && wordsOf(el, WORDS).length > 0;
     // A bar with neither actions nor a status that has a word, or one that is not laid out (not drawn yet,
-    // hidden), folds nothing and has no More.
+    // hidden), folds nothing and has no More. A title alone that its one line cuts takes a second.
     if (!el || !t || (!box && !worded) || !t.getBoundingClientRect().height) {
       measured.current = '';
-      sayLook(WHOLE);
+      const lines = el?.getAttribute(LINES) ?? null;
+      el?.removeAttribute(LINES);
+      const wrap = !!el && !!t && t.getBoundingClientRect().height > 0 && t.scrollWidth > t.clientWidth + 1;
+      if (lines !== null) el?.setAttribute(LINES, lines);
+      sayLook(wrap ? { ...WHOLE, wrap } : WHOLE);
       sayFolds([]);
       setHost(null);
       return;
@@ -468,6 +477,9 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const loose = !!box && plain.length === 0 && box.querySelector(FOLDS) !== null;
     if (box && iconPri(box) && !loose) step({ acts: 'icons' });
     const was = MARKS.map((m) => el.getAttribute(m));
+    // Every step is read with the title on one line: a title that wraps is never wider than its box.
+    const lines = el.getAttribute(LINES);
+    el.removeAttribute(LINES);
     // The first step that fits is the bar's look; else the last one that cuts the title, which leaves it the
     // most room.
     let pick: Look | undefined;
@@ -495,8 +507,13 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
       if (read === 'fits' || read === 'cut') pick = tight;
     }
     // Else the first step that puts the actions on a line with the id chip or the status; else the bar is whole.
+    const took = pick ?? shared ?? WHOLE;
+    // A title the step it took still cuts gets a second line before it is cut.
+    mark(el, took);
+    const wrap = t.scrollWidth > t.clientWidth + 1;
     MARKS.forEach((m, i) => (was[i] === null ? el.removeAttribute(m) : el.setAttribute(m, was[i])));
-    sayLook(pick ?? shared ?? WHOLE);
+    if (lines !== null) el.setAttribute(LINES, lines);
+    sayLook(wrap ? { ...took, wrap } : took);
   });
   // After a draw: the title and the buttons change with the page and with what the person may do.
   useLayoutEffect(() => {
@@ -601,7 +618,7 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
         </nav>
       )}
       <div className="hdr-bar" ref={bar} data-acts={phone && look.acts !== 'full' ? look.acts : undefined}
-        data-word={bare ? 'off' : undefined} data-title={phone && look.tight ? 'tight' : undefined}>
+        data-word={bare ? 'off' : undefined} data-title={phone && look.tight ? 'tight' : undefined} data-lines={phone && look.wrap ? '2' : undefined}>
         {icon && <Icon name={icon} size={18} />}
         <h1 className="title" ref={h1}>{title}</h1>
         {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}

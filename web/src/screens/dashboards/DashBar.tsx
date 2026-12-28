@@ -2,17 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The dashboard's bar: one time range, one Group by and one filter for every chart of the dashboard.
-import { type ReactElement, useState } from 'react';
+import type { ReactElement } from 'react';
 import { count, duration, money, utcStamp } from '../../lib/format';
-import { usePhone } from '../../lib/usePhone';
-import { type Filter, isFilterNumber, splitTerms } from '../../ui/filter';
+import { type Filter, isFilterNumber } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
-import { Button } from '../../ui/kit';
 import { MenuChip } from '../../ui/MenuChip';
 import { RangeChip } from '../../ui/RangeChip';
-import { Sheet } from '../../ui/Sheet';
 import { statusOf } from '../../ui/status';
-import { InFilters, Toolbar } from '../../ui/Toolbar';
+import { Toolbar } from '../../ui/Toolbar';
 import { rangeOf } from '../analytics/analytics';
 import { type DashAddress, RANGE_OPTIONS } from './address';
 
@@ -68,8 +65,8 @@ export function DashRange({ address: a, onRange, onDates }: {
 // onGroup and onWhere say what the person picked, and the page writes the address.
 //
 // On a phone the row is the range and one button, Filters, as a list's toolbar is its search and Filters: the
-// button counts the filter's terms and opens the kit's sheet with Group by and Add filter, each applied as it
-// changes. (The kit's toolbar folds itself only around a search, and this bar has none.)
+// button counts the filter's terms and opens the kit's sheet with Add filter and Group by, each applied as it
+// changes. The fold and the sheet are the kit's toolbar's (phoneFold).
 export function DashBar({ address: a, group, groups, onRange, onDates, onGroup, onWhere }: {
   address: DashAddress;
   group: string;
@@ -79,36 +76,11 @@ export function DashBar({ address: a, group, groups, onRange, onDates, onGroup, 
   onGroup(group: string): void;
   onWhere(where: string): void;
 }): ReactElement {
-  const phone = usePhone();
-  const [open, setOpen] = useState(false);
-  const range = <DashRange address={a} onRange={onRange} onDates={onDates} />;
-  const by = <GroupBy value={group} options={groups} onChange={onGroup} />;
-  const filter = <FilterBuilder fields={DASH_FIELDS} value={a.where} onChange={(w) => onWhere(w.trim())} />;
-  if (!phone) return <Toolbar label="Dashboard" className="dash-tb">{range}{by}{filter}</Toolbar>;
-  const set = splitTerms(a.where).length;
   return (
-    <>
-      <Toolbar label="Dashboard" className="dash-tb">
-        {range}
-        <Button icon="filter" className="dash-f" aria-haspopup="dialog" aria-expanded={open} aria-label={set ? `Filters, ${count(set)} set` : 'Filters'} onClick={() => setOpen(true)}>
-          Filters
-          {set > 0 && <span className="tb-fn">{count(set)}</span>}
-        </Button>
-      </Toolbar>
-      {open && (
-        <Sheet title="Filters" className="tbs" done="Done" initialFocus="title" onClose={() => setOpen(false)}
-          more={<Button disabled={set === 0} onClick={() => onWhere('')}>Clear filters</Button>}>
-          <InFilters.Provider value>
-            <div className="tbs-in" role="group" aria-label="Dashboard">
-              <div className="tbs-row"><div className="tb-p">{by}</div></div>
-              <div className="tbs-row">
-                <div className="tbs-l">Filters</div>
-                <div className="tb-p">{filter}</div>
-              </div>
-            </div>
-          </InFilters.Provider>
-        </Sheet>
-      )}
-    </>
+    <Toolbar label="Dashboard" className="dash-tb" phoneFold onClear={() => onWhere('')}>
+      <DashRange address={a} onRange={onRange} onDates={onDates} />
+      <GroupBy value={group} options={groups} onChange={onGroup} />
+      <FilterBuilder fields={DASH_FIELDS} value={a.where} onChange={(w) => onWhere(w.trim())} />
+    </Toolbar>
   );
 }
