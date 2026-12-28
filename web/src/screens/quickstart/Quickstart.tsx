@@ -9,7 +9,7 @@
 // closing the sheet forgets it.
 import { type ReactElement, useState } from 'react';
 import type { CallList } from '../../api/types';
-import { useObjects } from '../../lib/objects';
+import { NAME, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
@@ -42,7 +42,7 @@ interface Quick {
   setMade(key: MadeKey): void;
   tabs: ReturnType<typeof snippetTabs>;
   values: Record<string, string>;
-  code: string; // the filled code of the tab that shows
+  code: string; // the filled code of the tab that shows, each value written for the tab's language
   noModel: boolean; // both lists were read and the project has no chat model
   wait: FirstCallWait;
 }
@@ -69,14 +69,17 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   const wait = useFirstCall({ caller: made?.name });
   const listed = targetOf(operations.data, models.data);
   // The model the snippet names is one the project has: the one its lists give, else the one the call that
-  // arrived ran on. The stand-in shows only while neither names one.
-  const target = listed.model || !wait.call?.model ? listed : { ...listed, model: wait.call.model };
+  // arrived ran on. The stand-in shows only while neither names one. A call names a model only when it went
+  // through: a refused or failed one holds whatever its caller asked for, and without a key made here the wait
+  // takes the next call by anyone. And only a name the registry could hold (NAME) is taken from it.
+  const ran = wait.call?.status === 'ok' && wait.call.model && NAME.test(wait.call.model) ? wait.call.model : undefined;
+  const target = listed.model || !ran ? listed : { ...listed, model: ran };
   const tabs = snippetTabs(how, target, { envKey: !made });
   // A way with one language shows that one, whichever tab the last way was on.
   const tab = tabs.find((t) => t.value === lang) ?? tabs[0];
   const values = snippetValues(target, location.origin, made?.secret);
   return {
-    how, setHow, lang: tab.value, setLang, made, setMade, tabs, values, code: fillSnippet(tab.code, values),
+    how, setHow, lang: tab.value, setLang, made, setMade, tabs, values, code: fillSnippet(tab.code, values, tab.lang),
     // A list that is loading, or that could not be read, says nothing about the project's models.
     noModel: Boolean(operations.data && models.data) && !target.model, wait,
   };
@@ -106,8 +109,8 @@ function Steps({ q, first, home }: { q: Quick; first: boolean; home?: boolean })
       <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
         {/* The snippet of a project with no chat model holds a placeholder, and a call with it fails: the warning
             stands over the code, with the way to a model as an outline button: the sheet's one filled button is
-            the bar's. A call that arrived all the same ends it. */}
-        {q.noModel && !call && (
+            the bar's. A call that went through all the same ends it; a refused or failed one does not. */}
+        {q.noModel && call?.status !== 'ok' && (
           <div className="note warn qs-nomodel">
             <Icon name="warn" size={14} />
             <span>This project has no chat model yet, so the snippet names <span className="mono">{NO_MODEL}</span> and a call with it fails. Add a model, then the snippet names it.</span>
