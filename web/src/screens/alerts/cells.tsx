@@ -10,7 +10,8 @@
 //             edge: red while the alert fires, amber while it is pending, plain otherwise, with the clock for a
 //             time. "<n> series" is a quiet note before it when there are more.
 //   Channels  each channel as the kit's tag of a record (EntityLink, outlined, the kind's icon), which opens the
-//             channel in Settings > Notifications, or "Inbox only".
+//             channel in Settings > Notifications, or "Inbox only": plain words in the secondary tone, as it
+//             is no record and links nowhere. Only a link to a record is outlined.
 import type { ReactElement } from 'react';
 import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
@@ -86,7 +87,7 @@ export function Channels({ names, types, wrap }: { names: string[]; types: Chann
         const type = Object.hasOwn(types, c) ? types[c] : undefined;
         const word = type && Object.hasOwn(TYPE_WORD, type) ? `${TYPE_WORD[type]}. ` : '';
         return <EntityLink key={c} kind="channel" name={c} variant="tag" title={`${word}Open the channel`} />;
-      }) : <Chip outline icon="inbox">Inbox only</Chip>}
+      }) : <span className="al-inbox">Inbox only</span>}
       {!wrap && rest.length > 0 && (
         <Chip outline className="al-rest" href={href('channels')} title={`Also ${rest.join(', ')}. Open Notifications`} aria-label={`and ${count(rest.length)} more: ${rest.join(', ')}`}>
           +{count(rest.length)}

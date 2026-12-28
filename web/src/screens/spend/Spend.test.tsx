@@ -272,6 +272,36 @@ describe('spend', () => {
     const heads = [...document.querySelectorAll('.sp-daily table tbody th')].map((th) => th.textContent);
     expect(heads).toHaveLength(23);
     expect(heads[22]).toBe('Nov 23, so far');
+    // Today has spend, so the chart shows it and no line of words stands in for it.
+    expect(document.querySelector('.sp-daily .sp-today')).toBeNull();
+  });
+
+  it('says in words that nothing is spent yet today: the line ends at the day before and does not fall to $0', async () => {
+    // The UTC day has just begun (or the project is quiet): the month's spend is all on days that ended. Joined to
+    // them, today's $0 so far would draw as a fall to zero, which reads as spend that stopped.
+    const quiet: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11')
+        ? [row('support', '2026-11-01', 100), row('support', '2026-11-22', 200)] : ROWS.group['2026-10'] } }),
+    };
+    renderWithApp({ routes: [quiet], hash: '#/spend' });
+    const svg = await screen.findByRole('img', { name: 'Daily spend, November 2026 against October 2026' });
+    // The month's line is the 22 days that ended, solid, and stops at Nov 22: no dashed step into today, no dot at $0.
+    expect(svg.querySelector('path[data-series="cur"]')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
+    expect(svg.querySelector('path[data-open="cur"]')).toBeNull();
+    expect(svg.querySelector('circle')).toBeNull();
+    // The words say what the line does not draw, under the plot where the legend would name the dashed step.
+    const said = document.querySelector('.sp-daily .sp-today')!;
+    expect(said.textContent).toBe('Nothing spent yet today (Nov 23, UTC).');
+    expect(document.querySelector('.sp-daily .ch-plot')!.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...document.querySelectorAll('.sp-daily .ch-legend li')].map((li) => li.textContent)).toEqual(['November', 'October']);
+    // The month before keeps its line through the same day, so the comparison is whole.
+    expect(svg.querySelector('path[data-series="prev"]')!.getAttribute('d')!.match(/L/g)).toHaveLength(22);
+    // The table a screen reader gets has today's row with no amount for the month: not "$0.00", and not "so far".
+    const last = [...document.querySelectorAll('.sp-daily table tbody tr')].at(-1)!;
+    expect([...last.children].map((c) => c.textContent)).toEqual(['Nov 23', '', '$0.00']);
+    // The page's own numbers are as they were: the month's total counts the days that ended.
+    expect(screen.getByRole('link', { name: '$300.00' })).toBeTruthy();
   });
 
   it("sets the chart in the kit's chart card: a subtitle, expand, and the legend under the plot", async () => {
@@ -424,8 +454,11 @@ describe('spend', () => {
     plot.getBoundingClientRect = () => ({ left: 0, width: 22 * 29, top: 0, height: 236, right: 638, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ target: plot, coords: { clientX: 22 * 29 } });
     const tip = document.querySelector('.sp-daily .ch-tip') as HTMLElement;
-    expect(tip.querySelector('.d')!.textContent).toBe('Today so far, Nov 23');
-    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['November$0.00', 'October$0.00']);
+    // support spent nothing yet today, so its line ends at Nov 22 and the words under the plot say so: the reading
+    // of today names the day and no amount for the month, never "$0.00 so far".
+    expect(tip.querySelector('.d')!.textContent).toBe('Nov 23');
+    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['October$0.00']);
+    expect(document.querySelector('.sp-daily .sp-today')!.textContent).toBe('Nothing spent yet today (Nov 23, UTC).');
     // The reading links the day's calls too, which the keyboard reaches.
     expect(tip.querySelector('a.ch-tip-a')!.getAttribute('href')).toBe('#/calls?group=support&since=2026-11-23&until=2026-11-24');
     await user.pointer({ keys: '[MouseRight]', target: plot, coords: { clientX: 22 * 29 } });

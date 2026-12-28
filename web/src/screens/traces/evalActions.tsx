@@ -8,13 +8,15 @@
 // again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
 // popover. Neither is offered on anything sensitive: no dataset or label keeps its text, so the buttons could do
 // nothing, and a button that can do nothing is not drawn. The page says why with a "Sensitive" chip (EvalReason):
-// a trace's in its line of totals, a session's after its status.
+// a trace's in its line of totals, a session's after its status. Nor are they offered to a role under change:
+// both routes need it, as the other eval buttons' do, and the server would refuse the pick.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { Button, ErrorState, type IconName } from '../../ui/kit';
 import { Popover, type PopoverButton } from '../../ui/Popover';
 import { countText } from '../../ui/listTools';
@@ -122,9 +124,11 @@ export function EvalReason({ subject, sensitive }: { subject: Subject; sensitive
   return <TraceFlag icon="lock" label="Sensitive" help={SENSITIVE[subject]} />;
 }
 
-// EvalActions are the two buttons; nothing on anything sensitive, where neither could do a thing.
+// EvalActions are the two buttons; nothing on anything sensitive, where neither could do a thing, and nothing
+// for a role under change, which the from-traces and enqueue routes both need.
 export function EvalActions({ subject, traceIds, sensitive, name }: { subject: Subject; traceIds: string[]; sensitive: boolean; name: string }): ReactElement | null {
-  if (sensitive) return null;
+  const mayChange = can(useSession(), 'change');
+  if (sensitive || !mayChange) return null;
   return (
     <>
       <Action label={`Add ${subject} to dataset`} icon="layers">

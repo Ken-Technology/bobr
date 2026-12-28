@@ -32,7 +32,7 @@ import { headerProblem } from '../registry/registry';
 import { Chart } from './AlertChart';
 import { AlertEditor } from './AlertForm';
 import {
-  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, lastChange, MAX_ALERTS, measureTitle, MIN_CALLS,
+  type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, countWords, EVENTS_PAGE, iso, isMuted, lastChange, MAX_ALERTS, measureTitle, MIN_CALLS,
   MUTE_HOURS, objectPath, sentence, stateOf, stateWord, valueText, windowWords, worstSeries, writeAlert, writeError,
 } from './alerts';
 import { Channels, type ChannelTypes, Scope, useChannelTypes, Value, ValueChip } from './cells';
@@ -211,7 +211,8 @@ function Details({ a, types, newest }: { a: AlertStatus; types: ChannelTypes; ne
     ...(last ? [['Last change', <LastChange at={last} event={newest} spec={s} now={now} />] as [string, ReactNode]] : []),
     ['Scope', <Scope where={s.where} />],
     ['By', s.by || 'one series'],
-    ['Minimum calls', count(s.min_calls ?? MIN_CALLS)],
+    // What the minimum counts: calls, or the traces or the spans of a measure of theirs.
+    [`Minimum ${countWords(s.measure)}`, count(s.min_calls ?? MIN_CALLS)],
     ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
     ['Repeats', s.repeat ? `every ${windowWords(s.repeat).replace(/^1 /, '')}` : 'never'],
     // Each channel opens in Settings > Notifications: a channel has no page of its own.

@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { QueryResult } from '../analytics/analytics';
 import { answer } from '../analytics/fixtures';
-import { groupOf, LIMIT, planFor, type Scope, shapeOf, whereOf, windowOf } from './plan';
-import { type ChartDef, keyed, presetNamed, PRESETS } from './presets';
+import { groupOf, LIMIT, planFor, readAs, type Scope, shapeOf, whereOf, windowOf } from './plan';
+import { type ChartDef, everyKey, keyed, presetNamed, PRESETS } from './presets';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const WEEK = windowOf({ range: '7d' }, NOW);
@@ -24,14 +24,15 @@ describe('the window of a range', () => {
 });
 
 describe('the plan of a dashboard', () => {
-  it('turns each preset into the fewest requests of its table: two, and four where it mixes chart kinds', () => {
+  it('turns each preset into the fewest requests of its table: two, and three where it mixes chart kinds', () => {
     expect(sides('overview')).toEqual(['C [calls, cost_usd, error_rate, call_latency_p95_ms, fallback_rate]', 'A [calls, input_tokens, output_tokens]']);
-    // Cost and tokens draws four shapes of answer: the keys of its grouping over time (the stacked bars), the models
-    // over the range (the bar list), every call over time (tokens in and out, wasted cost), and the same on the
-    // calls grain (cost per call).
+    // Cost and tokens asks three answers: the keys of its grouping over time (the stacked bars, and with them the
+    // sums over every call, tokens in and out and wasted cost, which are those keys added up), the models over the
+    // range (the bar list), and every call over time on the calls grain (cost per call, which no sum of keys gives).
     expect(sides('cost-and-tokens')).toEqual([
-      'A [cost_usd, reasoning_tokens] by operation', 'A [cost_usd] by model', 'A [cost_usd, input_tokens, output_tokens, wasted_cost_usd]',
+      'A [cost_usd, reasoning_tokens, input_tokens, output_tokens, wasted_cost_usd] by operation', 'A [cost_usd] by model',
       'C [cost_usd, cost_per_call_usd]']);
+    expect(planFor(presetNamed('cost-and-tokens')!, under('cost-and-tokens')).reads).toEqual({ tokens: 'whole', wasted_cost_usd: 'whole' });
     const [, models] = planFor(presetNamed('cost-and-tokens')!, under('cost-and-tokens')).requests;
     expect(models.spec.interval).toBeUndefined();
     expect(sides('latency')).toEqual([
@@ -43,10 +44,15 @@ describe('the plan of a dashboard', () => {
     expect(sides('agents')).toEqual(['C [cost_usd, calls, error_rate, call_latency_p95_ms, cost_per_call_usd] by caller', 'A [cost_usd, output_tokens] by caller']);
   });
 
-  it('never needs more than two requests for a preset, whatever the grouping, and four for the one that mixes chart kinds', () => {
-    for (const d of PRESETS) for (const by of [undefined, null, 'vendor', 'cache_status']) {
-      expect(sides(d.name, by).length, `${d.name} by ${String(by)}`).toBeLessThanOrEqual(d.name === 'cost-and-tokens' ? 4 : 2);
+  it('never needs more than two requests for a preset, whatever the grouping, and three for the one that mixes chart kinds', () => {
+    for (const d of PRESETS) for (const by of [undefined, null, 'vendor', 'cache_status', 'model']) {
+      expect(sides(d.name, by).length, `${d.name} by ${String(by)}`).toBeLessThanOrEqual(d.name === 'cost-and-tokens' ? 3 : 2);
     }
+    // Grouped by model, its bar list of the models reads the answer of the stacked bars, the same measure and
+    // grouping: each model's days added up. Two requests, as the presets that draw one kind of chart.
+    expect(sides('cost-and-tokens', 'model')).toEqual([
+      'A [cost_usd, reasoning_tokens, input_tokens, output_tokens, wasted_cost_usd] by model', 'C [cost_usd, cost_per_call_usd]']);
+    expect(planFor(presetNamed('cost-and-tokens')!, under('cost-and-tokens', 'model')).reads).toEqual({ cost_by_model: 'range', tokens: 'whole', wasted_cost_usd: 'whole' });
     // With no grouping its two charts by the grouping join the ones over every call: three requests.
     expect(sides('cost-and-tokens', null)).toEqual(['C [cost_usd, cost_per_call_usd]', 'A [cost_usd] by model', 'A [cost_usd, input_tokens, output_tokens, reasoning_tokens, wasted_cost_usd]']);
     // The pinned chart keeps its grouping; grouped by it too, the whole dashboard is one request.
@@ -211,6 +217,76 @@ describe('the charts of Cost and tokens', () => {
   });
 });
 
+describe('a chart that reads another chart\'s answer', () => {
+  const d = presetNamed('cost-and-tokens')!;
+  const chartOf = (key: string) => d.charts.find((c) => c.key === key)!;
+  // alone is what the chart draws from a request of its own, as it was asked before charts shared answers.
+  const alone = (key: string, scope: Scope) => {
+    const p = planFor({ lead: d.lead, charts: [chartOf(key)] }, scope);
+    return shapeOf(chartOf(key), scope, answer(p.requests[0].spec, NOW.getTime()).body as QueryResult, p.buckets);
+  };
+  const shared = (key: string, scope: Scope) => {
+    const p = planFor(d, scope);
+    const res = answer(everyKey(p.requests).find((r) => r.id === p.of[key])!.spec, NOW.getTime()).body as QueryResult;
+    return { p, res, shape: shapeOf(chartOf(key), scope, res, p.buckets) };
+  };
+  // The demo rounds each value it answers, as the server does: a sum of rounded parts is the whole to four places.
+  const near = (a: (number | null)[], b: (number | null)[]) => a.forEach((v, i) => expect(v ?? 0).toBeCloseTo(b[i] ?? 0, 4));
+
+  it('draws a sum over every call from the answer split by the grouping: the keys of each bucket added up', () => {
+    for (const compare of [false, true]) {
+      const scope = { ...under('cost-and-tokens'), compare };
+      for (const key of ['tokens', 'wasted_cost_usd']) {
+        const { res, shape } = shared(key, scope);
+        // The answer it reads is split by operation; the chart is not.
+        expect(res.columns[0]).toMatchObject({ kind: 'key', name: 'operation' });
+        const own = alone(key, scope);
+        expect(shape.by, key).toBeUndefined();
+        expect(shape.lines.map((l) => [l.key, l.label]), key).toEqual(own.lines.map((l) => [l.key, l.label]));
+        shape.lines.forEach((l, i) => near(l.points, own.lines[i].points));
+        expect(shape.total, key).toBeCloseTo(own.total!, 4);
+        expect(shape.previous ?? null, key).toEqual(own.previous === undefined ? null : expect.closeTo(own.previous, 4));
+        if (compare && key === 'wasted_cost_usd') near(shape.before!, own.before!);
+      }
+    }
+  });
+
+  it('draws a bar list from the answer over time of the same measure and grouping: the buckets of each key added up', () => {
+    const scope = under('cost-and-tokens', 'model');
+    const { res, shape, p } = shared('cost_by_model', scope);
+    expect(res.columns.map((c) => c.kind).slice(0, 2)).toEqual(['key', 'time']);
+    expect(p.requests.filter((r) => r.spec.by?.[0] === 'model')).toHaveLength(1);
+    const own = alone('cost_by_model', scope);
+    expect(shape).toMatchObject({ by: 'model', unit: 'usd', lines: [] });
+    expect(shape.rows.map((r) => r.key)).toEqual(own.rows.map((r) => r.key));
+    near(shape.rows.map((r) => r.value), own.rows.map((r) => r.value));
+    expect(shape.total).toBeCloseTo(own.total!, 4);
+  });
+
+  it('reads an answer as it is when the chart asked for it itself', () => {
+    const scope = under('cost-and-tokens');
+    const { res } = shared('cost_usd', scope);
+    expect(readAs(undefined, res)).toBe(res);
+    // Added up, the keys leave one row per bucket and no key column; the totals are the answer's own.
+    const whole = readAs('whole', res);
+    expect(whole.columns.map((c) => c.kind)).toEqual(['time', ...res.columns.filter((c) => c.kind === 'measure').map(() => 'measure')]);
+    expect(whole.rows).toHaveLength(new Set(res.rows.map((r) => r.keys[1])).size);
+    expect(whole.totals).toBe(res.totals);
+    // A measure that does not add up has no sum: the dash, never a number.
+    const rate = answer({ grain: 'calls', measures: ['calls', 'error_rate'], by: ['operation'], since: WEEK.since, until: WEEK.until, interval: 'day' }, NOW.getTime()).body as QueryResult;
+    expect(readAs('whole', rate).rows.every((r) => r.values[1] === null && typeof r.values[0] === 'number')).toBe(true);
+    // Over the range, the keys past the list's limit are added to Others.
+    const many = answer({ measures: ['calls'], by: ['operation'], since: WEEK.since, until: WEEK.until, interval: 'day', limit: 50 }, NOW.getTime()).body as QueryResult;
+    const range = readAs('range', many);
+    expect(range.columns.map((c) => c.kind)).toEqual(['key', 'measure']);
+    expect(range.rows).toHaveLength(LIMIT + 1);
+    expect(range.rows.at(-1)!.keys).toEqual(['_other']);
+    expect(range.rows.reduce((s, r) => s + (r.values[0] ?? 0), 0)).toBeCloseTo(many.totals.values[0]!, 4);
+    const ranked = range.rows.slice(0, LIMIT).map((r) => r.values[0] ?? 0);
+    expect(ranked).toEqual([...ranked].sort((a, b) => b - a));
+  });
+});
+
 describe('what a chart draws', () => {
   const run = (name: string, key: string, scope: Scope) => {
     const d = presetNamed(name)!;
@@ -335,6 +411,21 @@ describe('what a chart draws', () => {
     expect(number.total).toBeGreaterThan(0);
     // With no grouping the one row is the chart's own, named by its title.
     expect(number.rows).toEqual([{ key: '', label: 'Error rate', value: number.total }]);
+  });
+
+  it('ranks a bar list by the measure it draws, whatever measure ranked the answer', () => {
+    // The demo's own dashboard leads its requests with calls: the small model has the most calls and the least cost.
+    const c: ChartDef = { key: 'c1', title: 'Cost by model', type: 'bar', span: 1, query: { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*' } };
+    const p = planFor({ lead: 'calls', charts: [c] }, WEEK);
+    expect(p.requests[0].spec.order).toBe('-calls');
+    const res = answer(p.requests[0].spec, NOW.getTime()).body as QueryResult;
+    const byCalls = res.rows.map((r) => r.keys[0]);
+    const shape = shapeOf(c, WEEK, res, p.buckets);
+    const values = shape.rows.map((r) => r.value ?? 0);
+    expect(values).toEqual([...values].sort((a, b) => b - a));
+    expect(shape.rows.map((r) => r.key)).not.toEqual(byCalls);
+    // A table keeps the answer's order.
+    expect(shapeOf({ ...c, type: 'table' }, WEEK, res, p.buckets).rows.map((r) => r.key)).toEqual(byCalls);
   });
 
   it('keeps a value the answer has none of as none: a row and a total that are null, the row last', () => {
