@@ -5,8 +5,8 @@
 // a budget, a tenant, a run and the rest. The name links to that page, in the color of the text around
 // it, or, as a tag beside a row or a step, as one outlined chip with the kind's icon. For the kinds people
 // often need a fact or two about (an operation's group and model, a tenant's spend), a hover or a keyboard
-// focus opens a small card with those facts, the last 24 hours of calls and spend, and
-// a link to those calls; a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
+// focus opens a small card with those facts, the last 24 hours of calls and spend, and a link to those calls;
+// a screen that knows more passes its own card. The card is HoverCard's (ui/HoverCard.tsx):
 // the down arrow moves focus into it, and Escape or tabbing out of it brings focus back to the name. callsHref is
 // the call list for a set of filters, the link a number takes to the calls behind it.
 //
@@ -317,16 +317,16 @@ const FAILED_ROWS = 5;
 // The most change rows one read of a key's changes answers: the server's largest page.
 const CHANGE_ROWS = 500;
 
-// LastFailure is the value of an agent's "Last failed attempt" row, in the kit's agent card and in the Agents
-// list's: the caller's newest attempt of the last 24 hours, the window every card counts, that did not answer, as what went wrong and on which
-// vendor, a link to its call, and when, which goes to a line of its own whole when the two do not fit one and
-// says its moment on hover. The call list holds a row an attempt, so the row found may be one of a call that
-// failed over to the next vendor and was answered: the words say an attempt, never a failed call, and the link
-// opens the call, where every attempt of it is listed. An attempt the gateway refused did not answer either,
-// and shows. former are the names a renamed key had: a call keeps the name its key had when it was made, so the
-// attempt is looked for under each. It is asked for with a start, so the server stops at the day and never
-// walks the whole ledger for a caller with no failed attempt. now is the moment the time is counted from, for a
-// list that draws every time from one.
+// LastFailure is the value of an agent's "Last failed attempt" row in the kit's agent card, the one the Agents list
+// opens too: the caller's newest attempt of the last 24 hours, the window every card counts, that did not answer,
+// as what went wrong and on which vendor, a link to its call, and when, which goes to a line of its own whole when
+// the two do not fit one and says its moment on hover. The call list holds a row an attempt, so the row found may
+// be one of a call that failed over to the next vendor and was answered: the words say an attempt, never a failed
+// call, and the link opens the call, where every attempt of it is listed. An attempt the gateway refused did not
+// answer either, and shows. former are the names a renamed key had: a call keeps the name its key had when it was
+// made, so the attempt is looked for under each. It is asked for with a start, so the server stops at the day and
+// never walks the whole ledger for a caller with no failed attempt. now is the moment the time is counted from, for
+// a list that draws every time from one.
 export function LastFailure({ caller, former = [], now }: { caller: string; former?: string[]; now?: Date }) {
   const list = useSharedGet<CallList>('/admin/v1/calls', { q: `${callerTerm(caller, former)} -status:ok`, since: cardWindow().since, limit: FAILED_ROWS });
   if (list.error !== undefined) return <span className="faint">Could not be read</span>;
