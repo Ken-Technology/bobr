@@ -96,6 +96,10 @@
 .pr-code>.pr-err,.pr-merge>.pr-err{margin:0;padding:8px 10px;font-size:12.5px;color:var(--red)}
 .pr-merge{border:0;border-radius:0}
 .pr-varform{display:flex;flex-direction:column;gap:12px}
+/* a variable's label, as the prompt's page writes a variable: its name in the code font, and "required" in the
+   quiet tone beside it */
+.pr-varform .field label{font-family:var(--mono);font-size:12.5px;font-weight:400;letter-spacing:-.01em;color:var(--text)}
+.pr-varform .pr-need{font-size:12.5px;color:var(--muted)}
 
 @media (max-width:767px){
   /* A phone card of the list has one shape: the name with its calls, then its lines in one order, each a label
