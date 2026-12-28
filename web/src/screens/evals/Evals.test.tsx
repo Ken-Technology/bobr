@@ -230,6 +230,18 @@ describe('evals list', () => {
     expect(await said('run-c')).toEqual(['Passed']);
     expect(await said('run-d')).toEqual(['Passed']);
     cleanup();
+    // A run with repeats counts answers: a suite of 10 cases at 3 repeats where one case fails every time has 3
+    // failed answers, of one case. The summary has no count of cases, so the list says what it counted.
+    const repeated = [
+      { ...runs['run-q1'], id: 'run-f', repeats: 3, summary: summary(30, 27), verdict: verdict('failed') },
+      { ...runs['run-q1'], id: 'run-g', repeats: 3, summary: summary(30, 29), verdict: verdict('passed') },
+      { ...runs['run-q1'], id: 'run-h', repeats: 1, summary: summary(10, 7), verdict: verdict('failed') },
+    ];
+    at('#/evals', [answer('GET', RUNS, { runs: repeated })]);
+    expect(await said('run-f')).toEqual(['Failed', '3 answers failed']);
+    expect(await said('run-g')).toEqual(['Passed', '1 answer failed']);
+    expect(await said('run-h')).toEqual(['Failed', '3 cases failed']);
+    cleanup();
     // An undecided run stands back: it says that alone.
     at('#/evals', [answer('GET', RUNS, { runs: [{ ...runs['run-q1'], id: 'run-e', summary: summary(34, 30), verdict: verdict('undecided') }] })]);
     expect(await said('run-e')).toEqual(['Undecided']);

@@ -355,7 +355,7 @@ describe('a count of distinct calls', () => {
   });
 
   it('still shares an answer where a count adds up: the rows of the calls grain are one per call, and attempts are rows', () => {
-    const split = { title: 'Failed calls by status', type: 'line' as const, span: 1, query: { measures: ['failed_calls'], by: ['status'] } };
+    const split = { title: 'Failed calls by status', type: 'line' as const, span: 1 as const, query: { measures: ['failed_calls'], by: ['status'] } };
     const perCall = keyed([{ title: 'Calls', type: 'line', span: 1, query: { grain: 'calls', measures: ['calls'] } }, split]);
     const p = planFor({ lead: 'calls', charts: perCall }, WEEK);
     expect(p.requests.map((r) => [r.spec.grain, r.spec.by])).toEqual([['calls', ['status']]]);
