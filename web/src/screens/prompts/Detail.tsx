@@ -48,11 +48,14 @@ export function detailHref(name: string, query: Record<string, string | number |
   return href('prompts', name) + (s ? `?${s}` : '');
 }
 
+// labelNames are a prompt's labels in the order they are drawn in: production first, then by name.
+export const labelNames = (labels: Record<string, number>): string[] =>
+  Object.keys(labels).sort((a, b) => (a === 'production' ? -1 : b === 'production' ? 1 : a.localeCompare(b)));
+
 // LabelPills are a prompt's labels as chips, production first: "production v1". A label is a name, not a state:
 // production is the filled grey chip and the others are outlined, and none is green, which says running or passing.
 export function LabelPills({ labels }: { labels: Record<string, number> }) {
-  const names = Object.keys(labels).sort((a, b) => (a === 'production' ? -1 : b === 'production' ? 1 : a.localeCompare(b)));
-  return names.map((l) => <Pill key={l} tone={l === 'production' ? 'neutral' : 'outline'} className="mono">{`${l} v${labels[l]}`}</Pill>);
+  return labelNames(labels).map((l) => <Pill key={l} tone={l === 'production' ? 'neutral' : 'outline'} className="mono">{`${l} v${labels[l]}`}</Pill>);
 }
 
 export { bindingText } from './Bound';

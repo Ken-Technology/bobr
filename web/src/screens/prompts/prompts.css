@@ -18,10 +18,17 @@
 .pr .pr-box{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0}
 /* a prompt's name: one line, cut with an ellipsis (its tooltip holds all of it) */
 .pr .pr-cell-name{display:inline-block;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+/* its folder, before its last part: the same name, in the quiet tone */
+.pr .pr-dir{color:var(--muted)}
 /* who made the last change: an address, whose hyphen keeps the width it has in words */
 .pr .pr-ell .muted{font-variant-numeric:normal}
 /* the words after a phone row's number of calls */
 .pr .pr-unit{margin-left:4px;white-space:nowrap}
+/* A row's labels are one line on a wide screen, so the row is as high as every other: List.tsx draws the ones the
+   window has room for, then how many more. A phone card wraps them. */
+@media (min-width:768px){
+  .pr .dtbl[aria-label="Prompts"] .pr-badges{flex-wrap:nowrap}
+}
 /* what binds a prompt: a few tags and a count */
 .pr .pr-used{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0}
 /* In the list's cell they are one line (Bound's fit). The sizer holds the tags as they were when they wrapped, so the
@@ -92,8 +99,8 @@
 
 @media (max-width:767px){
   /* A phone card of the list has one shape: the name with its calls, then its lines in one order, each a label
-     right before its value as on the Operations card, not in a column of its own: Folder and Newest share the
-     first, Labels have the second and Used by the third. A card with no folder, label or use leaves that out. */
+     right before its value as on the Operations card, not in a column of its own: Newest has the first, Labels
+     have the second and Used by the third. A card with no label or use leaves that out. */
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-items:baseline;column-gap:6px;margin-right:8px}
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-badges):not(.dtbl-nil){order:5;flex:0 0 100%}
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-used):not(.dtbl-nil){order:6;flex:0 0 100%}
