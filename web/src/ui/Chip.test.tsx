@@ -61,18 +61,14 @@ describe('Chip, small, outlined and linked', () => {
     expect(tag.querySelector('svg')).not.toBeNull();
   });
 
-  it('draws a chip that is a link as the tag of a record is, outlined, whether or not it was asked to: one look for a chip that leads somewhere', () => {
-    render(<><Chip href="#/channels" icon="send">ops-hook</Chip><Chip href="#/channels" size="sm">+1</Chip><Chip>6 steps</Chip></>);
+  it('is outlined only when asked: the tag of a linked record asks, and a fact of the row that also leads somewhere keeps its fill', () => {
+    render(<><Chip href="#/channels" outline icon="send">ops-hook</Chip><Chip href="#/channels" outline size="sm">+1</Chip><Chip href="#/access" size="sm">Change</Chip><Chip href="#/calls?status=error" tone="fail">3 failed</Chip></>);
+    // A record's tag (a channel, the count of those that did not fit) is the outlined chip EntityLink's tag is.
     expect(screen.getByRole('link', { name: 'ops-hook' }).className).toBe('chip ol');
     expect(screen.getByRole('link', { name: '+1' }).className).toBe('chip sm ol');
-    // A chip that leads nowhere keeps its fill: a fact of the row, not a way on.
-    expect(screen.getByText('6 steps').className).toBe('chip');
-  });
-
-  it('keeps the fill of a link that says a status: its color is the news, and a ring would take it away', () => {
-    render(<><Chip href="#/calls?status=error" tone="fail">3 failed</Chip><Chip href="#/calls" tone="ok">passing</Chip></>);
+    // A value of the row (a role, a status by its color) is a soft chip, link or not: no ring it did not ask for.
+    expect(screen.getByRole('link', { name: 'Change' }).className).toBe('chip sm');
     expect(screen.getByRole('link', { name: '3 failed' }).className).toBe('chip fail');
-    expect(screen.getByRole('link', { name: 'passing' }).className).toBe('chip ok');
   });
 
   it('draws the small and the outlined chip as the mock does', async () => {

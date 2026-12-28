@@ -463,14 +463,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
         </div>
         <div className="kit-row">
-          <It grow note={'every kind as a tag, in EntityLink\'s own order: the one chip for a linked record. Each is the same outlined chip, told by its icon. The last is a Chip with an address, for what has no kind: it is drawn the same'}>
+          <It grow note={'every kind as a tag, in EntityLink\'s own order: the one chip for a linked record. Each is the same outlined chip, told by its icon. The last is a Chip with an address and outline, for a record with no kind: it is drawn the same'}>
             <span className="chips" data-kit="every-tag" style={{ gap: 6 }}>
               {ENTITY_KINDS.map((kind) => (
                 <span key={kind} data-kind={kind} style={{ display: 'contents' }}>
                   <EntityLink kind={kind} name={TAG_NAME[kind] ?? kind} variant="tag" preview={false} />
                 </span>
               ))}
-              <span data-kit="chip-link" style={{ display: 'contents' }}><Chip href="#/kit/rows" title="Also pager. Open Notifications">+1</Chip></span>
+              <span data-kit="chip-link" style={{ display: 'contents' }}><Chip href="#/kit/rows" outline title="Also pager. Open Notifications">+1</Chip></span>
             </span>
           </It>
         </div>

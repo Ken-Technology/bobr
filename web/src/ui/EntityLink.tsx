@@ -443,9 +443,9 @@ const versionWords = (v: number) => (v > 0 ? `v${count(v)}` : 'draft');
 // and the name of anything else is in the text face, a model's too.
 // variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
 // step: one outlined chip, the kind's icon and the name, the whole chip the link. It is the one chip for a
-// linked record: a screen draws no chip of its own for one, and a Chip with an address (for what has no kind
-// here) is drawn outlined too (ui/Chip.tsx), so a chip that leads somewhere has one look. The kit page shows
-// every kind as a tag.
+// linked record: a screen draws no chip of its own for one, and a Chip that tags a record this has no kind for
+// (a channel with its type's icon, "+1" more of them) passes outline with its address (ui/Chip.tsx), so the tag
+// of a record has one look. The kit page shows every kind as a tag.
 // version is a prompt's version, written after the name in the code font and grey: "support/reply-system v3",
 // one link, to that version of the prompt; version 0 is "draft", and opens the prompt.
 // href replaces the address the name opens, for a list whose rows open beside it: Home's trace name opens the
