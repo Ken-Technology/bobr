@@ -418,6 +418,27 @@ describe("an agent's page", () => {
     expect(screen.getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(MONTH);
   });
 
+  it('writes the costs of its recent traces with one precision', async () => {
+    // One trace cost under a cent: every row of the column has its four decimals (the kit's costDecimals).
+    const costs: Record<string, number> = { a: 0.0042, b: 0.25 };
+    const listed: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: ['a', 'b'].map((id, i) => TRACE(i + 1, { trace_id: id, cost_usd: costs[id] })) } }) };
+    await renderSettled({ routes: [listed, ...traced(['a', 'b']), ...all()], hash: '#/agents/support-bot' });
+    const table = await screen.findByRole('table', { name: 'Recent traces' });
+    const chips = [...table.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('.chip')[2]);
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.2500', '$0.0042']);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums']);
+  });
+
+  it('writes the costs of its recent calls with one precision, when no trace lists them', async () => {
+    // plain's calls cost $0.0000032 each: every row has the six decimals a column has at most.
+    await renderSettled({ routes: [...plain(3), ...all()], hash: '#/agents/support-bot' });
+    const table = await screen.findByRole('table', { name: 'Recent calls' });
+    const at = within(table).getAllByRole('columnheader').findIndex((h) => h.textContent === 'Cost');
+    const chips = [...table.querySelectorAll('tbody tr')].map((tr) => tr.children[at].querySelector('.chip')!);
+    expect(chips.map((c) => c.textContent)).toEqual(['$0.000003', '$0.000003', '$0.000003']);
+    expect(chips.map((c) => c.className)).toEqual(['chip nums', 'chip nums', 'chip nums']);
+  });
+
   it('says an agent that was never used has no calls yet, under a title that names calls, and asks for no trace', async () => {
     // ci-deploy has no last use in the demo.
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ci-deploy' });

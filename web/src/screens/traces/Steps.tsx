@@ -7,7 +7,7 @@
 // first. They are totals over the trace, so they are plain numbers at the right, not chips.
 import { type ReactNode, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, duration, money } from '../../lib/format';
+import { costDecimals, count, duration, money } from '../../lib/format';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { Button, EmptyState } from '../../ui/kit';
@@ -23,7 +23,9 @@ const typeWord = (type: string) => (TYPE_WORD as Record<string, string>)[type] ?
 const num = (key: Num, header: string, cell: (s: Step) => ReactNode, phone?: Column<Step>['phone']): Column<Step> =>
   ({ key, header, align: 'right', phone, sort: (a, b) => a[key] - b[key], cell });
 
-const COLUMNS: Column<Step>[] = [
+// costDigits is the decimals every cost of the column has: the kit's costDecimals over the steps, so the column
+// has one precision.
+const columnsAt = (costDigits: number): Column<Step>[] => [
   { key: 'name', header: 'Name', phone: 'title', cell: (s) => s.name },
   // The chip says what it is, so a phone shows no label before it; there it is left off, as the tree has it.
   { key: 'type', header: 'Type', phone: 'hide', phoneLabel: false, cell: (s) => <Chip size="sm" icon={kindIcon(s.type)}>{typeWord(s.type)}</Chip> },
@@ -31,7 +33,7 @@ const COLUMNS: Column<Step>[] = [
   num('errors', 'Errors', (s) => (s.errors > 0 ? <span className="dtbl-bad">{count(s.errors)}</span> : count(s.errors)), 'line'),
   num('p95_ms', 'p95', (s) => duration(s.p95_ms), 'hide'),
   num('total_ms', 'Total', (s) => duration(s.total_ms), 'end'),
-  num('cost_usd', 'Cost', (s) => money(s.cost_usd), 'line'),
+  num('cost_usd', 'Cost', (s) => money(s.cost_usd, costDigits), 'line'),
 ];
 
 export function Steps({ steps, onTree }: { steps: Step[]; onTree?(): void }) {
@@ -46,7 +48,7 @@ export function Steps({ steps, onTree }: { steps: Step[]; onTree?(): void }) {
   return (
     <div className="tv-st">
       {/* The table offers a new column lowest first; a number is read highest first, so the first press is turned. */}
-      <DataTable label="Step totals" rows={steps} columns={COLUMNS} rowKey={(s) => `${s.type}\n${s.name}`} stickyHeader sort={sort}
+      <DataTable label="Step totals" rows={steps} columns={columnsAt(costDecimals(steps.map((s) => s.cost_usd)))} rowKey={(s) => `${s.type}\n${s.name}`} stickyHeader sort={sort}
         onSort={(s) => setSort(s.key === sort?.key ? s : { key: s.key, dir: 'desc' })} />
     </div>
   );

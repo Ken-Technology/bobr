@@ -36,6 +36,24 @@ describe('batch jobs', () => {
     vi.unstubAllGlobals();
   });
 
+  it('writes each column of amounts with one precision: the cost, the savings and the hedge tax', async () => {
+    // One job cost under a cent, saved under a cent and paid a hedge tax under a cent: every row of each column
+    // has that amount's decimals (the kit's costDecimals), so the digits end on one edge.
+    const d = data();
+    d.jobs[0] = { ...d.jobs[0], cost_usd: 0.0042, savings_usd: 0.0021, superseded_usd: 0.0015 };
+    renderWithApp({ routes: batchRoutes(d, 50), hash: '#/batch' });
+    await screen.findByText('38 of 100');
+    const rows = [...screen.getByRole('table').querySelectorAll<HTMLElement>('tbody tr')];
+    const column = (i: number) => rows.map((tr) => tr.children[i].querySelector('.dtbl-v')!.textContent);
+    expect(column(5)).toEqual(d.jobs.map((j) => money(j.cost_usd, 4)));
+    expect(column(5)[0]).toBe('$0.0042');
+    expect(column(5)[1]).toBe('$0.9500');
+    expect(rows.map((tr) => tr.children[5].querySelector('.chip')!.className)).toEqual(rows.map(() => 'chip nums'));
+    expect(column(6)).toEqual(d.jobs.map((j) => (j.savings_usd < 0 ? `−${money(-j.savings_usd, 4)}` : money(j.savings_usd, 4))));
+    expect(column(6)[1]).toBe('−$0.1100');
+    expect(column(7)).toEqual(d.jobs.map((j) => money(j.superseded_usd, 4)));
+  });
+
   it('the Batch tab of Calls opens the list', async () => {
     const d = data();
     const { user } = renderWithApp({ routes: batchRoutes(d), hash: '#/calls' });

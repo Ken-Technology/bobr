@@ -8,13 +8,14 @@
 // Read only: jobs are made by the CLI, the API and the SDKs.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count, money } from '../../lib/format';
+import { costDecimals, count, money } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { CostChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref, filtersFrom } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
@@ -26,7 +27,6 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
-import { CostCell, costDigits } from '../calls/CallCost';
 import { SendCall } from '../calls/SendCall';
 import { deadline, doneOf, etaOf, type Job, type JobPage, lanesOf, shortId } from './batch';
 
@@ -99,18 +99,28 @@ export function Lanes({ job }: { job: Job }) {
 
 // savingText is what a job saved against sync, "$0.84"; one that cost more than sync has a loss, "−$0.11", with a
 // true minus sign, which is as wide as a digit and does not read as a dash.
-export const savingText = (usd: number): string => (usd < 0 ? `−${money(-usd)}` : money(usd));
+// digits is for a column of savings, which share one precision (the kit's costDecimals over them).
+export const savingText = (usd: number, digits?: number): string => (usd < 0 ? `−${money(-usd, digits)}` : money(usd, digits));
 
 // Saving is that amount in a row, a loss in the failing tone.
-function Saving({ usd }: { usd: number }) {
-  return usd < 0 ? <span className="bj-loss">{savingText(usd)}</span> : <>{savingText(usd)}</>;
+function Saving({ usd, digits }: { usd: number; digits?: number }) {
+  return usd < 0 ? <span className="bj-loss">{savingText(usd, digits)}</span> : <>{savingText(usd, digits)}</>;
 }
 
-// columnsAt are the table's columns; now is what the ETA is read against, and digits how many digits after the
-// point every cost of the column has (costDigits of the jobs shown). A cell with nothing answers null, which the
+// Digits are the decimals each column of amounts shares: the kit's costDecimals over that column's amounts in
+// the jobs shown, so every row of a column has the same precision.
+type Digits = { cost: number; savings: number; hedge: number };
+const digitsOf = (jobs: readonly Job[]): Digits => ({
+  cost: costDecimals(jobs.map((j) => j.cost_usd)),
+  savings: costDecimals(jobs.map((j) => j.savings_usd)),
+  hedge: costDecimals(jobs.map((j) => j.superseded_usd)),
+});
+
+// columnsAt are the table's columns; now is what the ETA is read against, and digits the decimals every amount
+// of a column has (digitsOf the jobs shown). A cell with nothing answers null, which the
 // table draws as its dash. On a phone a column's header is the label before its value in the row, so the
 // deadline's is the word alone and the list's footer says the zone: the row keeps two lines.
-function columnsAt(now: Date, phone: boolean, digits: number): Column<Job>[] {
+function columnsAt(now: Date, phone: boolean, digits: Digits): Column<Job>[] {
   const columns: Column<Job>[] = [
     // The icon column is as narrow as its mark, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span role="img" aria-label="State" />, label: 'State', icon: true, hideable: false, cell: (j) => <StatusMark value={j.state} /> },
@@ -119,11 +129,12 @@ function columnsAt(now: Date, phone: boolean, digits: number): Column<Job>[] {
     { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
     { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
     // What the job cost is one run's cost: the kit's chip at the right of its column, as a call's cost is on
-    // Calls, every one with the column's digits. What it saved and its hedge tax are plain numbers at the right.
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostCell usd={j.cost_usd} digits={digits} className="bj-cost" /> },
-    { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} /> },
+    // Calls, every one with the column's decimals. What it saved and its hedge tax are plain numbers at the right,
+    // each column with its own.
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => <CostChip usd={j.cost_usd} digits={digits.cost} /> },
+    { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} digits={digits.savings} /> },
     // What a short header means is the kit's help mark after it (Column.help), as on Calls.
-    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd) },
+    { key: 'hedge', header: 'Hedge tax', help: HEDGE, align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd, digits.hedge) },
     // A phone row holds six columns, counted as the table lists them, so the ninth says it stays. The time is UTC,
     // as on Calls and Traces, and the header says so. Every deadline is the day and the time, today's too.
     { key: 'deadline', header: phone ? 'Deadline' : 'Deadline (UTC)', label: 'Deadline', phone: 'line', cell: (j) => (j.deadline_at ? deadline(j.deadline_at) : null) },
@@ -194,7 +205,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   const tools = useListTools({ path: 'batch', rows: current?.jobs, fields: JOB_FIELDS, text: jobText, noun: NOUN });
   const [density, setDensity] = useDensity('batch-jobs');
   const phone = usePhone();
-  const cols = useColumns('batch-jobs', columnsAt(new Date(), phone, costDigits(tools.rows.map((j) => j.cost_usd))));
+  const cols = useColumns('batch-jobs', columnsAt(new Date(), phone, digitsOf(tools.rows)));
   const next = !!current?.next;
   // The words hide every loaded job while older ones wait on the server. That is not "nothing matches": the
   // list says so and offers the next page. A state no job can be in is: an older job would not match.

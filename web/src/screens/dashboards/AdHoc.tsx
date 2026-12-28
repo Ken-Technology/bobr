@@ -12,7 +12,7 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
-import { BYS, grainFor, isPreset, savedNamed, saveQuery, type ViewList } from '../analytics/analytics';
+import { BYS, grainFor, isPreset, savedNamed, saveQuery, type SavedView, type ViewList } from '../analytics/analytics';
 import { TRACE_FIELDS } from '../traces/filterKeys';
 import { byFor, bysOf, traceMeasure } from '../traces/list';
 import { METRICS, sentence } from './AddChart';
@@ -20,7 +20,7 @@ import { type DashAddress, dashHref } from './address';
 import { adhocHref, chartOf, editedSince, type Named, namedOf, openView, viewOf } from './adhoc';
 import type { AdHoc } from './Board';
 import { DASH_FIELDS } from './DashBar';
-import { deleteView, saveView, takenElsewhere } from './store';
+import { deleteView, saveView, takenElsewhere, ViewGone } from './store';
 
 export function useAdHoc({ address: a, query, list }: {
   address: DashAddress;
@@ -31,10 +31,14 @@ export function useAdHoc({ address: a, query, list }: {
   const me = session.principal?.name ?? '';
   const named = namedOf(query);
   const all = list.data?.views;
-  // The view saved a moment ago: its name is in the address before the list that holds it has come back.
-  const saved = useRef<string>(undefined);
+  // had is the view this chart had under a name: one a list it read held, or one saved here, with the list as it
+  // was then (before). A view saved here is open before a list holds it, but only until the list is read again:
+  // from then on the list decides, so a view deleted elsewhere since does not stay in the address.
+  const had = useRef<{ name: string; before?: SavedView[] }>(undefined);
   // An address that names a view and no measure is the view itself: it waits for the list, then opens as the
-  // view holds it. A name no analytics view has is dropped. Both replace the entry, so Back does not bounce.
+  // view holds it. A name no analytics view has is dropped: without a word when this chart never had such a view
+  // (a mistyped name, another page's view), and with one line when it had, as Calls and Traces say it. The
+  // chart, its filter and its range stay. Each replaces the entry, so Back does not bounce.
   const bare = named?.view !== undefined && !query.has('measure');
   const at = named ? adhocHref(a, named) : '';
   useEffect(() => {
@@ -46,9 +50,17 @@ export function useAdHoc({ address: a, query, list }: {
       return;
     }
     const s = savedNamed(named.view, all);
-    if (s?.page !== 'analytics') {
-      if (named.view !== saved.current) replaceHash(plain);
-    } else if (bare) replaceHash(openView(s, all, a, named, new Date()));
+    if (s?.page === 'analytics') {
+      had.current = { name: s.name };
+      if (bare) replaceHash(openView(s, all, a, named, new Date()));
+      return;
+    }
+    const known = had.current?.name === named.view;
+    if (known && had.current?.before === all) return;
+    replaceHash(plain);
+    if (!known) return;
+    had.current = undefined;
+    toast(`The view ${viewWords(named.view)} was deleted.`);
   }, [all, at, bare, list.error]);
   if (!named || bare) return undefined;
 
@@ -79,14 +91,21 @@ export function useAdHoc({ address: a, query, list }: {
           // says what this page read (saveView, deleteView), so a view someone stored since is not replaced or
           // deleted unseen; refused, the list is read again.
           onSave={async (name, shared, how) => {
-            await saveView({ name, shared, page: 'analytics', query: saveQuery(viewOf(a, named)) }, how, views).finally(list.reload);
-            saved.current = name;
+            await saveView({ name, shared, page: 'analytics', query: saveQuery(viewOf(a, named)) }, how, views).catch((e: unknown) => {
+              // The open view is gone and the picker says so: the address lets go of it here, with no second line.
+              if (e instanceof ViewGone && name === named.view) {
+                had.current = undefined;
+                replaceHash(adhocHref(a, { ...named, view: undefined }));
+              }
+              throw e;
+            }).finally(list.reload);
+            had.current = { name, before: all };
             go({ ...named, view: name });
             toast(`Saved the view ${viewWords(name)}.`);
           }}
           onDelete={async (name, shared) => {
             const deleted = await deleteView({ name, shared, page: 'analytics' }, views).finally(list.reload);
-            if (saved.current === name) saved.current = undefined;
+            if (had.current?.name === name) had.current = undefined;
             // A name in both groups is open as the person's own.
             if (name === named.view && shared === !views.some((v) => v.name === name && v.owner === me)) go({ ...named, view: undefined });
             toast(deleted ? `Deleted the view ${viewWords(name)}.` : `The view ${viewWords(name)} was already deleted.`);

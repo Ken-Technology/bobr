@@ -9,7 +9,7 @@
 // the sort (?sort=calls, ?sort=-calls for the highest first).
 // It shows operations, counts, reasons and money, never a request's or an answer's text.
 import { useMemo } from 'react';
-import { count, money, NONE, percent } from '../../lib/format';
+import { costDecimals, count, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -98,6 +98,9 @@ const NOUN = ['operation', 'operations'] as const;
 // The range and the sort are no part of the filter: they stay through a change of it.
 const KEEP = ['range', 'window', 'since', 'until', 'sort'];
 const SORT_KEYS = COLUMNS.filter((c) => c.sort).map((c) => c.key);
+// columnsAt are the columns with what each operation saved written to digits decimals: the kit's costDecimals
+// over the rows shown, so every row of the column has one precision.
+const columnsAt = (digits: number): Column<CrRow>[] => COLUMNS.map((c) => (c.key === 'saved' ? { ...c, cell: (r) => money(r.savedUSD, digits) } : c));
 const STATS = '/admin/v1/cache/stats';
 const ALL_TIME: CrRange = { value: 'all' };
 const keyOf = (r: CrRow) => r.operation;
@@ -151,7 +154,7 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
   const sortText = query.get('sort');
   const sort = useMemo(() => sortOf(sortText, SORT_KEYS), [sortText]);
   const rows = useMemo(() => ordered(tools.rows, sort), [tools.rows, sort]);
-  const cols = useColumns('cache', COLUMNS);
+  const cols = useColumns('cache', useMemo(() => columnsAt(costDecimals(rows.map((r) => r.savedUSD))), [rows]));
   const [density, setDensity] = useDensity('cache');
   // to is the list's address with its range, its sort and its filter, operation open beside it; a patch changes
   // the range or the sort.

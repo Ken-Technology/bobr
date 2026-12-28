@@ -130,6 +130,16 @@ describe('cache: responses', () => {
     expect(document.querySelector('.lbody-foot')!.textContent).toBe('2 operationsIn the last 7 days');
   });
 
+  it('writes every saved amount of the column with one precision', async () => {
+    // One operation saved under a cent: every row of the column has its four decimals (the kit's costDecimals),
+    // so the digits end on one edge. The amounts stay plain numbers.
+    renderWithApp({ routes: [stats([CLASSIFY, REPLY, op('search.embed', { calls: 4, statuses: { hit: 2, miss: 2 }, saved_usd: 0.0042 })])], hash: '#/cache' });
+    await table();
+    const saved = (operation: string) => cells(rowOf(operation)).at(-1);
+    expect(['support.reply', 'support.classify', 'search.embed'].map(saved)).toEqual(['$4.5000', '$1.2000', '$0.0042']);
+    expect(rowOf('search.embed').querySelector('.chip')).toBeNull();
+  });
+
   it('switches between the two caches in the toolbar, with no second row of tabs', async () => {
     const { user } = renderWithApp({ routes: [stats()], hash: '#/cache?range=24h' });
     await table();

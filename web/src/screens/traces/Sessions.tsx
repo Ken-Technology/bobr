@@ -19,7 +19,7 @@
 // both too.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError, type Query } from '../../api/client';
-import { ago, count, utcStamp } from '../../lib/format';
+import { ago, costDecimals, count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -268,8 +268,9 @@ const sessionText = (s: SessionSummary) => [s.session_id, s.user_id];
 export const SCOPE_HELP = 'Plain words look in the ids on the rows that are loaded.';
 
 // failing answers a row's failing traces (useFailing), for its status: without it a session with errors is an
-// error, as the server counts it.
-export function sessionColumns(now: Date, failing?: (s: SessionSummary) => ReturnType<Failing>): Column<SessionSummary>[] {
+// error, as the server counts it. costDigits is the decimals every cost of the column has (the kit's costDecimals
+// over the sessions shown), so the column has one precision: without it each cost is money's own.
+export function sessionColumns(now: Date, failing?: (s: SessionSummary) => ReturnType<Failing>, costDigits?: number): Column<SessionSummary>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
@@ -284,7 +285,7 @@ export function sessionColumns(now: Date, failing?: (s: SessionSummary) => Retur
     // session's state is about what it cost. Each is named on a phone ("Traces 2").
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.traces) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.calls) },
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => <CostChip usd={s.cost_usd} /> },
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => <CostChip usd={s.cost_usd} digits={costDigits} /> },
     { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => errorsCell(s.errors) },
   ];
 }
@@ -305,7 +306,7 @@ export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
     path: '/admin/v1/sessions', fields: SESSION_FIELDS, local: NO_LOCAL, text: sessionText, id: (s) => s.session_id,
   });
   const [density, setDensity] = useDensity('traces-sessions');
-  const cols = useColumns('traces-sessions', sessionColumns(l.now, l.failing));
+  const cols = useColumns('traces-sessions', sessionColumns(l.now, l.failing, costDecimals(l.rows.map((s) => s.cost_usd))));
   return (
     <div className="tl">
       <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />

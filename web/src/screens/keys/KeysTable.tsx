@@ -15,7 +15,7 @@
 // caller of the project, in the tabs' own nouns and never as "callers".
 import { Fragment, type ReactElement, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
-import { count, money, stamp, stampFull, utcStamp } from '../../lib/format';
+import { costDecimals, count, money, stamp, stampFull, utcStamp } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
@@ -100,10 +100,11 @@ const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 // five lines (keys.css): the name with its status, the client and the role, the calls and the spend on one line,
 // each number followed by what it counts, the quota's bar beside its words, and the last use. The error rate and
 // who made the key are left to a wider screen and to the key's page. phone is no longer read: the card is the
-// same whatever drew it.
+// same whatever drew it. spendDigits is the decimals every spend of the column has (the kit's costDecimals over
+// the rows listed), so the column has one precision: without it each amount is money's own.
 export const SPENDER_COLUMNS = (opts: {
   tab: KeysTab; admin: boolean; who: Map<string, Authors>; mine?(k: APIKey): boolean; revoked?: boolean;
-  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date; phone?: boolean;
+  quotas?: Map<string, Quota>; rates?: Map<string, ErrorRate>; former?: Map<string, string[]>; now: Date; phone?: boolean; spendDigits?: number;
 }): Column<Spender>[] => {
   // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
   const status: Column<Spender> = {
@@ -152,7 +153,7 @@ export const SPENDER_COLUMNS = (opts: {
   const month: Column<Spender> = {
     // A phone's card has no header over a number, so each is followed by what it counts there (keys.css, ky-n).
     key: 'month', header: 'Spend this month', align: 'right', phone: 'line', phoneLabel: false, sortFirst: 'desc',
-    cell: (r) => (r.month_usd === undefined ? '-' : <span className="ky-n" data-unit="this month">{money(r.month_usd)}</span>), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
+    cell: (r) => (r.month_usd === undefined ? '-' : <span className="ky-n" data-unit="this month">{money(r.month_usd, opts.spendDigits)}</span>), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
   };
   const quota: Column<Spender> = {
     // Sorted by the share used, a row with no quota under every row with one.
@@ -401,9 +402,11 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, forme
   );
   const tools = useListTools({ path: tab, rows: listed, fields, text: TEXT, noun: nouns, keep: KEEP });
   const phone = usePhone();
+  // Every spend of the column has the decimals the smallest one under a cent needs, so the digits end on one edge.
+  const spendDigits = useMemo(() => costDecimals(tools.rows.map((r) => r.month_usd ?? 0)), [tools.rows]);
   const columns = useMemo(
-    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now, phone }),
-    [tab, admin, who, mine, revokedShown, byCaller, rates, former, now, phone],
+    () => SPENDER_COLUMNS({ tab, admin, who, mine, revoked: revokedShown, quotas: byCaller, rates, former, now, phone, spendDigits }),
+    [tab, admin, who, mine, revokedShown, byCaller, rates, former, now, phone, spendDigits],
   );
   const cols = useColumns(tab, columns);
   const [density, setDensity] = useDensity(tab);

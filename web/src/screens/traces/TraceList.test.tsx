@@ -182,6 +182,16 @@ describe('trace list', () => {
     expect(screen.queryByRole('list', { name: 'Trace cards' })).toBeNull(); // the table draws the phone's cards itself
   });
 
+  it('writes every cost of the column with one precision, each the kit\'s cost chip', async () => {
+    // One trace cost under a cent: every row has its four decimals (the kit's costDecimals), so the digits end
+    // on one edge.
+    renderWithApp({ routes: [traces([T1, summary(4, { name: 'invoke_agent cheap-run', started_at: '2026-11-24T09:20:00Z', cost_usd: 0.0042 })]), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    const costs = rows().map((r) => within(r).getAllByRole('cell')[4].querySelector('.chip')!);
+    expect(costs.map((c) => c.textContent)).toEqual(['$0.0123', '$0.0042']);
+    expect(costs.map((c) => c.className)).toEqual(['chip nums', 'chip nums']);
+  });
+
   it('starts with nine named columns: Calls, Tags and Environment wait in the columns menu', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');

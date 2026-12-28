@@ -284,8 +284,11 @@ describe('a chart the address describes', () => {
     await user.click(menu.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(menu.getByRole('alert').textContent).toBe('The view Weekly was deleted since this page read it. Save this page as a new view to keep it.'));
     expect(views).toEqual([]);
-    // The list is read again: the chart stays, with no view open.
+    // The chart stays, with no view open: the address lets go of the name, and the picker's sentence is the only line.
     await waitFor(() => expect(location.hash).toBe('#/dashboards?measure=cost_usd&by=vendor'));
+    await waitFor(() => expect(viewReads(sent)).toBeGreaterThanOrEqual(3));
+    await act(async () => undefined);
+    expect(screen.queryByText('The view Weekly was deleted.')).toBeNull();
   });
 
   it("deletes only the view this page read, and takes the person's own view that is gone as deleted, never the project's of its name", async () => {
@@ -321,6 +324,58 @@ describe('a chart the address describes', () => {
     expect(await screen.findByText('Deleted the view Support spend week.')).toBeTruthy();
     expect(writes(sent)).toEqual([['DELETE', '/admin/v1/views/support-spend-week', undefined]]);
     expect(location.hash).toBe('#/dashboards?where=operation%3Asupport.*&measure=cost_usd&by=model');
+  });
+
+  it('lets go of a view saved here and deleted elsewhere when the list is read again, with one line, and keeps the chart and its filter', async () => {
+    const views = [chartView('team', '', 'vendor')];
+    const kit = viewFixtures(views);
+    const list = kit.find((r) => r.method === 'GET')!;
+    // gone is a view someone deletes just before the list is next read.
+    let gone: string | undefined;
+    const raced: FixtureRoute = { ...list, reply: (req, m) => {
+      views.splice(0, views.length, ...views.filter((v) => v.name !== gone));
+      return list.reply(req, m);
+    } };
+    const { calls: sent, user } = await renderSettled({ routes: [raced, ...kit, ...routes()], hash: '#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation' });
+    const toasts = () => within(document.querySelector<HTMLElement>('.toasts')!);
+    const saveAs = async (button: string, name: string) => {
+      await user.click((await openViews(user, button)).getByRole('button', { name: 'Save current as a view' }));
+      const form = within(await screen.findByRole('form', { name: 'Save view' }));
+      await user.type(form.getByRole('textbox', { name: 'Name' }), name);
+      await user.click(form.getByRole('button', { name: 'Save' }));
+    };
+    // The person saves the chart as a view of their own, which opens it, and the list read after the save holds it.
+    const read = viewReads(sent);
+    await saveAs('Views', 'My costs');
+    expect(await tools().findByRole('button', { name: 'View: My costs' })).toBeTruthy();
+    await waitFor(() => expect(viewReads(sent)).toBeGreaterThan(read));
+    await act(async () => undefined);
+    expect(location.hash).toBe('#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation&view=my-costs');
+    // It is deleted in another tab. The page reads the list again when the person deletes another view here.
+    views.splice(views.findIndex((v) => v.name === 'my-costs'), 1);
+    const menu = await openViews(user, 'View: My costs');
+    await user.click(menu.getByRole('button', { name: 'Delete Team' }));
+    await user.click(await menu.findByRole('button', { name: 'Delete' }));
+    // The address lets go of the name in place; the chart, its filter and its range stay, and one line says why.
+    await waitFor(() => expect(location.hash).toBe('#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation'));
+    expect(await toasts().findByText('The view My costs was deleted.')).toBeTruthy();
+    expect(toasts().getAllByText(/The view My costs was/)).toHaveLength(1);
+    expect(screen.getByRole('complementary', { name: 'Cost by operation' })).toBeTruthy();
+    expect(await tools().findByRole('button', { name: 'Views' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // A view deleted before the list was read after its save: that read does not hold it, and it is let go the same way.
+    gone = 'my-costs-2';
+    await saveAs('Views', 'My costs 2');
+    expect(await toasts().findByText('Saved the view My costs 2.')).toBeTruthy();
+    expect(await toasts().findByText('The view My costs 2 was deleted.')).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/dashboards?range=24h&where=vendor%3Afake-a&measure=cost_usd&by=operation'));
+    expect(views).toEqual([]);
+  });
+
+  it('says nothing of a view the page never had: a mistyped name is dropped without a word', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards?measure=calls&by=model&view=never-saved' });
+    await waitFor(() => expect(location.hash).toBe('#/dashboards?measure=calls&by=model'));
+    expect(screen.queryByText(/was deleted/)).toBeNull();
   });
 
   it('shows a window the range menu has no row for', async () => {

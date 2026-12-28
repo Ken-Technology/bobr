@@ -66,6 +66,17 @@ describe('trace view: step totals', () => {
     expect(within(t).getAllByRole('columnheader').filter((h) => h.querySelector('button')).map((h) => h.textContent)).toEqual(['Count', 'Errors', 'p95', 'Total', 'Cost']);
   });
 
+  it('writes every cost of the column with one precision', async () => {
+    // One step cost under a cent: every row has its four decimals (the kit's costDecimals), so the digits end on
+    // one edge. The trace's own steps hold none, so its costs keep their cents.
+    const [first, second, ...rest] = AGENT_DETAIL.steps;
+    const steps = [{ ...first, cost_usd: 0.25 }, { ...second, cost_usd: 0.0042 }, ...rest.map((s) => ({ ...s, cost_usd: 0 }))];
+    const cheap: FixtureRoute = { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, steps } }) };
+    renderWithApp({ routes: [cheap, ...fixtures], hash: HASH });
+    expect(bodyRows(await table()).map((r) => cells(r).at(-1))).toEqual(steps.map((s) => money(s.cost_usd, 4)));
+    expect(cells(bodyRows(await table())[0]).at(-1)).toBe('$0.2500');
+  });
+
   it('a trace with no totals says so and goes back to the tree', async () => {
     const none: FixtureRoute = { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ body: { ...AGENT_DETAIL, steps: [] } }) };
     const { user } = renderWithApp({ routes: [none, ...fixtures], hash: HASH });

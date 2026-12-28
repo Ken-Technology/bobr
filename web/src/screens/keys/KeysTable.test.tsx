@@ -438,6 +438,15 @@ describe('agents, API keys and people', () => {
     expect(names()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
   });
 
+  it('writes every spend of the column with one precision', async () => {
+    // One agent spent under a cent this month: every row has that amount's four decimals (the kit's
+    // costDecimals), a key that spent nothing too, so the digits end on one edge.
+    await renderSettled({ routes: [answer([['pr-reviewer', 12.5, 40], ['support-bot', 0.0042, 3]]), ...routes()], hash: '#/agents' });
+    expect(value('pr-reviewer', 'Spend this month')).toBe('$12.5000');
+    expect(value('support-bot', 'Spend this month')).toBe('$0.0042');
+    expect(value('admin', 'Spend this month')).toBe('$0.0000');
+  });
+
   it('reads this month and the last 7 days of spend by caller, and the error rates of the week in one query', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/agents' });
     const asked = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend');

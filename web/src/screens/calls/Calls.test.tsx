@@ -372,13 +372,13 @@ describe('calls', () => {
   });
 
   it("the open call's panel says its cost with the digits its row has: one rule for the column and the panel beside it", async () => {
-    // One cost of the list is under a cent, so the column writes four digits (costDigits): the dearer call's row
-    // reads $0.0114, and the panel that opens beside it says the same, in its chip and among its facts.
+    // One cost of the list is under a cent, so the column writes its four decimals (the kit's costDecimals): the
+    // dearer call's row reads $0.0114, and the panel that opens beside it says the same, in its chip and its facts.
     const call = (n: number, operation: string, cost_usd: number) => {
       const id = `0193a1b2-0000-7000-8000-0000000007${n}0`;
       return row({ id, call_id: id, operation, cost_usd });
     };
-    const [dear, cheap] = [call(1, 'cost.dear', 0.0114), call(2, 'cost.cheap', 0.0004)];
+    const [dear, cheap] = [call(1, 'cost.dear', 0.0114), call(2, 'cost.cheap', 0.0042)];
     const detailOf = (c: ReturnType<typeof row>, attempts = [c]): FixtureRoute => (
       { method: 'GET', path: `/admin/v1/calls/${c.call_id}`, reply: () => ({ body: { call_id: c.call_id, attempts } }) });
     const list = (rows: ReturnType<typeof row>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: rows, next_cursor: '' } }) });
@@ -386,6 +386,10 @@ describe('calls', () => {
     const { user } = renderWithApp({ routes: [list([dear, cheap]), detailOf(dear), detailOf(cheap)], hash: '#/calls' });
     const line = await rowOf(/cost\.dear/);
     expect(cell(line, 'Cost').textContent).toBe('$0.0114');
+    expect(cell(await rowOf(/cost\.cheap/), 'Cost').textContent).toBe('$0.0042');
+    // Each is the kit's cost chip with the column's decimals: the cost icon, digits of one width.
+    expect(cell(line, 'Cost').querySelector('.chip')!.className).toBe('chip nums');
+    expect(cell(line, 'Cost').querySelector('.chip svg')).not.toBeNull();
     await user.click(line);
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
     expect(chips().getByText('$0.0114')).toBeTruthy();
@@ -401,6 +405,12 @@ describe('calls', () => {
     await waitFor(() => expect(document.querySelector('.cpanel .sd-meta')).not.toBeNull());
     expect(chips().getByText('$0.01')).toBeTruthy();
     expect(fact('Cost').textContent).toBe('$0.01');
+    cleanup();
+    // The decimals are the smallest amount's own, not always four: a call of $0.000059 gives the column six.
+    const tiny = call(4, 'cost.tiny', 0.000059);
+    renderWithApp({ routes: [list([dear, tiny])], hash: '#/calls' });
+    expect(cell(await rowOf(/cost\.dear/), 'Cost').textContent).toBe('$0.011400');
+    expect(cell(await rowOf(/cost\.tiny/), 'Cost').textContent).toBe('$0.000059');
   });
 
   it('loads more, grouping a new attempt under a call already shown, and counts the calls', async () => {

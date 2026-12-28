@@ -166,7 +166,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap, cost
   };
   const cost: Column<CallGroup> = {
     key: 'cost', header: 'Cost', align: 'right', keep: beside, phone: 'line', phoneLabel: false, ...sorts('cost'),
-    cell: (g) => (hasCost(g.cost, g.latest.status) ? <CostCell usd={g.cost} digits={costDigits} className="calls-cost" /> : null),
+    cell: (g) => (hasCost(g.cost, g.latest.status) ? <CostCell usd={g.cost} digits={costDigits} /> : null),
   };
   const model: Column<CallGroup> = {
     key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
