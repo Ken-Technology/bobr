@@ -121,8 +121,19 @@ describe('VariablesForm', () => {
       );
     }
     render(<Host />);
-    expect(screen.getByText('product (required)')).toBeTruthy();
-    expect(screen.getByText('plan')).toBeTruthy();
+    // A variable is written as the prompt's page writes one: its name, which the stylesheet sets in the code font,
+    // and "required" quiet beside it, not in the name.
+    const product = screen.getByText('product');
+    expect([product.tagName, product.parentElement!.className, product.nextElementSibling?.className, product.nextElementSibling?.textContent])
+      .toEqual(['LABEL', 'field-l', 'pr-need', 'required']);
+    expect(screen.queryByText('product (required)')).toBeNull();
+    const plan = screen.getByText('plan');
+    expect([plan.tagName, plan.closest('.field')!.querySelector('.pr-need')]).toEqual(['LABEL', null]);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../prompts.css`, 'utf8');
+    expect(css).toContain('.pr-varform .field label{font-family:var(--mono);font-size:12.5px;font-weight:400;letter-spacing:-.01em;color:var(--text)}');
+    expect(css).toContain('.pr-varform .pr-need{font-size:12.5px;color:var(--muted)}');
     expect(screen.getByText('What the customer bought')).toBeTruthy();
     expect(screen.getByLabelText('plan').getAttribute('placeholder')).toBe('free');
     await userEvent.setup().type(screen.getByLabelText('product'), 'Kite');
