@@ -86,6 +86,8 @@ describe('catalog list', () => {
     ]);
     const rest = within(at('acme/swift-3', 'Vendors')).getByLabelText('1 more vendor: fake-c');
     expect([rest.textContent, rest.getAttribute('title')]).toEqual(['+1', 'fake-c']);
+    // The count is the kit's ring chip, as the tags before it are.
+    expect([...rest.classList]).toEqual(['chip', 'ol']);
     // Each is the kit's tag for its kind, as the Models list draws a route's vendors and every list a model.
     expect(vendors.every((a) => a.classList.contains('chip') && a.classList.contains('ol') && a.querySelector('svg') !== null)).toBe(true);
     const model = within(at('acme/swift-3', 'Your model')).getByRole('link', { name: 'large-1' });

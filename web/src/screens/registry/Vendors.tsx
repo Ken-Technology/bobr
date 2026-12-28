@@ -28,6 +28,7 @@ import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Pill } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
+import { MoreChip } from '../../ui/MoreChip';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -77,7 +78,7 @@ const KEEP = ['order'];
 // Privacy, the column that gives way.
 const TIGHT = '1%';
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-// The widths under which the list leaves a column out: Key and headers under 1440px, Price changes under 1280px.
+// The widths under which the list leaves a column out: Key and headers under 1440px, On a price change under 1280px.
 // The reason after a vendor's name takes the room one of them had, so a 1280px window reads the reason and the
 // privacy claim whole. With both gone the row fits a 1024px window with the sidebar beside it, where the reason
 // is left to the mark's tooltip under 1152px (vendors-bulk.css).
@@ -174,8 +175,8 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      // The secret that holds the key, and after it how many extra headers go with it ("+1"): how bobr signs in to
-      // the vendor. The tooltip and the count's name say it in words.
+      // The secret that holds the key, and after it how many extra headers go with it ("+1", the kit's count, which
+      // names them: a header's value is never shown): how bobr signs in to the vendor. The tooltip says it in words.
       key: 'key', header: 'Key and headers', width: TIGHT, phone: 'hide',
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
@@ -183,7 +184,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         return (
           <span className="vb-one" title={`${v.key_ref ? `Key from secret ${v.key_ref}` : 'No key'}. ${headersText(n)}.`}>
             {v.key_ref ? <span className="mono vb-cut">{v.key_ref}</span> : <span className="muted">No key</span>}
-            {n > 0 && <span className="muted" aria-label={headersText(n)}>+{count(n)}</span>}
+            <MoreChip hidden={Object.keys(v.headers ?? {})} noun={['header', 'headers']} />
           </span>
         );
       },
@@ -195,7 +196,8 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       cell: (o) => <span className="rg-priv"><span className="rg-priv-l">Privacy:</span><PrivacyBadges p={specOf<VendorSpec>(o).privacy} none="None declared" max={1} /></span>,
     },
     {
-      key: 'prices', header: 'Price changes', width: TIGHT, phone: 'hide',
+      // What bobr does when the vendor changes a price: the vendor's own rule, the project's, or why none applies.
+      key: 'prices', header: 'On a price change', width: TIGHT, phone: 'hide',
       cell: (o) => {
         const spec = specOf<VendorSpec>(o);
         // No catalog reads faint, as the project's rule does: it is no setting of the vendor's, By hand is.
@@ -211,7 +213,9 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       // The last change and, on its line, what became of one that is decided. One that waits on a person is the
       // row's state, which its mark and the words after its name say: here the change itself is the way to the
       // inbox, with no "Needs you" run into its time. A row whose reason is another (a refused key, a failing list
-      // check) says the wait here, as the change's state: nothing else a sighted person reads in the row would.
+      // check) says the wait here, as the change's state: nothing else a sighted person reads in the row would. It
+      // is the kit's amber state, its mark and "Needs you", first in the cell: what asks for a person is never the
+      // quietest thing of its row.
       // Newest first on the first press; a vendor bobr saw nothing at comes last.
       key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
       sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
@@ -225,11 +229,12 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         const said = open && statusOf(o.name).inbox;
         return (
           <span className="vb-one" title={w.title || undefined}>
+            {/* The link's name says the state of a change that waits, so a screen reader is not told it twice. */}
+            {open && !said && <StatusMark tone="warn" word={w.state} size={14} aria-hidden="true" />}
             {open
               ? <a className="ent" href={inboxHref({ group: KIND_GROUP[kind], kind })} aria-label={`${w.text}: ${w.state}, open it in the inbox`}>{w.text}</a>
               : <span>{w.text}</span>}
-            {/* The link's name says the state of a change that waits, so a screen reader is not told it twice. */}
-            {w.state && !said && <span className="muted" aria-hidden={open || undefined}>{w.state}</span>}
+            {w.state && !open && <span className="muted">{w.state}</span>}
           </span>
         );
       },
@@ -342,16 +347,20 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
 }
 
 // PrivacyBadges shows what a vendor, route entry or key declares, as declared. max is for a line that holds one
-// row: the first max claims are pills, and the rest a count ("+2") whose tooltip and name say them.
+// row: the first max claims are pills, and the rest the kit's count ("+2"), whose tooltip and name say them. On
+// that line a pill names the claim alone ("Zero retention"), so it is never cut in a word, and its tooltip starts
+// with the whole of it ("Zero retention on request").
 export function PrivacyBadges({ p, none, max }: { p?: VendorPrivacy; none?: string; max?: number }) {
   const badges = claimBadges(p);
   if (!badges.length) return none ? <span className="muted">{none}</span> : null;
   const shown = max === undefined ? badges : badges.slice(0, max);
-  const rest = badges.slice(shown.length).map((b) => b.text).join(', ');
+  const rest = badges.slice(shown.length).map((b) => b.text);
   return (
     <span className="rg-badges">
-      {shown.map((b, i) => <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>)}
-      {rest && <Pill tone="neutral" title={rest} aria-label={`and ${rest}`}>+{badges.length - shown.length}</Pill>}
+      {shown.map((b, i) => (max !== undefined && b.short
+        ? <Pill key={`${i}-${b.text}`} tone="neutral" title={[b.text, b.title].filter(Boolean).join('. ')}>{b.short}</Pill>
+        : <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>))}
+      <MoreChip hidden={rest} noun={['privacy claim', 'privacy claims']} />
     </span>
   );
 }

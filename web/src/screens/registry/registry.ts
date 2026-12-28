@@ -241,7 +241,9 @@ export type TenantKeyUse = Schemas['TenantKeyUse'];
 export type PrivacyCheck = Schemas['PrivacyCheck'];
 export type TenantKeyList = Schemas['TenantKeyList'];
 
-export interface Badge { text: string; title?: string }
+// short is the claim alone ("Zero retention" for "Zero retention on request"), set where it differs from text: for a
+// list's one line, which says the rest in the badge's tooltip.
+export interface Badge { text: string; title?: string; short?: string }
 
 const ON_REQUEST = 'Asked for on each call that needs it';
 
@@ -253,7 +255,7 @@ export function claimBadges(p: VendorPrivacy | undefined): Badge[] {
   const claim = (key: 'zdr' | 'no_training', words: string) => {
     const level = p[key];
     if (level === 'account') out.push({ text: words, title: `${key}: account${p.evidence ? `. Evidence: ${p.evidence}` : ''}` });
-    else if (level === 'request') out.push({ text: `${words} on request`, title: `${key}: request. ${ON_REQUEST}` });
+    else if (level === 'request') out.push({ text: `${words} on request`, title: `${key}: request. ${ON_REQUEST}`, short: words });
   };
   claim('zdr', 'Zero retention');
   claim('no_training', 'No training');

@@ -32,6 +32,7 @@ import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
+import { MoreChip } from '../../ui/MoreChip';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, readListText, toAddress } from '../../ui/listTools';
 import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
@@ -214,16 +215,15 @@ const OUT = (p: Price) => [p.output];
 // has. The identity's page has every offer and every model.
 const NAMED = 2;
 
-// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the count.
+// tags are a row's records of one kind: the kit's tag for each of the first NAMED, a link, then the kit's count of
+// the rest.
 function tags(kind: 'vendor' | 'model', names: string[]) {
   if (!names.length) return null;
   const rest = names.slice(NAMED);
   return (
     <span className="ct-tags">
       {names.slice(0, NAMED).map((n) => <EntityLink key={n} kind={kind} name={n} variant="tag" />)}
-      {rest.length > 0 && (
-        <span className="muted" title={rest.join(', ')} aria-label={`${count(rest.length)} more ${kind}${rest.length === 1 ? '' : 's'}: ${rest.join(', ')}`}>+{count(rest.length)}</span>
-      )}
+      <MoreChip hidden={rest} noun={[kind, `${kind}s`]} />
     </span>
   );
 }
