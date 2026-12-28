@@ -18,7 +18,7 @@ const PLAN = 'agents.plan asks for thinking level max, which large-1 does not ta
 const OWN_CLASSIFY = 'support.classify asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead.';
 const rowOf = (title: string) => byTitle(title).closest('tr') as HTMLElement;
 const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
-// line matches a row of the dialog's list by its whole text, names in mono spans included.
+// line matches a row of the dialog's list by its whole text.
 const line = (s: string) => (_: string, el: Element | null) => el?.tagName === 'LI' && el.textContent === s;
 // changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
 const changeKey: FixtureRoute = {

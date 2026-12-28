@@ -1,20 +1,25 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Needs you: the first open inbox items with the mark and the actions the Inbox gives them. It reads nothing
-// itself: the items come from the sidebar's read. What an action says goes to a toast, the Inbox's own
-// (notifyToast): its words, its Undo, and one toast at a time. The items it was given are listed by how bad they
-// are (byUrgency): what fails now leads what only waits.
-import { type ReactElement, useMemo } from 'react';
+// Needs you: the three most urgent open inbox items with the mark and the actions the Inbox gives them, by how bad
+// they are (byUrgency): what fails now leads what only waits. useNeedsYou picks them, from the sidebar's read and,
+// when that leaves out something that fails, one more. What an action says goes to a toast, the Inbox's own
+// (notifyToast): its words, its Undo, and one toast at a time.
+import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Card } from '../../ui/kit';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { ItemActions, notifyToast } from '../inbox/actions';
-import { itemStatus } from '../inbox/ItemDetails';
+import { INBOX, useInboxFirst } from '../inbox/count';
+import { FAILING_KINDS, itemStatus } from '../inbox/ItemDetails';
 import { Sentence } from '../inbox/Sentence';
-import { GROUP_LABEL, type InboxItem } from '../inbox/types';
+import { GROUP_LABEL, type InboxItem, type InboxList } from '../inbox/types';
 import { Block, SEE_ALL } from './Block';
+
+// SHOWN is how many items the block lists.
+const SHOWN = 3;
 
 // RANK is a mark's place in the list: red first, then amber, then anything else.
 const RANK: Partial<Record<string, number>> = { fail: 0, warn: 1 };
@@ -24,6 +29,40 @@ const rank = (it: InboxItem) => RANK[itemStatus(it).tone] ?? 2;
 // rest, and the newest first inside each. A firing alert so stands above a suggestion that came in after it.
 export function byUrgency(items: InboxItem[]): InboxItem[] {
   return [...items].sort((a, b) => rank(a) - rank(b) || Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+// leftOut is the kinds that fail now with an open item the sidebar's read does not hold: its counts are the whole
+// inbox's, its items the newest three. None when all three fail: they are then the newest of what fails.
+function leftOut({ items, counts }: InboxList): string[] {
+  const held = (kind: string) => items.filter((it) => it.kind === kind).length;
+  if (FAILING_KINDS.reduce((n, k) => n + held(k), 0) >= SHOWN) return [];
+  return FAILING_KINDS.filter((k) => (counts.by_kind[k] ?? 0) > held(k));
+}
+
+// useNeedsYou is what the block lists: the three most urgent open items of the whole inbox, and how many are open.
+// It asks for the newest items of each kind leftOut names, again after each answer of the sidebar's read, and keeps
+// the list it has until they are in, so the list changes once. A read that is refused leaves the sidebar's items.
+export function useNeedsYou(): { items: InboxItem[]; open: number; reload(): void } {
+  const { data, reload } = useInboxFirst();
+  const [asked, setAsked] = useState<{ of: InboxList; items: InboxItem[] }>();
+  useEffect(() => {
+    const kinds = data ? leftOut(data) : [];
+    if (!data || !kinds.length) return;
+    let live = true;
+    const read = (kind: string) => api.get<InboxList>(INBOX, { kind, limit: SHOWN }).then((l) => l.items, () => []);
+    void Promise.all(kinds.map(read)).then((lists) => live && setAsked({ of: data, items: lists.flat() }));
+    return () => {
+      live = false;
+    };
+  }, [data]);
+
+  const shown = useRef<{ items: InboxItem[]; open: number }>({ items: [], open: 0 });
+  const more = asked?.of === data ? asked?.items : undefined;
+  if (data && (more || !leftOut(data).length)) {
+    const all = new Map([...data.items, ...(more ?? [])].map((it) => [it.id, it]));
+    shown.current = { items: byUrgency([...all.values()]).slice(0, SHOWN), open: data.counts.open };
+  }
+  return { ...shown.current, reload };
 }
 
 export function NeedsYou({ items, open, canChange, reload }: { items: InboxItem[]; open: number; canChange: boolean; reload(): void }): ReactElement {

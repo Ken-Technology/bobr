@@ -5,7 +5,7 @@
 // history when the write made a change set, and Undo all for that set unless it holds a kind the server never
 // reverts (a key's). Undo opens the confirm dialog in place, drawn by the toast host, so it opens whether this
 // component is still mounted or not; after the undo a toast says what the undo did.
-// message is a sentence; a name in it in backticks is drawn in mono, as ChangeLine draws one. It draws no
+// message is a sentence; a name in it in backticks is drawn as a name, in the text face, as ChangeLine draws one. It draws no
 // line of its own: onClose is kept for its callers and is no longer called.
 // How long the toast shows: one with Undo waits for the person, and stays while a row of its list opens and
 // closes. A line a page left for the next one (lib/renames.ts: a rename, a former name) has to be read, so

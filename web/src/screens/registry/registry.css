@@ -38,10 +38,14 @@
 .rg .rg-gset{min-width:0;font-size:12px}
 .rg .rg-gacts{display:flex;gap:8px;margin-left:auto}
 .rg .rg-gn{margin-left:auto;padding-left:16px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-/* A model's tag and where it comes from: on one line where the table has the room, else "from group" whole on a
-   line under the tag. */
-.rg .rg-model{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
-.rg .rg-model .rg-src{margin-left:0;white-space:nowrap}
+/* A model's tag in the operations list: one line, so a row is one line high. */
+.rg .rg-model{display:inline-flex;align-items:center;white-space:nowrap}
+/* The arrow before a route's next tier (RouteChips): the kit's icon, on the tags' middle line. In a table on a
+   wide screen a route is one line, so every row is one line high; a phone row wraps it. */
+.rg .rg-then{display:inline-flex;align-items:center}
+@media (min-width:768px){
+  .rg .dtbl td :is(.rv-tags,.rv-tier){flex-wrap:nowrap}
+}
 /* A ticked row at a card's foot: its tint follows the card's round corners and stays inside its ring (a card cannot
    clip, or a group's More menu would be cut). Where a row is a table row the tint moves onto its cells, whose outer
    corners round; a phone row is one block with gaps between its cells, so it keeps its own tint and rounds itself
@@ -82,6 +86,7 @@
 /* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
 .rg .rg-upn{margin:0 0 16px}
 .rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
+.rg .rg-upn :is(.nm,.ent){white-space:nowrap}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
@@ -101,14 +106,20 @@
 /* the line under the thinking scale that names whose levels it draws */
 .rg .cb .foot.rg-takes{margin-top:8px}
 
-/* a model's thinking levels, each with how many operations ask for it */
+/* a model's thinking levels, each with the operations that run the model at it, under a line that names the two
+   sides: "Level" and "Operations" */
 .rg .rg-levels{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
-.rg .rg-levels li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.rg .rg-levels li:first-child{border-top:0;padding-top:2px}
-/* the count keeps one line; a level's line of what each vendor gets wraps under its word instead */
-.rg .rg-levels li > span:last-child{flex:none}
-.rg .rg-levels a{color:inherit}
-.rg .rg-levels a:hover{text-decoration:underline;text-underline-offset:3px}
+.rg .rg-levels li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.rg .rg-levels li.rg-levels-h{border-top:0;padding:0 0 6px;font-size:12px;color:var(--muted)}
+.rg .rg-levels li.rg-levels-h + li{border-top:0;padding-top:2px}
+/* a level's line of what each vendor gets is under the level and its operations, the row's whole width */
+.rg .rg-levels li{flex-wrap:wrap;row-gap:2px}
+.rg .rg-levels li > .rg-level-sent{order:1;flex:0 0 100%}
+.rg .rg-levels a.rg-level-more{color:inherit}
+.rg .rg-levels a.rg-level-more:hover{text-decoration:underline;text-underline-offset:3px}
+/* a status with its word in a table's cell: a box as high as the mark and its word, so the word is on the row's text
+   line (inline, the mark hangs from the line's top) */
+.rg .rg-st{display:flex;align-items:center}
 .rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 /* the catalog's facts on a model's page: as many columns as its half-page card fits, so it stays near its neighbour's height */
 .rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}
@@ -129,12 +140,17 @@
 .rg .vtag.b,.rg .vtag.c{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
 .rg .var .vn{font-weight:500}
 .rg .var .spec{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-/* a running experiment on the operation: "Experiment" and its name, a link */
-.rg .rg-exp{font-size:13px;color:var(--text-2)}
+/* a running experiment on the operation: its label, then the experiment's tag */
+.rg .rg-exp{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.rg .rg-exp-l{color:var(--muted)}
 
 /* model and thinking */
-.rg .model{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.rg .model .mono{font-size:16px;font-weight:500}
+/* The operation's Model card: a labelled line each for the model, its family and its vendors, each record its tag.
+   A tag is 22px high, so the lines are centred, and what follows a tag (where the setting comes from) keeps its
+   distance from it. */
+.rg .op-model{align-items:center;row-gap:8px}
+.rg .op-model dd{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-weight:400}
+.rg .op-model dd > .rg-from{margin-left:0}
 .rg .rg-mlink:hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-level{font-size:13.5px;font-weight:500}
 .rg .ladder{display:grid;grid-template-columns:repeat(var(--n,6),1fr);gap:4px;margin-top:6px}

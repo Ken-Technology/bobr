@@ -84,7 +84,7 @@ bobr catalog source enable openrouter --note "cross-check prices, terms read"
 bobr catalog source list
 ```
 
-In the app, the switch on a source's row under Settings > Upstream changes writes the same object; only an admin of the catalog admin project sees it.
+In the app, Turn on and Turn off in the menu of a source's row under Settings > Upstream changes write the same object; only an admin of the catalog admin project sees that menu.
 
 `bobr catalog source list` shows how each source's last run ended under `LAST RUN` (`last_status` in the API). `bobr catalog status` shows a source whose last run was `guarded` as `guarded`, even when an earlier run was good.
 

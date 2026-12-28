@@ -62,6 +62,19 @@ describe('TemplateStart', () => {
     expect(on.close).toHaveBeenCalledTimes(1);
   });
 
+  it('draws the empty card at rest as every card is: the ring is for a card that is picked', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/template-start.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The kit outlines its scratch card in the strong line, which reads as picked beside cards with a soft edge.
+    // Its icon stands on the first line too, where every card's icon is.
+    expect(css).toContain('.stf button.scratch{align-items:flex-start;background:var(--surface);box-shadow:var(--sh-card)}');
+    expect(css).not.toContain(':hover');
+    // The ring of a picked card is the kit's own rule, which names the card's state and so outranks the one above.
+    const kit = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles/cards.css`, 'utf8');
+    expect(kit).toContain('.tcard.scratch.on,.tcard.scratch.on:hover{box-shadow:0 0 0 1.5px var(--violet)}');
+  });
+
   it('answers a card with its key, and the scratch card with its own press', async () => {
     const { sheet, on, user } = draw();
     await user.click(within(sheet).getByRole('button', { name: 'Rerank' }));

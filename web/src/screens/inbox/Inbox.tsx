@@ -3,8 +3,8 @@
 
 // The inbox, #/inbox: what needs a decision (open), what bobr applied by itself (auto_applied) and what a person
 // dismissed, each a tab of the header; the toolbar's switch shows one group and Add filter one kind, all three kept
-// in the address; rows select, then apply or dismiss in bulk from the bar docked at the list's foot. What an action
-// did is said in a toast.
+// in the address (a phone has both in its Filters sheet, InboxBar.tsx); rows select, then apply or dismiss in bulk
+// from the bar docked at the list's foot. What an action did is said in a toast.
 // It is built the way a list page is built, from the kit's parts: SectionHeader with its tabs, Toolbar, BulkBar,
 // ListBody (the skeleton, the error, the empty states, the count and Load more) and DataTable, edge to edge.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,11 +22,11 @@ import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Button, Segmented, Tabs } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { StatusIcon } from '../../ui/StatusIcon';
-import { Toolbar } from '../../ui/Toolbar';
 import { actOn } from './ActAction';
 import { dismissedText, dismissItems, firstWrite, ItemActions, notDone, notifyToast } from './actions';
 import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
+import { InboxBar } from './InboxBar';
 import { failingWord, ItemDetails, itemStatus } from './ItemDetails';
 import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
 import { Sentence } from './Sentence';
@@ -342,15 +342,16 @@ export function Inbox({ query }: { query: URLSearchParams }) {
               label: <>{s.label}{counts && <>{' '}<span className="n">{count(counts[s.value])}</span></>}</> }))} />
         )} />
       {!bare && (
-        <Toolbar label="Inbox">
-          <Segmented label="Show" value={group ?? 'all'}
-            options={[{ value: 'all', ...chip('All') }, ...GROUPS.map((g) => ({ value: g, ...chip(GROUP_LABEL[g], g) }))]}
-            onChange={(v) => {
-              const g = v === 'all' ? undefined : v;
-              navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
-            }} />
-          <FilterBuilder fields={[kindField]} value={kind ? `kind:${kind}` : ''} onChange={pickKind} />
-        </Toolbar>
+        <InboxBar set={(group ? 1 : 0) + (kind ? 1 : 0)} onClear={() => navigate(inboxHref({ state }))}
+          groups={(
+            <Segmented label="Show" value={group ?? 'all'}
+              options={[{ value: 'all', ...chip('All') }, ...GROUPS.map((g) => ({ value: g, ...chip(GROUP_LABEL[g], g) }))]}
+              onChange={(v) => {
+                const g = v === 'all' ? undefined : v;
+                navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
+              }} />
+          )}
+          kinds={<FilterBuilder fields={[kindField]} value={kind ? `kind:${kind}` : ''} onChange={pickKind} />} />
       )}
       {(lede || unavailable.length > 0 || data?.truncated) && (
         <div className="ib-notes">

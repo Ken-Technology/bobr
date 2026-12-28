@@ -57,7 +57,6 @@
 .bulk-items > li{padding:10px 12px;border-top:1px solid var(--line)}
 .bulk-items > li:first-child{border-top:0}
 .bulk-obj{display:flex;align-items:baseline;gap:8px;margin-bottom:3px}
-.bulk-obj .mono{font-weight:500}
 .bulk-kind{font-size:12px;color:var(--muted)}
 .bulk-lines{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
 .bulk-same,.bulk-none{margin:0;font-size:13px;color:var(--muted)}

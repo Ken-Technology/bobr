@@ -137,11 +137,10 @@ export function Playground({ query }: { query: URLSearchParams }) {
   const first = entries.findIndex((e) => e.col.source !== 'none');
   const examples = (first < 0 ? undefined : specs[first]?.examples) ?? [];
   // A column runs only as it shows: with no problem, and a draft only once its version has loaded. The first
-  // column that cannot run says why beside Run; its field says it too.
+  // column that cannot run says why beside Run; its field says it too, when the reason is one field's.
   const held = entries.flatMap((e, i) => {
-    const problem = columnProblem(e.col);
-    if (problem) return [`Column ${i + 1}: ${problem.message}`];
-    return e.col.source === 'draft' && !specs[i] ? [`Column ${i + 1}: its draft has not loaded`] : [];
+    const why = columnProblem(e.col)?.message ?? (e.col.source === 'draft' && !specs[i] ? 'its draft has not loaded' : undefined);
+    return why ? [{ why, line: `Column ${i + 1}: ${why}` }] : [];
   })[0];
   const ready = held === undefined;
   // The required variables the server would refuse the run for: the ones never given. A value typed and cleared,
@@ -239,7 +238,9 @@ export function Playground({ query }: { query: URLSearchParams }) {
 
   // Why a header button is off, in words beside it: who may not run, the column that cannot, the limit of columns.
   const full = entries.length >= MAX_COLUMNS;
-  const runWhy = !allowed ? NO_ROLE : busy ? undefined : held;
+  const runWhy = !allowed ? NO_ROLE : busy ? undefined : held?.line;
+  // Run's tooltip says it too, on the button itself; with one column there is no other to tell it from.
+  const runTip = allowed && !busy && entries.length === 1 ? held?.why : runWhy;
 
   return (
     <>
@@ -258,7 +259,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
               </span>
             )}
             <Button size="sm" disabled={full} aria-describedby={full ? `${why}-add` : undefined} onClick={addColumn}>Add column</Button>
-            <Button size="sm" variant="primary" disabled={!allowed || busy || !ready} aria-describedby={runWhy ? `${why}-run` : undefined} onClick={() => void runAll()}>
+            <Button size="sm" variant="primary" disabled={!allowed || busy || !ready} title={runTip} aria-describedby={runWhy ? `${why}-run` : undefined} onClick={() => void runAll()}>
               {busy ? 'Running' : 'Run'}
             </Button>
           </>

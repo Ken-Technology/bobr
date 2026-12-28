@@ -25,7 +25,7 @@ import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes, RouteTags } from '../../ui/RouteView';
+import { RouteLanes } from '../../ui/RouteView';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { type BulkResult, howMany } from '../../lib/changeSets';
@@ -47,6 +47,7 @@ import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RenameSaid } from './RenameSaid';
+import { RouteChips } from './RouteChips';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamHeader, UpstreamNotice, UpstreamState, UpstreamStatus, useUpstreamStates } from './upstream';
 import { useUsage } from './usage';
@@ -55,6 +56,8 @@ import './models-bulk.css';
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const typesOf = (m: ModelSpec): string[] => m.types ?? [];
 const typeWord = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+// sentence starts a note with a capital, as a line of a tooltip: "set by hand" is "Set by hand".
+const sentence = typeWord;
 
 // vendorsOf is every vendor a model's route names, in route order, once.
 const vendorsOf = (m: ModelSpec) => [...new Set((m.route ?? []).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
@@ -66,7 +69,7 @@ const modelText = (o: ApiObject) => {
 };
 
 // isType is the one term the Types switch shows: "type is chat". Another term of the type (a typed -type:embedding)
-// is a chip, as every term the switch cannot show is.
+// is a chip, as every term the switch cannot show is, and so is a type no model has.
 const isType = (f: Filter) => f.key === 'type' && f.op === 'eq' && !f.negate && f.values.length === 1;
 
 const IN = (p: Price) => [p.input];
@@ -86,11 +89,13 @@ function phoneRates(prices: Price[]): string {
 }
 
 // PriceCell is the In column: the input price per 1M tokens rounded to the cent, or the price in words when it bills
-// neither input nor output tokens ("Included", "$0.006 per second", "No price"), then how it is kept on a small line.
-// Its title has the exact prices when the cents hide digits or the columns leave a unit price out, and the note when
-// the prices are not the model's own. A phone has no Out column: there the cell is both prices in one sentence
-// ("$3.00 in, $15.00 out"), rounded as the columns are (phoneRates), and of how the price is kept only the warning,
-// so a row stays two lines.
+// neither input nor output tokens ("Included", "$0.006 per second", "No price"). It is one line, so In and Out share
+// a baseline and every row is one line high: what was a small line under the price is in the cell's tooltip, and in
+// the cell for a screen reader. The tooltip has the exact prices when the cents hide digits or the columns leave a
+// unit price out, the note when the prices are not the model's own, "Included at some vendors", and how the price is
+// kept ("Set by hand"). A price not confirmed is a warning, so it is a pill after the model's name (COLUMNS), not
+// here. A phone has no Out column: there the cell is both prices in one sentence ("$3.00 in, $15.00 out"), rounded
+// as the columns are (phoneRates).
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
@@ -98,19 +103,18 @@ function PriceCell({ m }: { m: ModelSpec }) {
   const input = rateSpan(billed, IN);
   const output = rateSpan(billed, OUT);
   const hidden = input !== span(billed, IN) || output !== span(billed, OUT) || (!!(input || output) && !!span(billed, unitRates));
-  const title = [hidden ? priceText(prices) : '', note ?? ''].filter(Boolean).join('. ');
-  const unconfirmed = keep === 'unconfirmed' && <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>;
+  const notes = [
+    billed.length > 0 && billed.length < prices.length && 'Included at some vendors',
+    keep !== 'none' && keep !== 'unconfirmed' && KEEPING_WORDS[keep],
+  ].filter((n): n is string => !!n);
+  const title = [hidden ? priceText(prices) : '', note ?? '', ...notes.map(sentence)].filter(Boolean).join('. ');
   return (
     <>
-      <span className="mb-price hide-phone">
-        <span className="mb-rate" title={title || undefined}>{input ?? (output ? NONE : priceText(prices))}</span>
-        {billed.length > 0 && billed.length < prices.length && <small>Included at some vendors</small>}
-        {unconfirmed || (keep !== 'none' && keep !== 'unconfirmed' && <small>{KEEPING_WORDS[keep]}</small>)}
+      <span className="mb-price hide-phone" title={title || undefined}>
+        <span className="mb-rate">{input ?? (output ? NONE : priceText(prices))}</span>
+        {notes.map((n) => <small key={n} className="sr">{n}</small>)}
       </span>
-      <span className="mb-phone only-phone">
-        <span>{phoneRates(prices)}</span>
-        {unconfirmed}
-      </span>
+      <span className="mb-phone only-phone">{phoneRates(prices)}</span>
     </>
   );
 }
@@ -127,8 +131,12 @@ const byRate = (rate: (p: Price) => (number | undefined)[]) => (a: ApiObject, b:
 // The columns between the status mark and the upstream state. phone says where a cell goes in a phone row, which is
 // two lines: the upstream state ends the first, and the types and the price (both rates in one sentence) make the
 // second. The Out column and the route's tags would take a third line, so a phone leaves them to the model's page.
+// A price copied from another model and not confirmed is a warning: an amber pill after the name, on its line.
 const COLUMNS: Column<ApiObject>[] = [
-  { key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name) },
+  {
+    key: 'name', header: 'Model', hideable: false, cell: (o) => o.name, sort: (a, b) => byText(a.name, b.name),
+    after: (o) => priceKeeping(specOf<ModelSpec>(o)) === 'unconfirmed' && <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>,
+  },
   {
     key: 'types', header: 'Types', width: '140px', phone: 'line', phoneLabel: false,
     cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).map(typeWord).join(', ')}</span>,
@@ -144,7 +152,7 @@ const COLUMNS: Column<ApiObject>[] = [
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', phone: 'hide', cell: (o) => <RouteTags tiers={specOf<ModelSpec>(o).route} /> },
+  { key: 'route', header: 'Route', nowrap: true, phone: 'hide', cell: (o) => <RouteChips tiers={specOf<ModelSpec>(o).route} /> },
 ];
 
 // The list's sort is in the address, written by the helper the Vendors and the Catalog lists use
@@ -227,7 +235,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
         actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
-      <Toolbar label="Models" filters={type ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <Toolbar label="Models" filters={types.includes(type) ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* A switch with All alone picks nothing: a project with no model has none. */}
         {types.length > 0 && (
           <Segmented label="Types" className="mb-types" value={type} onChange={setType}
@@ -240,7 +248,8 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
             ]} />
         )}
         <SearchField {...tools.search} placeholder="Search models" help />
-        <FilterBuilder {...tools.builder} inSearch={isType} />
+        {/* A type no model has is a chip, as on Operations: the switch has no option to show it. */}
+        <FilterBuilder {...tools.builder} inSearch={(f) => isType(f) && types.includes(f.values[0])} />
       </Toolbar>
       {/* A project with no model says so whatever filter the address holds: nothing is there to match. */}
       <ListBody label="Models" density={density} loading={r.loading} error={r.error} onRetry={r.reload} {...tools.body}

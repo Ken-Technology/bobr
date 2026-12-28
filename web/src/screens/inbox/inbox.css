@@ -4,7 +4,7 @@
 /* The inbox. Every rule sits under .ib, the screen's root, so nothing reaches another screen: Home draws the same
    sentence and actions and lays them out itself. The header, the toolbar, the bulk bar, the list's body and the
    table are the kit's and bring their own looks; this sheet lays out what a row holds and the lines around the list.
-   The two rules that start elsewhere say why: a part drawn outside .ib, on any page. */
+   The rules that start elsewhere say why: a part drawn outside .ib. */
 .ib{display:flex;flex-direction:column;flex:1;min-height:0}
 
 /* the lines between the toolbar and the list: what the tab holds, and what could not be read */
@@ -61,7 +61,13 @@
 .bulk-dr .ib-picks li{margin:2px 0}
 .bulk-dr .ib-skip{margin:0 0 12px;color:var(--muted)}
 
+/* the phone's Filters sheet, drawn outside .ib: the six groups wrap in the switch, so each name is whole */
+.panel.ib-fs .seg{flex-wrap:wrap;border-radius:18px;overflow:visible}
+
 @media (max-width:767px){
+  /* The three tabs with their counts are 13px wider than a 390px screen at the kit's 16px between them, and the row
+     then scrolled and cut the first or the last. 10px between them and 6px after the last hold all three. */
+  .ib header.hdr .hdr-bar > .sec-tabs{gap:10px;padding-right:6px}
   .ib .ib-notes{padding:0 16px 10px}
   /* a row's buttons: the second line, wrapping from the sentence's left edge (past the mark when the row has a tick box) */
   .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}

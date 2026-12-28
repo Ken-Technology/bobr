@@ -10,8 +10,8 @@ import type { DashboardChart } from './presets';
 import { ApiError } from '../../api/client';
 import { ViewRefused } from '../../ui/ViewPicker';
 import {
-  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, deleteView, Gone, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed,
-  replaced, saveDashboard, saveView, shifted, type Stored, storedOf, Taken, takenElsewhere,
+  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, deleteView, Gone, goneWords, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed,
+  replaced, saveDashboard, saveView, shifted, type Stored, storedOf, Taken, takenElsewhere, ViewGone,
 } from './store';
 
 const ME = 'ana@example.com';
@@ -158,6 +158,15 @@ describe("the project's own dashboards", () => {
     expect(stored).toHaveLength(1);
   });
 
+  it("say a dashboard is gone in the delete's words, for a page that had it open: whose it was, and that the project's of the name stays", () => {
+    // views holds the project's Team and Ops, and the person's own Team.
+    expect(goneWords({ name: 'ops', shared: true }, views.filter((v) => v.name !== 'ops'))).toBe('The dashboard Ops was already deleted.');
+    expect(goneWords({ name: 'team', shared: false }, views.filter((v) => v.owner !== ME))).toBe("Your dashboard Team was already deleted. The project's dashboard of that name is still there.");
+    expect(goneWords({ name: 'solo', shared: false }, views)).toBe('Your dashboard Solo was already deleted.');
+    // Another page's view of the name is no dashboard of the project's.
+    expect(goneWords({ name: 'cost-by-operation', shared: false }, views)).toBe('Your dashboard Cost by operation was already deleted.');
+  });
+
   it('move a chart to another place', () => {
     expect(moved(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c']);
     expect(moved(['a', 'b', 'c'], 2, 0)).toEqual(['c', 'a', 'b']);
@@ -233,6 +242,8 @@ describe("a page's saved views, written as a dashboard is", () => {
     stored.splice(1, 1);
     const gone = await saveView({ name: 'team', shared: true, page: 'calls', query }, 'changes', read).catch((e: unknown) => e);
     expect((gone as Error).message).toBe('The view Team was deleted since this page read it. Save this page as a new view to keep it.');
+    // It is a refusal the picker says as any other, and one a page can tell from a view that was only changed.
+    expect([gone instanceof ViewGone, gone instanceof ViewRefused, changed instanceof ViewGone]).toEqual([true, true, false]);
     expect(await deleteView({ name: 'team', shared: true, page: 'calls' }, read)).toBe(false);
     expect(stored.map((v) => v.name)).toEqual(['errs']);
     // Read as it is now, it is deleted, and the delete says so.

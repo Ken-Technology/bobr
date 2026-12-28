@@ -358,7 +358,7 @@ function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
         </span>
         {item.project === '' && <> · <span className="rv-shared">Shared catalog</span></>}
         {' · '}
-        {isOpen ? when : <>Opened {when}</>}
+        <span className="rv-when">{isOpen ? when : <>Opened {when}</>}</span>
       </div>
     </div>
   );
@@ -417,13 +417,13 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           const reject = i.status === 'open' && editor;
           const reopen = reopens(i) && editor;
           if (!accept && !reject && !reopen) return null;
-          // The second choice is the quiet one, unless accepting would move a price more than ten times: then
-          // the choice that keeps the guard is the outlined one, and skipping it the quiet one.
-          const careful = !!accept && !!reject && guarded(i);
+          // The same action has the same place and style in every row: the one that takes what came from upstream
+          // first, outlined, and the one that keeps what is there second, quiet. A price that would move more than
+          // ten times does not swap them: the form that skips its guard warns before the button.
           return (
             <div className="rv-acts">
-              {accept && press(i, 'accept', labelOf(i, 'accept'), careful)}
-              {reject && press(i, 'reject', labelOf(i, 'reject'), !careful)}
+              {accept && press(i, 'accept', labelOf(i, 'accept'))}
+              {reject && press(i, 'reject', labelOf(i, 'reject'), true)}
               {reopen && press(i, 'reopen', labelOf(i, 'reopen'))}
             </div>
           );

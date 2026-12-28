@@ -230,7 +230,7 @@ describe('tenancy: vendor privacy form', () => {
     window.location.hash = '#/operations/support.private';
     const c = await card();
     expect(within(c).getByText('Zero data retention')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change privacy and picks' })).toBeNull();
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
   });
 });
@@ -258,7 +258,7 @@ describe('tenancy: the operation card', () => {
     expect(await within(c).findByText('No requirement to check.')).toBeTruthy();
     expect(within(c).getByText('Vendors that qualify', { selector: 'dt' })).toBeTruthy();
     expect(within(c).queryByText('Check', { selector: 'dt' })).toBeNull();
-    expect(within(c).getByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeTruthy();
+    expect(within(c).getByRole('button', { name: 'Change privacy and picks' })).toBeTruthy();
   });
 
   it('says when nothing is required and nothing may be picked, and names the tenant_keys level', async () => {
@@ -353,7 +353,10 @@ describe('tenancy: the operation card', () => {
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.op-unmet') as HTMLElement;
     expect(unmet.querySelector('.op-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
-    expect(within(unmet).getByText('eu-tenant').classList.contains('mono')).toBe(true);
+    // An override's and a vendor's name are names: the text face.
+    expect(within(unmet).getByText('eu-tenant').className).toBe('nm');
+    expect([...unmet.querySelectorAll('li .nm')].length).toBeGreaterThan(0);
+    expect(unmet.querySelector('.mono')).toBeNull();
     expect(within(unmet).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['fake-z is in eu-west-1, outside ap.', 'fake-a has not declared zero data retention.']);
     expect(unmet.querySelector('.i')).toBeTruthy();
@@ -427,7 +430,7 @@ const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after
 
 describe('tenancy: the operation form', () => {
   const open = async (user: UserEvent) => {
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    await user.click(await screen.findByRole('button', { name: 'Change privacy and picks' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.private' });
     expectFormFirst(drawer);
     return drawer;
@@ -444,7 +447,7 @@ describe('tenancy: the operation form', () => {
     // The editor's toast says what was saved, once, and the card's Edit has the focus back.
     expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the privacy and picks of support.private.');
     expect(document.querySelector('.rg-done')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change privacy and picks' }));
     return lines;
   };
   const sw = (drawer: HTMLElement, name: string | RegExp) => within(drawer).getByRole('switch', { name }) as HTMLButtonElement;

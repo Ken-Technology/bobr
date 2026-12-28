@@ -300,6 +300,14 @@ describe('vendor page', () => {
     expect(calls.some((c) => c.path === '/admin/v1/catalog/listings')).toBe(false);
   });
 
+  it('writes the adapter in the text face, as the Vendors list does: code font is for the address and the secret', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
+    const row = (label: string) => [...card('Connection').querySelectorAll('.rg-kvr')].find((r) => r.querySelector('dt')?.textContent === label)?.querySelector('dd') as HTMLElement;
+    expect(row('Adapter').textContent).toContain('openai');
+    expect(row('Adapter').querySelector('.mono')).toBeNull();
+    expect(row('Base URL').classList.contains('mono')).toBe(true);
+  });
+
   it('says why bobr does not list a vendor on an adapter no lister serves', async () => {
     await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
     expect(within(card('Models fake-j lists')).getByText(

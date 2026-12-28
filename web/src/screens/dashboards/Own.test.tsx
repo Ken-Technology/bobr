@@ -991,6 +991,88 @@ describe("the project's own dashboards", () => {
     expect(within(await screen.findByRole('dialog', { name: 'Delete Team?' })).getByText('Its 2 charts go with it, for everyone in the project. The calls they count stay.')).toBeTruthy();
   });
 
+  // The person's own Team stands in for the project's Team, with an Add chart or Edit chart sheet open over it, and
+  // is deleted elsewhere. The sheet's save is refused and the list is read again: it holds the project's Team under
+  // the name. Before, the sheet opened again over that one, and its next save changed it for everyone, unsaid.
+  it.each(['Add chart', 'Edit chart'])("never move an open %s sheet from the person's own dashboard to the project's of its name", async (which) => {
+    const errors: DashboardChart = { title: 'Errors', type: 'number', span: 1, query: { measures: ['errors'] } };
+    const views = [shared('team', [calls1, errors]), { ...shared('team', [calls1]), owner: 'ana@example.com', updated_at: '2026-11-21T09:00:00Z' }];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team?range=24h' });
+    expect(cards()).toEqual(['Calls']);
+    const adds = which === 'Add chart';
+    const title = adds ? 'Add a chart to Team' : 'Edit chart';
+    // save changes the open sheet's form, so its filled button can be pressed, and presses it.
+    const save = async () => {
+      const sheet = within(screen.getByRole('dialog', { name: title }));
+      if (adds) await pick(user, sheet, 'Metric', 'Error rate');
+      else await user.type(sheet.getByRole('textbox', { name: 'Title' }), ' today');
+      await user.click(sheet.getByRole('button', { name: adds ? 'Add chart' : 'Save chart' }));
+    };
+    if (adds) await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    else await menu(user, 'More for Calls', 'Edit chart');
+    await screen.findByRole('dialog', { name: title });
+    // Their own Team is deleted in another tab. The save here finds it gone, and the list is read again.
+    views.splice(1, 1);
+    const read = lists(calls);
+    await save();
+    await waitFor(() => expect(lists(calls)).toBeGreaterThanOrEqual(read + 2));
+    await act(async () => undefined);
+    // Whatever sheet is open after it, a save from it must not reach the project's Team.
+    if (screen.queryByRole('dialog', { name: title })) await save();
+    await act(async () => undefined);
+    expect(writes(calls).map((w) => w.slice(0, 3))).toEqual([['PUT', '/admin/v1/views/team', '']]);
+    expect(views.map((v) => [v.owner, v.charts!.map((c) => c.title)])).toEqual([['', ['Calls', 'Errors']]]);
+    // The sheet is closed, on the dashboard's own address, and the toast says whose is gone and whose stays.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(location.hash).toBe('#/dashboards/team?range=24h'));
+    const said = await screen.findByText("Your dashboard Team was already deleted. The project's dashboard of that name is still there.");
+    expect(said.closest('.toast')!.className).not.toContain('err');
+    expect(screen.getAllByText(/^Your dashboard Team was already deleted/)).toHaveLength(1);
+    // The page shows the project's Team. A sheet asked for on purpose over it opens, stays, and saves for everyone.
+    expect(cards()).toEqual(['Calls', 'Errors']);
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    const chosen = within(await screen.findByRole('dialog', { name: 'Add a chart to Team' }));
+    await pick(user, chosen, 'Metric', 'Error rate');
+    await user.click(chosen.getByRole('button', { name: 'Add chart' }));
+    await waitFor(() => expect(writes(calls).at(-1)!.slice(0, 2)).toEqual(['PUT', '/admin/v1/views/team?shared=true']));
+    expect(await screen.findByText('Added the chart Error rate.')).toBeTruthy();
+  });
+
+  it("close an open Add chart sheet when its dashboard is gone and none has its name, and say so", async () => {
+    const views = [{ ...shared('solo', [calls1]), owner: 'ana@example.com' }, shared('ops', [])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/solo' });
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add a chart to Solo' }));
+    await pick(user, sheet, 'Metric', 'Error rate');
+    views.splice(0, 1);
+    await user.click(sheet.getByRole('button', { name: 'Add chart' }));
+    expect(await screen.findByText('Your dashboard Solo was already deleted.')).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/dashboards/solo'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('No dashboard named solo')).toBeTruthy();
+    expect(writes(calls).map((w) => w.slice(0, 3))).toEqual([['PUT', '/admin/v1/views/solo', '']]);
+  });
+
+  it("close an open sheet over the project's dashboard when the person's own of its name stands in its place", async () => {
+    const views = [shared('team', [calls1])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    await menu(user, 'More for Calls', 'Edit chart');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    // A colleague changes the chart, and the person makes a Team of their own in another tab.
+    views[0] = { ...views[0], charts: [{ ...calls1, title: 'All calls' }], updated_at: '2026-11-24T10:00:00Z', updated_by: 'bo@example.com' };
+    views.push({ ...shared('team', [calls1]), owner: 'ana@example.com', updated_at: '2026-11-24T10:01:00Z' });
+    await user.type(sheet.getByRole('textbox', { name: 'Title' }), ' today');
+    await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+    // The save is refused, as the chart is no longer the one the sheet shows. The list read again holds the person's
+    // own Team under the name: the sheet was the project's, so it does not open over this one.
+    expect(await screen.findByText("Your own dashboard Team opens in place of the project's now.")).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/dashboards/team'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(cards()).toEqual(['Calls']);
+    expect(writes(calls).map((w) => w.slice(0, 2))).toEqual([['PUT', '/admin/v1/views/team?shared=true']]);
+    expect(views.map((v) => [v.owner, v.charts!.map((c) => c.title)])).toEqual([['', ['All calls']], ['ana@example.com', ['Calls']]]);
+  });
+
   it('take a delete the server answers 404 as done: the dialog closes, Overview opens, the list is read again, and nothing offers Undo', async () => {
     const views = [shared('team', [calls1]), shared('ops', [])];
     const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team?range=24h' });
